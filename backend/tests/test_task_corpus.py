@@ -659,6 +659,19 @@ class TestSearchForContextScoping:
         assert len(results) == 1
         assert service.requested_top_k == [3]
 
+    async def test_expanded_window_respects_schema_cap(self) -> None:
+        """放大召回窗口不能超过 `KnowledgeSearchIn.top_k` 契约上限（le=50）。
+
+        生产 n2 节点踩过：top_k=8 → 窗口 80 直接 pydantic 校验失败（任务卡 waiting_human）。
+        """
+        doc_id = uuid.uuid4()
+        service = _ScopedDocumentService([_hit(doc_id)])
+        results = await service.search_for_context(
+            uuid.uuid4(), "RAG 证据", top_k=8, doc_ids=[doc_id]
+        )
+        assert [item.doc_id for item in results] == [str(doc_id)]
+        assert service.requested_top_k == [50]
+
     async def test_search_provider_forwards_doc_ids(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """`KnowledgeSearchProvider` 必须把 doc_ids 透传给存储层服务。
 

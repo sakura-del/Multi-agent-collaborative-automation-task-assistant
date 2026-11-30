@@ -393,7 +393,9 @@ class KnowledgeDocumentService:
             # 锁定语料但没有任何全文文档：返回空证据（由上层标记 insufficient），
             # 绝不退化成「搜整个知识库」——那会违反锁定语义。
             return []
-        expanded_top_k = min(max(top_k * 10, 50), 200)
+        # 召回窗口放大：锁定文档只占用户知识库一小部分，原始 top_k 很容易一条都命不中。
+        # 上限受 `KnowledgeSearchIn.top_k` 契约约束（le=50），所以这里最多放到 50。
+        expanded_top_k = min(max(top_k * 10, 50), 50)
         results = await self.search(
             user_id,
             KnowledgeSearchIn(query=query, top_k=expanded_top_k),
