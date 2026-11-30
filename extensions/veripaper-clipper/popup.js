@@ -17,6 +17,7 @@ const MAX_PDF_BYTES = 30 * 1024 * 1024;
 
 const els = {
   settings: document.getElementById("settings"),
+  siteInfo: document.getElementById("site-info"),
   apiBase: document.getElementById("api-base"),
   apiKey: document.getElementById("api-key"),
   saveSettings: document.getElementById("save-settings"),
@@ -119,6 +120,32 @@ async function activeTab() {
   return tab;
 }
 
+/**
+ * 非内置站点（校园网代理 / 第三方数据库 / 自定义文献页）兜底：
+ * 打开弹窗即获得 activeTab 临时权限，可按需把 content.js 注入当前标签页
+ * （脚本自带重复注入守卫）；不申请「所有网站」常驻权限。
+ */
+async function injectContentScript(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+}
+
+/** 当前页面来源提示（让用户知道是内置站点还是按需注入的自定义网页）。 */
+async function renderSiteInfo(tab) {
+  if (!els.siteInfo) {
+    return;
+  }
+  try {
+    const url = new URL(tab?.url || "");
+    const host = url.hostname;
+    const builtin = /(^|\.)(wanfangdata\.com\.cn|cqvip\.com|cnki\.net)$/i.test(host);
+    els.siteInfo.textContent = builtin
+      ? `已识别内置站点：${host}`
+      : `自定义网页：${host}（点「提取题录」时会临时注入读取，仅当前标签页）`;
+  } catch {
+    els.siteInfo.textContent = "";
+  }
+}
+
 async function extract() {
   setBusy(true);
   setStatus("正在读取当前页题录…");
@@ -131,9 +158,15 @@ async function extract() {
     try {
       response = await chrome.tabs.sendMessage(tab.id, { type: "VERIPAPER_EXTRACT" });
     } catch {
-      throw new Error(
-        "当前页面不支持提取：请打开知网 / 维普 / 万方的文献详情页后再试"
-      );
+      // 自定义/代理站点没有常驻内容脚本：用 activeTab 权限注入后重试一次。
+      try {
+        await injectContentScript(tab.id);
+        response = await chrome.tabs.sendMessage(tab.id, { type: "VERIPAPER_EXTRACT" });
+      } catch {
+        throw new Error(
+          "当前页面无法读取题录：请打开文献详情页后重试（列表/首页没有题录结构）"
+        );
+      }
     }
     if (!response?.ok) {
       throw new Error(response?.error || "提取失败");
@@ -324,3 +357,11 @@ els.attachPdf.addEventListener("change", () => {
 });
 
 void loadSettings();
+void (async () => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    await renderSiteInfo(tab);
+  } catch {
+    // 站点提示只是辅助信息，失败不影响主流程
+  }
+})();

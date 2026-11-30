@@ -10,16 +10,17 @@
 
 ## 支持的页面
 
-- 知网：`kns.cnki.net`
-- 维普：`qikan.cqvip.com`
-- 万方：`*.wanfangdata.com.cn`
+- 内置站点（打开即自动识别）：知网 `kns.cnki.net`、维普 `qikan.cqvip.com`、万方 `*.wanfangdata.com.cn`
+- **自定义站点**：校园网 / 机构代理（如 `cnki.ccki.top` 这类镜像域名）、第三方数据库、
+  开放获取平台等，**任意文献详情页**都可以——点「提取题录」时扩展会借 `activeTab`
+  临时权限把读取脚本注入当前标签页，只读取这一页，不申请「所有网站」常驻权限。
 
 ## 快速安装（一键加载，推荐）
 
 不需要克隆仓库、不需要找目录，下载打包好的 zip 即可：
 
-1. 下载 [`release/veripaper-clipper-1.1.0.zip`](release/veripaper-clipper-1.1.0.zip)（本仓库内直接下载）
-2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.1.0/` 目录，里面有 `manifest.json`）
+1. 下载 [`release/veripaper-clipper-1.2.0.zip`](release/veripaper-clipper-1.2.0.zip)（本仓库内直接下载）
+2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.2.0/` 目录，里面有 `manifest.json`）
 3. Chrome 打开 `chrome://extensions`（Edge 为 `edge://extensions`）
 4. 打开右上角「开发者模式」→「加载已解压的扩展程序」→ 选择**解压后的目录**（选到含 `manifest.json` 的那一层）
 5. 点扩展图标 →「连接设置」配置 VeriPaper 地址与 API Key（见下）
@@ -36,14 +37,29 @@
 
 ## 使用
 
-1. 在知网 / 维普 / 万方的文献详情页打开扩展
+1. 在**任意**文献详情页（内置站点，或校园网代理/第三方数据库）打开扩展
+   - 弹窗会显示「已识别内置站点」或「自定义网页：<域名>（点提取时临时注入读取）」；
 2. 点「提取当前页题录」→ 预览题名 / 期刊 / 年份，并显示「含摘要」「DOI」「含正文」标记
+   - 列表页 / 首页没有题录结构，需要在文献**详情页**操作；
 3. （可选）在官网点「PDF 下载」，再回到扩展的「附带刚下载的 PDF（可选）」处选择该 PDF
 4. 点「保存到引用库」→
    - 未选 PDF：提示旧版文案「新增 N 条 / 已存在 N 条」；
    - 选了 PDF：提示「新增题录 N 条 / 已存在 N 条；全文已关联（ref_id）」。
 5. 回到 VeriPaper「导入文献」页或「引用库」页即可看到条目；全文关联后可在「知识库」页看到对应文档，
    创建任务时勾选「我的引用库」即可让综述引用全文分片
+
+## 自定义站点 / 校园网代理（v1.2.0）
+
+不需要任何配置，也不需要在设置里填域名：
+
+1. 在任意文献详情页点扩展图标 →「提取当前页题录」；
+2. 若该域名不在内置站点里，popup 会用 `activeTab` 临时权限
+   `chrome.scripting.executeScript({ files: ["content.js"] })` 注入一次读取脚本，然后再提取；
+3. 注入是**一次性、仅当前标签页、仅在你点击扩展按钮时**发生（Chrome 的 `activeTab` 语义），
+   关闭页面即失效；manifest 没有新增「读取所有网站」常驻权限。
+
+注意：扩展只读取你当前打开的页面（零爬虫红线不变）；列表页/检索结果页无法提取，
+请先点进某篇文献的详情页。
 
 ## 附带 PDF 上传（一次提交）
 
@@ -124,20 +140,21 @@ PLAYWRIGHT_ROOT=$HOME/vp-test/frontend \
 ```
 
 冒烟做法：用 Playwright 加载真实 Chromium + 已解压的扩展，`context.route` 把
-`kns.cnki.net` / `qikan.cqvip.com` / `med.wanfangdata.com.cn` 的请求替换成本地 fixture 页面
-（分别覆盖 `citation_*` meta 路径、DOM 兜底路径、无 `citation_*` 的开放 HTML 正文页
-`test/fixture-open-access.html`），再用本地 mock 服务同时接收
+`kns.cnki.net` / `qikan.cqvip.com` / `med.wanfangdata.com.cn` /
+`search.example.edu.cn` 的请求替换成本地 fixture 页面（分别覆盖 `citation_*` meta 路径、
+DOM 兜底路径、无 `citation_*` 的开放 HTML 正文页 `test/fixture-open-access.html`、
+不在 `content_scripts` 里的自定义站点），再用本地 mock 服务同时接收
 `POST /api/v1/reference-library`（题录 JSON）与 `POST /api/v1/knowledge/documents`
 （PDF multipart），校验 `X-API-Key`、`{created,skipped,merged,rejected}` 响应链路、
 `ref_id` + `file` 表单字段、`X-API-Key` 与浏览器生成的 multipart boundary；并回归
-「不选 PDF 只存题录」「选 `.caj` 提示转 PDF」两条弹窗路径。真实站点冒烟需要用户自己的
-知网/维普账号，未在此自动化内跑。
+「不选 PDF 只存题录」「选 `.caj` 提示转 PDF」「自定义站点按需注入后提取」
+三条弹窗路径。真实站点冒烟需要用户自己的知网/维普账号，未在此自动化内跑。
 
 ## 文件结构
 
 ```
 extensions/veripaper-clipper/
-├── manifest.json                  Manifest V3（v1.1.0）
+├── manifest.json                  Manifest V3（v1.2.0）
 ├── content.js                     页面题录提取 + 开放 HTML 页正文提取（只读 DOM/meta）
 ├── background.js                  Service Worker：题录 POST + PDF multipart 上传（X-API-Key）
 ├── popup.html                     弹窗 UI（含「附带刚下载的 PDF（可选）」选择区）

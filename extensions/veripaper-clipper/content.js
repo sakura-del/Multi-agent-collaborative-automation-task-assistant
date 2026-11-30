@@ -15,6 +15,11 @@
  * 缺失字段再用知网/维普/万方的 DOM 选择器补；都没有时题名退回 `document.title` / `<h1>`。
  */
 
+// 非内置站点（校园网代理、第三方数据库、自定义页面）由 popup 借助 activeTab
+// 权限按需注入本脚本；已注入过则整块跳过，避免 `const` 重复声明与监听器叠加。
+if (!globalThis.__veripaperClipperInjected) {
+  globalThis.__veripaperClipperInjected = true;
+
 const MAX_ABSTRACT_LENGTH = 4000;
 /** 开放 HTML 页正文上限，避免把超长页面整个塞进扩展消息体。 */
 const MAX_EXTRACTED_TEXT_LENGTH = 20000;
@@ -229,3 +234,5 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   return false;
 });
+
+} // end: __veripaperClipperInjected 首次注入守卫

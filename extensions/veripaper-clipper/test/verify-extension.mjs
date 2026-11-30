@@ -47,6 +47,20 @@ const OPEN_ACCESS_URL = "https://med.wanfangdata.com.cn/Paper/Detail?id=ext-open
 const OPEN_ACCESS_HTML = readFileSync(join(here, "fixture-open-access.html"), "utf8");
 const OPEN_ACCESS_TITLE = "大语言模型在代码审查中的实证研究（开放获取冒烟）";
 
+// 自定义站点 fixture（不在 content_scripts matches 里，模拟校园网代理 / 第三方数据库）：
+// 内容脚本不会自动注入，popup 必须借 activeTab 权限按需注入后才能提取。
+const CUSTOM_URL = "https://search.example.edu.cn/article/detail?id=custom-smoke";
+const CUSTOM_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>自定义站点文献（剪藏冒烟）</title>
+<meta name="citation_title" content="自定义站点文献（剪藏冒烟）" />
+<meta name="citation_author" content="周七" />
+<meta name="citation_journal_title" content="自定义数据库学报" />
+<meta name="citation_publication_date" content="2026-01-08" />
+<meta name="citation_doi" content="10.5678/custom.smoke.2026" />
+<meta name="citation_abstract" content="自定义站点摘要：用于验证非内置站点按需注入后的题录提取。" />
+</head><body><h1 class="title">自定义站点文献（剪藏冒烟）</h1></body></html>`;
+
 const CNKI_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <title>检索增强生成在软件工程中的应用综述（扩展冒烟）_知网</title>
@@ -223,6 +237,13 @@ async function main() {
         status: 200,
         contentType: "text/html; charset=utf-8",
         body: OPEN_ACCESS_HTML,
+      }),
+    );
+    await context.route("https://search.example.edu.cn/**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: CUSTOM_HTML,
       }),
     );
 
@@ -580,6 +601,103 @@ async function main() {
       statusCaj,
     );
     await extPage.setInputFiles("#attach-pdf", []);
+
+    // ---- 12. 自定义站点：内容脚本不自动注入，popup 借 activeTab 按需注入后提取 ----
+    const customPage = watchPage(await context.newPage());
+    await customPage.goto(CUSTOM_URL, { waitUntil: "load" });
+    await customPage.bringToFront();
+    const autoInjected = await customPage.evaluate(
+      () => Boolean(globalThis.__veripaperClipperInjected),
+    );
+    check("custom site not auto-injected", autoInjected === false, String(autoInjected));
+
+    const popupForCustom = watchPage(await context.newPage());
+    await popupForCustom.goto(`chrome-extension://${extensionId}/popup.html`, {
+      waitUntil: "load",
+    });
+    const stubbed = await popupForCustom.evaluate(async () => {
+      window.__fallbackProbe = { injected: null, attempts: 0 };
+      window.__customTab = {
+        id: 4242,
+        url: "https://search.example.edu.cn/article/detail?id=custom-smoke",
+      };
+      chrome.tabs.query = async () => [window.__customTab];
+      let firstAttempt = true;
+      chrome.tabs.sendMessage = async () => {
+        window.__fallbackProbe.attempts += 1;
+        if (firstAttempt) {
+          firstAttempt = false;
+          throw new Error("Could not establish connection. Receiving end does not exist.");
+        }
+        return {
+          ok: true,
+          item: {
+            id: "doi:10.5678/custom.smoke.2026",
+            type: "article",
+            title: "自定义站点文献（剪藏冒烟）",
+            author: [{ family: "周七" }],
+            url: "https://search.example.edu.cn/article/detail?id=custom-smoke",
+            language: "zh-CN",
+            doi: "10.5678/custom.smoke.2026",
+          },
+          source: {
+            host: "search.example.edu.cn",
+            url: "https://search.example.edu.cn/article/detail?id=custom-smoke",
+            has_doi: true,
+            has_abstract: false,
+            abstract_only: true,
+          },
+        };
+      };
+      chrome.scripting.executeScript = async (args) => {
+        window.__fallbackProbe.injected = args;
+        return [{ result: null }];
+      };
+      return true;
+    });
+    check("custom site popup api stubs installed", stubbed === true);
+    await popupForCustom.click("#extract");
+    await popupForCustom.waitForFunction(
+      () => /已提取题录/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 10000 },
+    );
+    const fallbackResult = await popupForCustom.evaluate(async () => {
+      // popup 加载时真实活动页是扩展页本身，这里用桩标签页再渲染一次站点提示，
+      // 验证「自定义网页」识别逻辑（renderSiteInfo 是 popup.js 的顶层函数）。
+      await renderSiteInfo(window.__customTab);
+      return {
+        injected: window.__fallbackProbe.injected,
+        attempts: window.__fallbackProbe.attempts,
+        title: document.getElementById("preview-title").textContent,
+        siteInfo: document.getElementById("site-info").textContent,
+        previewVisible: document.getElementById("preview").classList.contains("visible"),
+      };
+    });
+    check(
+      "custom site injects content script via activeTab",
+      fallbackResult.injected?.target?.tabId === 4242 &&
+        (fallbackResult.injected?.files || []).includes("content.js"),
+      JSON.stringify(fallbackResult.injected),
+    );
+    check(
+      "custom site retries extract after injection",
+      fallbackResult.attempts === 2,
+      String(fallbackResult.attempts),
+    );
+    check(
+      "custom site preview shows extracted title",
+      fallbackResult.previewVisible === true &&
+        fallbackResult.title === "自定义站点文献（剪藏冒烟）",
+      String(fallbackResult.title),
+    );
+    check(
+      "custom site hint marks custom webpage",
+      /自定义网页/.test(fallbackResult.siteInfo || "") &&
+        /search\.example\.edu\.cn/.test(fallbackResult.siteInfo || ""),
+      String(fallbackResult.siteInfo),
+    );
+    await popupForCustom.close();
 
     // 关闭浏览器前核对页面异常
     check("no page errors", pageErrors.length === 0, JSON.stringify(pageErrors));
