@@ -323,6 +323,39 @@ function copySearchTerms(option?: CnkiQueryOption) {
 }
 
 /**
+ * 待下载清单题名（排除暂存移除项、去空、去重保序）。
+ * 用户常需要把题名逐条/整批粘贴到知网、维普或校园网 WebVPN 检索下载 PDF，
+ * 比在页面里逐条手抄省事。
+ */
+function downloadableTitles(): string[] {
+  const seen = new Set<string>();
+  const titles: string[] = [];
+  for (const item of keptItems.value) {
+    const title = (item.title ?? "").trim();
+    if (!title || seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+    titles.push(title);
+  }
+  return titles;
+}
+
+function copyAllTitles() {
+  const titles = downloadableTitles();
+  if (!titles.length) {
+    toastInfo("清单里还没有可复制的题名");
+    return;
+  }
+  void copyText(
+    titles.join("\n"),
+    `已复制 ${titles.length} 条题名（每行一条），可粘贴到知网/维普/WebVPN 逐条检索下载 PDF`,
+  );
+}
+
+function copyItemTitle(item: CorpusItem) {
+  void copyText(item.title, "题名已复制，可粘贴到 WebVPN/知网检索下载 PDF");
+}
+
+/**
  * 用任务关键词直接打开知网检索（按知网规则构造检索式，已在真实知网验证命中）。
  * 有关键词含技术锚点（STM32/BERT 等）时用篇关摘字段做「锚点 * 概念组合」，
  * 否则用主题字段或运算；传入 option 可打开其余档位（宽泛/子维度）。
@@ -913,9 +946,23 @@ async function confirmCorpus() {
       <section class="grid gap-2" data-test="corpus-step-list">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-sm font-medium text-foreground">待选文献清单</h4>
-          <span v-if="removedCount > 0" class="text-xs text-muted-foreground">
-            已暂存移除 {{ removedCount }} 篇（确认时生效）
-          </span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span v-if="removedCount > 0" class="text-xs text-muted-foreground">
+              已暂存移除 {{ removedCount }} 篇（确认时生效）
+            </span>
+            <Button
+              v-if="keptItems.length"
+              type="button"
+              variant="outline"
+              size="sm"
+              data-test="corpus-copy-all-titles"
+              title="复制待下载题名（每行一条），可粘贴到知网/维普/WebVPN 检索下载 PDF"
+              @click="copyAllTitles"
+            >
+              <ClipboardCopy :size="14" aria-hidden="true" />
+              <span>复制全部题名</span>
+            </Button>
+          </div>
         </div>
 
         <p v-if="loading" data-test="corpus-loading" class="text-xs text-muted-foreground">
@@ -954,15 +1001,30 @@ async function confirmCorpus() {
                 :data-test="`corpus-row-${item.item_id}`"
               >
                 <td class="py-2 pr-3">
-                  <a
-                    v-if="item.url"
-                    :href="item.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="break-words font-medium text-foreground underline decoration-border underline-offset-2 hover:text-primary"
-                    data-test="corpus-title-link"
-                  >{{ item.title }}</a>
-                  <span v-else class="break-words font-medium text-foreground">{{ item.title }}</span>
+                  <div class="flex items-start gap-1">
+                    <div class="min-w-0 flex-1">
+                      <a
+                        v-if="item.url"
+                        :href="item.url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="break-words font-medium text-foreground underline decoration-border underline-offset-2 hover:text-primary"
+                        data-test="corpus-title-link"
+                      >{{ item.title }}</a>
+                      <span v-else class="break-words font-medium text-foreground">{{ item.title }}</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="h-6 shrink-0 px-1"
+                      :data-test="`corpus-copy-title-${item.item_id}`"
+                      title="复制题名，便于粘贴到 WebVPN/知网检索下载 PDF"
+                      @click="copyItemTitle(item)"
+                    >
+                      <ClipboardCopy :size="12" aria-hidden="true" />
+                    </Button>
+                  </div>
                   <p v-if="item.journal" class="mt-0.5 text-xs text-muted-foreground">
                     {{ item.journal }}
                   </p>

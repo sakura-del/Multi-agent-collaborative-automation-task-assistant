@@ -548,3 +548,64 @@ describe("TaskCorpusPanel 知网检索式", () => {
     open.mockRestore();
   });
 });
+
+describe("TaskCorpusPanel 复制题名（WebVPN 下载用）", () => {
+  function stubClipboard() {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    return writeText;
+  }
+
+  it("一键复制全部待下载题名（每行一条，去重且跳过已暂存移除项）", async () => {
+    const writeText = stubClipboard();
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({ item_id: "item-1", title: "基于STM32的智能运动健康监测手环设计" }),
+        corpusItem({ item_id: "item-2", title: "基于STM32的居家老人智能检测手环设计" }),
+        corpusItem({ item_id: "item-3", title: "基于STM32的智能运动健康监测手环设计" }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await wrapper.find('[data-test="corpus-copy-all-titles"]').trigger("click");
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledWith(
+      "基于STM32的智能运动健康监测手环设计\n基于STM32的居家老人智能检测手环设计",
+    );
+    expect(toastSuccess).toHaveBeenCalled();
+  });
+
+  it("逐行复制题名，便于粘贴到知网/维普检索下载", async () => {
+    const writeText = stubClipboard();
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({ item_id: "item-1", title: "多智能体协作综述" }),
+        corpusItem({ item_id: "item-2", title: "证据约束生成", url: null }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await wrapper.find('[data-test="corpus-copy-title-item-2"]').trigger("click");
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledWith("证据约束生成");
+    expect(toastSuccess).toHaveBeenCalled();
+  });
+
+  it("清单为空时不渲染复制全部按钮", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(corpusList([]));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-copy-all-titles"]').exists()).toBe(false);
+  });
+});
