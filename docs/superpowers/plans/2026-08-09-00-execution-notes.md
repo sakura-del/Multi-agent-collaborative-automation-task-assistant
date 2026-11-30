@@ -4682,3 +4682,67 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
   但截图取证需真实登录态 profile；复制 profile 前必须先完全关闭 Chrome（cookie 文件被锁）。
 - 无锚点任务当前走主题或运算（599 条量级）；若后续要求更高精度，可增加
   「概念组 AND + 变体扩展」但需兜底避免 0 条。
+
+### 自适应文献检索（过采样 + 三级质量池 + 双语分源）（2026-11-30）
+
+需求来源：用户方案 `issue_adaptive_literature_retrieval_plan.md`（本地 Downloads），
+评审后确认四项决策：词面 + BGE-M3 + 边界带 LLM 打分、`target_count = max_documents`、
+允许双语分源、补齐 `LiteratureRecord` 的引用/撤稿字段。
+
+**实现（提交 `3fd390e`，24 文件）**
+
+- 数据模型：`LiteratureRecord` 增 `cited_by_count`/`is_retracted`（OpenAlex 填充）
+- 配置：`AdaptiveRetrievalConfig`（过采样 3×、候选上限 120、R1 最多 5 条检索式、
+  per-query 10–30、Tier1≥2.2 / Tier2≥1.5、边界带 1.3–2.3、雪球种子 5、总超时 90s）
+- `services/retrieval_relevance.py`：词面覆盖率 + BGE-M3 相似度分段映射 + 边界带 LLM 精判
+- `services/adaptive_retrieval.py`：R1 多检索式过采样 → R2 子维度扩检 → R3 一阶引文雪球；
+  去重、中英分源、Tier1 填满 / Tier2 补足（supporting）/ Tier3 丢弃、撤稿剔除；
+  池空且全部失败上抛 `UpstreamTemporaryError`（保留离线兜底语义）
+- 工作流接入：`_execute_search` 分流自适应路径，`stats.adaptive_retrieval` 写回搜索节点；
+  `offline_dataset` / `reference_library` / `strict_corpus` 与 citation 雪球走原路径；
+  其它异常降级单次检索并 warning
+- 契约与前端：`TaskCreate` / `LiteratureReviewRequest` / 意图拆词增 `search_queries`
+  + `facets`；`CorpusListOut` 下发分面检索式；抽出 `frontend/src/utils/cnki-query.ts`
+  生成精确（篇关摘·锚点）/宽泛（主题·或）/子维度三档知网检索式，语料面板多档展示
+
+**门禁**
+
+- 后端新增 `tests/test_retrieval_relevance.py`（8）、`tests/test_adaptive_retrieval.py`（12）：
+  R1 够数停、R2/R3 逐级触发、全失败上抛、双语路由、Tier 分级、撤稿剔除、统计
+- 定向回归 8 文件 **178 passed**；`test_task_corpus + test_intent_suggest_keywords +
+  test_retrieval_relevance + test_adaptive_retrieval` **48 passed**（intent 更新后
+  单文件 6 passed）
+- 前端 `cnki-query.test.ts`（14）+ `TaskCorpusPanel`（17）+ `TaskCreateForm`（72）
+  = **103 passed**；`vue-tsc -b` / `npm run build` 通过
+
+**部署与生产验收**
+
+- 后端镜像 `sha256:b9a00cc46f360b1936686dc0b52bb7dda42fe54ad7ec0bf9e9567f70682d6f8f`，
+  `/health/ready` 200；前端 Pages 别名 `https://f6e0dad4.multi-agent-assistant.pages.dev`
+- 英文综述任务 `c23c1750-a432-4d2f-a47e-a2268e4da76a`（`search_queries` 3 条、max_documents=8）
+  approve plan v1 后 **completed**，正文 2,480 字符、参考文献 5 条
+  - 搜索节点 `n1/n2` `stats.adaptive_retrieval`：
+    `rounds=1`、`queries={total:3, executed:3, failed:0}`、`per_query` 各返回 10、
+    `candidates=29`、`tier1=8/9`、`tier2=12/11`、`positive=20`、`selected=8`、
+    `snowball_returned=0`（R1 已满足 8 篇，R2/R3 未触发，符合设计）
+  - 证据：extract 节点 excerpt 11/12 + metadata 3/5；artifacts n1 = 8（=selected）
+  - DB 核验：`screening_record` 29 条（=candidates）、`config.search_queries` 三值
+- 语料面板多档检索验收：manual_collect 任务 `2c23acc9-1ac0-4fee-810d-e96259035827`
+  （验收后已取消），`GET /corpus` 返回关键词 4 个与分面检索式 2 条；
+  Playwright 生产页面 **RESULT=PASS**：4 档（精确/宽泛/子维度 1/子维度 2）、
+  点击精确档 URL 为 `korder=TKA&kw=STM32 * (运动手环 + 低功耗设计)&crossids=…`、
+  `PAGE_ERRORS=[]`
+- 证据：`docs/evidence/2026-11-30-adaptive-retrieval/`（01 语料面板、02 三档检索式、
+  03 自适应任务结果页、2 份 result JSON；未提交 git）
+
+**决策与边界**
+
+- 采用「词面 + BGE-M3 + 边界带 LLM」两级打分：批量 embedding 拿主体分，
+  仅 1.3–2.3 边界带逐条 LLM 精判，避免每条候选都调 LLM 的延迟/成本
+- 中文查询在有万方 Key 时分发中文源 + 英文源；无中文源时回落原复合源（行为不变）
+- R2/R3 的生产触发条件（R1 不足 target）通过单测覆盖；本轮真实任务 R1 即达标，
+  故未在生产强制触发（与 `adaptive_retrieval_budget_exhausted` 兜底逻辑一致）
+- 检索耗时：R1 三条检索式 + embedding + 边界带精判 ≈ 32s（n1/n2 统计 `elapsed_ms`）
+- 遗留：PRISMA 来源统计对自适应候选（ci_ 之外记录）仍按节点 artifacts 计；
+  前端尚未展示 `adaptive_retrieval` 明细徽标（P2 可选）
+
