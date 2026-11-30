@@ -1,3 +1,5 @@
+import { isAxiosError } from "axios";
+
 import api from "./client";
 import type {
   ChunkStrategy,
@@ -7,6 +9,22 @@ import type {
   KnowledgeSearchOut,
   KnowledgeStats,
 } from "./types";
+
+/** 断网恢复时，允许把「最近 N 分钟内同名文档」认作本次上传的结果。 */
+const RECOVER_WINDOW_MS = 10 * 60 * 1000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 只认「请求发出去了但没收到响应」这一类网络错误（服务端可能已经处理成功）。 */
+function isNetworkFailure(error: unknown): boolean {
+  return (
+    isAxiosError(error) &&
+    error.response === undefined &&
+    (error.code === "ERR_NETWORK" || error.message.trim().toLowerCase() === "network error")
+  );
+}
 
 // 知识库 API：multipart 上传（边界由 Axios 生成，客户端不写 content-type）
 export const knowledgeApi = {
@@ -28,8 +46,8 @@ export const knowledgeApi = {
     if (refId) {
       form.append("ref_id", refId);
     }
-    return api
-      .post<KnowledgeDocument>("/knowledge/documents", form, {
+    const postOnce = () =>
+      api.post<KnowledgeDocument>("/knowledge/documents", form, {
         // 大文件（≤30MB）需完成解析、分块与向量嵌入，显式放宽至 180s
         timeout: 180000,
         onUploadProgress: (event) => {
@@ -38,8 +56,64 @@ export const knowledgeApi = {
             onProgress(Math.round(((event.loaded ?? 0) / total) * 100));
           }
         },
-      })
-      .then((response) => response.data);
+      });
+
+    // 上传连接中断后的自动恢复：
+    //   1) 先查最近是否已经入库（请求可能已在服务端成功，只是响应丢了）；
+    //   2) 没有再重传一次；
+    //   3) 重传仍断，再查一次，仍没有才把错误抛给调用方。
+    // 背景：2026-11-30 生产事故 —— 同步 ingest 撞 Cloudflare 100s 上限，客户端
+    // 收到 ERR_NETWORK 但服务端随后仍落库，只报错会让用户重复上传。
+    const recoverUploaded = async (): Promise<KnowledgeDocument | null> => {
+      try {
+        const list = await knowledgeApi.list();
+        const cutoff = Date.now() - RECOVER_WINDOW_MS;
+        const matched = list.documents
+          .filter((doc) => doc.title === title && doc.source === "upload")
+          .filter((doc) => {
+            const created = Date.parse(doc.created_at);
+            return Number.isFinite(created) ? created >= cutoff : true;
+          })
+          .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+        return matched[0] ?? null;
+      } catch {
+        return null;
+      }
+    };
+
+    const run = async (): Promise<KnowledgeDocument> => {
+      try {
+        const response = await postOnce();
+        return response.data;
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          throw error;
+        }
+        await sleep(1500);
+        const recovered = await recoverUploaded();
+        if (recovered) {
+          return recovered;
+        }
+        try {
+          const retried = await postOnce();
+          return retried.data;
+        } catch (retryError) {
+          if (!isNetworkFailure(retryError)) {
+            throw retryError;
+          }
+          await sleep(2500);
+          const recoveredAfterRetry = await recoverUploaded();
+          if (recoveredAfterRetry) {
+            return recoveredAfterRetry;
+          }
+          throw new Error(
+            "网络连接中断，上传未完成；请检查网络后重试。若刷新页面后「知识库」里已有该文档，则无需重复上传"
+          );
+        }
+      }
+    };
+
+    return run();
   },
 
   list: () =>
