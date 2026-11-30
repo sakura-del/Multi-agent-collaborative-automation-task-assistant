@@ -77,6 +77,14 @@ class TestSuggestKeywordsService:
     {"term": "Multi-Agent Collaboration", "lang": "en"},
     {"term": "评估基准", "lang": "zh"},
     {"term": "evaluation benchmark", "lang": "en"}
+  ],
+  "search_queries": [
+    "检索增强生成 评估基准",
+    "multi-agent collaboration evaluation"
+  ],
+  "facets": [
+    {"name": "评估方法", "keywords": ["检索增强生成", "评估基准"], "search_query": "检索增强生成 评估基准"},
+    {"name": "多智能体协作", "keywords": ["多智能体协作"], "search_query": "multi-agent collaboration"}
   ]
 }
 ```"""
@@ -98,6 +106,11 @@ class TestSuggestKeywordsService:
             "评估基准",
         ]
         assert [item.lang for item in res.suggestions] == ["zh", "zh", "en", "zh"]
+        assert res.search_queries == [
+            "检索增强生成 评估基准",
+            "multi-agent collaboration evaluation",
+        ]
+        assert [facet.name for facet in res.facets] == ["评估方法", "多智能体协作"]
         assert manager.chat.await_count == 1
         call_kwargs = manager.chat.await_args.kwargs
         assert call_kwargs["max_tokens"] <= 240
@@ -118,6 +131,12 @@ class TestSuggestKeywordsService:
         terms = [item.term for item in res.suggestions]
         assert "知识图谱" not in terms
         assert any("检索增强生成" in term for term in terms)
+        # fallback 也要给分面检索式与分面，保证离线/LLM 不可用时仍有 R1/R2 检索输入
+        assert res.search_queries
+        assert all(2 <= len(query) <= 300 for query in res.search_queries)
+        assert res.facets
+        assert {facet.name for facet in res.facets} <= {"核心概念", "扩展方向"}
+        assert res.facets[0].name == "核心概念"
 
     @pytest.mark.asyncio
     async def test_invalid_llm_json_falls_back_fail_open(self) -> None:
@@ -181,6 +200,8 @@ class TestSuggestKeywordsEndpoint:
                 {"term": "large language model", "lang": "en"},
             ],
             "source": "llm",
+            "search_queries": [],
+            "facets": [],
         }
         mock_suggest.assert_awaited_once_with(
             "大语言模型在代码审查中的应用综述",

@@ -170,6 +170,17 @@ def get_index_manager() -> IndexManager:
     return _index_manager
 
 
+def get_embedding_service() -> BaseEmbeddingService:
+    """获取嵌入服务单例（自适应检索的相关度打分需要 topic/文献向量）。
+
+    未初始化时抛 `KnowledgeBaseNotInitializedError`；调用方必须 fail-open
+    （打分器降级为纯词面分），不能因此阻塞检索节点。
+    """
+    if _embedding is None:
+        raise KnowledgeBaseNotInitializedError()
+    return _embedding
+
+
 def get_vector_store() -> VectorStore:
     """获取向量存储单例（健康探针用）。
 

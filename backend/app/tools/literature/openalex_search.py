@@ -288,6 +288,8 @@ class OpenAlexSearchSource(OpenAlexClient):
                 source_url=HttpUrl(source_url),
                 pdf_url=HttpUrl(pdf_url),
                 categories=_categories(item.get("keywords")),
+                cited_by_count=_cited_by_count(item),
+                is_retracted=_is_retracted(item),
             )
         except PydanticValidationError as exc:
             raise ValidationException("OpenAlex 检索结果字段不符合 LiteratureRecord 契约") from exc
@@ -358,6 +360,22 @@ def _abstract(value: Any) -> str:
             if isinstance(index, int) and not isinstance(index, bool) and index >= 0:
                 positions[index] = word
     return " ".join(positions[index] for index in sorted(positions))
+
+
+def _cited_by_count(item: dict[str, Any]) -> int | None:
+    """OpenAlex `cited_by_count` → 非负整数；缺/非法 → None（不臆造 0）。"""
+    value = item.get("cited_by_count")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _is_retracted(item: dict[str, Any]) -> bool | None:
+    """OpenAlex `is_retracted` → bool；缺/非法 → None（None 不等于未撤稿）。"""
+    value = item.get("is_retracted")
+    if isinstance(value, bool):
+        return value
+    return None
 
 
 def _categories(value: Any) -> list[str]:

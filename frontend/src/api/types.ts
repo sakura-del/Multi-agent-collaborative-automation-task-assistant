@@ -123,6 +123,12 @@ export interface TaskCreate {
   /** 本任务是否做外部引用核验：true 时即使离线语料也与 CrossRef/OpenAlex 比对（Issue #3 遗留项） */
   verify_references?: boolean;
   /**
+   * AI 分面检索式（≤5 条，2026-11-30 自适应检索计划）。
+   * 传了则优先于规划期 LLM 检索式：R1 用全量检索式过采样，R2 用子维度扩检；
+   * 语料锁定任务会把它下发给前端，用于知网多档检索。
+   */
+  search_queries?: string[];
+  /**
    * 文献来源模式（2026-11-30 语料锁定计划 §3.1）。
    * `manual_collect` = 自主收集文献：创建后任务停在 `waiting_human`（`waiting_reason === "corpus_upload"`），
    * 用户先挑选文献并回传 PDF，确认语料后才开始规划；此时不自动外呼检索。
@@ -183,6 +189,8 @@ export interface CorpusListOut {
   abstract_only: number;
   /** 去知网/维普检索用的关键词（任务创建时的关键词，不是标题） */
   search_terms: string[];
+  /** AI 拆解的垂直子维度检索式（≤5 条），用于知网「子维度」档检索 */
+  search_queries: string[];
 }
 
 /** 文档与语料条目配对结果：已配对条目 + 本次未配上的文档 ID */

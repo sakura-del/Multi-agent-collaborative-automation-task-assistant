@@ -628,6 +628,61 @@ class FulltextConfig(BaseModel):
     )
 
 
+class AdaptiveRetrievalConfig(BaseModel):
+    """自适应文献检索（过采样 + 三轮扩检 + 分级配额）。
+
+    设计原则：**宁可多召回后淘汰，也不在召回阶段丢好文献**。当前主检只取
+    计划里的第一条检索式、每条最多 10 篇，评测集只有 0.5% 召回——本配置把
+    R1 扩为「多检索式 × 过采样」，R2/R3 仅在质量池不够时才触发。
+
+    所有阈值都在 0–3 的相关度尺度上（与该计划的 Tier 定义一致）。
+    """
+
+    enabled: bool = True
+    """总开关：关闭后检索行为与历史版本完全一致（dense/preset 逻辑不变）。"""
+
+    oversample_ratio: float = Field(default=3.0, ge=1.0, le=5.0)
+    """R1 单轮召回目标倍数：`ceil(target * ratio)` 进入候选池。"""
+
+    max_candidates: int = Field(default=120, ge=10, le=300)
+    """候选池硬上限（防止多检索式 × 过采样把上下文/外呼预算打爆）。"""
+
+    max_primary_queries: int = Field(default=5, ge=1, le=10)
+    """R1/R2 最多使用几条检索式（计划里的 search_queries 全量，而不是仅第一条）。"""
+
+    per_query_min_results: int = Field(default=10, ge=1, le=50)
+    per_query_max_results: int = Field(default=30, ge=1, le=50)
+    """单条检索式请求的条数范围（受 `MAX_SEARCH_RESULTS=50` 上限约束）。"""
+
+    tier1_min_relevance: float = Field(default=2.2, ge=0.0, le=3.0)
+    """Tier1 核心文献：相关度 ≥ 该值，优先填满目标篇数。"""
+
+    tier2_min_relevance: float = Field(default=1.5, ge=0.0, le=3.0)
+    """Tier2 支撑文献：相关度在 [tier2, tier1) 区间，仅用于补足缺口。"""
+
+    llm_refine_band_low: float = Field(default=1.3, ge=0.0, le=3.0)
+    llm_refine_band_high: float = Field(default=2.3, ge=0.0, le=3.0)
+    """LLM 精判的边界带：只有落在这个区间的条目才花一次 LLM 调用复核。"""
+
+    llm_refine_limit: int = Field(default=40, ge=1, le=80)
+    """单次检索最多精判多少条（防止边界带过宽时 LLM 成本失控）。"""
+
+    enable_embedding: bool = True
+    """是否使用 BGE-M3 向量相似度参与主体分（失败自动降级为纯词面）。"""
+
+    enable_llm_refine: bool = True
+    """是否启用边界带 LLM 精判（失败自动降级为词面+向量分）。"""
+
+    snowball_enabled: bool = True
+    """R3 是否允许 1 跳引文滚雪球（复用 OpenAlex referenced_works / cites:）。"""
+
+    snowball_seed_count: int = Field(default=5, ge=1, le=10)
+    """滚雪球使用的种子篇数（取当前质量池最高分）。"""
+
+    total_timeout_seconds: float = Field(default=90.0, gt=0.0)
+    """自适应检索总预算；超预算时使用已完成的候选池继续，不阻塞任务。"""
+
+
 class CORSConfig(BaseModel):
     """CORS 跨域配置"""
 
@@ -755,6 +810,7 @@ class Settings(BaseSettings):
     routine: RoutineConfig = RoutineConfig()
     reference_verification: ReferenceVerificationConfig = ReferenceVerificationConfig()
     fulltext: FulltextConfig = FulltextConfig()
+    adaptive_retrieval: AdaptiveRetrievalConfig = AdaptiveRetrievalConfig()
     email: EmailConfig = EmailConfig()
     oauth: OAuthConfig = OAuthConfig()
     captcha: CaptchaConfig = CaptchaConfig()

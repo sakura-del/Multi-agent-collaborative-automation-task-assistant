@@ -48,10 +48,26 @@ class KeywordSuggestion(BaseModel):
     lang: Literal["zh", "en"] = "zh"
 
 
+class KeywordFacet(BaseModel):
+    """一个子维度分面（R2 扩检 / 知网分面检索的候选）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=40)
+    keywords: list[str] = Field(default_factory=list, max_length=6)
+    search_query: str = Field(min_length=2, max_length=300)
+
+
 class KeywordSuggestResponse(BaseModel):
-    """AI 拆词响应（含模型直出或确定性兜底来源标记）。"""
+    """AI 拆词响应（含模型直出或确定性兜底来源标记）。
+
+    ``search_queries`` / ``facets`` 是 2026-11-30 自适应检索新增字段：
+    前者直接作为 R1 主检索式，后者作为 R2 子维度扩检的候选分面。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     suggestions: list[KeywordSuggestion] = Field(default_factory=list)
+    search_queries: list[str] = Field(default_factory=list, max_length=5)
+    facets: list[KeywordFacet] = Field(default_factory=list, max_length=3)
     source: Literal["llm", "fallback"]

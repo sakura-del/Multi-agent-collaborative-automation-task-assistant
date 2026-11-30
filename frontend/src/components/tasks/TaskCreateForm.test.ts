@@ -1407,6 +1407,10 @@ describe("AI 智能拆分关键词（Issue #70）", () => {
                     { term: "检索增强生成", lang: "zh" },
                     { term: "retrieval augmented generation", lang: "en" },
                 ],
+                search_queries: [
+                    "检索增强生成 evaluation",
+                    "RAG benchmark",
+                ],
                 source: "llm",
             },
         });
@@ -1425,6 +1429,10 @@ describe("AI 智能拆分关键词（Issue #70）", () => {
 
         const panel = wrapper.find('[data-test="suggested-keywords-panel"]');
         expect(panel.exists()).toBe(true);
+        // AI 分面检索式提示与任务创建 payload 都带上，供自适应检索/知网多档复用
+        expect(wrapper.find('[data-test="suggested-search-queries"]').text()).toContain(
+            "2 条分面检索式",
+        );
 
         const chips = wrapper.findAll('[data-test="suggested-keyword-chip"]');
         expect(chips).toHaveLength(2);
@@ -1435,8 +1443,15 @@ describe("AI 智能拆分关键词（Issue #70）", () => {
         expect(chips[0].attributes("aria-pressed")).toBe("true");
 
         await wrapper.get('[data-test="submit"]').trigger("click");
-        const firstSubmit = wrapper.emitted("submit")?.[0]?.[0] as { keywords: string[] };
+        const firstSubmit = wrapper.emitted("submit")?.[0]?.[0] as {
+            keywords: string[];
+            search_queries?: string[];
+        };
         expect(firstSubmit.keywords).toEqual(["检索增强生成"]);
+        expect(firstSubmit.search_queries).toEqual([
+            "检索增强生成 evaluation",
+            "RAG benchmark",
+        ]);
 
         // 再次点击同一芯片取消选中
         await chips[0].trigger("click");

@@ -36,6 +36,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { toastInfo, toastSuccess } from "@/lib/toast";
+import {
+  buildCnkiQueries,
+  cnkiUrl,
+  type CnkiQueryOption,
+} from "@/utils/cnki-query";
 import { useKnowledgeStore } from "@/stores/knowledge";
 import {
   collectFilesFromDataTransfer,
@@ -143,94 +148,22 @@ const searchTerms = computed(() =>
   (corpus.value?.search_terms ?? []).map((term) => term.trim()).filter(Boolean),
 );
 
-/** 知网检索框内容上限（官方规则：同一检索项内输入不超过 120 个字符） */
-const CNKI_EXPRESSION_MAX_LENGTH = 120;
-
 /**
- * 按知网检索规则处理单个检索词：检索词含空格或 * + - ( ) / % = 等特殊符号时，
- * 必须用英文半角单引号/双引号包裹，否则会被当成运算符解析（结果为空或语法错误）。
+ * 三档知网检索式（2026-11-30 在真实知网逐条实测后确定，构造逻辑见
+ * `@/utils/cnki-query`）：
+ * - 精确：关键词带技术锚点（STM32/BERT 等）→ 篇关摘 `锚点 * (概念1 + 概念2)`；
+ * - 宽泛：主题字段全关键词或运算（无锚点时默认）；
+ * - 子维度：后端下发的分面检索式（AI 拆解的垂直子方向），每条单独检索。
  */
-function quoteCnkiTerm(term: string): string {
-  if (!/[\s*+()/%=,'"\-]/.test(term)) return term;
-  if (!term.includes("'")) return `'${term}'`;
-  if (!term.includes('"')) return `"${term}"`;
-  return `'${term.split("'").join(" ")}'`;
-}
+const cnkiOptions = computed<CnkiQueryOption[]>(() =>
+  buildCnkiQueries(searchTerms.value, corpus.value?.search_queries ?? []),
+);
 
-/** 知网学术库 ID：学术期刊、学位论文、会议（排除报纸/年鉴/专利等非学术库，已实测有效） */
-const CNKI_CROSSIDS = "YSTT4HG0,LSTPFY1C,JUP3MUPD";
+/** 默认展示/打开第一档（有锚点时是精确检索，否则是宽泛检索） */
+const primaryCnkiQuery = computed<CnkiQueryOption | null>(() => cnkiOptions.value[0] ?? null);
 
-const CNKI_CJK_RE = /[\u4e00-\u9fff]/;
-
-interface CnkiQuery {
-  /** 可直接粘进知网检索框的检索式 */
-  expression: string;
-  /** 检索项：TKA=篇关摘、SU=主题（对应知网 URL 的 korder 参数） */
-  field: "TKA" | "SU";
-  /** 从关键词里识别出的技术锚点（如 STM32/BERT），没有则为 null */
-  anchor: string | null;
-}
-
-/**
- * 识别检索词里的「技术锚点」：如 STM32微控制器 → STM32、BERT → BERT。
- * 实测：以锚点做 AND、再或多个概念词做 OR，命中精度远高于把长关键词直接或运算。
- */
-function extractCnkiAnchor(term: string): string | null {
-  const trimmed = term.trim();
-  if (!trimmed) return null;
-  const tokens = trimmed.match(/[A-Za-z][A-Za-z0-9.+-]*/g) ?? [];
-  const modelToken = tokens.find((token) => /\d/.test(token));
-  if (modelToken) return modelToken;
-  if (!CNKI_CJK_RE.test(trimmed) && tokens.length === 1 && tokens[0].length >= 2) {
-    return tokens[0];
-  }
-  return null;
-}
-
-/**
- * 构造知网检索式（2026-11-30 在真实知网逐条实测后确定）：
- * - 关键词里带技术锚点（STM32/BERT 等）→ 篇关摘字段：`锚点 * (概念1 + 概念2)`，
- *   例 `STM32 * (运动手环设计 + 智能穿戴设备)` 命中 43 条且首条即目标文献；
- * - 没有锚点 → 主题字段或运算 `概念1 + 概念2 + ...`（长关键词全 AND 会 0 条、标题式长词不匹配）；
- * 两种都遵守 120 字符上限，超限按整词截断（不切半个词）。
- */
-function buildCnkiQuery(terms: string[]): CnkiQuery {
-  const cleaned = terms.map((term) => term.trim()).filter(Boolean);
-  const anchorIndex = cleaned.findIndex((term) => extractCnkiAnchor(term) !== null);
-  const anchor = anchorIndex >= 0 ? extractCnkiAnchor(cleaned[anchorIndex]) : null;
-  if (anchor) {
-    const concepts: string[] = [];
-    let length = anchor.length + 6; // " * ()"
-    for (let index = 0; index < cleaned.length && concepts.length < 2; index += 1) {
-      const term = cleaned[index];
-      if (index === anchorIndex || !CNKI_CJK_RE.test(term) || extractCnkiAnchor(term)) continue;
-      const quoted = quoteCnkiTerm(term);
-      const cost = concepts.length ? 3 + quoted.length : quoted.length;
-      if (concepts.length && length + cost > CNKI_EXPRESSION_MAX_LENGTH) break;
-      concepts.push(quoted);
-      length += cost;
-    }
-    if (concepts.length) {
-      return { expression: `${anchor} * (${concepts.join(" + ")})`, field: "TKA", anchor };
-    }
-  }
-  const quoted = cleaned.map(quoteCnkiTerm);
-  const picked: string[] = [];
-  let length = 0;
-  for (const term of quoted) {
-    const cost = picked.length ? 3 + term.length : term.length; // " + "
-    if (picked.length && length + cost > CNKI_EXPRESSION_MAX_LENGTH) break;
-    picked.push(picked.length ? term : term.slice(0, CNKI_EXPRESSION_MAX_LENGTH));
-    length += cost;
-  }
-  return { expression: picked.join(" + "), field: "SU", anchor: null };
-}
-
-/** 面板展示/复制/打开共用的检索式（响应式；无关键词时 expression 为空） */
-const cnkiQuery = computed<CnkiQuery>(() => buildCnkiQuery(searchTerms.value));
-
-function cnkiUrl(query: CnkiQuery): string {
-  return `https://kns.cnki.net/kns8s/defaultresult/index?korder=${query.field}&kw=${encodeURIComponent(query.expression)}&crossids=${CNKI_CROSSIDS}`;
+function cnkiFieldLabel(field: CnkiQueryOption["field"]): string {
+  return field === "TKA" ? "篇关摘" : "主题";
 }
 
 /** 未被暂存移除的条目 */
@@ -373,35 +306,41 @@ function copyTaskId() {
   void copyText(props.taskId, "任务 ID 已复制，可粘贴到剪藏插件");
 }
 
-function copySearchTerms() {
-  const terms = searchTerms.value;
-  if (!terms.length) {
+function copySearchTerms(option?: CnkiQueryOption) {
+  if (!searchTerms.value.length) {
     toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
     return;
   }
-  const query = cnkiQuery.value;
+  const query = option ?? primaryCnkiQuery.value;
+  if (!query) {
+    toastInfo("当前没有可用的知网检索式，请回到创建页补充检索关键词");
+    return;
+  }
   void copyText(
     query.expression,
-    `知网检索式已复制：${query.expression}（知网规则：运算符前后留空格，含空格/特殊符号的词已加半角引号）`,
+    `知网检索式已复制：${query.expression}（${query.label}；知网规则：运算符前后留空格，含空格/特殊符号的词已加半角引号）`,
   );
 }
 
 /**
  * 用任务关键词直接打开知网检索（按知网规则构造检索式，已在真实知网验证命中）。
  * 有关键词含技术锚点（STM32/BERT 等）时用篇关摘字段做「锚点 * 概念组合」，
- * 否则用主题字段或运算；校园网代理用户请在代理站粘贴同一检索式。
+ * 否则用主题字段或运算；传入 option 可打开其余档位（宽泛/子维度）。
+ * 校园网代理用户请在代理站粘贴同一检索式。
  */
-function openCnkiSearch() {
-  const terms = searchTerms.value;
-  if (!terms.length) {
+function openCnkiSearch(option?: CnkiQueryOption) {
+  if (!searchTerms.value.length) {
     toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
     return;
   }
-  const query = cnkiQuery.value;
+  const query = option ?? primaryCnkiQuery.value;
+  if (!query) {
+    toastInfo("当前没有可用的知网检索式，请回到创建页补充检索关键词");
+    return;
+  }
   window.open(cnkiUrl(query), "_blank", "noopener,noreferrer");
-  const fieldLabel = query.field === "TKA" ? "篇关摘" : "主题";
   toastInfo(
-    `已按知网规则打开${fieldLabel}检索：${query.expression}；校园网代理用户在代理站粘贴同一检索式`,
+    `已按知网规则打开${cnkiFieldLabel(query.field)}检索：${query.expression}；校园网代理用户在代理站粘贴同一检索式`,
   );
 }
 
@@ -752,8 +691,8 @@ async function confirmCorpus() {
             variant="outline"
             size="sm"
             data-test="corpus-copy-search-terms"
-            :disabled="searchTerms.length === 0"
-            @click="copySearchTerms"
+            :disabled="!primaryCnkiQuery"
+            @click="copySearchTerms()"
           >
             <Search :size="14" aria-hidden="true" />
             <span>复制知网检索式</span>
@@ -763,8 +702,8 @@ async function confirmCorpus() {
             variant="outline"
             size="sm"
             data-test="corpus-open-search"
-            :disabled="searchTerms.length === 0"
-            @click="openCnkiSearch"
+            :disabled="!primaryCnkiQuery"
+            @click="openCnkiSearch()"
           >
             <ExternalLink :size="14" aria-hidden="true" />
             <span>在知网检索</span>
@@ -809,13 +748,44 @@ async function confirmCorpus() {
             {{ term }}
           </button>
         </div>
-        <p
-          v-if="searchTerms.length"
-          class="text-xs leading-5 text-muted-foreground"
+        <div
+          v-if="cnkiOptions.length"
+          class="grid gap-1.5 text-xs leading-5 text-muted-foreground"
           data-test="corpus-cnki-expression"
         >
-          知网检索式（{{ cnkiQuery.field === "TKA" ? "篇关摘·锚点与概念组合" : "主题·或运算" }}）：<code class="break-all text-foreground">{{ cnkiQuery.expression }}</code>
-        </p>
+          <p>知网检索式（按命中精度从高到低，可分别打开/复制）：</p>
+          <div
+            v-for="option in cnkiOptions"
+            :key="option.id"
+            class="flex flex-wrap items-center gap-2"
+            :data-test="`corpus-cnki-option-${option.id}`"
+          >
+            <Badge variant="secondary" class="shrink-0">{{ option.label }}</Badge>
+            <code class="break-all text-foreground">{{ option.expression }}</code>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2"
+              :data-test="`corpus-cnki-open-${option.id}`"
+              @click="openCnkiSearch(option)"
+            >
+              <ExternalLink :size="12" aria-hidden="true" />
+              <span>在知网检索</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2"
+              :data-test="`corpus-cnki-copy-${option.id}`"
+              @click="copySearchTerms(option)"
+            >
+              <ClipboardCopy :size="12" aria-hidden="true" />
+              <span>复制检索式</span>
+            </Button>
+          </div>
+        </div>
         <p class="text-xs leading-5 text-muted-foreground">
           任务 ID 可粘贴到剪藏插件；在知网/维普用上方检索式勾选文献 → 剪藏插件「发送到任务清单」，
           或导出 `.ris`（EndNote）/`.net`（NoteExpress）题录导入，生成下方待上传清单。

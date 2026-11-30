@@ -172,8 +172,35 @@ def _search_terms(config: dict[str, Any]) -> list[str]:
     return terms
 
 
+def _search_queries(config: dict[str, Any]) -> list[str]:
+    """从任务配置读取 AI 生成的分面检索式（``search_queries``）。
+
+    与 ``_search_terms`` 一样属于「创建时就确定」的信息；manual_collect 任务不启动
+    规划，因此这些分面只能来自创建页/意图服务写入的 ``config["search_queries"]``。
+    非法值一律丢弃，前端会退回关键词兜底。
+    """
+    raw = config.get("search_queries") or []
+    if not isinstance(raw, list):
+        return []
+    queries: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        query = str(item).strip()
+        key = query.casefold()
+        if not query or len(query) > 300 or key in seen:
+            continue
+        seen.add(key)
+        queries.append(query)
+        if len(queries) >= 5:
+            break
+    return queries
+
+
 def _list_out(
-    items: list[dict[str, Any]], *, search_terms: list[str] | None = None
+    items: list[dict[str, Any]],
+    *,
+    search_terms: list[str] | None = None,
+    search_queries: list[str] | None = None,
 ) -> CorpusListOut:
     statuses = [str(item.get("status") or "pending_pdf") for item in items]
     return CorpusListOut(
@@ -183,6 +210,7 @@ def _list_out(
         fulltext_ready=statuses.count("fulltext_ready"),
         abstract_only=statuses.count("abstract_only"),
         search_terms=list(search_terms or []),
+        search_queries=list(search_queries or []),
     )
 
 
@@ -242,7 +270,11 @@ class TaskCorpusService:
         if task is None:
             raise NotFoundException("任务不存在")
         config = task.config if isinstance(task.config, dict) else {}
-        return _list_out(_load_items(task), search_terms=_search_terms(config))
+        return _list_out(
+            _load_items(task),
+            search_terms=_search_terms(config),
+            search_queries=_search_queries(config),
+        )
 
     # ===== 写接口 =====
 
@@ -284,7 +316,11 @@ class TaskCorpusService:
             skipped=skipped,
             total=len(items),
         )
-        return _list_out(items, search_terms=_search_terms(config))
+        return _list_out(
+            items,
+            search_terms=_search_terms(config),
+            search_queries=_search_queries(config),
+        )
 
     async def match_uploaded_docs(
         self, user_id: UUID, task_id: UUID, request: CorpusMatchDocsRequest
@@ -468,4 +504,8 @@ class TaskCorpusService:
         # 事务已提交（配置先落库），再推进状态并启动规划：
         # start_planning 会重新加锁读任务，因此必须先 commit 避免读到旧配置。
         await execution.start_planning(task_id)
-        return _list_out(evidence_items, search_terms=_search_terms(config))
+        return _list_out(
+            evidence_items,
+            search_terms=_search_terms(config),
+            search_queries=_search_queries(config),
+        )

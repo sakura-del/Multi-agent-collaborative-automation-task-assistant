@@ -949,6 +949,8 @@ function removeKeyword(keyword: string) {
 }
 
 const suggestedKeywords = ref<KeywordSuggestion[]>([]);
+/** AI 拆出的分面检索式（提交任务时随 payload 下发，后端用于 R2 子维度扩检/知网多档） */
+const suggestedSearchQueries = ref<string[]>([]);
 const suggestingKeywords = ref(false);
 const suggestError = ref<string | null>(null);
 
@@ -988,6 +990,9 @@ async function handleSuggestKeywords(refresh = false) {
             max_keywords: 8,
         });
         suggestedKeywords.value = res.suggestions;
+        suggestedSearchQueries.value = (res.search_queries ?? []).filter(
+            (item) => typeof item === "string" && item.trim().length > 0,
+        );
     } catch (err) {
         suggestError.value =
             (err as Error).message || "AI 拆分失败，请手动输入关键词";
@@ -1215,6 +1220,10 @@ async function handleSubmit() {
         reference_library: useReferenceLibrary.value,
         // 自主收集文献：创建后停在语料上传步骤（waiting_human/corpus_upload），不启动规划
         corpus_mode: manualCollect.value ? "manual_collect" : "auto_search",
+        // AI 分面检索式：自适应检索的 R1/R2 与知网多档检索直接复用，避免只用第一条规划检索式
+        ...(suggestedSearchQueries.value.length
+            ? { search_queries: [...suggestedSearchQueries.value] }
+            : {}),
         // 全景全文开关（Phase B）：离线/引用库任务后端会忽略，但 payload 始终显式带上，
         // 避免「用户看到的开关」与「后端实际行为」出现两份缺省值。
         full_text: fullText.value,
@@ -1576,6 +1585,13 @@ async function handleSubmit() {
                         <span class="text-[10px] opacity-60">{{ item.lang === "en" ? "EN" : "中" }}</span>
                     </button>
                 </div>
+                <p
+                    v-if="suggestedSearchQueries.length"
+                    data-test="suggested-search-queries"
+                    class="mt-2 text-[11px] text-muted-foreground"
+                >
+                    AI 已生成 {{ suggestedSearchQueries.length }} 条分面检索式（创建后自动用于多轮扩检与知网多档检索）
+                </p>
             </div>
             <p v-if="suggestError" data-test="suggest-error" class="text-xs text-destructive">
                 {{ suggestError }}

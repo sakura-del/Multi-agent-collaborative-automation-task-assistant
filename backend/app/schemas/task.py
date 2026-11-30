@@ -48,6 +48,13 @@ class TaskCreate(BaseModel):
 
     topic: str = Field(min_length=5, max_length=200)
     keywords: list[str] = Field(default_factory=list, max_length=10)
+    search_queries: list[str] = Field(default_factory=list, max_length=5)
+    """AI 生成的分面检索式（2026-11-30 自适应检索计划）。
+
+    优先于规划期 LLM 自主生成的检索式（R1 用它做精准主检，R2 用剩余条目做
+    子维度扩检）；为空时行为与历史版本一致。前端从关键词建议接口取回后随
+    创建请求一起提交，manual_collect 任务也能用它在面板上分行展示。
+    """
     workflow_preset: WorkflowPreset = "literature_review"
     source_task_id: UUID | None = None
     """开题报告（thesis_proposal）的衍生来源任务（Phase 2）。

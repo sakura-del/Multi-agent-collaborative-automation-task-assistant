@@ -55,6 +55,16 @@ class LiteratureRecord(BaseModel):
     source_url: HttpUrl
     pdf_url: HttpUrl
     categories: list[str] = Field(default_factory=list)
+    #: 被引次数（OpenAlex 提供；其它源自知为 None，不臆造 0）。
+    #:
+    #: 自适应检索的质量分级用它判断「是否被同行引用」；缺省 None 表示
+    #: 来源没有提供该指标，打分侧按「不参与引用加权」处理。
+    cited_by_count: int | None = Field(default=None, ge=0)
+    #: 撤稿标记（OpenAlex 提供；None 表示来源未知）。
+    #:
+    #: 注意：None 不等于「未撤稿」——只能确认「没拿到撤稿信息」，
+    #: 自适应检索不得把 None 当作安全信号，也不会据此淘汰文献。
+    is_retracted: bool | None = None
 
     @field_validator("published_at")
     @classmethod

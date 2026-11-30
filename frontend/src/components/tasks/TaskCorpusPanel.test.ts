@@ -66,7 +66,11 @@ function corpusItem(overrides: Partial<CorpusItem> = {}): CorpusItem {
   };
 }
 
-function corpusList(items: CorpusItem[], searchTerms: string[] = []): CorpusListOut {
+function corpusList(
+  items: CorpusItem[],
+  searchTerms: string[] = [],
+  searchQueries: string[] = [],
+): CorpusListOut {
   return {
     items,
     total: items.length,
@@ -74,6 +78,7 @@ function corpusList(items: CorpusItem[], searchTerms: string[] = []): CorpusList
     fulltext_ready: items.filter((item) => item.status === "fulltext_ready").length,
     abstract_only: items.filter((item) => item.status === "abstract_only").length,
     search_terms: searchTerms,
+    search_queries: searchQueries,
   };
 }
 
@@ -450,7 +455,7 @@ describe("TaskCorpusPanel 知网检索式", () => {
       "STM32 * (运动手环设计 + 智能穿戴设备)",
     );
     expect(wrapper.find('[data-test="corpus-cnki-expression"]').text()).toContain(
-      "篇关摘·锚点与概念组合",
+      "篇关摘·锚点组合",
     );
 
     await wrapper.find('[data-test="corpus-open-search"]').trigger("click");
@@ -511,5 +516,35 @@ describe("TaskCorpusPanel 知网检索式", () => {
     expect(wrapper.find('[data-test="corpus-search-terms"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="corpus-copy-search-terms"]').attributes("disabled")).toBeDefined();
     expect(wrapper.find('[data-test="corpus-open-search"]').attributes("disabled")).toBeDefined();
+  });
+
+  it("后端下发子维度检索式时提供单独的子维度检索入口", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList(
+        [],
+        ["多智能体协作", "任务编排"],
+        ["multi-agent task orchestration", "multi-agent scheduling"],
+      ),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    const subtopic = wrapper.find('[data-test="corpus-cnki-option-subtopic-0"]');
+    expect(subtopic.exists()).toBe(true);
+    // 含连字符的词按知网规则加半角引号
+    expect(subtopic.text()).toContain("'multi-agent' + task + orchestration");
+    expect(subtopic.text()).toContain("子维度 1");
+
+    await wrapper.find('[data-test="corpus-cnki-open-subtopic-0"]').trigger("click");
+    expect(open).toHaveBeenCalledWith(
+      `https://kns.cnki.net/kns8s/defaultresult/index?korder=SU&kw=${encodeURIComponent(
+        "'multi-agent' + task + orchestration",
+      )}&crossids=YSTT4HG0,LSTPFY1C,JUP3MUPD`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
   });
 });

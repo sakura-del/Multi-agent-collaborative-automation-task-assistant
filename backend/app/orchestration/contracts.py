@@ -343,6 +343,12 @@ class LiteratureReviewRequest(BaseModel):
 
     topic: str = Field(min_length=5, max_length=200)
     keywords: list[str] = Field(default_factory=list, max_length=10)
+    search_queries: list[str] = Field(default_factory=list, max_length=5)
+    """AI 生成的分面检索式（2026-11-30 自适应检索计划 §3.1）。
+
+    非空时检索节点直接用它做 R1/R2 的检索式来源（不再只取计划里的第一条）；
+    为空时沿用计划 LLM 给出的 ``search_queries``（历史行为）。
+    """
     workflow_preset: WorkflowPreset = "literature_review"
     #: 开题报告（thesis_proposal）的衍生来源：已完成的文献综述任务 ID（Phase 2）。
     #: 提交时校验归属与完成态；非空时把源综述的研究空白与基线摘要写入

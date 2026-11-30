@@ -22,8 +22,19 @@ export interface KeywordSuggestion {
   lang: "zh" | "en";
 }
 
+export interface KeywordFacet {
+  name: string;
+  keywords: string[];
+  /** 该分面的检索式（可直接用于知网/检索源） */
+  search_query: string;
+}
+
 export interface KeywordSuggestResult {
   suggestions: KeywordSuggestion[];
+  /** AI 拆出的分面检索式（≤5 条，任务创建时一并下发用于多轮自适应检索） */
+  search_queries?: string[];
+  /** AI 拆出的垂直子维度（≤3 个） */
+  facets?: KeywordFacet[];
   source: "llm" | "fallback";
 }
 

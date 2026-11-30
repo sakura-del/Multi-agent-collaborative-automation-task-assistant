@@ -103,6 +103,10 @@ class CorpusListOut(BaseModel):
         default_factory=list,
         description="建议的知网/维普检索词（来自创建任务时的关键词，保持原顺序去重）",
     )
+    search_queries: list[str] = Field(
+        default_factory=list,
+        description="分面检索式（来自创建任务时的 AI 分面，如 'agent orchestration' 等，最多 5 条）",
+    )
 
 
 class CorpusMatchResultOut(BaseModel):

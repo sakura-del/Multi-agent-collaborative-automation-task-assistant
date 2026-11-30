@@ -24,7 +24,8 @@ from uuid import UUID
 
 from pydantic import ValidationError as PydanticValidationError
 
-from app.core.exceptions import HumanActionRequiredError
+from app.core.config import get_settings
+from app.core.exceptions import HumanActionRequiredError, UpstreamTemporaryError
 from app.core.logging import get_logger
 from app.knowledge.services.citation_validator import ContentRole
 from app.knowledge.services.reference_verifier import candidates_from_artifacts
@@ -40,7 +41,13 @@ from app.orchestration.contracts import (
     ValidationReport,
 )
 from app.orchestration.dag_engine import DAGCycleError, TaskDAG
+from app.orchestration.services.adaptive_retrieval import (
+    AdaptiveRetriever,
+    BilingualSearcher,
+    dedupe_records,
+)
 from app.orchestration.services.literature_evidence import metadata_evidence
+from app.orchestration.services.retrieval_relevance import RelevanceScorer
 from app.orchestration.services.user_fulltext_evidence import UserFulltextEvidenceService
 from app.orchestration.workflows.prompts import (
     render_executor_prompt,
@@ -103,6 +110,30 @@ def clamp_max_results(raw: Any) -> int:
     else:
         return DEFAULT_SEARCH_RESULTS
     return max(MIN_SEARCH_RESULTS, min(MAX_SEARCH_RESULTS, value))
+
+
+def _dedupe_queries(queries: list[str], limit: int) -> list[str]:
+    """检索式去重保序并截断（大小写不敏感去重，避免同一查询重复外呼）。"""
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for query in queries:
+        text = str(query).strip()
+        key = text.casefold()
+        if not text or key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(text)
+        if len(cleaned) >= limit:
+            break
+    return cleaned
+
+
+def _openalex_work_id(record: LiteratureRecord) -> str:
+    """从记录取出 OpenAlex work id（`openalex:W...` 形式）。"""
+    source_id = str(getattr(record, "source_id", "") or "")
+    if not source_id.casefold().startswith("openalex:"):
+        return ""
+    return source_id.split(":", 1)[1].strip()
 
 
 def clamp_plan_for_reference_library(plan: TaskPlan, library_count: int) -> TaskPlan:
@@ -863,11 +894,40 @@ class LiteratureReviewWorkflow:
                 max_results=max_results,
             )
             warnings.extend(snow_warnings)
-        else:
-            records = await self._source.search(
-                LiteratureSearch(query=query, max_results=max_results)
+            await self._record_screening(task, query, records)
+            return await self._maybe_enrich_fulltext(
+                task, self._search_result(node, records, warnings=warnings)
             )
+
+        if self._adaptive_search_enabled(task, plan):
+            try:
+                return await self._execute_adaptive_search(task, node, plan)
+            except UpstreamTemporaryError:
+                # 全部检索式失败：保留调用方（离线兜底/重试）的既有语义，不静默吞掉
+                raise
+            except Exception as exc:  # 自适应不可用时不阻塞评综述，退回单次检索
+                logger.warning(
+                    "adaptive_retrieval_failed",
+                    task_id=str(getattr(task, "id", "")),
+                    error=str(exc),
+                )
+                warnings.append("adaptive_retrieval_failed")
+
+        records = await self._source.search(LiteratureSearch(query=query, max_results=max_results))
         await self._record_screening(task, query, records)
+        return await self._maybe_enrich_fulltext(
+            task, self._search_result(node, records, warnings=warnings)
+        )
+
+    def _search_result(
+        self,
+        node: PlanNode,
+        records: list[LiteratureRecord],
+        *,
+        warnings: list[str],
+        stats: dict[str, Any] | None = None,
+    ) -> ExecutionResult:
+        """检索记录 → 节点执行结果（legacy 与自适应两条路径共用）。"""
         content = "\n".join(
             f"- {record.title} ({record.source_id}) {record.source_url}" for record in records
         )
@@ -879,11 +939,17 @@ class LiteratureReviewWorkflow:
             duration_ms=0,
             node_type=node.type,
         )
+        if stats:
+            result.stats = dict(stats)
+        return result
+
+    async def _maybe_enrich_fulltext(self, task: Any, result: ExecutionResult) -> ExecutionResult:
+        """全文增强；抓取失败只降级为纯元数据证据，绝不拖垮检索节点。"""
         if not self._fulltext_requested(task):
             return result
         try:
             return await self._enrich_search_records(task, result)
-        except Exception as exc:  # 抓取失败绝不拖垮检索节点：降级为纯元数据证据
+        except Exception as exc:
             logger.warning(
                 "fulltext_enrich_failed",
                 task_id=str(getattr(task, "id", "")),
@@ -891,6 +957,145 @@ class LiteratureReviewWorkflow:
             )
             result.warnings.append(FULLTEXT_WARNING_FAILED)
             return result
+
+    def _adaptive_search_enabled(self, task: Any, plan: TaskPlan | None) -> bool:
+        """自适应检索启用条件：全局开关 + 非离线/锁定语料 + 有可用检索式。"""
+        if not get_settings().adaptive_retrieval.enabled:
+            return False
+        config = getattr(task, "config", None) or {}
+        if not isinstance(config, dict):
+            return False
+        if (
+            config.get("offline_dataset")
+            or config.get("reference_library")
+            or config.get("strict_corpus")
+        ):
+            return False
+        if config.get("workflow_preset") == "citation_snowballing":
+            return False
+        if plan is not None and plan.search_queries:
+            return True
+        raw = config.get("search_queries")
+        return isinstance(raw, list) and any(str(item).strip() for item in raw)
+
+    async def _execute_adaptive_search(
+        self, task: Any, node: PlanNode, plan: TaskPlan | None
+    ) -> ExecutionResult:
+        """三轮自适应检索（R1 分面主检 → R2 子维度拆检 → R3 引文滚雪球）。"""
+        settings = get_settings().adaptive_retrieval
+        config = getattr(task, "config", None) or {}
+        if not isinstance(config, dict):
+            config = {}
+        plan_queries = [
+            str(item).strip()
+            for item in (plan.search_queries if plan is not None else [])
+            if str(item).strip()
+        ]
+        configured = [
+            str(item).strip() for item in config.get("search_queries") or [] if str(item).strip()
+        ]
+        primary = _dedupe_queries(configured or plan_queries, settings.max_primary_queries)
+        remaining = [item for item in plan_queries if item not in primary]
+        subtopics = _dedupe_queries(remaining, 3)
+        node_max = clamp_max_results(node.input.get("max_results"))
+        raw_target = config.get("max_documents")
+        target = int(raw_target) if isinstance(raw_target, int) and raw_target > 0 else node_max
+        target = max(1, min(target, MAX_SEARCH_RESULTS))
+        topic = str(config.get("topic") or getattr(task, "title", "") or "").strip()
+
+        retriever = AdaptiveRetriever(
+            searcher=self._build_adaptive_searcher(),
+            scorer=RelevanceScorer(settings=settings),
+            settings=settings,
+            snowballer=self._build_adaptive_snowballer(),
+            on_query=lambda query, records: self._record_screening(task, query, records),
+        )
+        outcome = await retriever.run(
+            topic=topic,
+            primary_queries=primary,
+            subtopic_queries=subtopics,
+            target_count=target,
+        )
+        records = [item.record for item in outcome.selections]
+        warnings = list(outcome.warnings)
+        if not records:
+            warnings.append("adaptive_retrieval_empty")
+        result = self._search_result(
+            node,
+            records,
+            warnings=warnings,
+            stats={"adaptive_retrieval": outcome.stats},
+        )
+        logger.info(
+            "adaptive_retrieval_done",
+            task_id=str(getattr(task, "id", "")),
+            selected=outcome.stats.get("selected"),
+            candidates=outcome.stats.get("candidates"),
+            rounds=outcome.stats.get("rounds"),
+        )
+        return await self._maybe_enrich_fulltext(task, result)
+
+    def _build_adaptive_searcher(self) -> BilingualSearcher:
+        """按语言拆源：中文查询走万方（若存在），英文走其余源的聚合。"""
+        from app.tools.literature.source_registry import MultiSourceLiteratureSource
+
+        source = self._source
+        assert source is not None
+        nested = getattr(source, "sources", None)
+        chinese: Any | None = None
+        others: list[Any] = []
+        if isinstance(nested, list) and nested:
+            for item in nested:
+                if "wanfang" in type(item).__name__.casefold():
+                    chinese = item
+                else:
+                    others.append(item)
+        english = (
+            MultiSourceLiteratureSource(others, per_source_limit=MAX_SEARCH_RESULTS)
+            if others
+            else None
+        )
+        return BilingualSearcher(chinese=chinese, english=english, fallback=source)
+
+    def _build_adaptive_snowballer(
+        self,
+    ) -> Callable[[list[LiteratureRecord], int], Awaitable[list[LiteratureRecord]]] | None:
+        """1 跳引文滚雪球：OpenAlex 向后（参考文献）+ 向前（被引）。"""
+        openalex = _find_openalex_source(self._source)
+        if openalex is None:
+            return None
+
+        async def _snowball(seeds: list[LiteratureRecord], limit: int) -> list[LiteratureRecord]:
+            collected: list[LiteratureRecord] = []
+            for record in seeds:
+                if len(collected) >= limit:
+                    break
+                work_id = _openalex_work_id(record)
+                if not work_id:
+                    try:
+                        resolved = await openalex.resolve_work(record.title)
+                    except Exception:
+                        resolved = None
+                    if resolved is not None:
+                        work_id = resolved[0]
+                if not work_id:
+                    continue
+                for fetch in (openalex.fetch_references, openalex.fetch_citing_works):
+                    if len(collected) >= limit:
+                        break
+                    try:
+                        fetched = await fetch(work_id, max_results=limit)
+                    except Exception as exc:
+                        logger.warning(
+                            "adaptive_retrieval_snowball_fetch_failed",
+                            work_id=work_id,
+                            error=str(exc),
+                        )
+                        continue
+                    collected.extend(fetched)
+            return dedupe_records(collected)[:limit]
+
+        return _snowball
 
     async def _execute_snowball_search(
         self,

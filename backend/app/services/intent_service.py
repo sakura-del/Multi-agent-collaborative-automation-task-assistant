@@ -17,7 +17,12 @@ from typing import Literal
 
 from app.llm.models import Message, MessageRole
 from app.orchestration.contracts import WorkflowPreset
-from app.schemas.intent import IntentResponse, KeywordSuggestion, KeywordSuggestResponse
+from app.schemas.intent import (
+    IntentResponse,
+    KeywordFacet,
+    KeywordSuggestion,
+    KeywordSuggestResponse,
+)
 
 #: 意图分类可返回的预设白名单（Issue #32 Phase 1）
 _ALLOWED_INTENT_PRESETS: frozenset[str] = frozenset({"literature_review", "research_gaps"})
@@ -111,13 +116,20 @@ async def classify_text(text: str) -> IntentResponse:
 
 _SUGGEST_KEYWORDS_SYSTEM = (
     "你是学术文献检索词拆分助手。根据用户提供的研究主题，拆分出适合学术数据库"
-    "（万方、OpenAlex、arXiv、PubMed）的高命中率检索关键词。\n"
+    "（万方、OpenAlex、arXiv、PubMed）的高命中率检索关键词与分面检索式。\n"
     "要求：\n"
     "1. 输出 6~8 个短语级检索词（不要整句），每个 ≤30 字；\n"
     "2. 若主题含中文，同时给出核心中文术语（3~4 个）与对应英文学术检索词（3~4 个），"
     "方便跨中英文数据库召回；若为纯英文主题则全输出英文；\n"
     "3. 避开用户已有的关键词列表；\n"
-    '4. 只输出严格 JSON：{"suggestions":[{"term":"...","lang":"zh|en"}]}，不要输出其他文字。'
+    "4. 输出 2~4 条 search_queries：供 OpenAlex/arXiv 等数据库主检使用，"
+    "用核心概念组合（不要堆全部关键词），英文主题用英文、中文主题可中英各半；每条 ≤300 字；\n"
+    "5. 输出 2~3 个 facets（子维度分面，用于扩检）：name 是子维度名（≤20 字），"
+    "keywords 给 2~4 个该维度检索词，search_query 用「核心概念 AND + 同义词 OR」组合"
+    "（短语用英文引号括住）；\n"
+    '6. 只输出严格 JSON：{"suggestions":[{"term":"...","lang":"zh|en"}],'
+    '"search_queries":["..."],"facets":[{"name":"...","keywords":["..."],'
+    '"search_query":"..."}]}，不要输出其他文字。'
 )
 
 _FALLBACK_SPLIT_RE = re.compile(r"[，,、；;：:\s/（）()【】\[\]的与及和在中基于研究设计实现]+")
@@ -125,6 +137,38 @@ _FALLBACK_SPLIT_RE = re.compile(r"[，,、；;：:\s/（）()【】\[\]的与及
 
 def _detect_term_lang(term: str) -> Literal["zh", "en"]:
     return "zh" if re.search(r"[\u4e00-\u9fff]", term) else "en"
+
+
+def _fallback_facets(
+    terms: list[str],
+) -> tuple[list[str], list[KeywordFacet]]:
+    """确定性兜底：从关键词生成主检索式与 2 个子维度分面。
+
+    不追求与 LLM 同样聪明，只保证 manual_collect / 前端「三档检索」在没有
+    模型时仍有可用的分面数据（宁可简单可解释，也不编造概念）。
+    """
+    cleaned = [term.strip() for term in terms if term.strip()]
+    queries: list[str] = []
+    facets: list[KeywordFacet] = []
+    if cleaned:
+        queries.append(" ".join(cleaned[:4])[:300])
+    if len(cleaned) >= 2:
+        facets.append(
+            KeywordFacet(
+                name="核心概念",
+                keywords=cleaned[:2],
+                search_query=" ".join(cleaned[:2])[:300],
+            )
+        )
+    if len(cleaned) >= 4:
+        facets.append(
+            KeywordFacet(
+                name="扩展方向",
+                keywords=cleaned[2:4],
+                search_query=" ".join(cleaned[2:4])[:300],
+            )
+        )
+    return queries, facets
 
 
 def _fallback_suggest_keywords(
@@ -147,7 +191,13 @@ def _fallback_suggest_keywords(
     if not suggestions and topic.strip():
         clean = topic.strip()[:40]
         suggestions.append(KeywordSuggestion(term=clean, lang=_detect_term_lang(clean)))
-    return KeywordSuggestResponse(suggestions=suggestions, source="fallback")
+    queries, facets = _fallback_facets([item.term for item in suggestions])
+    return KeywordSuggestResponse(
+        suggestions=suggestions,
+        search_queries=queries,
+        facets=facets,
+        source="fallback",
+    )
 
 
 def _parse_keyword_suggestions(
@@ -194,7 +244,57 @@ def _parse_keyword_suggestions(
         if len(suggestions) >= max_keywords:
             break
 
-    return KeywordSuggestResponse(suggestions=suggestions, source="llm") if suggestions else None
+    if not suggestions:
+        return None
+    search_queries = _clean_search_queries(data.get("search_queries"))
+    facets = _parse_facets(data.get("facets"))
+    return KeywordSuggestResponse(
+        suggestions=suggestions,
+        search_queries=search_queries,
+        facets=facets,
+        source="llm",
+    )
+
+
+def _clean_search_queries(raw: object) -> list[str]:
+    """清洗 LLM 给的分面检索式：去重、去空、限长、上限 5 条。"""
+    if not isinstance(raw, list):
+        return []
+    queries: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        query = str(item).strip() if isinstance(item, str) else ""
+        key = query.casefold()
+        if not query or len(query) > 300 or key in seen:
+            continue
+        seen.add(key)
+        queries.append(query)
+        if len(queries) >= 5:
+            break
+    return queries
+
+
+def _parse_facets(raw: object) -> list[KeywordFacet]:
+    """容错解析分面：字段缺失/非法的单个分面直接跳过，不拖垮整次建议。"""
+    if not isinstance(raw, list):
+        return []
+    facets: list[KeywordFacet] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:40]
+        query = str(item.get("search_query") or "").strip()
+        if not name or len(query) < 2 or len(query) > 300:
+            continue
+        keywords = [
+            str(term).strip()[:40]
+            for term in (item.get("keywords") or [])
+            if isinstance(term, str) and term.strip()
+        ][:6]
+        facets.append(KeywordFacet(name=name, keywords=keywords, search_query=query))
+        if len(facets) >= 3:
+            break
+    return facets
 
 
 async def suggest_keywords(
