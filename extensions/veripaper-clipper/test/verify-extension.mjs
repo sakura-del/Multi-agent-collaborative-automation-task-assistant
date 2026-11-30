@@ -81,6 +81,21 @@ const CNKI_HTML = `<!doctype html>
 <meta name="citation_abstract" content="扩展冒烟摘要：检索增强生成（RAG）已成为大语言模型落地软件工程的重要范式，本文覆盖代码生成、缺陷修复与测试三个方向。" />
 </head><body><h1 class="title">检索增强生成在软件工程中的应用综述（扩展冒烟）</h1></body></html>`;
 
+// 知网 kcms2 真实详情页形状（2026-11-30 从生产页面抓的结构）：
+// 没有任何 citation_* meta；标题在第三枚 h1（前两枚是登录浮层「自动登录」）；
+// 作者在 h3.author，姓后粘机构序号、末尾粘邮箱；摘要在 .abstract-text。
+const CNKI_DETAIL_URL = "https://kcms.example.cnki.net/kcms2/article/abstract?v=ext-detail";
+const CNKI_DETAIL_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>基于大语言模型的大型科研项目智能监督与预审方法 - 中国知网</title>
+</head><body>
+<h1>自动登录</h1><h1>自动登录</h1>
+<h1>基于大语言模型的大型科研项目智能监督与预审方法 附视频</h1>
+<h3 class="author">李康慧1 汝楠2,3 王忠静1,2zj.wang@tsinghua.edu.cn 祁湘平1 石怡煊1 张震中2,4</h3>
+<h3 class="author">1.宁夏大学土木与水利工程学院 2.清华大学土木水利学院 3.水利部技术推广中心</h3>
+<div class="abstract-text">大型科研项目验收中，经常面临超长科技报告人工审查认知负荷过载、证据链核查遗漏及评价尺度主观化等问题。针对此，本文开展大语言模型辅助智能预审与量化评价研究。</div>
+</body></html>`;
+
 const CQVIP_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <title>维普 DOM 兜底冒烟页</title>
@@ -259,6 +274,14 @@ async function main() {
         status: 200,
         contentType: "text/html; charset=utf-8",
         body: LIST_HTML,
+      }),
+    );
+    // 具体 URL 的路由要在泛域名路由之后注册（Playwright 后注册者优先匹配）
+    await context.route(CNKI_DETAIL_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: CNKI_DETAIL_HTML,
       }),
     );
 
@@ -755,6 +778,40 @@ async function main() {
       JSON.stringify(listGuard),
     );
     await popupForList.close();
+
+    // ---- 14. 知网 kcms2 真实详情页形状（无 citation_* meta）----
+    const detailPage = watchPage(await context.newPage());
+    await detailPage.goto(CNKI_DETAIL_URL, { waitUntil: "load" });
+    await detailPage.bringToFront();
+    const detailTabId = await activeTabId(serviceWorker);
+    const detailResult = await sendExtract(serviceWorker, detailTabId);
+    check("kcms2 detail extract ok", detailResult?.ok === true, JSON.stringify(detailResult?.error));
+    check(
+      "kcms2 title ignores login h1",
+      detailResult?.item?.title === "基于大语言模型的大型科研项目智能监督与预审方法",
+      String(detailResult?.item?.title),
+    );
+    const detailFamilies = (detailResult?.item?.author || []).map((a) => a.family);
+    check(
+      "kcms2 authors cleaned",
+      detailFamilies.length === 3 &&
+        detailFamilies.includes("李康慧") &&
+        detailFamilies.includes("汝楠") &&
+        detailFamilies.includes("王忠静"),
+      JSON.stringify(detailFamilies),
+    );
+    check(
+      "kcms2 abstract extracted",
+      /大型科研项目验收中/.test(detailResult?.item?.abstract || ""),
+      (detailResult?.item?.abstract || "").slice(0, 40),
+    );
+    check(
+      "kcms2 detail accepted as detail page",
+      detailResult?.source?.likely_detail === true &&
+        !(detailResult?.source?.warnings || []).includes("not_detail_page"),
+      JSON.stringify(detailResult?.source?.warnings),
+    );
+    await detailPage.close();
 
     // 关闭浏览器前核对页面异常
     check("no page errors", pageErrors.length === 0, JSON.stringify(pageErrors));

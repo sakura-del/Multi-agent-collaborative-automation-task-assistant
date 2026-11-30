@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VeriPaper Clipper",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "把文献详情页的题录（含摘要）保存到 VeriPaper 引用库，支持自定义站点/校园网代理（activeTab 按需注入），可选附带刚下载的 PDF 一次完成全文关联（BYOK，零爬虫）。",
   "permissions": ["activeTab", "storage", "scripting"],
   "host_permissions": [

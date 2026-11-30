@@ -82,12 +82,15 @@ const GENERIC_TITLES = [
   "帮助中心",
   "帮助",
   "登录",
+  "自动登录",
+  "请登录",
   "注册",
   "首页",
   "检索结果",
   "高级检索",
   "搜索结果",
   "检索",
+  "文献知网节",
   "中国知网",
   "知网",
   "万方数据",
@@ -117,15 +120,31 @@ function cleanDocumentTitle() {
   if (!raw) {
     return "";
   }
-  const stripped = raw.replace(/\s*[_\-|]\s*(中国知网|知网|万方数据|维普|CNKI|CQVIP)\s*$/i, "").trim();
+  const stripped = raw
+    .replace(/\s*[_\-|]\s*(中国知网|知网|万方数据|维普|CNKI|CQVIP)\s*$/i, "")
+    .replace(/\s*[（(]?附视频[)）]?\s*$/, "")
+    .trim();
   return stripped || raw;
+}
+
+/** 页面里可能有多枚 h1（登录浮层、模块标题），取「最长的非通用文案」。 */
+function longestUsableH1() {
+  const texts = Array.from(document.querySelectorAll("h1"))
+    .map((node) => (node.textContent || "").replace(/\s+/g, " ").trim())
+    .map((text) => text.replace(/\s*[（(]?附视频[)）]?\s*$/, "").trim())
+    .filter((text) => text && !isGenericTitle(text));
+  if (!texts.length) {
+    return "";
+  }
+  return texts.sort((a, b) => b.length - a.length)[0];
 }
 
 /** 按可信度依次取第一个「非通用文案」的题名候选。 */
 function firstUsableTitle() {
   const candidates = [
     firstMeta("citation_title", "dc.title"),
-    textOf(["h1.title", ".detail-title", "#ChDivTitle"]),
+    textOf(["h1.title", ".detail-title", "#ChDivTitle", ".wr-title"]),
+    longestUsableH1(),
     textOf(["h1", ".title", "#title"]),
     cleanDocumentTitle(),
   ];
@@ -135,6 +154,30 @@ function firstUsableTitle() {
     }
   }
   return { title: cleanDocumentTitle() || "", generic: true };
+}
+
+/**
+ * 知网 kcms2 详情页作者写法：「李康慧1 汝楠2,3 王忠静1,2zj.wang@... 」——
+ * 名字后粘作者机构序号，再往后可能粘邮箱或整段机构地址，需要逐个清洗。
+ */
+function parseCnkiAuthorText(raw) {
+  const text = (raw || "")
+    .replace(/\s+/g, " ")
+    .split(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/)[0]
+    .trim();
+  return text
+    .split(/\s+/)
+    .map((token) => token.replace(/[0-9,，]+$/g, "").trim())
+    .filter((token) => {
+      if (!token || token.length < 2) {
+        return false;
+      }
+      if (/大学|学院|中心|研究所|医院|公司|实验室|系$|部$|院$/.test(token)) {
+        return false;
+      }
+      // 姓名里出现标点说明是机构或拼接残片，宁可丢弃也不存错作者
+      return !/[.。;；:：]/.test(token);
+    });
 }
 
 function normalizeDoi(raw) {
@@ -207,14 +250,26 @@ function extractItem() {
     warnings.push("generic_title");
   }
 
+  const cnkiAuthorRaw =
+    !metaContents("citation_author").length && /cnki|cnki\.net/.test(sourceHost)
+      ? textOf(["h3.author", ".author", "#authorList", "#ChDivAuthor"])
+      : "";
   const authorRaw =
     metaContents("citation_author").join("; ") ||
+    cnkiAuthorRaw ||
     textOf([".author", ".authors", "#authorList", "#ChDivAuthor", ".journal-author"]);
-  const authors = splitAuthors(authorRaw).map(toCslName).filter(Boolean);
+  const authors = (
+    cnkiAuthorRaw && !metaContents("citation_author").length
+      ? parseCnkiAuthorText(cnkiAuthorRaw)
+      : splitAuthors(authorRaw)
+  )
+    .map(toCslName)
+    .filter(Boolean);
 
   const abstract =
     firstMeta("citation_abstract", "dc.description", "description") ||
     textOf([
+      ".abstract-text",
       ".abstract",
       "#abstract",
       ".abstract-content",
@@ -224,7 +279,12 @@ function extractItem() {
     ]);
   const containerTitle =
     firstMeta("citation_journal_title", "citation_conference_title", "dc.source") ||
-    textOf([".journal-title", ".source-title", "#ChDivSummary", ".periodical-title"]);
+    textOf([
+      ".journal-title",
+      ".source-title",
+      ".periodical-title",
+      ".top-tip .top-tip-title",
+    ]);
 
   const doi = normalizeDoi(
     firstMeta("citation_doi", "dc.identifier") ||
@@ -233,7 +293,9 @@ function extractItem() {
   );
   const year = parseYear(
     firstMeta("citation_publication_date", "citation_date", "citation_year", "dc.date") ||
-      textOf([".year", ".publish-year", ".date"])
+      textOf([".year", ".publish-year", ".date"]) ||
+      (document.body.innerText.match(/(?:网络首发时间|在线公开时间|发表时间)[：:\s]*((?:19|20)\d{2})/)?.[1] ??
+        "")
   );
   const url = location.href;
   const type = inferType(sourceHost);
