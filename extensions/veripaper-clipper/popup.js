@@ -2,9 +2,10 @@
  * VeriPaper Clipper —— 弹窗逻辑。
  *
  * 流程：读取设置 → 向内容脚本要当前页题录 → 预览（含「摘要 / DOI / 正文」标记）
- * → 用户可选「附带刚下载的 PDF」→ 点保存 → 交给 Service Worker 统一发请求：
- *   1. `POST /api/v1/reference-library`（题录，JSON）；
- *   2. 选了 PDF 时再 `POST /api/v1/knowledge/documents`（multipart，`ref_id` 关联题录）。
+ * → 用户可**分别**执行两个独立动作（v1.2.3）：
+ *   - 「保存到引用库」：只发题录 `POST /api/v1/reference-library`（JSON），不带文件；
+ *   - 「上传 PDF 到知识库」：只发选中的 PDF `POST /api/v1/knowledge/documents`（multipart，
+ *     有题录时带 `ref_id` 自动关联），**不会**顺便保存题录。
  *
  * 所有网络请求都在 background.js 里；弹窗只负责 UI、chrome.storage 与读取本地 PDF
  * （pdf 读成 data URL 后才能放进扩展消息，Service Worker 再还原成 Blob 上传）。
@@ -25,6 +26,7 @@ const els = {
   save: document.getElementById("save"),
   attachPdf: document.getElementById("attach-pdf"),
   attachInfo: document.getElementById("attach-info"),
+  uploadPdf: document.getElementById("upload-pdf"),
   status: document.getElementById("status"),
   preview: document.getElementById("preview"),
   previewTitle: document.getElementById("preview-title"),
@@ -53,6 +55,7 @@ function setBusy(busy) {
   els.save.disabled = busy || !current || qualityBlocked;
   els.saveSettings.disabled = busy;
   els.attachPdf.disabled = busy;
+  els.uploadPdf.disabled = busy || !selectedFile;
 }
 
 function formatBytes(bytes) {
@@ -202,18 +205,22 @@ async function extract() {
       );
       return;
     }
-    if (!els.previewTitle.textContent || els.previewTitle.textContent === "（无题名）") {
+    if (currentSource.title_ok === false) {
       qualityBlocked = true;
       els.save.disabled = true;
-      setStatus("没读到可用题名：请确认当前页是文献详情页后再试。", "error");
+      setStatus(
+        "没读到可用题名（可能是检索列表 / 导出页）：请在检索结果里点开某篇文献的详情页后再提取。",
+        "error",
+      );
       return;
     }
     els.save.disabled = false;
+    const uploadHint = selectedFile ? "；已选 PDF，可再点「上传 PDF 到知识库」" : "";
     setStatus(
-      extractedText
-        ? `已提取题录（含正文 ${extractedText.length} 字），确认无误后点「保存到引用库」`
-        : "已提取题录，确认无误后点「保存到引用库」",
-      "ok"
+      `已提取题录${
+        extractedText ? `（含正文 ${extractedText.length} 字）` : ""
+      }，点「保存到引用库」只保存题录${uploadHint}`,
+      "ok",
     );
   } catch (error) {
     setStatus(String(error?.message || error), "error");
@@ -228,6 +235,7 @@ function clearAttachment() {
   els.attachPdf.value = "";
   els.attachInfo.textContent = "";
   els.attachInfo.className = "attach-info";
+  els.uploadPdf.disabled = true;
 }
 
 function handleFileChange() {
@@ -264,7 +272,10 @@ function handleFileChange() {
   }
 
   selectedFile = file;
-  els.attachInfo.textContent = `已选择：${name}（${formatBytes(file.size)}），保存时将一并上传并关联到这条题录`;
+  els.attachInfo.textContent = `已选择：${name}（${formatBytes(
+    file.size,
+  )}），点「上传 PDF 到知识库」才会上传；保存题录不会带上该文件`;
+  els.uploadPdf.disabled = false;
 }
 
 /** File → data URL（扩展消息只能传 JSON，PDF 二进制走 base64）。 */
@@ -285,6 +296,7 @@ async function fileToAttachment(file) {
   };
 }
 
+/** 只保存题录到引用库，不带任何文件（v1.2.3：与 PDF 上传完全解耦）。 */
 async function save() {
   if (!current) {
     return;
@@ -295,26 +307,12 @@ async function save() {
     return;
   }
 
-  let attachment = null;
-  if (selectedFile) {
-    try {
-      attachment = await fileToAttachment(selectedFile);
-    } catch (error) {
-      setStatus(`读取 PDF 失败：${String(error?.message || error)}`, "error");
-      return;
-    }
-  }
-
   setBusy(true);
-  setStatus(attachment ? "正在保存题录并上传 PDF…" : "正在保存到引用库…");
+  setStatus("正在保存到引用库…");
   try {
     const result = await chrome.runtime.sendMessage({
       type: "VERIPAPER_SAVE",
       item: current,
-      // 开放 HTML 页正文：随保存消息透传（当前版本只用于预览，不写回题录字段）。
-      extractedText:
-        typeof currentSource?.extracted_text === "string" ? currentSource.extracted_text : "",
-      attachment,
       apiBase: settings.apiBase,
       apiKey: settings.apiKey,
     });
@@ -327,35 +325,72 @@ async function save() {
     }
 
     const counts = result.body || {};
-    const created = counts.created ?? 0;
-    const skipped = counts.skipped ?? 0;
-    if (!attachment) {
-      // 未选 PDF：与旧版完全一致的文案（只保存题录）。
-      setStatus(`已保存：新增 ${created} 条，已存在 ${skipped} 条`, "ok");
-      return;
-    }
-
-    const savedMessage = `已保存：新增题录 ${created} 条，已存在 ${skipped} 条`;
-    if (result.document?.ok) {
-      const chunkCount = result.document.body?.chunk_count;
-      setStatus(
-        `${savedMessage}；全文已关联（${result.refId || "本地题录 id"}）${
-          Number.isFinite(chunkCount) ? `，${chunkCount} 个分块` : ""
-        }`,
-        "ok"
-      );
-    } else {
-      const reason =
-        describeDetail(result.document?.body, result.document?.error || `HTTP ${result.document?.status}`) ||
-        "未知错误";
-      setStatus(
-        `${savedMessage}；PDF 上传失败：${reason}（题录已保存，可稍后到知识库页手动上传）`,
-        "error"
-      );
-    }
+    setStatus(
+      `已保存题录：新增 ${counts.created ?? 0} 条，已存在 ${counts.skipped ?? 0} 条`,
+      "ok"
+    );
   } catch (error) {
     setStatus(
       `保存失败：${String(error?.message || error)}（如提示 401，请检查 API Key；提示 403，请确认套餐含开放 API）`,
+      "error"
+    );
+  } finally {
+    setBusy(false);
+  }
+}
+
+/** 只上传选中的 PDF 到知识库；不保存题录。有当前题录时用同一 ref_id 自动关联。 */
+async function uploadPdf() {
+  if (!selectedFile) {
+    return;
+  }
+  if (!settings.apiKey) {
+    els.settings.open = true;
+    setStatus("上传前请先填写 API Key", "error");
+    return;
+  }
+
+  let attachment;
+  try {
+    attachment = await fileToAttachment(selectedFile);
+  } catch (error) {
+    setStatus(`读取 PDF 失败：${String(error?.message || error)}`, "error");
+    return;
+  }
+
+  setBusy(true);
+  setStatus("正在上传 PDF 到知识库…");
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: "VERIPAPER_UPLOAD_PDF",
+      item: current,
+      attachment,
+      apiBase: settings.apiBase,
+      apiKey: settings.apiKey,
+    });
+    if (!result?.ok) {
+      const detail = describeDetail(
+        result?.body,
+        result?.error || `HTTP ${result?.status}`
+      );
+      throw new Error(detail);
+    }
+
+    const body = result.body || {};
+    const parts = ["PDF 已上传到知识库"];
+    if (Number.isFinite(body.chunk_count)) {
+      parts.push(`${body.chunk_count} 个分块`);
+    }
+    if (result.refId) {
+      parts.push("已关联到这条题录");
+    } else {
+      parts.push("未关联题录（先提取/保存题录再上传即可自动关联）");
+    }
+    clearAttachment();
+    setStatus(parts.join("，"), "ok");
+  } catch (error) {
+    setStatus(
+      `PDF 上传失败：${String(error?.message || error)}（如提示 401，请检查 API Key；提示 403，请确认 Key 含 knowledge:write 权限）`,
       "error"
     );
   } finally {
@@ -371,6 +406,9 @@ els.extract.addEventListener("click", () => {
 });
 els.save.addEventListener("click", () => {
   void save();
+});
+els.uploadPdf.addEventListener("click", () => {
+  void uploadPdf();
 });
 els.attachPdf.addEventListener("change", () => {
   handleFileChange();

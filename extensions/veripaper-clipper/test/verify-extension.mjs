@@ -6,16 +6,18 @@
  *   - 知网（`citation_*` meta 路径）
  *   - 维普（DOM 兜底路径）
  *   - 开放 HTML 正文页（无 `citation_*`，正文取 `<article>` / `<main>` 内 `<p>`）
+ *   - 知网 kcms2 真实详情页形状（无 meta，登录浮层 h1 + h3.author + .abstract-text）
+ *   - 校园网代理页误提取形状（「选文说明:」标签 + 2026 + 作者挂件）
  * 并用本地 mock 服务同时模拟两个后端入口：
  *   - `POST /api/v1/reference-library`（题录 JSON）
- *   - `POST /api/v1/knowledge/documents`（题录关联的 PDF multipart，字段 `ref_id` + `file`）
+ *   - `POST /api/v1/knowledge/documents`（PDF multipart，字段 `ref_id` + `file`）
  *
- * 验证：
+ * 验证（v1.2.3：题录保存与 PDF 上传是两个独立动作）：
  *   1. Manifest V3 扩展能正常加载、Service Worker 启动；
  *   2. content.js 能提取 CslItem（题录/摘要），开放 HTML 页还能给出 `source.extracted_text`；
- *   3. background.js 用 `X-API-Key` 头先保存题录，再上传 PDF 并带 `ref_id` 关联；
- *   4. popup 选择 PDF 后一次点击保存，展示「新增题录 + 全文已关联」合并结果；
- *      未选 PDF 时行为与旧版一致（只保存题录）；选 `.caj` 时提示先转 PDF。
+ *   3. `VERIPAPER_SAVE` 只 POST 题录、`VERIPAPER_UPLOAD_PDF` 只 POST multipart 并带 `ref_id`；
+ *   4. popup 的「保存到引用库」与「上传 PDF 到知识库」互不影响（分别点击、分别计数）；
+ *   5. 列表页 / 代理页的「使用帮助」「选文说明:」不会被当成题名保存。
  *
  * 运行（需要 Playwright + Linux 无头环境用 Xvfb）：
  *   PLAYWRIGHT_ROOT=/home/ylin/vp-test/frontend \
@@ -94,6 +96,18 @@ const CNKI_DETAIL_HTML = `<!doctype html>
 <h3 class="author">李康慧1 汝楠2,3 王忠静1,2zj.wang@tsinghua.edu.cn 祁湘平1 石怡煊1 张震中2,4</h3>
 <h3 class="author">1.宁夏大学土木与水利工程学院 2.清华大学土木水利学院 3.水利部技术推广中心</h3>
 <div class="abstract-text">大型科研项目验收中，经常面临超长科技报告人工审查认知负荷过载、证据链核查遗漏及评价尺度主观化等问题。针对此，本文开展大语言模型辅助智能预审与量化评价研究。</div>
+</body></html>`;
+
+// 校园网代理页（kns-cnki-net-443.wvpn.sjlib.cn 形状）：页面上有「选文说明:」标签、
+// 一个年份和一个作者挂件，但没有真正的题录结构（v1.2.3 质量护栏必须拦住）。
+const PROXY_URL = "https://kns-cnki-net-443.wvpn.sjlib.cn/kcms2/article/abstract?v=proxy-smoke";
+const PROXY_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>选文说明:_中国知网</title>
+</head><body>
+<div class="title">选文说明:</div>
+<div class="year">2026</div>
+<div class="author">李四</div>
 </body></html>`;
 
 const CQVIP_HTML = `<!doctype html>
@@ -284,6 +298,13 @@ async function main() {
         body: CNKI_DETAIL_HTML,
       }),
     );
+    await context.route(PROXY_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: PROXY_HTML,
+      }),
+    );
 
     // ---- 1. 扩展加载 ----
     let serviceWorker = context.serviceWorkers()[0];
@@ -391,12 +412,13 @@ async function main() {
       "popup page renders controls",
       (await extPage.locator("#extract").count()) === 1 &&
         (await extPage.locator("#save").count()) === 1 &&
+        (await extPage.locator("#upload-pdf").count()) === 1 &&
         (await extPage.locator("#api-base").count()) === 1 &&
         (await extPage.locator("#attach-pdf").count()) === 1 &&
         (await extPage.locator("#badge-fulltext").count()) === 1,
     );
 
-    // ---- 6. background.js 保存路径：X-API-Key + 幂等响应（不带附件，旧行为） ----
+    // ---- 6. background.js 保存路径：X-API-Key + 只发题录（v1.2.3 与 PDF 解耦） ----
     const saveResult = await extPage.evaluate(
       async ({ item, base }) =>
         chrome.runtime.sendMessage({
@@ -415,9 +437,9 @@ async function main() {
       JSON.stringify(saveResult?.body),
     );
     check(
-      "background save without attachment uploads no document",
-      saveResult?.document === null,
-      JSON.stringify(saveResult?.document),
+      "background save does not upload any document",
+      capturesOf(captured, DOCUMENTS_PATH).length === 0,
+      String(capturesOf(captured, DOCUMENTS_PATH).length),
     );
     check(
       "mock server received X-API-Key",
@@ -456,12 +478,13 @@ async function main() {
       JSON.stringify(unauthorized),
     );
 
-    // ---- 8. background.js 附带 PDF：题录成功后 multipart 上传并带 ref_id ----
+    // ---- 8. background.js 上传 PDF：独立入口，只发 multipart 并带 ref_id ----
     const documentCapturesBefore = capturesOf(captured, DOCUMENTS_PATH).length;
-    const attachSave = await extPage.evaluate(
+    const libraryCapturesBeforeUpload = capturesOf(captured, LIBRARY_PATH).length;
+    const uploadResult = await extPage.evaluate(
       async ({ item, base, attachment }) =>
         chrome.runtime.sendMessage({
-          type: "VERIPAPER_SAVE",
+          type: "VERIPAPER_UPLOAD_PDF",
           item,
           apiBase: base,
           apiKey: "maa_smoke_test",
@@ -478,20 +501,24 @@ async function main() {
       },
     );
     check(
-      "background save with attachment ok",
-      attachSave?.ok === true && attachSave?.document?.ok === true,
-      JSON.stringify({ ok: attachSave?.ok, document: attachSave?.document }),
+      "background upload pdf ok",
+      uploadResult?.ok === true && uploadResult?.status === 201,
+      JSON.stringify({ ok: uploadResult?.ok, status: uploadResult?.status, body: uploadResult?.body }),
     );
     check(
-      "background save attachment refId",
-      attachSave?.refId === cnkiItem.id,
-      String(attachSave?.refId),
+      "background upload pdf refId matches item id",
+      uploadResult?.refId === cnkiItem.id,
+      String(uploadResult?.refId),
     );
     check(
-      "background save attachment response",
-      attachSave?.document?.status === 201 &&
-        attachSave?.document?.body?.index_status === "ready",
-      JSON.stringify(attachSave?.document?.body),
+      "background upload pdf does not save library",
+      capturesOf(captured, LIBRARY_PATH).length === libraryCapturesBeforeUpload,
+      String(capturesOf(captured, LIBRARY_PATH).length - libraryCapturesBeforeUpload),
+    );
+    check(
+      "background upload pdf response ready",
+      uploadResult?.body?.index_status === "ready",
+      JSON.stringify(uploadResult?.body),
     );
     const backgroundDoc =
       capturesOf(captured, DOCUMENTS_PATH)[documentCapturesBefore] || {};
@@ -525,7 +552,7 @@ async function main() {
       backgroundDoc.headers?.["content-type"],
     );
 
-    // ---- 9. popup：选择 PDF 后一次保存（题录 + 全文合并展示） ----
+    // ---- 9. popup：「上传 PDF 到知识库」是独立动作（不触发题录保存） ----
     await extPage.evaluate(
       async ({ base, key }) => {
         await chrome.storage.local.set({
@@ -560,27 +587,35 @@ async function main() {
       typeof attachInfo === "string" && attachInfo.includes("paper.pdf"),
       attachInfo,
     );
+    const uploadEnabled = await extPage.evaluate(
+      () => !document.getElementById("upload-pdf").disabled,
+    );
+    check(
+      "popup enables upload button when pdf selected",
+      uploadEnabled === true,
+      String(uploadEnabled),
+    );
 
-    await extPage.click("#save");
+    await extPage.click("#upload-pdf");
     await extPage.waitForFunction(
-      () => /全文已关联/.test(document.getElementById("status").textContent || ""),
+      () => /PDF 已上传到知识库/.test(document.getElementById("status").textContent || ""),
       null,
       { timeout: 20000 },
     );
-    const statusAfterAttach = await extPage.locator("#status").textContent();
+    const statusAfterUpload = await extPage.locator("#status").textContent();
     check(
-      "popup merged result shows record and fulltext",
-      /已保存：新增题录 1 条/.test(statusAfterAttach || "") &&
-        /全文已关联（doi:10\.13328\/j\.cnki\.jos\.009999）/.test(statusAfterAttach || ""),
-      statusAfterAttach,
+      "popup upload result shows chunks and association",
+      /3 个分块/.test(statusAfterUpload || "") &&
+        /已关联到这条题录/.test(statusAfterUpload || ""),
+      statusAfterUpload,
     );
     check(
-      "popup save posted library once",
-      capturesOf(captured, LIBRARY_PATH).length === libraryBeforeUi + 1,
+      "popup upload does not save record",
+      capturesOf(captured, LIBRARY_PATH).length === libraryBeforeUi,
       String(capturesOf(captured, LIBRARY_PATH).length - libraryBeforeUi),
     );
     check(
-      "popup save posted document once",
+      "popup upload posted document once",
       capturesOf(captured, DOCUMENTS_PATH).length === documentsBeforeUi + 1,
       String(capturesOf(captured, DOCUMENTS_PATH).length - documentsBeforeUi),
     );
@@ -593,26 +628,35 @@ async function main() {
         uiDoc.raw.includes('name="file"; filename="paper.pdf"'),
       cnkiItem.id,
     );
+    const clearedAfterUpload = await extPage.evaluate(() => ({
+      info: document.getElementById("attach-info").textContent || "",
+      uploadDisabled: document.getElementById("upload-pdf").disabled,
+    }));
+    check(
+      "popup clears attachment after upload",
+      clearedAfterUpload.info === "" && clearedAfterUpload.uploadDisabled === true,
+      JSON.stringify(clearedAfterUpload),
+    );
 
-    // ---- 10. popup：不选 PDF 时行为与旧版一致（只保存题录） ----
+    // ---- 10. popup：「保存到引用库」只保存题录（不选 / 选了 PDF 都不上传文件） ----
     await extPage.setInputFiles("#attach-pdf", []);
     const documentsBeforeNoPdf = capturesOf(captured, DOCUMENTS_PATH).length;
     const libraryBeforeNoPdf = capturesOf(captured, LIBRARY_PATH).length;
     await extPage.click("#save");
     await extPage.waitForFunction(
-      () => /^已保存：新增 \d+ 条/.test(document.getElementById("status").textContent || ""),
+      () => /^已保存题录：新增 \d+ 条/.test(document.getElementById("status").textContent || ""),
       null,
       { timeout: 20000 },
     );
     const statusNoPdf = await extPage.locator("#status").textContent();
     check(
-      "no pdf keeps legacy saved message",
-      /已保存：新增 1 条，已存在 0 条/.test(statusNoPdf || "") &&
-        !/全文已关联/.test(statusNoPdf || ""),
+      "popup save only reports record counts",
+      /已保存题录：新增 1 条，已存在 0 条/.test(statusNoPdf || "") &&
+        !/PDF 已上传/.test(statusNoPdf || ""),
       statusNoPdf,
     );
     check(
-      "no pdf saves only the record",
+      "popup save posts library once and no document",
       capturesOf(captured, LIBRARY_PATH).length === libraryBeforeNoPdf + 1 &&
         capturesOf(captured, DOCUMENTS_PATH).length === documentsBeforeNoPdf,
       JSON.stringify({
@@ -637,6 +681,14 @@ async function main() {
       "caj selection prompts convert to pdf",
       /\.caj/.test(statusCaj || "") && /转成 PDF|转 PDF/.test(statusCaj || ""),
       statusCaj,
+    );
+    const uploadAfterCaj = await extPage.evaluate(
+      () => document.getElementById("upload-pdf").disabled,
+    );
+    check(
+      "caj keeps upload button disabled",
+      uploadAfterCaj === true,
+      String(uploadAfterCaj),
     );
     await extPage.setInputFiles("#attach-pdf", []);
 
@@ -812,6 +864,88 @@ async function main() {
       JSON.stringify(detailResult?.source?.warnings),
     );
     await detailPage.close();
+
+    // ---- 15. 校园网代理页：把「选文说明:」等标签当题名的防回归 ----
+    // 代理站域名不在 content_scripts.matches 里，真实环境由 popup 用 activeTab 注入；
+    // 这里直接在 fixture 页面里注入 content.js 并驱动它注册的消息监听，验证提取结果本身。
+    const proxyPage = watchPage(await context.newPage());
+    await proxyPage.addInitScript(() => {
+      const runtimeStub = {
+        onMessage: {
+          addListener: (fn) => {
+            window.__vpListener = fn;
+          },
+        },
+      };
+      try {
+        Object.defineProperty(window, "chrome", {
+          configurable: true,
+          value: { runtime: runtimeStub },
+        });
+      } catch {
+        window.chrome = { runtime: runtimeStub };
+      }
+    });
+    await proxyPage.goto(PROXY_URL, { waitUntil: "load" });
+    await proxyPage.addScriptTag({
+      content: readFileSync(join(extensionRoot, "content.js"), "utf8"),
+    });
+    const proxyResult = await proxyPage.evaluate(
+      () =>
+        new Promise((resolvePromise) => {
+          if (typeof window.__vpListener !== "function") {
+            resolvePromise({ ok: false, error: "content script listener not registered" });
+            return;
+          }
+          window.__vpListener({ type: "VERIPAPER_EXTRACT" }, {}, resolvePromise);
+        }),
+    );
+    check("proxy page extract ok", proxyResult?.ok === true, JSON.stringify(proxyResult?.error));
+    check(
+      "proxy generic label not used as title",
+      !/选文说明/.test(proxyResult?.item?.title || ""),
+      String(proxyResult?.item?.title),
+    );
+    check(
+      "proxy page marked not detail",
+      proxyResult?.source?.title_ok === false &&
+        proxyResult?.source?.likely_detail === false &&
+        (proxyResult?.source?.warnings || []).includes("not_detail_page"),
+      JSON.stringify({
+        title_ok: proxyResult?.source?.title_ok,
+        likely: proxyResult?.source?.likely_detail,
+        warnings: proxyResult?.source?.warnings,
+      }),
+    );
+
+    const popupForProxy = watchPage(await context.newPage());
+    await popupForProxy.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: "load" });
+    await popupForProxy.evaluate(async (result) => {
+      chrome.tabs.query = async () => [
+        {
+          id: 6363,
+          url: "https://kns-cnki-net-443.wvpn.sjlib.cn/kcms2/article/abstract?v=proxy-smoke",
+        },
+      ];
+      chrome.tabs.sendMessage = async () => result;
+    }, proxyResult);
+    await popupForProxy.click("#extract");
+    await popupForProxy.waitForFunction(
+      () => /不是文献详情页/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 10000 },
+    );
+    const proxyGuard = await popupForProxy.evaluate(() => ({
+      status: document.getElementById("status").textContent,
+      saveDisabled: document.getElementById("save").disabled,
+    }));
+    check(
+      "popup blocks proxy page save",
+      /不是文献详情页/.test(proxyGuard.status || "") && proxyGuard.saveDisabled === true,
+      JSON.stringify(proxyGuard),
+    );
+    await popupForProxy.close();
+    await proxyPage.close();
 
     // 关闭浏览器前核对页面异常
     check("no page errors", pageErrors.length === 0, JSON.stringify(pageErrors));

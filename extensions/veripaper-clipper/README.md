@@ -1,8 +1,8 @@
 # VeriPaper Clipper（浏览器剪藏扩展）
 
 把知网（CNKI）/ 维普（CQVIP）/ 万方（Wanfang）**文献详情页**的题录（含摘要）一键保存到
-[VeriPaper](https://veripaper.me) 引用库；**可选附带你刚在官网下载的 PDF**，一次保存完成
-「题录 + 全文关联」。
+[VeriPaper](https://veripaper.me) 引用库；PDF 全文上传是**独立按钮**，由你决定要不要真的上传
+（v1.2.3 起「保存到引用库」只保存题录，不会顺带把文件传上去）。
 
 > Issue #67 Step 2：**零爬虫、100% 合规** —— 只读用户自己打开的页面 DOM 与 `<meta>`，
 > 不站内翻页、不批量抓取、不请求第三方接口。保存走用户自己的 API Key（BYOK）。
@@ -19,8 +19,8 @@
 
 不需要克隆仓库、不需要找目录，下载打包好的 zip 即可：
 
-1. 下载 [`release/veripaper-clipper-1.2.2.zip`](release/veripaper-clipper-1.2.2.zip)（本仓库内直接下载）
-2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.2.2/` 目录，里面有 `manifest.json`）
+1. 下载 [`release/veripaper-clipper-1.2.3.zip`](release/veripaper-clipper-1.2.3.zip)（本仓库内直接下载）
+2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.2.3/` 目录，里面有 `manifest.json`）
 3. Chrome 打开 `chrome://extensions`（Edge 为 `edge://extensions`）
 4. 打开右上角「开发者模式」→「加载已解压的扩展程序」→ 选择**解压后的目录**（选到含 `manifest.json` 的那一层）
 5. 点扩展图标 →「连接设置」配置 VeriPaper 地址与 API Key（见下）
@@ -41,10 +41,11 @@
    - 弹窗会显示「已识别内置站点」或「自定义网页：<域名>（点提取时临时注入读取）」；
 2. 点「提取当前页题录」→ 预览题名 / 期刊 / 年份，并显示「含摘要」「DOI」「含正文」标记
    - 列表页 / 首页没有题录结构，需要在文献**详情页**操作；
-3. （可选）在官网点「PDF 下载」，再回到扩展的「附带刚下载的 PDF（可选）」处选择该 PDF
-4. 点「保存到引用库」→
-   - 未选 PDF：提示旧版文案「新增 N 条 / 已存在 N 条」；
-   - 选了 PDF：提示「新增题录 N 条 / 已存在 N 条；全文已关联（ref_id）」。
+3. 点「保存到引用库（仅题录）」→ 只保存题录，**不会**上传任何文件；提示「已保存题录：新增 N 条 / 已存在 N 条」；
+4. （可选）想同时入库全文：在官网点「PDF 下载」，回到扩展选择该 PDF，再点**「上传 PDF 到知识库」** →
+   提示「PDF 已上传到知识库，N 个分块，已关联到这条题录」；
+   - 两个按钮互相独立：只存题录不传文件、只传文件不存题录都可以；
+   - 先提取/保存题录再上传 PDF 时，扩展会自动带上 `ref_id` 关联到这条题录；
 5. 回到 VeriPaper「导入文献」页或「引用库」页即可看到条目；全文关联后可在「知识库」页看到对应文档，
    创建任务时勾选「我的引用库」即可让综述引用全文分片
 
@@ -61,13 +62,14 @@
 注意：扩展只读取你当前打开的页面（零爬虫红线不变）；列表页/检索结果页无法提取，
 请先点进某篇文献的详情页。
 
-## 列表页质量护栏（v1.2.1）
+## 列表页 / 代理页质量护栏（v1.2.1，v1.2.3 增强）
 
-在检索结果列表页直接点提取时，扩展不再把侧栏文案（如「使用帮助」）当成题名保存：
+在检索结果列表页或校园网代理站直接点提取时，扩展不再把侧栏 / 标签文案当成题名保存：
 
-- 题名候选会先过滤通用站点文案（使用帮助 / 检索结果 / 中国知网 等），并剥离「_知网」后缀；
-- 没有作者 / DOI / 期刊等详情页特征时，弹窗提示
-  「这看起来不是文献详情页」并**禁用保存**；
+- 题名候选会先过滤通用站点文案（使用帮助 / 检索结果 / 中国知网 / **选文说明:** 等），
+  并剥离「_知网」「_中国知网」「附视频」等站点后缀；**以冒号结尾的标签文案一律视为通用**；
+- 没有作者 / DOI / 期刊等详情页特征、且题名候选都不可用时，弹窗提示
+  「这看起来不是文献详情页」或「没读到可用题名」并**禁用保存**；
 - 需要保存时请先在检索结果里点开某篇文献的详情页。
 
 ## 知网 kcms2 详情页适配（v1.2.2）
@@ -80,22 +82,24 @@
   （如「李康慧1 汝楠2,3 王忠静1,2zj.wang@…」→ 李康慧 / 汝楠 / 王忠静）；
 - 摘要读取 `.abstract-text`；年份可从「网络首发时间 / 在线公开时间」兜底。
 
-## 附带 PDF 上传（一次提交）
+## 题录保存与 PDF 全文上传（两个独立按钮，v1.2.3）
 
-一个扩展弹窗完成两步，顺序固定：
+弹窗里是两个互不影响的动作，由你决定要不要真的上传文件：
 
-1. `POST /api/v1/reference-library`（JSON，`X-API-Key`）保存题录；
-2. 选了 PDF 时，`POST /api/v1/knowledge/documents`（`multipart/form-data`，`X-API-Key`）上传
-   `file` + `title` + `ref_id`，后端按 `ref_id`（DOI 优先，否则题名派生）自动关联到刚保存的题录。
+| 动作 | 按钮 | 请求 | 说明 |
+| --- | --- | --- | --- |
+| 只存题录 | 「保存到引用库（仅题录）」 | `POST /api/v1/reference-library`（JSON，`X-API-Key`） | 不会上传任何文件；提示「已保存题录：新增 N 条 / 已存在 N 条」 |
+| 入库全文 | 「上传 PDF 到知识库」 | `POST /api/v1/knowledge/documents`（`multipart/form-data`，`X-API-Key`） | 只有点这个按钮才会读文件并上传；提示「PDF 已上传到知识库，N 个分块，已关联到这条题录」 |
 
 实现要点：
 
+- 两个动作各自独立：只存题录不传文件、只传文件不存题录都可以（只传文件时用文件名作标题、不带 `ref_id`）；
+- 先提取/保存题录再上传 PDF 时，扩展会自动带上 `ref_id`（DOI 优先，否则题名派生）关联到这条题录；
 - PDF 由弹窗读成 data URL 后交给 Service Worker，再由 SW 还原成文件上传 —— 弹窗关闭/popup 失焦
   不会打断上传；`Content-Type: multipart/form-data; boundary=...` 由浏览器生成，不手写；
 - 文件大小上限 **30 MB**（与后端 `/knowledge/documents` 一致），超限在弹窗内直接提示；
-- **`.caj` 不支持**：请先在知网/维普官网把 CAJ 转成 PDF 再选择，弹窗会明确提示；
-- 题录保存成功但 PDF 上传失败时，提示「题录已保存，PDF 上传失败：…」，可稍后到 VeriPaper
-  知识库页手动上传；
+- **`.caj` 不支持**：请先在知网/维普官网把 CAJ 转成 PDF 再选择，弹窗会明确提示且保持上传按钮禁用；
+- 上传失败不影响已保存的题录，可稍后到 VeriPaper 知识库页手动上传；
 - 未新增任何权限：仍是 `activeTab` + 既有 `host_permissions`（VeriPaper 地址）；
 - 不写日志、不持久化 API Key；PDF 只发送到用户自己填的 VeriPaper 地址。
 
@@ -137,7 +141,7 @@
 ## 隐私
 
 - 扩展只把**当前页题录 / 你选择的 PDF / 你配置的 API Key**发送到你自己填的 VeriPaper 地址；
-- 没有选 PDF 时不会读取或上传任何本地文件；`.caj` 与超过 30 MB 的文件不会被上传；
+- PDF 上传是独立按钮：没点「上传 PDF 到知识库」就不会读取或上传任何本地文件；`.caj` 与超过 30 MB 的文件不会被上传；
 - 无遥测、无第三方请求、无远程代码；
 - 卸载扩展即清除本机 Key（`chrome.storage.local`）。
 
@@ -160,24 +164,26 @@ PLAYWRIGHT_ROOT=$HOME/vp-test/frontend \
 
 冒烟做法：用 Playwright 加载真实 Chromium + 已解压的扩展，`context.route` 把
 `kns.cnki.net` / `qikan.cqvip.com` / `med.wanfangdata.com.cn` /
-`search.example.edu.cn` 的请求替换成本地 fixture 页面（分别覆盖 `citation_*` meta 路径、
-DOM 兜底路径、无 `citation_*` 的开放 HTML 正文页 `test/fixture-open-access.html`、
-不在 `content_scripts` 里的自定义站点），再用本地 mock 服务同时接收
+`search.example.edu.cn` / 校园网代理域名 `kns-cnki-net-*.wvpn.sjlib.cn` 的请求替换成本地
+fixture 页面（分别覆盖 `citation_*` meta 路径、DOM 兜底路径、无 `citation_*` 的开放 HTML
+正文页 `test/fixture-open-access.html`、不在 `content_scripts` 里的自定义站点、知网 kcms2
+真实详情页形状、代理页「选文说明:」标签形状），再用本地 mock 服务同时接收
 `POST /api/v1/reference-library`（题录 JSON）与 `POST /api/v1/knowledge/documents`
 （PDF multipart），校验 `X-API-Key`、`{created,skipped,merged,rejected}` 响应链路、
-`ref_id` + `file` 表单字段、`X-API-Key` 与浏览器生成的 multipart boundary；并回归
-「不选 PDF 只存题录」「选 `.caj` 提示转 PDF」「自定义站点按需注入后提取」
-三条弹窗路径。真实站点冒烟需要用户自己的知网/维普账号，未在此自动化内跑。
+`VERIPAPER_SAVE` 与 `VERIPAPER_UPLOAD_PDF` 两个独立入口、`ref_id` + `file` 表单字段、
+浏览器生成的 multipart boundary；并回归「保存题录不传文件」「上传 PDF 不存题录」
+「选 `.caj` 提示转 PDF」「自定义站点按需注入后提取」「列表页/代理页拒绝保存」
+五条弹窗路径。真实站点冒烟需要用户自己的知网/维普账号，未在此自动化内跑。
 
 ## 文件结构
 
 ```
 extensions/veripaper-clipper/
-├── manifest.json                  Manifest V3（v1.2.2）
+├── manifest.json                  Manifest V3（v1.2.3）
 ├── content.js                     页面题录提取 + 开放 HTML 页正文提取（只读 DOM/meta）
-├── background.js                  Service Worker：题录 POST + PDF multipart 上传（X-API-Key）
-├── popup.html                     弹窗 UI（含「附带刚下载的 PDF（可选）」选择区）
-├── popup.js                       设置 + 提取 + 附带 PDF 保存流程
+├── background.js                  Service Worker：题录 POST（VERIPAPER_SAVE）+ PDF multipart 上传（VERIPAPER_UPLOAD_PDF）
+├── popup.html                     弹窗 UI（「保存到引用库」与「上传 PDF 到知识库」两个独立按钮）
+├── popup.js                       设置 + 提取 + 保存题录 / 上传 PDF 两条独立流程
 ├── README.md
 ├── scripts/package.mjs            打包脚本（生成 release/*.zip）
 ├── test/verify-extension.mjs      自动化冒烟（Playwright + fixture 站点 + mock 后端）

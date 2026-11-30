@@ -91,6 +91,9 @@ const GENERIC_TITLES = [
   "搜索结果",
   "检索",
   "文献知网节",
+  "选文说明",
+  "导出文献",
+  "参考文献格式",
   "中国知网",
   "知网",
   "万方数据",
@@ -105,13 +108,23 @@ const GENERIC_TITLES = [
 ];
 
 function isGenericTitle(title) {
-  const text = (title || "").replace(/\s+/g, " ").trim();
-  if (!text || text.length < 4) {
+  const raw = (title || "").replace(/\s+/g, " ").trim();
+  if (!raw || raw.length < 4) {
     return true;
   }
+  // 「选文说明:」「摘要：」这类带尾冒号的标签不是论文题名，直接判定为通用文案。
+  if (/[：:]\s*$/.test(raw)) {
+    return true;
+  }
+  const text = raw.replace(/[：:]\s*$/, "").trim();
   return GENERIC_TITLES.some(
     (item) => text === item || (text.length <= item.length + 6 && text.includes(item)),
   );
+}
+
+/** 题名是否像真的论文题名（非空、非通用文案、不带尾冒号）。 */
+function titleLooksUsable(title) {
+  return !isGenericTitle(title);
 }
 
 /** 站点标题后缀（「xxx_知网」）先剥掉，再判断是否可用。 */
@@ -139,7 +152,7 @@ function longestUsableH1() {
   return texts.sort((a, b) => b.length - a.length)[0];
 }
 
-/** 按可信度依次取第一个「非通用文案」的题名候选。 */
+/** 按可信度依次取第一个「像论文题名」的候选；都不合格时返回可读兜底并标记不可用。 */
 function firstUsableTitle() {
   const candidates = [
     firstMeta("citation_title", "dc.title"),
@@ -149,11 +162,11 @@ function firstUsableTitle() {
     cleanDocumentTitle(),
   ];
   for (const candidate of candidates) {
-    if (candidate && !isGenericTitle(candidate)) {
-      return { title: candidate, generic: false };
+    if (candidate && titleLooksUsable(candidate)) {
+      return { title: candidate, usable: true };
     }
   }
-  return { title: cleanDocumentTitle() || "", generic: true };
+  return { title: cleanDocumentTitle() || "", usable: false };
 }
 
 /**
@@ -244,9 +257,12 @@ function inferType(sourceHost) {
 function extractItem() {
   const sourceHost = location.hostname;
   const titlePick = firstUsableTitle();
-  const title = titlePick.title;
+  const titleUsable = titlePick.usable && titleLooksUsable(titlePick.title);
+  // 一个可用的题名都取不到时（列表页 / 导出页 / 代理页标签栏），不要把兜底文案当题名下发：
+  // 空题名 + generic_title 会让 popup 明确拒绝保存，而不是把「选文说明:」存进引用库。
+  const title = titleUsable ? titlePick.title : "";
   const warnings = [];
-  if (titlePick.generic) {
+  if (!titleUsable) {
     warnings.push("generic_title");
   }
 
@@ -329,10 +345,14 @@ function extractItem() {
     item.doi = doi;
   }
 
-  // 详情页置信度：至少要有「标准 meta / 作者 / DOI / 期刊」之一，才允许保存；
-  // 检索列表页、首页、帮助页均达不到该门槛（防把「使用帮助」当题名存进引用库）。
-  const likelyDetail =
-    hasCitationMeta() || authors.length > 0 || Boolean(doi) || Boolean(containerTitle);
+  // 详情页置信度（v1.2.3 收紧）：除了「标准 meta / DOI」，还要求作者与摘要/期刊成对出现，
+  // 避免检索列表页、导出页把某条结果的第一作者 + 侧栏文案拼成一条假题录。
+  const hasStrongMetadata =
+    hasCitationMeta() ||
+    Boolean(doi) ||
+    (authors.length > 0 && (Boolean(abstract) || Boolean(containerTitle))) ||
+    (Boolean(containerTitle) && Boolean(abstract));
+  const likelyDetail = titleUsable && hasStrongMetadata;
   if (!likelyDetail) {
     warnings.push("not_detail_page");
   }
@@ -344,6 +364,7 @@ function extractItem() {
     has_abstract: Boolean(abstract),
     abstract_only: !hasExtractedText,
     likely_detail: likelyDetail,
+    title_ok: titleUsable,
     warnings,
   };
   if (hasExtractedText) {

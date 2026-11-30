@@ -1,13 +1,14 @@
 /**
- * VeriPaper Clipper —— Service Worker：一次提交「题录 + 附带 PDF」。
+ * VeriPaper Clipper —— Service Worker：题录保存与 PDF 上传是两个独立动作（v1.2.3）。
  *
- * ## 两段式保存（Task B4）
+ * ## 两个独立入口
  *
- * 1. `POST /api/v1/reference-library`（JSON）把题录取进引用库；
- * 2. 用户选了附带 PDF 时，再 `POST /api/v1/knowledge/documents`（multipart）
- *    上传全文，并用题录的本地 `ref_id`（DOI 优先，否则题名派生）自动关联引用库条目。
+ * 1. `VERIPAPER_SAVE` → `POST /api/v1/reference-library`（JSON）把题录取进引用库；
+ * 2. `VERIPAPER_UPLOAD_PDF` → `POST /api/v1/knowledge/documents`（multipart）
+ *    只上传用户选中的 PDF；有当前题录时带 `ref_id`（DOI 优先，否则题名派生）
+ *    自动关联引用库条目，没有题录时仍允许上传但不关联。
  *
- * 两段都从 Service Worker 发出（popup 只负责读文件/展示结果），这样页面关闭、
+ * 两个请求都从 Service Worker 发出（popup 只负责读文件/展示结果），这样页面关闭、
  * popup 失焦都不会打断请求。popup 与 SW 之间只能传 JSON，所以 PDF 先由 popup
  * 读成 data URL 再随消息传过来，这里还原成 Blob 组 multipart。
  *
@@ -136,43 +137,68 @@ async function uploadDocument({ item, attachment, refId, base, apiKey }) {
 }
 
 /**
- * 保存入口：先题录；题录成功且用户选了 PDF 才上传全文。
+ * 「保存到引用库」：只发题录，不带文件（v1.2.3 与 PDF 上传解耦）。
  *
- * 返回值保持旧契约（`ok` / `status` / `body` 为题录结果），新增：
- * - `refId`：实际用于关联的本地题录 id（未上传时为 null）；
- * - `document`：全文上传结果 `{ok,status,body}`；未附带 PDF 或题录失败时为 null。
- * 题录成功但 PDF 失败时 `ok` 仍为 true（题录确实已入库），由 popup 组合文案提示。
+ * 返回值保持 `{ok, status, body}`，body 为题录接口的 `{created, skipped, ...}`。
  */
-async function saveAll({ item, apiBase, apiKey, attachment }) {
+async function saveLibrary({ item, apiBase, apiKey }) {
   const base = normalizeBase(apiBase);
-  const library = await postLibrary({ item, base, apiKey });
-  if (!library.ok || !attachment) {
-    return { ...library, refId: null, document: null };
-  }
+  return postLibrary({ item, base, apiKey });
+}
 
-  const refId = resolveRefId(item);
-  let document;
-  try {
-    document = await uploadDocument({ item, attachment, refId, base, apiKey });
-  } catch (error) {
-    document = { ok: false, status: 0, body: null, error: String(error?.message || error) };
+/**
+ * 「上传 PDF 到知识库」：只发 multipart，不保存题录。
+ *
+ * - 有当前题录时用 `resolveRefId(item)` 作为 `ref_id`，后端会自动关联引用库条目；
+ * - 没有题录（用户没点提取/当前页不是详情页）时仍允许上传，`ref_id` 省略，
+ *   文档落进知识库但不关联，由用户之后手动处理。
+ */
+async function uploadPdf({ item, attachment, apiBase, apiKey }) {
+  const base = normalizeBase(apiBase);
+  if (!attachment?.dataUrl) {
+    return { ok: false, status: 0, body: null, error: "附件数据缺失，请重新选择 PDF", refId: null };
   }
-  return { ...library, refId, document };
+  const refId = item ? resolveRefId(item) : "";
+  const fallbackTitle = String(attachment.name || "")
+    .replace(/\.pdf$/i, "")
+    .trim();
+  const targetItem = item || { title: fallbackTitle || "剪藏文献 PDF" };
+  try {
+    const document = await uploadDocument({ item: targetItem, attachment, refId, base, apiKey });
+    return { ...document, refId: refId || null };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      body: null,
+      error: String(error?.message || error),
+      refId: refId || null,
+    };
+  }
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "VERIPAPER_SAVE") {
-    saveAll(message)
+    saveLibrary(message)
+      .then((result) => sendResponse(result))
+      .catch((error) =>
+        sendResponse({ ok: false, status: 0, body: null, error: String(error?.message || error) })
+      );
+    return true; // 异步 sendResponse
+  }
+  if (message?.type === "VERIPAPER_UPLOAD_PDF") {
+    uploadPdf(message)
       .then((result) => sendResponse(result))
       .catch((error) =>
         sendResponse({
           ok: false,
           status: 0,
+          body: null,
           error: String(error?.message || error),
-          document: null,
+          refId: null,
         })
       );
-    return true; // 异步 sendResponse
+    return true;
   }
   return false;
 });

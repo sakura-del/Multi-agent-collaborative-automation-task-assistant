@@ -96,8 +96,8 @@
     <h1>VeriPaper Clipper</h1>
     <p class="hint">
       任意文献详情页点「提取题录」（知网 / 维普 / 万方及校园网代理、第三方数据库均可：
-      自定义网页会在点击时临时注入读取当前标签页），确认后一键保存到引用库；可附带你刚下载的
-      PDF，一次完成「题录 + 全文关联」。
+      自定义网页会在点击时临时注入读取当前标签页）。确认后「保存到引用库」只保存题录；
+      如果刚下载了 PDF，可再单独点「上传 PDF 到知识库」，两个动作互不影响。
     </p>
     <p class="hint small" id="site-info"></p>
 
@@ -116,16 +116,19 @@
       <button id="extract" class="primary" type="button">提取当前页题录</button>
     </div>
     <div class="row">
-      <button id="save" type="button" disabled>保存到引用库</button>
+      <button id="save" type="button" disabled>保存到引用库（仅题录）</button>
     </div>
 
     <div class="attach">
-      <label for="attach-pdf">附带刚下载的 PDF（可选）</label>
+      <label for="attach-pdf">PDF 文件（可选，用于上传全文）</label>
       <input id="attach-pdf" type="file" accept=".pdf" />
       <div id="attach-info" class="attach-info" role="status"></div>
+      <div class="row">
+        <button id="upload-pdf" type="button" disabled>上传 PDF 到知识库</button>
+      </div>
       <p class="hint small">
-        先在官网点「PDF 下载」，再把该文件选到这里；扩展会先保存题录，再上传 PDF 并自动关联到这条题录。
-        .caj 请先在官网转成 PDF（扩展只接收 PDF）。
+        两个动作互相独立：「保存到引用库」只存题录，<strong>不会</strong>上传文件；「上传 PDF 到知识库」只上传全文。
+        先提取（或保存）题录再上传，会自动关联到同一篇文献；.caj 请先在官网转成 PDF（扩展只接收 PDF）。
       </p>
     </div>
 
