@@ -32,6 +32,7 @@ class KnowledgeSearchProvider:
         query: str,
         *,
         top_k: int = 8,
+        doc_ids: list[UUID] | None = None,
     ) -> list[Any]:
         async with self._session_factory() as session:
             service = KnowledgeDocumentService(
@@ -40,4 +41,4 @@ class KnowledgeSearchProvider:
                 index_manager=get_index_manager(),
                 kb=get_kb(),
             )
-            return await service.search_for_context(user_id, query, top_k=top_k)
+            return await service.search_for_context(user_id, query, top_k=top_k, doc_ids=doc_ids)

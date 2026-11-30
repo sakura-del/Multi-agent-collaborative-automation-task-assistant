@@ -659,6 +659,50 @@ class TestSearchForContextScoping:
         assert len(results) == 1
         assert service.requested_top_k == [3]
 
+    async def test_search_provider_forwards_doc_ids(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """`KnowledgeSearchProvider` 必须把 doc_ids 透传给存储层服务。
+
+        语料锁定任务走 RuntimeContainer 的 provider 适配器；漏传会被 SQLAlchemy/
+        Python 直接抛 `unexpected keyword argument`（生产 n2 节点踩过）。
+        """
+        from app.knowledge.services import search_provider as provider_module
+
+        captured: dict[str, Any] = {}
+
+        class _FakeSession:
+            async def __aenter__(self) -> _FakeSession:
+                return self
+
+            async def __aexit__(self, *_exc: Any) -> bool:
+                return False
+
+        class _FakeService:
+            def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+                pass
+
+            async def search_for_context(
+                self,
+                _user_id: Any,
+                _query: str,
+                *,
+                top_k: int = 8,
+                doc_ids: list[uuid.UUID] | None = None,
+            ) -> list[str]:
+                captured.update({"top_k": top_k, "doc_ids": doc_ids})
+                return ["ok"]
+
+        monkeypatch.setattr(provider_module, "KnowledgeDocumentService", _FakeService)
+        monkeypatch.setattr(provider_module, "get_storage", lambda: None)
+        monkeypatch.setattr(provider_module, "get_index_manager", lambda: None)
+        monkeypatch.setattr(provider_module, "get_kb", lambda: None)
+        provider = provider_module.KnowledgeSearchProvider(session_factory=lambda: _FakeSession())  # type: ignore[arg-type]
+        locked = [uuid.uuid4(), uuid.uuid4()]
+        results = await provider.search_for_context(
+            uuid.uuid4(), "RAG 证据", top_k=5, doc_ids=locked
+        )
+        assert results == ["ok"]
+        assert captured == {"top_k": 5, "doc_ids": locked}
+
 
 # ===== HTTP 端点 =====
 
