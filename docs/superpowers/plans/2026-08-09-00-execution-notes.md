@@ -4746,3 +4746,42 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - 遗留：PRISMA 来源统计对自适应候选（ci_ 之外记录）仍按节点 artifacts 计；
   前端尚未展示 `adaptive_retrieval` 明细徽标（P2 可选）
 
+---
+
+## 知识库上传异步化（2026-11-30，用户 m09043「单篇和多篇都上传失败…以后不要再复现」）
+
+**根因（生产日志实证）**
+
+| # | 现象 | 证据 | 根因 |
+| --- | --- | --- | --- |
+| 1 | 上传报「网络连接中断，未能收到服务端响应」 | gateway 日志 2026-11-30 09:30Z：用户 IP `126.107.144.157` 先 4 次 **429**（20/小时限流）再 1 次 **499**（客户端断开），随后无请求；同期后端 `docker logs` 只有 201、无 500 | 上传在请求内同步跑「解析→分块→embedding」，大 PDF 超过 Cloudflare 边缘等待上限；浏览器侧表现为 ERR_NETWORK，而服务端可能仍在处理/已落库 |
+| 2 | 重试必然失败 | `ratelimit:3600:upload:user:…` VAL=27（限 20）、中间件把 `POST /knowledge/documents` 映射为 `upload` 路由 | 限流 20/小时与「整夹最多 50 个」的产品设定直接矛盾 |
+| 3 | 假失败 + 重复落库风险 | 前端 `client.ts` 对 `ERR_NETWORK` 统一显示网络中断；服务端 201 在客户端已断开之后 | 响应丢失时客户端无法分辨「没传上去」与「传上去了但没收到响应」 |
+
+**修复**
+
+- 后端（`7076752`）
+  - `KnowledgeDocumentService` 拆成 `submit_upload()`（存文件 + 关联引用库 + 建 `indexing` 记录 + commit，**立即返回**）与 `process_document()` / `_process_document()`（localize → 解析 → 分块 → 向量索引 → `ready`；失败 `_mark_failed()` 置 `failed` + `meta_info.error` + 删文件）
+  - 上传端点用 `BackgroundTasks` 调度后台索引（依赖注入 `get_background_session_factory`，测试可覆盖）；新增 `GET /knowledge/documents/{doc_id}` 轮询端点；`knowledge.async_indexing` 开关（测试默认 `false` 走同步）
+  - 上传限流 `20/小时 → 300/小时`（注释说明整夹 50 个场景）；生产已 `redis-cli DEL` 用户限流桶立即解锁
+- 前端
+  - `knowledgeApi.waitForReady()` 轮询（ready / failed / 10 分钟超时文案）；知识库 store 与语料面板改为「先上传、再等 ready、最后 match-docs」
+  - 追加（`58a07ab`）断网自动恢复：先按「最近 10 分钟内同名 upload 文档」核对是否已入库 → 没有则重传一次 → 仍失败再核对 → 才抛出可读错误；服务端 4xx 不重试
+- 新增/更新测试：`test_knowledge_async_upload.py`（2）、`test_knowledge_api.py` 上传断言改轮询、`test_knowledge_reference_linker.py` 契约、`knowledge.test.ts`（断网恢复 4 例）、`TaskCorpusPanel.test.ts`（后台索引等待 2 例）
+
+**门禁**
+
+- 后端 7 文件 `--no-cov` **54 passed**；前端测试机 vitest（knowledge / TaskCorpusPanel / DocumentUpload / api.knowledge）**49 passed**；black / ruff / mypy（298 文件）全绿
+- 生产 API 验收：本机连续 3 次上传 2,877,483 B PDF → 全部 201（`index_status=indexing`，耗时 6.70 / 9.89 / 15.06 s），轮询全部 `ready` → `VERDICT PASS`
+- 生产 UI 验收（测试机 Playwright，任务 `bd3303f4`）：批量 2 文件第 3 次重试 PASS（前两次为测试机出网抖动，gateway 看到 499）；单文件在新 bundle 上首轮 PASS；证据 `docs/evidence/2026-11-30-upload-async/01-batch-upload.png`
+
+**部署**
+
+- 后端 HEAD `707675292c`，镜像 `sha256:8aa48892c68c7de773e138d8a08451679a233892b3635f28a42d86b907ebf9aa`，`/health/ready` 200
+- 前端 Pages 别名：`a794165b`（异步上传）→ `ef35c2dd`（断网恢复），生产 `multi-agent-assistant.pages.dev`
+
+**清理**
+
+- 删除 10 个测试知识库文档（`vp-*`，全部 200 后 REMAINING 0）；服务器 `/root/vp-upload*`、`/tmp/vp-upload*`、测试机 `/tmp/vp-upload*` 清理
+- 遗留：对象存储（七牛云 Kodo）曾出现 `AccountProblem` 账号级故障（2026-11-30 早先上传 500），需在七牛控制台处理；与本修复无关
+
