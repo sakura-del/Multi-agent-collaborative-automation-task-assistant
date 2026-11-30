@@ -4571,3 +4571,58 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - Zotero 真实账号未联调（MockTransport 覆盖协议与错误码）
 - `POST /reference-library/sync-zotero` 用 `ApiUserDep`（JWT 或 X-API-Key），
   与规范 §6.3「JWT only」不一致，已在 Issue #73 注明
+
+### 自主收集文献 + 语料锁定（manual_collect + strict_corpus，2026-11-30）
+
+方案：`C:\Users\Lenovo\Downloads\issue_guided_corpus_lock_plan.md`（用户提供）。
+目标：任务可先停在「待确认语料」，由用户自主收集文献（插件勾选/导入）并上传本地全文，
+确认后规划与写作**只用锁定语料、零外部检索源**。零 DB 迁移。
+
+**实现（三子代理并行落盘 + 主会话门禁修复）**
+
+- `5f5c45b`：`feat(corpus): 自主收集文献与语料锁定（manual_collect + strict_corpus）`
+  - 契约：`corpus_mode="manual_collect"`、`strict_corpus`（`TaskCreate`/`LiteratureReviewRequest`）
+  - 新增 `backend/app/orchestration/services/task_corpus.py`（幂等加条目、批量配对、确认启动）
+    + `backend/app/tools/literature/locked_corpus_source.py`（缺 year/URL 条目跳过并告警，绝不出网/回退）
+  - 4 个端点：`GET/POST /tasks/{id}/corpus`、`/corpus/items`、`/corpus/match-docs`、`/corpus/confirm`
+    （`ApiUserDep`，支持 API Key）
+  - 检索收敛：`search_for_context(doc_ids=...)` + `literature_review._build_context` 传
+    `locked_document_ids`；strict 视为离线任务、关闭 OA 全文外呼；`submit` 分支直接
+    `WAITING_HUMAN`（`waiting_reason=corpus_upload`），新增 `start_planning`
+  - 前端：`TaskCreateForm`「自主收集文献」开关、`TaskCorpusPanel.vue`（清单/整夹上传/
+    自动配对/逐行手动关联/确认）、`TaskDetailView` 在 `waiting_human+corpus_upload` 渲染
+  - 剪藏扩展 1.3.0：知网结果页勾选批量提取 + 「发送到任务清单」（`VERIPAPER_ADD_CORPUS`）；
+    `release/veripaper-clipper-1.3.0.zip`，31,957 bytes
+- `3714535`：`fix(corpus): KnowledgeSearchProvider 透传 doc_ids`（验收时真实暴露）
+- `e612e16`：`fix(corpus): 锁定语料召回窗口受 top_k=50 契约约束`（`min(max(top_k*10,50),50)`）
+
+**门禁**
+
+- 后端定向 6 文件 **116 passed**（首轮 5 failed：测试 UUID 断言、`query` min_length、
+  `@corpus.test` 被 pydantic 判 special-use TLD → 改 `@example.com`）
+- 前端 Vitest **83 passed**（首轮 `TaskCorpusPanel` 模板 fragment `nextSibling` 崩溃，
+  改为 `v-if/v-else` + `div` 包裹后通过）；本机 `npm run build` ✓
+- 剪藏扩展 fixture 冒烟 **101 项 RESULT=PASS**；本机 black/ruff/mypy 全绿（585 files / 296 files）
+
+**部署与生产验收**
+
+- 后端 HEAD `e612e16`，镜像 `sha256:2602fd5a6eebb04b08f8030ad834cd63e7d8594b94b80f91ea7659b5b47ec3d6`，
+  `/health/ready` 200；前端 Pages 部署成功（别名 `https://d8be9faf.multi-agent-assistant.pages.dev`）
+- 端到端任务 `18e19852-5067-4407-bbf1-ff8088336dd1`（manual_collect）：
+  3 条语料 → 配对 2 篇既有全文 → 移除占位 → approve → **completed**（5 节点全 completed，
+  正文 1,990 字符，BIB 2，CITED `[1,2]` == INDEXED `[1,2]`）
+  - search 节点 artifacts 仅 `ci_3b95819d8c`、`ci_7bd9ffbf89` 两条锁定来源（零外部源）
+  - DB 核验：`corpus_mode=manual_collect`、`strict_corpus=true`、
+    `corpus_locked_at=2026-11-30T05:35:25Z`、`locked_document_ids = document_ids`（2 篇）
+- UI 验收（Playwright 10.0.10.2，真实生产任务）：面板摘要「共 3 篇 · 待传 1 · 全文 2 · 摘要 0」、
+  3 行清单、2 个已配对徽标、确认按钮提示「还有 1 篇待传 PDF…」；完成任务结果页正常；
+  `PAGE_ERRORS=[]`。截图 + GIF 存 `docs/evidence/2026-11-30-corpus-lock/`（未提交 git）
+
+**遗留**
+
+- **生产对象存储（七牛云 Kodo）报 `AccountProblem`**：`PutObject` 失败导致用户上传 PDF /
+  整夹上传 500（2026-11-27 还正常，属账号级问题，需在七牛控制台处理；与本功能代码无关）。
+  本轮验收因此改用既有知识库文档作为锁定全文。
+- 语料条目必须带真实 DOI/URL，否则 `LockedCorpusSource` 按设计返回 0 条、检索节点空 →
+  任务停在 `waiting_human`。可后续在 confirm 前加「无可检索标识」拦截提示（本轮未做）。
+- `with_for_update` 在 SQLite 测试库为 no-op；`manual_collect` 创建即预扣 100k token（沿用既有配额语义）。
