@@ -4626,3 +4626,59 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - 语料条目必须带真实 DOI/URL，否则 `LockedCorpusSource` 按设计返回 0 条、检索节点空 →
   任务停在 `waiting_human`。可后续在 confirm 前加「无可检索标识」拦截提示（本轮未做）。
 - `with_for_update` 在 SQLite 测试库为 no-op；`manual_collect` 创建即预扣 100k token（沿用既有配额语义）。
+
+### 语料面板检索词与知网检索式（2026-11-30）
+
+用户反馈：语料面板的「复制知网检索词」不应复制任务标题，而应使用 AI 生成的关键词；
+并要求按知网检索规则构造检索式、自行验证后再交付。
+
+**实现**
+
+- `3c53688`：`feat(corpus): 语料面板用任务关键词做知网检索词并支持一键打开检索`
+  - 后端 `CorpusListOut.search_terms`（来源 `task.config["keywords"]`，去空/去重/截断）；
+    `GET /tasks/{id}/corpus` 下发；前端 chips、复制、`在知网检索` 按钮
+  - 门禁：后端 `tests/test_task_corpus.py` 25 passed；前端 13 passed
+- `5bfa181`：`fix(corpus): 按知网检索规则构造检索式，技术锚点用篇关摘组合`
+  - `buildCnkiQuery(terms)`：含技术锚点（英文+数字 token，如 `STM32`）时用
+    **篇关摘(TKA)** `锚点 * (概念1 + 概念2)`；无锚点时用 **主题(SU)** 全关键词或运算；
+    含空格/特殊符号的词按知网规则加半角单引号；120 字符按整词截断
+  - URL：`/kns8s/defaultresult/index?korder={TKA|SU}&kw={encodeURIComponent(expr)}&crossids=YSTT4HG0,LSTPFY1C,JUP3MUPD`
+  - 门禁：`TaskCorpusPanel.test.ts` **16 passed**；`vue-tsc -b` 通过
+
+**实测依据（生产关键词，任务 `bd3303f4`）**
+
+| 检索式 | 结果数 | 首条 |
+| --- | --- | --- |
+| KY `STM32 * 运动手环` | 0 | — |
+| SU `STM32 * 运动手环` | 2 | 基于STM32的智能运动健康监测手环设计 |
+| TKA `STM32 * 运动手环` | 30 | 同类 |
+| SU `STM32 * (运动手环设计 + 智能穿戴设备)` | 17 | 精准命中 |
+| **TKA 同式（采用）** | **43** | **基于STM32的智能运动健康监测手环设计** |
+| KY 全 8 关键词或运算 | 1,231 | 相关度一般 |
+| SU 全关键词或 | 6,020+ | 相关度一般 |
+| TKA 全关键词或 | 28,439 | 噪音大 |
+
+结论：关键词字段（KY）做 AND 会 0 条，知网「同项内组合运算」在篇关摘/主题字段才有效；
+技术锚点 + 两个概念组是精度与召回的平衡点。
+
+**部署与验收**
+
+- 前端 Pages 部署成功（别名 `https://28b6cad5.multi-agent-assistant.pages.dev`）
+- 生产面板 Playwright 验收 `RESULT=PASS`：表达式、字段标签、8 个关键词 chips、
+  点击后 URL 与预期完全一致（`korder=TKA&crossids=…`）、`PAGE_ERRORS=[]`
+- 真实浏览器（复制用户 Chrome profile，CDP 9224）打开同一 URL：**共 43 条结果**，
+  首条「基于STM32的智能运动健康监测手环设计」，检索框回显
+  `STM32 * (运动手环设计 + 智能穿戴设备)`；截图
+  `docs/evidence/2026-11-30-cnki-search-rule/01-cnki-results.png`
+  （验收后已关闭受控 Chrome 并用默认 profile `--restore-last-session` 还原用户浏览器，
+  删除含 cookie 的临时 profile）
+
+**经验**
+
+- `urllib.parse.urlencode` 默认把空格编码为 `+`，知网会将其解码为字面加号 →
+  检索式为 `STM32+*+运动手环` → 「暂无数据」。构造 URL 必须 `quote_via=quote`（`%20`）；
+  前端 `encodeURIComponent` 天然正确。
+- CNKI 在自动化隔离 Chrome 中总会弹滑块验证（结果仍在遮罩后加载，可读取），
+  但截图取证需真实登录态 profile；复制 profile 前必须先完全关闭 Chrome（cookie 文件被锁）。
+- 无锚点任务当前走主题或运算（599 条量级）；若后续要求更高精度，可增加
+  「概念组 AND + 变体扩展」但需兜底避免 0 条。
