@@ -11,8 +11,23 @@ vi.mock("@/api/knowledge", () => ({
     stats: vi.fn(),
     remove: vi.fn(),
     search: vi.fn(),
+    waitForReady: vi.fn(),
   },
 }));
+
+function readyDoc(id: string, title = "已入库论文") {
+  return {
+    id,
+    title,
+    doc_type: "pdf",
+    index_status: "ready",
+    chunk_count: 12,
+    created_at: "2026-11-30T00:00:00Z",
+    source: "upload",
+    original_name: `${title}.pdf`,
+    failure_reason: null,
+  };
+}
 
 describe("useKnowledgeStore 上传异常处理", () => {
   beforeEach(() => {
@@ -127,5 +142,54 @@ describe("useKnowledgeStore 上传异常处理", () => {
     expect(knowledgeApi.list).toHaveBeenCalledTimes(1);
     expect(knowledgeApi.stats).toHaveBeenCalledTimes(1);
     expect(store.uploading).toBe(false);
+  });
+
+  it("上传立即返回 indexing 时等待后台就绪，再刷新列表并返回 ready 文档", async () => {
+    vi.mocked(knowledgeApi.upload).mockResolvedValueOnce({
+      ...readyDoc("doc-1"),
+      index_status: "indexing",
+      chunk_count: 0,
+    });
+    vi.mocked(knowledgeApi.waitForReady).mockResolvedValueOnce(readyDoc("doc-1"));
+    vi.mocked(knowledgeApi.list).mockResolvedValueOnce({ documents: [readyDoc("doc-1")] });
+    vi.mocked(knowledgeApi.stats).mockResolvedValueOnce({
+      total_docs: 1,
+      total_chunks: 12,
+      vector_index_ready: true,
+      bm25_index_ready: true,
+      index_failed_count: 0,
+      indexing_count: 0,
+    });
+
+    const store = useKnowledgeStore();
+    const result = await store.upload(new File(["pdf"], "doc-1.pdf"), "已入库论文");
+
+    expect(knowledgeApi.waitForReady).toHaveBeenCalledWith("doc-1", expect.anything());
+    expect(result.index_status).toBe("ready");
+    expect(store.documents).toHaveLength(1);
+  });
+
+  it("后台解析失败时 store.upload 抛错并展示失败原因", async () => {
+    vi.mocked(knowledgeApi.upload).mockResolvedValueOnce({
+      ...readyDoc("doc-2"),
+      index_status: "indexing",
+      chunk_count: 0,
+    });
+    vi.mocked(knowledgeApi.waitForReady).mockRejectedValueOnce(new Error("文档解析失败：空白页"));
+    vi.mocked(knowledgeApi.list).mockResolvedValueOnce({ documents: [] });
+    vi.mocked(knowledgeApi.stats).mockResolvedValueOnce({
+      total_docs: 0,
+      total_chunks: 0,
+      vector_index_ready: false,
+      bm25_index_ready: true,
+      index_failed_count: 0,
+      indexing_count: 0,
+    });
+
+    const store = useKnowledgeStore();
+    await expect(store.upload(new File(["pdf"], "doc-2.pdf"), "坏文档")).rejects.toThrow(
+      "空白页",
+    );
+    expect(store.error).toContain("空白页");
   });
 });

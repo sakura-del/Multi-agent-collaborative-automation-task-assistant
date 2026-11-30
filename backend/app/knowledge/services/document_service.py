@@ -124,7 +124,30 @@ class KnowledgeDocumentService:
         strategy: ChunkStrategy,
         ref_id: str | None = None,
     ) -> KnowledgeDoc:
-        """上传并索引文档：存储 → 建索引 → 持久化，失败回滚为 failed 记录。
+        """上传并索引文档（同步语义）：提交上传后立即处理，供测试与内部复用。
+
+        真实 HTTP 上传端点应改用 `submit_upload()` + 后台 `process_document()`：
+        解析/分块/embedding 是重活，放在请求内会超过 Cloudflare 边缘 100s 上限，
+        浏览器收到无 CORS 头的错误页 → 报「网络连接中断」，而服务端仍在继续跑。
+        """
+        doc = await self.submit_upload(
+            user_id, upload, title=title, strategy=strategy, ref_id=ref_id
+        )
+        return await self._process_document(doc, user_id, strategy=strategy)
+
+    async def submit_upload(
+        self,
+        user_id: UUID,
+        upload: UploadFile,
+        *,
+        title: str,
+        strategy: ChunkStrategy,
+        ref_id: str | None = None,
+    ) -> KnowledgeDoc:
+        """接收上传：受控存储 + 引用库关联 + 落库（`index_status="indexing"`）。
+
+        只做 IO 很快的一步，提交后立即返回；解析/分块/写索引由
+        `process_document()` 在后台完成。
 
         `ref_id` 是可选的上传提示（计划 Task B1）：命中引用库条目时把 `ref_id` /
         `doi` 写进 `meta_info`，Phase B 的全文补全据此把 OA 正文挂到引用库那一条
@@ -153,7 +176,7 @@ class KnowledgeDocumentService:
             meta_info["ref_id"] = linked.ref_id
             meta_info["doi"] = linked.doi or doi_hint
 
-        # 3. 创建索引中的文档记录
+        # 3. 创建索引中的文档记录（先提交，后台任务用独立会话读得到）
         doc = KnowledgeDoc(
             id=stored.doc_uuid,
             user_id=user_id,
@@ -167,13 +190,46 @@ class KnowledgeDocumentService:
             meta_info=meta_info,
         )
         self._db.add(doc)
-        await self._db.flush()
+        await self._db.commit()
+        await self._db.refresh(doc)
+        logger.info(
+            "knowledge_doc_upload_accepted",
+            doc_id=doc_id_str,
+            user_id=str(user_id),
+            file_size=stored.size,
+        )
+        return doc
+
+    async def process_document(
+        self,
+        doc_id: UUID,
+        user_id: UUID,
+        *,
+        strategy: ChunkStrategy,
+    ) -> KnowledgeDoc:
+        """解析、分块并写入双索引（后台任务入口）；失败标记 failed 并抛异常。"""
+        doc = await self._repo.get_for_user(user_id, doc_id)
+        if doc is None:
+            raise NotFoundException("文档不存在")
+        return await self._process_document(doc, user_id, strategy=strategy)
+
+    async def _process_document(
+        self,
+        doc: KnowledgeDoc,
+        user_id: UUID,
+        *,
+        strategy: ChunkStrategy,
+    ) -> KnowledgeDoc:
+        """对已落库的文档执行解析/分块/写索引（不负责查库）。"""
+        doc_id_str = str(doc.id)
+        if not doc.file_path:
+            raise ValidationException("文档缺少存储路径，无法索引")
 
         # 4. 解析 + 分块 + 写双索引（CPU/模型密集，放线程池避免阻塞事件循环）
         try:
             # 解析器只认本地文件：S3 后端在 localize 里下载到临时文件，退出即删除。
             # local 后端直接返回原路径，行为与改造前一致。
-            async with self._storage.localize(stored.path.as_posix()) as local_path:
+            async with self._storage.localize(doc.file_path) as local_path:
                 _, chunks = await asyncio.to_thread(
                     self._mgr.prepare_document,
                     str(local_path),
@@ -242,27 +298,43 @@ class KnowledgeDocumentService:
             )
             return doc
         except Exception as exc:
-            # 失败回滚：移除部分索引与临时文件，保留 failed 记录
-            await asyncio.to_thread(self._mgr.remove_document, doc_id_str)
-            stored.path.unlink(missing_ok=True)
-            await self._db.rollback()
-            failed = KnowledgeDoc(
-                id=stored.doc_uuid,
-                user_id=user_id,
-                title=title,
-                source="upload",
-                doc_type=doc_type,
-                file_path=None,
-                index_status="failed",
-                chunk_count=0,
-                meta_info={"original_name": stored.original_name, "error": str(exc)},
-            )
-            self._db.add(failed)
-            await self._db.commit()
-            logger.error("knowledge_doc_ingest_failed", doc_id=doc_id_str, error=str(exc))
+            await self._mark_failed(doc, user_id, exc)
             if isinstance(exc, ValidationException):
                 raise
             raise ValidationException(f"文档索引失败：{exc}") from exc
+
+    async def _mark_failed(self, doc: KnowledgeDoc, user_id: UUID, exc: Exception) -> None:
+        """失败收尾：移除已写入的索引与物理文件，把文档标记为 failed 并记录原因。
+
+        后台任务失败时没有请求级事务可回滚，必须显式清理，避免留下
+        「failed 但向量索引里有残留 / 文件占用存储」的脏状态。
+        """
+        doc_id_str = str(doc.id)
+        try:
+            await asyncio.to_thread(self._mgr.remove_document, doc_id_str)
+        except Exception as cleanup_exc:  # pragma: no cover - 清理失败不掩盖原始异常
+            logger.warning(
+                "knowledge_doc_cleanup_index_failed", doc_id=doc_id_str, error=str(cleanup_exc)
+            )
+        if doc.file_path:
+            try:
+                self._storage.delete(user_id, doc.file_path)
+            except Exception as cleanup_exc:  # pragma: no cover - 同上
+                logger.warning(
+                    "knowledge_doc_cleanup_file_failed", doc_id=doc_id_str, error=str(cleanup_exc)
+                )
+        await self._db.rollback()
+        fresh = await self._repo.get_for_user(user_id, doc.id)
+        if fresh is not None:
+            meta = dict(fresh.meta_info or {})
+            meta["error"] = str(exc)[:500]
+            fresh.meta_info = meta
+            fresh.index_status = "failed"
+            fresh.chunk_count = 0
+            # 文件已删除：保留 file_path 会让后续「下载/删除」指向不存在的对象
+            fresh.file_path = None
+            await self._db.commit()
+        logger.error("knowledge_doc_ingest_failed", doc_id=doc_id_str, error=str(exc))
 
     async def delete(self, user_id: UUID, doc_id: UUID) -> KnowledgeDoc:
         """删除文档：owner 校验 → 移除双索引 → 删物理文件 → 删 ORM 行。"""

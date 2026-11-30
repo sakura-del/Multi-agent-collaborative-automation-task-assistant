@@ -399,7 +399,10 @@ class RateLimitRules(BaseModel):
     task_control: RateLimitRule = RateLimitRule(limit=60, window_seconds=3600)
     """任务确认/人工控制/WS ticket：高频交互操作，限额相对宽松。"""
 
-    upload: RateLimitRule = RateLimitRule(limit=20, window_seconds=3600)
+    # 上传是「整夹批量」场景：一次最多可传 50 个文件（见 KnowledgeDocumentService），
+    # 20/小时会让正常批量上传在中途就开始 429（2026-11-30 生产事故根因之一）。
+    # 上传体积已由 AppConfig.max_upload_bytes 限制，限流只防脚本滥用，放宽到 300/小时。
+    upload: RateLimitRule = RateLimitRule(limit=300, window_seconds=3600)
     search: RateLimitRule = RateLimitRule(limit=60, window_seconds=60)
     verify: RateLimitRule = RateLimitRule(limit=30, window_seconds=60)
     template_write: RateLimitRule = RateLimitRule(limit=20, window_seconds=3600)
@@ -628,6 +631,19 @@ class FulltextConfig(BaseModel):
     )
 
 
+class KnowledgeConfig(BaseModel):
+    """知识库上传/索引行为。
+
+    `async_indexing=True` 时上传请求只落库（`indexing`）后立即返回，解析/分块/
+    远程 embedding 由后台任务完成——大 PDF 在请求内处理会超过 Cloudflare 边缘
+    100s 上限，浏览器拿到无 CORS 头的错误页，误报「网络连接中断」。
+    测试环境设为 false 走同步处理（TestClient + 内存/文件 SQLite 后台任务跨
+    event loop 不可控）。
+    """
+
+    async_indexing: bool = True
+
+
 class AdaptiveRetrievalConfig(BaseModel):
     """自适应文献检索（过采样 + 三轮扩检 + 分级配额）。
 
@@ -810,6 +826,7 @@ class Settings(BaseSettings):
     routine: RoutineConfig = RoutineConfig()
     reference_verification: ReferenceVerificationConfig = ReferenceVerificationConfig()
     fulltext: FulltextConfig = FulltextConfig()
+    knowledge: KnowledgeConfig = KnowledgeConfig()
     adaptive_retrieval: AdaptiveRetrievalConfig = AdaptiveRetrievalConfig()
     email: EmailConfig = EmailConfig()
     oauth: OAuthConfig = OAuthConfig()

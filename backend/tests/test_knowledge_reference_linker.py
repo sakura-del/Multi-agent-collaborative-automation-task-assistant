@@ -377,7 +377,10 @@ def _upload_endpoint_client() -> tuple[TestClient, dict[str, Any]]:
     captured: dict[str, Any] = {}
 
     class _StubService:
-        async def ingest(
+        def __init__(self) -> None:
+            self.doc: Any = None
+
+        async def submit_upload(
             self,
             user_id: UUID,
             upload: UploadFile,
@@ -387,16 +390,30 @@ def _upload_endpoint_client() -> tuple[TestClient, dict[str, Any]]:
             ref_id: str | None = None,
         ) -> Any:
             captured.update(user_id=user_id, title=title, strategy=strategy, ref_id=ref_id)
-            return SimpleNamespace(
+            self.doc = SimpleNamespace(
                 id=uuid4(),
                 title=title,
                 doc_type="pdf",
-                index_status="ready",
-                chunk_count=1,
+                index_status="indexing",
+                chunk_count=0,
                 created_at=datetime.now(UTC),
                 source="upload",
                 meta_info={"original_name": "paper.pdf"},
             )
+            return self.doc
+
+        async def process_document(
+            self,
+            doc_id: UUID,
+            user_id: UUID,
+            *,
+            strategy: ChunkStrategy,
+        ) -> Any:
+            captured["processed"] = doc_id
+            assert self.doc is not None
+            self.doc.index_status = "ready"
+            self.doc.chunk_count = 1
+            return self.doc
 
     app = FastAPI()
     app.include_router(knowledge_endpoints.router, prefix="/api/v1")

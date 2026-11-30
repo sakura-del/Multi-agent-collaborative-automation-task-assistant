@@ -22,6 +22,9 @@ os.environ.setdefault("APP_DEBUG", "false")
 os.environ.setdefault("APP_LOG_FORMAT", "console")
 # pydantic-settings 嵌套分隔符为 __ ，故 DATABASE__URL 映射到 settings.database.url
 os.environ.setdefault("DATABASE__URL", "sqlite+aiosqlite:///:memory:")
+# 知识库上传默认走后台索引（生产避免 Cloudflare 100s 超时）；测试里同步处理，
+# 否则后台任务与 TestClient 的 event loop / 独立测试库组合不可控。
+os.environ.setdefault("KNOWLEDGE__ASYNC_INDEXING", "false")
 # 测试专用 Redis DB（Issue #30）：此前指 db 0，与本地开发/巡检脚本共用——
 # 限流桶（`ratelimit:*`）被测间累积，跑十几个"注册+登录"的用例就撞 429，
 # 整批 task_api / recovery 用例长期红，看着像功能坏了。db 15 由本文件负责清空。
@@ -164,6 +167,7 @@ def client():
     from fastapi.testclient import TestClient
 
     from app.db.session import get_db
+    from app.knowledge.api.endpoints import get_background_session_factory
     from app.main import app
 
     test_engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
@@ -180,6 +184,9 @@ def client():
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    # 知识库上传的后台索引任务用独立会话；测试里必须指向同一内存库，
+    # 否则后台写入落到真实数据库，文档永远停在 indexing。
+    app.dependency_overrides[get_background_session_factory] = lambda: test_session_factory
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

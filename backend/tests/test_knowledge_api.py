@@ -148,11 +148,16 @@ class TestUpload:
         )
         assert resp.status_code == 201
         body = resp.json()
+        # 测试环境关闭后台索引（KNOWLEDGE__ASYNC_INDEXING=false），请求内同步完成
         assert body["index_status"] == "ready"
         assert body["doc_type"] == "txt"
         assert body["title"] == "我的论文"
         assert body["chunk_count"] > 0
         assert body["id"]
+        # 轮询端点也能读到同一文档
+        detail = client.get(f"/api/v1/knowledge/documents/{body['id']}", headers=_auth(token))
+        assert detail.status_code == 200
+        assert detail.json()["index_status"] == "ready"
 
     def test_upload_invalid_extension_rejected(self, client: TestClient) -> None:
         token = _register_and_login(client, "badext")

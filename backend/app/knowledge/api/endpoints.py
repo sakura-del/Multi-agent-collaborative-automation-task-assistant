@@ -24,16 +24,25 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse, RedirectResponse, Response
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import get_current_active_user, get_current_user_or_api_key, require_scope
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.models.knowledge import KnowledgeDoc
 from app.db.models.user import User
-from app.db.session import get_db
+from app.db.session import AsyncSessionLocal, get_db
 from app.knowledge.models.document import ChunkStrategy
 from app.knowledge.services.document_service import KnowledgeDocumentService
 from app.knowledge.services.document_storage import DocumentStorage
@@ -92,6 +101,40 @@ def _to_out(doc: KnowledgeDoc) -> KnowledgeDocumentOut:
     )
 
 
+def get_background_session_factory() -> async_sessionmaker[AsyncSession]:
+    """后台索引任务的会话工厂。
+
+    做成依赖而不是直接引用模块级 `AsyncSessionLocal`：测试里可以覆盖成测试库的
+    工厂；生产里两者一致（同一个连接池）。
+    """
+    return AsyncSessionLocal
+
+
+async def _process_uploaded_document(
+    session_factory: async_sessionmaker[AsyncSession],
+    doc_id: UUID,
+    user_id: UUID,
+    strategy: ChunkStrategy,
+) -> None:
+    """后台解析/分块/建索引。
+
+    请求会话在响应返回后就关闭了，后台任务必须用独立会话；失败不向客户端抛
+    （响应已发出），只把文档标记为 failed 并记录错误。
+    """
+    async with session_factory() as db:
+        service = KnowledgeDocumentService(
+            db,
+            storage=get_storage(),
+            index_manager=get_index_manager(),
+            kb=get_kb(),
+        )
+        try:
+            await service.process_document(doc_id, user_id, strategy=strategy)
+        except Exception:
+            # 后台任务不能把异常抛回已结束的请求，只记录并把文档标记为 failed
+            logger.exception("knowledge_doc_background_process_failed", doc_id=str(doc_id))
+
+
 # ===== 端点 =====
 
 
@@ -106,6 +149,7 @@ async def upload_document(
     title: Annotated[str, Form(min_length=1, max_length=256)],
     current_user: ApiUserDep,
     _scope: KnowledgeWriteScope,
+    background_tasks: BackgroundTasks,
     strategy: Annotated[ChunkStrategy, Form()] = ChunkStrategy.RECURSIVE,
     ref_id: Annotated[
         str | None,
@@ -115,8 +159,18 @@ async def upload_document(
         ),
     ] = None,
     service: KnowledgeDocumentService = Depends(get_document_service),
+    background_session_factory: async_sessionmaker[AsyncSession] = Depends(
+        get_background_session_factory
+    ),
 ) -> KnowledgeDocumentOut:
-    """上传文档：受控存储 → 解析分块 → 双索引 → 持久化。
+    """上传文档：受控存储 → 落库（`indexing`）→ 后台解析分块建索引。
+
+    **异步处理**（`knowledge.async_indexing=True`，生产默认）：解析/分块/embedding
+    是重活（大 PDF 可达数分钟），放在请求内会超过 Cloudflare 边缘 100s 上限，
+    浏览器收到无 CORS 头的错误页 → 前端误报「网络连接中断」，而服务端其实还在跑。
+    现在上传只做快速落库，立即返回 201（`index_status="indexing"`），解析由后台
+    任务完成；前端轮询 `GET /knowledge/documents/{doc_id}` 等 ready/failed。
+    测试环境关闭该开关，请求内同步处理，响应即最终状态。
 
     **鉴权双通道**：网页用 JWT；剪藏扩展用 `X-API-Key`（需 `knowledge:write` scope），
     因为扩展没有登录态，却要上传用户刚下载的 PDF。
@@ -124,13 +178,24 @@ async def upload_document(
     `ref_id` 为可选关联提示：命中当前用户引用库条目时，文档 `meta_info` 会写回
     `ref_id` / `doi`，供全文补全把 OA 正文挂到引用库那一条文献上。
     """
-    doc = await service.ingest(
+    doc = await service.submit_upload(
         current_user.id,
         file,
         title=title,
         strategy=strategy,
         ref_id=ref_id,
     )
+    if get_settings().knowledge.async_indexing:
+        background_tasks.add_task(
+            _process_uploaded_document,
+            background_session_factory,
+            doc.id,
+            current_user.id,
+            strategy,
+        )
+    else:
+        # 同步模式（测试/降级）：请求内完成解析，响应即为最终状态
+        doc = await service.process_document(doc.id, current_user.id, strategy=strategy)
     return _to_out(doc)
 
 
@@ -146,6 +211,24 @@ async def list_documents(
     """列出当前用户名下的全部文档。"""
     docs = await service.list_documents(current_user.id)
     return KnowledgeDocumentList(documents=[_to_out(doc) for doc in docs])
+
+
+@router.get(
+    "/documents/{doc_id}",
+    response_model=KnowledgeDocumentOut,
+    summary="取单个文档（前端轮询解析进度）",
+)
+async def get_document(
+    doc_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    service: KnowledgeDocumentService = Depends(get_document_service),
+) -> KnowledgeDocumentOut:
+    """轮询上传处理状态：`indexing` → `ready` / `failed`（failed 带失败原因）。
+
+    上传端点现在立即返回 201（后台解析），前端拿 `doc_id` 轮询本端点等待就绪。
+    """
+    doc = await service.get_document(current_user.id, doc_id)
+    return _to_out(doc)
 
 
 @router.delete(

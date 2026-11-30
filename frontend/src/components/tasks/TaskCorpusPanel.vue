@@ -564,9 +564,11 @@ async function uploadFiles(rawFiles: File[]) {
 
   uploading.value = true;
   uploadProgress.value = 0;
-  const uploaded: Array<{ id: string; title: string }> = [];
+  uploadError.value = null;
+  const accepted: Array<{ id: string; title: string; indexStatus: string }> = [];
   const failures: string[] = [];
 
+  // 阶段 1：只负责把文件传上去（后端立即 201，解析/建索引在后台跑）
   for (let index = 0; index < valid.length; index += 1) {
     const file = valid[index];
     const title = defaultTitleFromFile(file);
@@ -574,17 +576,42 @@ async function uploadFiles(rawFiles: File[]) {
       const doc = await knowledgeApi.upload(file, title, "recursive", (percent) => {
         uploadProgress.value = Math.round(((index + percent / 100) / valid.length) * 100);
       });
-      uploaded.push({ id: doc.id, title: doc.title || title });
+      accepted.push({ id: doc.id, title: doc.title || title, indexStatus: doc.index_status });
     } catch (error) {
       failures.push(`${file.name}：${(error as Error).message || "上传失败"}`);
     }
     uploadProgress.value = Math.round(((index + 1) / valid.length) * 100);
   }
 
+  // 阶段 2：等后台解析/建索引完成（并发等待，不然 50 个文件会串行数十分钟）
+  const uploaded: Array<{ id: string; title: string }> = [];
+  if (accepted.length > 0) {
+    uploadNotice.value = `已上传 ${accepted.length} 个文件，正在后台解析并建立索引…（大 PDF 可能需要几分钟）`;
+    const settled = await Promise.allSettled(
+      accepted.map(async (doc) => {
+        if (doc.indexStatus === "ready") {
+          return { id: doc.id, title: doc.title };
+        }
+        const ready = await knowledgeApi.waitForReady(doc.id);
+        return { id: ready.id, title: ready.title || doc.title };
+      }),
+    );
+    settled.forEach((outcome, index) => {
+      if (outcome.status === "fulfilled") {
+        uploaded.push(outcome.value);
+      } else {
+        failures.push(
+          `${accepted[index].title}：${outcome.reason?.message || "解析失败"}`,
+        );
+      }
+    });
+  }
+
   if (uploaded.length > 0) {
     const known = new Set(uploaded.map((doc) => doc.id));
     uploadedDocs.value = [...uploaded, ...uploadedDocs.value.filter((doc) => !known.has(doc.id))];
     await ensureKnowledgeDocuments();
+    uploadNotice.value = `已上传并解析完成 ${uploaded.length} 篇${failures.length ? `，${failures.length} 篇失败` : ""}`;
   }
 
   uploading.value = false;

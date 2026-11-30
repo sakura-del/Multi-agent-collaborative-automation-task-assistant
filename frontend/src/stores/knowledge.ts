@@ -36,8 +36,18 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       const created = await knowledgeApi.upload(file, title, strategy, (percent) => {
         uploadProgress.value = percent;
       });
+      // 上传端点已改为「立即返回 + 后台解析」：这里等后台就绪，避免页面显示一篇
+      // indexing 文档却没有任何后续更新（用户会以为卡住/失败）。
+      const ready =
+        created.index_status === "ready"
+          ? created
+          : await knowledgeApi.waitForReady(created.id, {
+              onTick: () => {
+                uploadProgress.value = 100;
+              },
+            });
       await loadAll();
-      return created;
+      return ready;
     } catch (caught) {
       // 网络中断或超时时，服务端可能已落库成功；静默刷新列表避免前端仍显示 0 篇诱导重复上传
       try {
@@ -81,9 +91,18 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       while (cursor < items.length) {
         const current = items[cursor++];
         try {
-          await knowledgeApi.upload(current.file, current.title, strategy, (percent) => {
-            options?.onProgress?.(current.id, percent);
-          });
+          const accepted = await knowledgeApi.upload(
+            current.file,
+            current.title,
+            strategy,
+            (percent) => {
+              options?.onProgress?.(current.id, percent);
+            },
+          );
+          if (accepted.index_status !== "ready") {
+            // 后台解析完成才算成功：否则任务/知识库里会出现一片 indexing 文档
+            await knowledgeApi.waitForReady(accepted.id);
+          }
           succeeded += 1;
           options?.onItemDone?.(current.id, true);
         } catch (caught) {

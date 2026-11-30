@@ -21,6 +21,7 @@ vi.mock("@/api/tasks", () => ({
 vi.mock("@/api/knowledge", () => ({
   knowledgeApi: {
     upload: vi.fn(),
+    waitForReady: vi.fn(),
   },
 }));
 vi.mock("@/api/references", () => ({
@@ -127,6 +128,10 @@ beforeEach(() => {
   mocked.getTaskCorpus.mockResolvedValue(corpusList([]));
   mocked.matchTaskCorpusDocs.mockResolvedValue({ matched: [], unmatched_document_ids: [] });
   mocked.confirmTaskCorpus.mockResolvedValue(corpusList([]));
+  // 上传端点现在「立即 201 + 后台解析」：默认桩直接返回 ready，避免每个用例都要写
+  mockedKnowledge.waitForReady.mockImplementation(async (docId: string) =>
+    knowledgeDoc({ id: docId }),
+  );
 });
 
 describe("TaskCorpusPanel 清单渲染与状态徽标", () => {
@@ -342,6 +347,53 @@ describe("TaskCorpusPanel 全文上传与自动配对", () => {
     // 配对后重拉清单（挂载时一次 + 配对后一次）
     expect(mocked.getTaskCorpus).toHaveBeenCalledTimes(2);
     expect(knowledgeStore.loadAll).toHaveBeenCalled();
+  });
+
+  it("后端立即返回 indexing 时先等后台解析就绪，再用就绪文档配对", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({
+          item_id: "item-2",
+          title: "证据约束生成",
+          status: "pending_pdf",
+          doc_id: null,
+          doc_title: null,
+        }),
+      ]),
+    );
+    mockedKnowledge.upload.mockResolvedValue(
+      knowledgeDoc({ id: "doc-async", index_status: "indexing", chunk_count: 0 }),
+    );
+    mockedKnowledge.waitForReady.mockResolvedValueOnce(knowledgeDoc({ id: "doc-async" }));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await chooseFiles(wrapper, [pdfFile()]);
+    await flushPromises();
+
+    expect(mockedKnowledge.waitForReady).toHaveBeenCalledWith("doc-async");
+    expect(mocked.matchTaskCorpusDocs).toHaveBeenCalledWith("task-1", ["doc-async"], {});
+  });
+
+  it("后台解析失败时提示具体原因且不进行配对", async () => {
+    mockedKnowledge.upload.mockResolvedValue(
+      knowledgeDoc({ id: "doc-bad", index_status: "indexing", chunk_count: 0 }),
+    );
+    mockedKnowledge.waitForReady.mockRejectedValueOnce(
+      new Error("文档解析失败：扫描件无文本层"),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await chooseFiles(wrapper, [pdfFile()]);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-upload-error"]').text()).toContain(
+      "扫描件无文本层",
+    );
+    expect(mocked.matchTaskCorpusDocs).not.toHaveBeenCalled();
   });
 
   it("整夹拖拽上传同样触发配对", async () => {

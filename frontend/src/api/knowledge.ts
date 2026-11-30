@@ -45,6 +45,42 @@ export const knowledgeApi = {
   list: () =>
     api.get<KnowledgeDocumentList>("/knowledge/documents").then((response) => response.data),
 
+  /** 取单个文档：上传后轮询解析进度用。 */
+  get: (docId: string) =>
+    api.get<KnowledgeDocument>(`/knowledge/documents/${docId}`).then((response) => response.data),
+
+  /**
+   * 轮询后台解析结果：`ready` 返回文档；`failed` 抛错（带失败原因）。
+   *
+   * 上传端点现在立即返回 201（`index_status="indexing"`），解析/分块/embedding
+   * 在后台跑。大 PDF 可能要几分钟，所以默认最多等 10 分钟；超时不算失败 ——
+   * 任务仍在后台继续，提示用户稍后到「知识库」查看即可。
+   */
+  waitForReady: async (
+    docId: string,
+    options: {
+      timeoutMs?: number;
+      intervalMs?: number;
+      onTick?: (doc: KnowledgeDocument) => void;
+    } = {}
+  ): Promise<KnowledgeDocument> => {
+    const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000;
+    const intervalMs = options.intervalMs ?? 2000;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const doc = await knowledgeApi.get(docId);
+      options.onTick?.(doc);
+      if (doc.index_status === "ready") {
+        return doc;
+      }
+      if (doc.index_status === "failed") {
+        throw new Error(doc.failure_reason || "文档解析失败，请检查文件格式后重试");
+      }
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+    throw new Error("文档仍在后台解析中，稍后到「知识库」查看结果");
+  },
+
   remove: (docId: string) =>
     api.delete<KnowledgeDocument>(`/knowledge/documents/${docId}`).then((response) => response.data),
 
