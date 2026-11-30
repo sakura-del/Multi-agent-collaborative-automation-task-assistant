@@ -30,6 +30,8 @@ export interface CnkiQuery {
   field: CnkiField;
   /** 从关键词里识别出的技术锚点（如 STM32/BERT），没有则为 null */
   anchor: string | null;
+  /** 检索式用到的原始词条（未加引号），供界面逐词复制 */
+  terms: string[];
 }
 
 export interface CnkiQueryOption extends CnkiQuery {
@@ -61,14 +63,28 @@ export function extractCnkiAnchor(term: string): string | null {
   return null;
 }
 
-function joinWithinLimit(parts: string[], maxLength: number): string[] {
-  const picked: string[] = [];
+interface QueryTerm {
+  /** 原始词（点击复制用的是它，不含引号） */
+  raw: string;
+  /** 按知网规则可能加过引号的词（拼检索式用） */
+  quoted: string;
+}
+
+function toQueryTerms(terms: string[]): QueryTerm[] {
+  return terms
+    .map((term) => term.trim())
+    .filter(Boolean)
+    .map((raw) => ({ raw, quoted: quoteCnkiTerm(raw) }));
+}
+
+function pickWithinLimit(items: QueryTerm[], maxLength: number): QueryTerm[] {
+  const picked: QueryTerm[] = [];
   let length = 0;
-  for (const part of parts) {
-    if (!part) continue;
-    const cost = picked.length ? 3 + part.length : part.length; // " + "
+  for (const item of items) {
+    if (!item.quoted) continue;
+    const cost = picked.length ? 3 + item.quoted.length : item.quoted.length; // " + "
     if (picked.length && length + cost > maxLength) break;
-    picked.push(picked.length ? part : part.slice(0, maxLength));
+    picked.push(picked.length ? item : { raw: item.raw.slice(0, maxLength), quoted: item.quoted.slice(0, maxLength) });
     length += cost;
   }
   return picked;
@@ -80,19 +96,27 @@ export function buildPreciseQuery(terms: string[]): CnkiQuery {
   const anchorIndex = cleaned.findIndex((term) => extractCnkiAnchor(term) !== null);
   const anchor = anchorIndex >= 0 ? extractCnkiAnchor(cleaned[anchorIndex]) : null;
   if (anchor) {
-    const concepts: string[] = [];
+    const picked: QueryTerm[] = [{ raw: anchor, quoted: anchor }];
     let length = anchor.length + 6; // " * ()"
-    for (let index = 0; index < cleaned.length && concepts.length < 2; index += 1) {
+    for (let index = 0; index < cleaned.length && picked.length < 3; index += 1) {
       const term = cleaned[index];
       if (index === anchorIndex || !CNKI_CJK_RE.test(term) || extractCnkiAnchor(term)) continue;
       const quoted = quoteCnkiTerm(term);
-      const cost = concepts.length ? 3 + quoted.length : quoted.length;
-      if (concepts.length && length + cost > CNKI_EXPRESSION_MAX_LENGTH) break;
-      concepts.push(quoted);
+      const cost = picked.length > 1 ? 3 + quoted.length : quoted.length;
+      if (picked.length > 1 && length + cost > CNKI_EXPRESSION_MAX_LENGTH) break;
+      picked.push({ raw: term, quoted });
       length += cost;
     }
-    if (concepts.length) {
-      return { expression: `${anchor} * (${concepts.join(" + ")})`, field: "TKA", anchor };
+    if (picked.length > 1) {
+      return {
+        expression: `${anchor} * (${picked
+          .slice(1)
+          .map((item) => item.quoted)
+          .join(" + ")})`,
+        field: "TKA",
+        anchor,
+        terms: picked.map((item) => item.raw),
+      };
     }
   }
   return buildBalancedQuery(terms);
@@ -100,11 +124,13 @@ export function buildPreciseQuery(terms: string[]): CnkiQuery {
 
 /** 宽泛检索：全部关键词或运算（主题字段），召回优先。 */
 export function buildBalancedQuery(terms: string[]): CnkiQuery {
-  const picked = joinWithinLimit(
-    terms.map((term) => quoteCnkiTerm(term.trim())).filter(Boolean),
-    CNKI_EXPRESSION_MAX_LENGTH,
-  );
-  return { expression: picked.join(" + "), field: "SU", anchor: null };
+  const picked = pickWithinLimit(toQueryTerms(terms), CNKI_EXPRESSION_MAX_LENGTH);
+  return {
+    expression: picked.map((item) => item.quoted).join(" + "),
+    field: "SU",
+    anchor: null,
+    terms: picked.map((item) => item.raw),
+  };
 }
 
 /** 子维度检索：每条子维度检索式单独跑（主题字段），用于复合课题拆检。 */
@@ -113,19 +139,18 @@ export function buildSubtopicQueries(subtopics: string[]): CnkiQueryOption[] {
     .map((item) => item.trim())
     .filter(Boolean)
     .map((text, index) => {
-      const picked = joinWithinLimit(
-        text
-          .split(/[\s,，；;、]+/)
-          .map((term) => quoteCnkiTerm(term.trim()))
-          .filter(Boolean),
-        CNKI_EXPRESSION_MAX_LENGTH,
-      );
+      const tokens = text
+        .split(/[\s,，；;、]+/)
+        .map((term) => term.trim())
+        .filter(Boolean);
+      const picked = pickWithinLimit(toQueryTerms(tokens), CNKI_EXPRESSION_MAX_LENGTH);
       return {
         id: `subtopic-${index}` as const,
         label: `子维度 ${index + 1}`,
-        expression: picked.join(" + "),
+        expression: picked.map((item) => item.quoted).join(" + "),
         field: "SU" as CnkiField,
         anchor: null,
+        terms: picked.map((item) => item.raw),
       };
     })
     .filter((item) => item.expression.length > 0);

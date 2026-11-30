@@ -306,6 +306,10 @@ function copyTaskId() {
   void copyText(props.taskId, "任务 ID 已复制，可粘贴到剪藏插件");
 }
 
+function copyCnkiTerm(term: string) {
+  void copyText(term, `检索词已复制：${term}（可直接粘贴到知网/维普/WebVPN 检索框）`);
+}
+
 function copySearchTerms(option?: CnkiQueryOption) {
   if (!searchTerms.value.length) {
     toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
@@ -790,33 +794,53 @@ async function confirmCorpus() {
           <div
             v-for="option in cnkiOptions"
             :key="option.id"
-            class="flex flex-wrap items-center gap-2"
+            class="grid gap-1"
             :data-test="`corpus-cnki-option-${option.id}`"
           >
-            <Badge variant="secondary" class="shrink-0">{{ option.label }}</Badge>
-            <code class="break-all text-foreground">{{ option.expression }}</code>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-6 px-2"
-              :data-test="`corpus-cnki-open-${option.id}`"
-              @click="openCnkiSearch(option)"
+            <div class="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary" class="shrink-0">{{ option.label }}</Badge>
+              <code class="break-all text-foreground">{{ option.expression }}</code>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-6 px-2"
+                :data-test="`corpus-cnki-open-${option.id}`"
+                @click="openCnkiSearch(option)"
+              >
+                <ExternalLink :size="12" aria-hidden="true" />
+                <span>在知网检索</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-6 px-2"
+                :data-test="`corpus-cnki-copy-${option.id}`"
+                @click="copySearchTerms(option)"
+              >
+                <ClipboardCopy :size="12" aria-hidden="true" />
+                <span>复制检索式</span>
+              </Button>
+            </div>
+            <div
+              v-if="option.terms.length"
+              class="flex flex-wrap items-center gap-1"
+              :data-test="`corpus-cnki-terms-${option.id}`"
             >
-              <ExternalLink :size="12" aria-hidden="true" />
-              <span>在知网检索</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-6 px-2"
-              :data-test="`corpus-cnki-copy-${option.id}`"
-              @click="copySearchTerms(option)"
-            >
-              <ClipboardCopy :size="12" aria-hidden="true" />
-              <span>复制检索式</span>
-            </Button>
+              <span class="text-[11px] text-muted-foreground">词条（点击复制）：</span>
+              <button
+                v-for="(word, index) in option.terms"
+                :key="`${option.id}-${word}`"
+                type="button"
+                class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-foreground transition-colors hover:bg-muted"
+                :data-test="`corpus-cnki-term-${option.id}-${index}`"
+                :title="`复制检索词：${word}`"
+                @click="copyCnkiTerm(word)"
+              >
+                {{ word }}
+              </button>
+            </div>
           </div>
         </div>
         <p class="text-xs leading-5 text-muted-foreground">

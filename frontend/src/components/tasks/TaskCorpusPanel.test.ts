@@ -547,6 +547,40 @@ describe("TaskCorpusPanel 知网检索式", () => {
     );
     open.mockRestore();
   });
+  it("精确/宽泛检索的词条可单独点击复制（复制原始词，不带引号）", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([], ["STM32微控制器", "运动手环设计", "智能穿戴设备", "8-姜酚"]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    const preciseTerms = wrapper.findAll('[data-test^="corpus-cnki-term-precise-"]');
+    expect(preciseTerms.map((node) => node.text())).toEqual([
+      "STM32",
+      "运动手环设计",
+      "智能穿戴设备",
+    ]);
+
+    await wrapper.find('[data-test="corpus-cnki-term-precise-1"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenLastCalledWith("运动手环设计");
+
+    // 宽泛档包含全部关键词；带特殊符号的词复制原始词（不是加引号的检索式片段）
+    const balancedTerms = wrapper.findAll('[data-test^="corpus-cnki-term-balanced-"]');
+    expect(balancedTerms.map((node) => node.text())).toContain("8-姜酚");
+    const specialIndex = balancedTerms.findIndex((node) => node.text() === "8-姜酚");
+    await wrapper
+      .find(`[data-test="corpus-cnki-term-balanced-${specialIndex}"]`)
+      .trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenLastCalledWith("8-姜酚");
+  });
 });
 
 describe("TaskCorpusPanel 复制题名（WebVPN 下载用）", () => {

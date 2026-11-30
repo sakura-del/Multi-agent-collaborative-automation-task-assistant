@@ -61,6 +61,7 @@ describe("buildPreciseQuery", () => {
       expression: "STM32 * (运动手环设计 + 智能穿戴设备)",
       field: "TKA",
       anchor: "STM32",
+      terms: ["STM32", "运动手环设计", "智能穿戴设备"],
     });
   });
 
@@ -70,6 +71,7 @@ describe("buildPreciseQuery", () => {
     expect(query.field).toBe("SU");
     expect(query.expression).toBe("运动手环 + 低功耗设计");
     expect(query.anchor).toBeNull();
+    expect(query.terms).toEqual(["运动手环", "低功耗设计"]);
   });
 
   it("含特殊符号的概念词会被加半角引号", () => {
@@ -89,6 +91,9 @@ describe("buildBalancedQuery", () => {
     const parts = query.expression.split(" + ");
     expect(parts.length).toBeLessThan(terms.length);
     expect(terms).toContain(parts[parts.length - 1]);
+    // 词条用于界面逐词复制，数量应与检索式里的词一致（原始词、不带引号）
+    expect(query.terms).toHaveLength(parts.length);
+    expect(query.terms.length).toBeGreaterThan(0);
   });
 });
 
