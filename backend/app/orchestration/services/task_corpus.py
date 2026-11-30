@@ -150,7 +150,31 @@ def _item_to_out(item: dict[str, Any]) -> CorpusItem:
     )
 
 
-def _list_out(items: list[dict[str, Any]]) -> CorpusListOut:
+def _search_terms(config: dict[str, Any]) -> list[str]:
+    """从任务配置读取「去知网/维普检索」的关键词。
+
+    来源是创建任务时写入的 ``keywords``（意图识别或用户手填的检索关键词），
+    **不是标题**：manual_collect 任务不启动规划，但关键词在创建时就已经确定。
+    做去重（保持首次出现顺序）与长度过滤，避免把空串/超长脏数据透给前端。
+    """
+    raw = config.get("keywords") or []
+    if not isinstance(raw, list):
+        return []
+    terms: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        term = str(item).strip()
+        key = term.casefold()
+        if not term or len(term) > 100 or key in seen:
+            continue
+        seen.add(key)
+        terms.append(term)
+    return terms
+
+
+def _list_out(
+    items: list[dict[str, Any]], *, search_terms: list[str] | None = None
+) -> CorpusListOut:
     statuses = [str(item.get("status") or "pending_pdf") for item in items]
     return CorpusListOut(
         items=[_item_to_out(item) for item in items],
@@ -158,6 +182,7 @@ def _list_out(items: list[dict[str, Any]]) -> CorpusListOut:
         pending_pdf=statuses.count("pending_pdf"),
         fulltext_ready=statuses.count("fulltext_ready"),
         abstract_only=statuses.count("abstract_only"),
+        search_terms=list(search_terms or []),
     )
 
 
@@ -216,7 +241,8 @@ class TaskCorpusService:
         task = await TaskRepository(self._session).get_for_user(user_id, task_id)
         if task is None:
             raise NotFoundException("任务不存在")
-        return _list_out(_load_items(task))
+        config = task.config if isinstance(task.config, dict) else {}
+        return _list_out(_load_items(task), search_terms=_search_terms(config))
 
     # ===== 写接口 =====
 
@@ -258,7 +284,7 @@ class TaskCorpusService:
             skipped=skipped,
             total=len(items),
         )
-        return _list_out(items)
+        return _list_out(items, search_terms=_search_terms(config))
 
     async def match_uploaded_docs(
         self, user_id: UUID, task_id: UUID, request: CorpusMatchDocsRequest
@@ -442,4 +468,4 @@ class TaskCorpusService:
         # 事务已提交（配置先落库），再推进状态并启动规划：
         # start_planning 会重新加锁读任务，因此必须先 commit 避免读到旧配置。
         await execution.start_planning(task_id)
-        return _list_out(evidence_items)
+        return _list_out(evidence_items, search_terms=_search_terms(config))

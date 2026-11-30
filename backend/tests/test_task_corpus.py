@@ -203,6 +203,31 @@ class TestAddItems:
         finally:
             await engine.dispose()
 
+    async def test_list_returns_search_terms_from_keywords(self, tmp_path: Path) -> None:
+        """语料清单下发「知网/维普检索词」，来源是任务创建时的关键词而不是标题。"""
+        engine, factory = await _setup_engine(tmp_path)
+        user_id = uuid.uuid4()
+        task_id = await _create_task(
+            factory,
+            user_id=user_id,
+            config=_manual_config(keywords=["运动手环", "低功耗", "运动手环", ""]),
+        )
+        try:
+            result = await _add_corpus_items(factory, user_id, task_id, [_item("某文献")])
+            assert result.search_terms == ["运动手环", "低功耗"]
+
+            async with factory() as session:
+                listing = await TaskCorpusService(session).get_corpus(user_id, task_id)
+            assert listing.search_terms == ["运动手环", "低功耗"]
+
+            # 没有关键词时返回空列表：绝不拿任务标题冒充检索词
+            plain_task = await _create_task(factory, user_id=user_id, config=_manual_config())
+            async with factory() as session:
+                plain = await TaskCorpusService(session).get_corpus(user_id, plain_task)
+            assert plain.search_terms == []
+        finally:
+            await engine.dispose()
+
     async def test_add_items_rejects_auto_search_mode(self, tmp_path: Path) -> None:
         engine, factory = await _setup_engine(tmp_path)
         user_id = uuid.uuid4()
@@ -807,15 +832,20 @@ class TestCorpusEndpoints:
         user_id = client.portal.call(_user_id_by_name, factory, "corpus_happy")
 
         async def _create_task_row() -> uuid.UUID:
-            return await _create_task(factory, user_id=user_id)
+            return await _create_task(
+                factory,
+                user_id=user_id,
+                config=_manual_config(keywords=["RAG", "检索增强生成"]),
+            )
 
         task_id = client.portal.call(_create_task_row)
 
         headers = _auth(token)
-        # 1. GET：空清单
+        # 1. GET：空清单，但检索词来自任务关键词
         resp = client.get(f"/api/v1/tasks/{task_id}/corpus", headers=headers)
         assert resp.status_code == 200, resp.text
         assert resp.json()["total"] == 0
+        assert resp.json()["search_terms"] == ["RAG", "检索增强生成"]
 
         # 2. POST items：追加 + 幂等
         items_payload = {

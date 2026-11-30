@@ -174,13 +174,15 @@ export interface CorpusItem extends CorpusItemInput {
   doc_title: string | null;
 }
 
-/** 语料清单（含分状态计数，前端不用自己再统计） */
+/** 语料清单（含分状态计数与建议检索词，前端不用自己再统计） */
 export interface CorpusListOut {
   items: CorpusItem[];
   total: number;
   pending_pdf: number;
   fulltext_ready: number;
   abstract_only: number;
+  /** 去知网/维普检索用的关键词（任务创建时的关键词，不是标题） */
+  search_terms: string[];
 }
 
 /** 文档与语料条目配对结果：已配对条目 + 本次未配上的文档 ID */

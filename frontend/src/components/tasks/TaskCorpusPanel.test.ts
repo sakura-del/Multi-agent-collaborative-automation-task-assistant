@@ -66,13 +66,14 @@ function corpusItem(overrides: Partial<CorpusItem> = {}): CorpusItem {
   };
 }
 
-function corpusList(items: CorpusItem[]): CorpusListOut {
+function corpusList(items: CorpusItem[], searchTerms: string[] = []): CorpusListOut {
   return {
     items,
     total: items.length,
     pending_pdf: items.filter((item) => item.status === "pending_pdf").length,
     fulltext_ready: items.filter((item) => item.status === "fulltext_ready").length,
     abstract_only: items.filter((item) => item.status === "abstract_only").length,
+    search_terms: searchTerms,
   };
 }
 
@@ -385,5 +386,50 @@ describe("TaskCorpusPanel 全文上传与自动配对", () => {
       "文档已上传，但自动配对失败",
     );
     expect(mockedKnowledge.upload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TaskCorpusPanel 知网检索词", () => {
+  it("展示任务关键词（不是标题），可复制并直接打开知网检索", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([corpusItem()], ["运动手环", "低功耗设计"]),
+    );
+
+    const wrapper = mountPanel({ topic: "基于 STM32 运动手环设计与实现的智能监测系统" });
+    await flushPromises();
+
+    const chips = wrapper.findAll('[data-test^="corpus-search-term-"]');
+    expect(chips.map((node) => node.text())).toEqual(["运动手环", "低功耗设计"]);
+    // 任务标题只是完整研究主题，不能混进检索词
+    expect(wrapper.find('[data-test="corpus-search-terms"]').text()).not.toContain("STM32");
+
+    await wrapper.find('[data-test="corpus-copy-search-terms"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("运动手环 低功耗设计");
+
+    await wrapper.find('[data-test="corpus-open-search"]').trigger("click");
+    expect(open).toHaveBeenCalledWith(
+      `https://kns.cnki.net/kns8s/defaultresult/index?kw=${encodeURIComponent("运动手环 低功耗设计")}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
+  });
+
+  it("没有关键词时禁用检索按钮，不拿标题冒充检索词", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(corpusList([]));
+
+    const wrapper = mountPanel({ topic: "基于 STM32 运动手环设计与实现的智能监测系统" });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-search-terms"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="corpus-copy-search-terms"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="corpus-open-search"]').attributes("disabled")).toBeDefined();
   });
 });

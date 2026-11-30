@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import {
   ClipboardCopy,
+  ExternalLink,
   FileUp,
   FolderUp,
   Loader2,
@@ -66,13 +67,15 @@ import { decodeReferenceFile, MAX_IMPORT_FILE_BYTES } from "@/utils/reference-fi
  *   刷新页面后暂存操作丢弃，清单重新以服务端状态为准——这是刻意的，
  *   避免「看起来删掉了其实没提交」的假成功。
  *
- * 「复制知网检索词」复制的是**任务主题**（标题）：该任务不启动规划，
- * 快照里没有检索式，标题（创建时的 topic）是唯一不编造的来源。
+ * 「复制知网检索词」/「在知网检索」使用的是**任务创建时的关键词**（后端
+ * `CorpusListOut.search_terms` 下发），而不是任务标题：标题是完整研究主题，
+ * 直接粘到知网检索框会得到完全不相关的结果；manual_collect 任务虽然不启动规划，
+ * 但创建任务时的关键词在写入 config 时就已经确定，不编造检索式。
  */
 const props = defineProps<{
   /** 任务 ID（语料接口按它定位） */
   taskId: string;
-  /** 任务主题，作为知网/维普检索词复制（manual_collect 任务无规划，只有标题） */
+  /** 任务主题：后端没有关键词时不再冒充检索词，仅保留给父组件展示用 */
   topic?: string;
 }>();
 
@@ -134,6 +137,11 @@ const confirming = ref(false);
 const confirmError = ref<string | null>(null);
 
 const items = computed<CorpusItem[]>(() => corpus.value?.items ?? []);
+
+/** 知网/维普检索词：任务创建时的关键词（后端下发），不是标题 */
+const searchTerms = computed(() =>
+  (corpus.value?.search_terms ?? []).map((term) => term.trim()).filter(Boolean),
+);
 
 /** 未被暂存移除的条目 */
 const keptItems = computed(() => items.value.filter((item) => !removedIds.value.has(item.item_id)));
@@ -276,8 +284,24 @@ function copyTaskId() {
 }
 
 function copySearchTerms() {
-  // manual_collect 任务没有规划，检索词只能用任务主题（标题），不编造检索式
-  void copyText(props.topic ?? "", "检索词（任务主题）已复制，可粘贴到知网/维普检索框");
+  const terms = searchTerms.value;
+  if (!terms.length) {
+    toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
+    return;
+  }
+  void copyText(terms.join(" "), `检索词已复制：${terms.join(" / ")}，可粘贴到知网/维普检索框`);
+}
+
+/** 用任务关键词直接打开知网检索（校园网代理用户请在代理站检索同一批关键词） */
+function openCnkiSearch() {
+  const terms = searchTerms.value;
+  if (!terms.length) {
+    toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
+    return;
+  }
+  const url = `https://kns.cnki.net/kns8s/defaultresult/index?kw=${encodeURIComponent(terms.join(" "))}`;
+  window.open(url, "_blank", "noopener,noreferrer");
+  toastInfo(`已打开知网检索：${terms.join(" / ")}（校园网代理用户在代理站检索同一批关键词）`);
 }
 
 // ===== 题录导入 =====
@@ -627,11 +651,22 @@ async function confirmCorpus() {
             variant="outline"
             size="sm"
             data-test="corpus-copy-search-terms"
-            :disabled="!topic"
+            :disabled="searchTerms.length === 0"
             @click="copySearchTerms"
           >
             <Search :size="14" aria-hidden="true" />
             <span>复制知网检索词</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-test="corpus-open-search"
+            :disabled="searchTerms.length === 0"
+            @click="openCnkiSearch"
+          >
+            <ExternalLink :size="14" aria-hidden="true" />
+            <span>在知网检索</span>
           </Button>
           <Button
             type="button"
@@ -655,8 +690,27 @@ async function confirmCorpus() {
             @change="onImportChange"
           />
         </div>
+        <div
+          v-if="searchTerms.length"
+          class="flex flex-wrap items-center gap-1.5 text-xs leading-5 text-muted-foreground"
+          data-test="corpus-search-terms"
+        >
+          <span>知网检索词（来自任务关键词）：</span>
+          <button
+            v-for="term in searchTerms"
+            :key="term"
+            type="button"
+            class="rounded-full border border-border bg-background px-2 py-0.5 text-foreground transition-colors hover:bg-muted"
+            :data-test="`corpus-search-term-${term}`"
+            :title="`点击复制「${term}」`"
+            @click="void copyText(term, `检索词已复制：${term}`)"
+          >
+            {{ term }}
+          </button>
+        </div>
         <p class="text-xs leading-5 text-muted-foreground">
-          任务 ID 可粘贴到剪藏插件；在知网/维普导出 `.ris`（EndNote）或 `.net`（NoteExpress）题录后导入，生成下方待上传清单。
+          任务 ID 可粘贴到剪藏插件；在知网/维普用上方检索词勾选文献 → 剪藏插件「发送到任务清单」，
+          或导出 `.ris`（EndNote）/`.net`（NoteExpress）题录导入，生成下方待上传清单。
         </p>
         <p
           v-if="importNotice"

@@ -87,13 +87,22 @@ class CorpusConfirmRequest(BaseModel):
 
 
 class CorpusListOut(BaseModel):
-    """语料清单（含分状态计数，前端不用自己再统计）。"""
+    """语料清单（含分状态计数与建议检索词，前端不用自己再统计）。
+
+    ``search_terms`` 取创建任务时用户/意图服务给出的关键词（``config["keywords"]``），
+    是「去知网/维普检索」的真实依据；**不是任务标题** —— 标题是完整研究主题，
+    直接粘到知网检索框会得到完全不相关的结果。
+    """
 
     items: list[CorpusItem] = Field(default_factory=list)
     total: int = 0
     pending_pdf: int = 0
     fulltext_ready: int = 0
     abstract_only: int = 0
+    search_terms: list[str] = Field(
+        default_factory=list,
+        description="建议的知网/维普检索词（来自创建任务时的关键词，保持原顺序去重）",
+    )
 
 
 class CorpusMatchResultOut(BaseModel):
