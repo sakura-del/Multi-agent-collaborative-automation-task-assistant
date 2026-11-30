@@ -39,6 +39,8 @@ const els = {
 var current = null;
 let currentSource = null;
 let selectedFile = null;
+// 质量护栏命中后禁止保存；setBusy(false) 不能把这个禁用状态覆盖掉。
+let qualityBlocked = false;
 let settings = { apiBase: DEFAULT_API_BASE, apiKey: "" };
 
 function setStatus(message, kind) {
@@ -48,7 +50,7 @@ function setStatus(message, kind) {
 
 function setBusy(busy) {
   els.extract.disabled = busy;
-  els.save.disabled = busy || !current;
+  els.save.disabled = busy || !current || qualityBlocked;
   els.saveSettings.disabled = busy;
   els.attachPdf.disabled = busy;
 }
@@ -151,6 +153,7 @@ async function extract() {
   setStatus("正在读取当前页题录…");
   current = null;
   currentSource = null;
+  qualityBlocked = false;
   els.preview.classList.remove("visible");
   try {
     const tab = await activeTab();
@@ -188,6 +191,23 @@ async function extract() {
       : "none";
     els.badgeFulltext.style.display = extractedText ? "inline-block" : "none";
     els.preview.classList.add("visible");
+
+    // 质量护栏：列表页 / 首页 / 帮助页没有作者、DOI、期刊，不能当文献保存。
+    if (currentSource.likely_detail === false) {
+      qualityBlocked = true;
+      els.save.disabled = true;
+      setStatus(
+        "这看起来不是文献详情页（未识别到作者 / DOI / 期刊）：请在检索结果里点开某篇文献的详情页，再点提取。",
+        "error",
+      );
+      return;
+    }
+    if (!els.previewTitle.textContent || els.previewTitle.textContent === "（无题名）") {
+      qualityBlocked = true;
+      els.save.disabled = true;
+      setStatus("没读到可用题名：请确认当前页是文献详情页后再试。", "error");
+      return;
+    }
     els.save.disabled = false;
     setStatus(
       extractedText

@@ -50,6 +50,14 @@ const OPEN_ACCESS_TITLE = "大语言模型在代码审查中的实证研究（�
 // 自定义站点 fixture（不在 content_scripts matches 里，模拟校园网代理 / 第三方数据库）：
 // 内容脚本不会自动注入，popup 必须借 activeTab 权限按需注入后才能提取。
 const CUSTOM_URL = "https://search.example.edu.cn/article/detail?id=custom-smoke";
+const LIST_URL = "https://kns.cnki.net/kns8s/defaultresult/index?kw=smoke";
+const LIST_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>检索结果_中国知网</title>
+</head><body>
+<aside><h1>使用帮助</h1><div class="year">2025</div></aside>
+<table><tr><td>大语言模型评估方法综述</td><td>宋佳磊</td></tr></table>
+</body></html>`;
 const CUSTOM_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <title>自定义站点文献（剪藏冒烟）</title>
@@ -244,6 +252,13 @@ async function main() {
         status: 200,
         contentType: "text/html; charset=utf-8",
         body: CUSTOM_HTML,
+      }),
+    );
+    await context.route("https://kns.cnki.net/kns8s/**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: LIST_HTML,
       }),
     );
 
@@ -698,6 +713,48 @@ async function main() {
       String(fallbackResult.siteInfo),
     );
     await popupForCustom.close();
+
+    // ---- 13. 列表页护栏：通用文案不当题名，popup 明确拒绝保存 ----
+    const listPage = watchPage(await context.newPage());
+    await listPage.goto(LIST_URL, { waitUntil: "load" });
+    await listPage.bringToFront();
+    const listTabId = await activeTabId(serviceWorker);
+    const listResult = await sendExtract(serviceWorker, listTabId);
+    check("list page extract ok", listResult?.ok === true, JSON.stringify(listResult?.error));
+    check(
+      "list page generic title filtered",
+      !/使用帮助/.test(listResult?.item?.title || ""),
+      String(listResult?.item?.title),
+    );
+    check(
+      "list page marked not detail",
+      listResult?.source?.likely_detail === false &&
+        (listResult?.source?.warnings || []).includes("not_detail_page"),
+      JSON.stringify({ likely: listResult?.source?.likely_detail, warnings: listResult?.source?.warnings }),
+    );
+
+    const popupForList = watchPage(await context.newPage());
+    await popupForList.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: "load" });
+    await popupForList.evaluate(async (result) => {
+      chrome.tabs.query = async () => [{ id: 5252, url: "https://kns.cnki.net/kns8s/defaultresult/index" }];
+      chrome.tabs.sendMessage = async () => result;
+    }, listResult);
+    await popupForList.click("#extract");
+    await popupForList.waitForFunction(
+      () => /不是文献详情页/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 10000 },
+    );
+    const listGuard = await popupForList.evaluate(() => ({
+      status: document.getElementById("status").textContent,
+      saveDisabled: document.getElementById("save").disabled,
+    }));
+    check(
+      "popup blocks saving list page",
+      /不是文献详情页/.test(listGuard.status || "") && listGuard.saveDisabled === true,
+      JSON.stringify(listGuard),
+    );
+    await popupForList.close();
 
     // 关闭浏览器前核对页面异常
     check("no page errors", pageErrors.length === 0, JSON.stringify(pageErrors));

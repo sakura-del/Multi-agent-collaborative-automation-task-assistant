@@ -76,6 +76,67 @@ function extractOpenAccessBody() {
     .slice(0, MAX_EXTRACTED_TEXT_LENGTH);
 }
 
+/** 列表页 / 站点框架里的通用文案，不能当题名（v1.2.1 质量护栏）。 */
+const GENERIC_TITLES = [
+  "使用帮助",
+  "帮助中心",
+  "帮助",
+  "登录",
+  "注册",
+  "首页",
+  "检索结果",
+  "高级检索",
+  "搜索结果",
+  "检索",
+  "中国知网",
+  "知网",
+  "万方数据",
+  "万方",
+  "维普",
+  "数据库导航",
+  "关于我们",
+  "版权声明",
+  "联系我们",
+  "English",
+  "期刊导航",
+];
+
+function isGenericTitle(title) {
+  const text = (title || "").replace(/\s+/g, " ").trim();
+  if (!text || text.length < 4) {
+    return true;
+  }
+  return GENERIC_TITLES.some(
+    (item) => text === item || (text.length <= item.length + 6 && text.includes(item)),
+  );
+}
+
+/** 站点标题后缀（「xxx_知网」）先剥掉，再判断是否可用。 */
+function cleanDocumentTitle() {
+  const raw = (document.title || "").trim();
+  if (!raw) {
+    return "";
+  }
+  const stripped = raw.replace(/\s*[_\-|]\s*(中国知网|知网|万方数据|维普|CNKI|CQVIP)\s*$/i, "").trim();
+  return stripped || raw;
+}
+
+/** 按可信度依次取第一个「非通用文案」的题名候选。 */
+function firstUsableTitle() {
+  const candidates = [
+    firstMeta("citation_title", "dc.title"),
+    textOf(["h1.title", ".detail-title", "#ChDivTitle"]),
+    textOf(["h1", ".title", "#title"]),
+    cleanDocumentTitle(),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && !isGenericTitle(candidate)) {
+      return { title: candidate, generic: false };
+    }
+  }
+  return { title: cleanDocumentTitle() || "", generic: true };
+}
+
 function normalizeDoi(raw) {
   const text = (raw || "").trim();
   const match = text.match(/10\.\d{4,9}\/[^\s"'<>]+/i);
@@ -139,16 +200,12 @@ function inferType(sourceHost) {
 /** 提取当前页面题录；返回 **CslItem 形态**（后端保存接口要求 `extra=forbid` 的精确字段名）。 */
 function extractItem() {
   const sourceHost = location.hostname;
-  const title =
-    firstMeta("citation_title", "dc.title") ||
-    textOf([
-      "h1.title",
-      ".title",
-      ".detail-title",
-      "#ChDivTitle",
-      "h1",
-    ]) ||
-    document.title;
+  const titlePick = firstUsableTitle();
+  const title = titlePick.title;
+  const warnings = [];
+  if (titlePick.generic) {
+    warnings.push("generic_title");
+  }
 
   const authorRaw =
     metaContents("citation_author").join("; ") ||
@@ -210,12 +267,22 @@ function extractItem() {
     item.doi = doi;
   }
 
+  // 详情页置信度：至少要有「标准 meta / 作者 / DOI / 期刊」之一，才允许保存；
+  // 检索列表页、首页、帮助页均达不到该门槛（防把「使用帮助」当题名存进引用库）。
+  const likelyDetail =
+    hasCitationMeta() || authors.length > 0 || Boolean(doi) || Boolean(containerTitle);
+  if (!likelyDetail) {
+    warnings.push("not_detail_page");
+  }
+
   const source = {
     host: sourceHost,
     url,
     has_doi: Boolean(doi),
     has_abstract: Boolean(abstract),
     abstract_only: !hasExtractedText,
+    likely_detail: likelyDetail,
+    warnings,
   };
   if (hasExtractedText) {
     source.extracted_text = extractedText;

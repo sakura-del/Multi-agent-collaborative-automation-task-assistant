@@ -19,8 +19,8 @@
 
 不需要克隆仓库、不需要找目录，下载打包好的 zip 即可：
 
-1. 下载 [`release/veripaper-clipper-1.2.0.zip`](release/veripaper-clipper-1.2.0.zip)（本仓库内直接下载）
-2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.2.0/` 目录，里面有 `manifest.json`）
+1. 下载 [`release/veripaper-clipper-1.2.1.zip`](release/veripaper-clipper-1.2.1.zip)（本仓库内直接下载）
+2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.2.1/` 目录，里面有 `manifest.json`）
 3. Chrome 打开 `chrome://extensions`（Edge 为 `edge://extensions`）
 4. 打开右上角「开发者模式」→「加载已解压的扩展程序」→ 选择**解压后的目录**（选到含 `manifest.json` 的那一层）
 5. 点扩展图标 →「连接设置」配置 VeriPaper 地址与 API Key（见下）
@@ -60,6 +60,15 @@
 
 注意：扩展只读取你当前打开的页面（零爬虫红线不变）；列表页/检索结果页无法提取，
 请先点进某篇文献的详情页。
+
+## 列表页质量护栏（v1.2.1）
+
+在检索结果列表页直接点提取时，扩展不再把侧栏文案（如「使用帮助」）当成题名保存：
+
+- 题名候选会先过滤通用站点文案（使用帮助 / 检索结果 / 中国知网 等），并剥离「_知网」后缀；
+- 没有作者 / DOI / 期刊等详情页特征时，弹窗提示
+  「这看起来不是文献详情页」并**禁用保存**；
+- 需要保存时请先在检索结果里点开某篇文献的详情页。
 
 ## 附带 PDF 上传（一次提交）
 
@@ -154,7 +163,7 @@ DOM 兜底路径、无 `citation_*` 的开放 HTML 正文页 `test/fixture-open-
 
 ```
 extensions/veripaper-clipper/
-├── manifest.json                  Manifest V3（v1.2.0）
+├── manifest.json                  Manifest V3（v1.2.1）
 ├── content.js                     页面题录提取 + 开放 HTML 页正文提取（只读 DOM/meta）
 ├── background.js                  Service Worker：题录 POST + PDF multipart 上传（X-API-Key）
 ├── popup.html                     弹窗 UI（含「附带刚下载的 PDF（可选）」选择区）
