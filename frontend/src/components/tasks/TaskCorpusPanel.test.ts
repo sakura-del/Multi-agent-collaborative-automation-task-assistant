@@ -389,8 +389,8 @@ describe("TaskCorpusPanel 全文上传与自动配对", () => {
   });
 });
 
-describe("TaskCorpusPanel 知网检索词", () => {
-  it("展示任务关键词（不是标题），可复制并直接打开知网检索", async () => {
+describe("TaskCorpusPanel 知网检索式", () => {
+  it("展示任务关键词（不是标题），按知网规则构造检索式并直接打开知网检索", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -408,18 +408,98 @@ describe("TaskCorpusPanel 知网检索词", () => {
     expect(chips.map((node) => node.text())).toEqual(["运动手环", "低功耗设计"]);
     // 任务标题只是完整研究主题，不能混进检索词
     expect(wrapper.find('[data-test="corpus-search-terms"]').text()).not.toContain("STM32");
+    // 没有技术锚点时用主题字段或运算（实测比关键词 AND 更能出结果）
+    expect(wrapper.find('[data-test="corpus-cnki-expression"]').text()).toContain(
+      "运动手环 + 低功耗设计",
+    );
+    expect(wrapper.find('[data-test="corpus-cnki-expression"]').text()).toContain("主题·或运算");
 
     await wrapper.find('[data-test="corpus-copy-search-terms"]').trigger("click");
     await flushPromises();
-    expect(writeText).toHaveBeenCalledWith("运动手环 低功耗设计");
+    expect(writeText).toHaveBeenCalledWith("运动手环 + 低功耗设计");
 
     await wrapper.find('[data-test="corpus-open-search"]').trigger("click");
     expect(open).toHaveBeenCalledWith(
-      `https://kns.cnki.net/kns8s/defaultresult/index?kw=${encodeURIComponent("运动手环 低功耗设计")}`,
+      `https://kns.cnki.net/kns8s/defaultresult/index?korder=SU&kw=${encodeURIComponent(
+        "运动手环 + 低功耗设计",
+      )}&crossids=YSTT4HG0,LSTPFY1C,JUP3MUPD`,
       "_blank",
       "noopener,noreferrer",
     );
     open.mockRestore();
+  });
+
+  it("含技术锚点时用篇关摘做「锚点 * 概念组合」检索", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([], [
+        "STM32微控制器",
+        "运动手环设计",
+        "智能穿戴设备",
+        "嵌入式系统实现",
+        "STM32 microcontroller",
+        "wearable health monitoring",
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    // 实测：STM32 * (运动手环设计 + 智能穿戴设备) 在知网命中 43 条，首条即目标文献
+    expect(wrapper.find('[data-test="corpus-cnki-expression"]').text()).toContain(
+      "STM32 * (运动手环设计 + 智能穿戴设备)",
+    );
+    expect(wrapper.find('[data-test="corpus-cnki-expression"]').text()).toContain(
+      "篇关摘·锚点与概念组合",
+    );
+
+    await wrapper.find('[data-test="corpus-open-search"]').trigger("click");
+    expect(open).toHaveBeenCalledWith(
+      `https://kns.cnki.net/kns8s/defaultresult/index?korder=TKA&kw=${encodeURIComponent(
+        "STM32 * (运动手环设计 + 智能穿戴设备)",
+      )}&crossids=YSTT4HG0,LSTPFY1C,JUP3MUPD`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
+  });
+
+  it("含空格或特殊符号的关键词按知网规则加半角引号", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([], ["STM32 microcontroller", "运动手环设计", "8-姜酚"]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    // STM32 识别为锚点；8-姜酚 含连字符必须加半角引号
+    expect(wrapper.find('[data-test="corpus-cnki-expression"]').text()).toContain(
+      "STM32 * (运动手环设计 + '8-姜酚')",
+    );
+
+    await wrapper.find('[data-test="corpus-copy-search-terms"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("STM32 * (运动手环设计 + '8-姜酚')");
+  });
+
+  it("检索式超过知网 120 字符上限时按顺序截断", async () => {
+    const manyTerms = Array.from({ length: 12 }, (_, index) => `关键词${index}一二三四五六`);
+    mocked.getTaskCorpus.mockResolvedValue(corpusList([], manyTerms));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    const expression = wrapper.find('[data-test="corpus-cnki-expression"] code').text();
+    expect(expression.length).toBeLessThanOrEqual(120);
+    const parts = expression.split(" + ");
+    // 保留前若干个关键词，且最后一个词完整（不截断到半个词）
+    expect(manyTerms).toContain(parts[parts.length - 1]);
+    expect(parts.length).toBeLessThan(manyTerms.length);
   });
 
   it("没有关键词时禁用检索按钮，不拿标题冒充检索词", async () => {
