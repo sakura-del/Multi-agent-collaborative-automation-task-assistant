@@ -83,6 +83,8 @@ def resolve_literature_source(
 
     优先级（高 → 低）：
 
+    0. `config["strict_corpus"] = True` → 锁定语料源（**零外呼、绝不回退**；
+       语料清单由人工收集端点写入 `config["corpus_items"]`）；
     1. `config["reference_library"] = True` → 用户自己的引用库（**不外呼**）；
     2. `config["offline_dataset"] = True` 且冻结清单存在 → `ManifestLiteratureSource`；
     3. 容器注入的 `fallback`；
@@ -94,6 +96,14 @@ def resolve_literature_source(
     """
     config = getattr(task, "config", None) or {}
     key = (wfdata_app_key or "").strip()
+
+    # ===== 0. 锁定语料（人工收集，用户确认后不可回退到外部检索）=====
+    if config.get("strict_corpus"):
+        from app.tools.literature.locked_corpus_source import LockedCorpusSource
+
+        items = config.get("corpus_items") or []
+        logger.info("literature_source_locked_corpus", items=len(items))
+        return LockedCorpusSource(items)
 
     # ===== 1. 引用库（用户显式选择）=====
     if config.get("reference_library"):
@@ -189,14 +199,21 @@ def _default_source_names(config: dict[str, Any], *, wfdata_app_key: str) -> lis
 
 
 def is_offline_literature_task(task: Any, *, manifest_path: Path | None = None) -> bool:
-    """任务是否走离线冻结清单（与 `resolve_literature_source` 同一条件）。
+    """任务是否「零外呼」（离线冻结清单 / 锁定语料），与 `resolve_literature_source` 对齐。
 
     Issue #3 R6 接线用此判定「离线零外呼」：离线演示使用已人工核验的冻结语料，
     默认不做外部引用核验；清单缺失时会回退 arXiv 源，因此这里也必须返回 False，
     否则会漏掉本该执行的核验。
+
+    锁定语料任务（`strict_corpus=True`）同理：证据只来自用户确认过的清单，
+    外部核验会破坏「锁定」语义，也违反零外呼的前提下预期。
     """
     config = getattr(task, "config", None)
-    if not isinstance(config, dict) or not config.get("offline_dataset"):
+    if not isinstance(config, dict):
+        return False
+    if config.get("strict_corpus"):
+        return True
+    if not config.get("offline_dataset"):
         return False
     path = manifest_path or MANIFEST_PATH
     return path.is_file()

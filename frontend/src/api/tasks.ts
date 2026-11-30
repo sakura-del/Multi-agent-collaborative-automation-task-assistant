@@ -1,5 +1,8 @@
 import api from "./client";
 import type {
+  CorpusItemInput,
+  CorpusListOut,
+  CorpusMatchResultOut,
   MatrixFillGapInput,
   MatrixFillGapOut,
   TaskControl,
@@ -90,6 +93,56 @@ export const taskApi = {
 
   get: (taskId: string) =>
     api.get<TaskSnapshot>(`/tasks/${taskId}`).then((response) => response.data),
+
+  /**
+   * 读取人工收集模式的语料清单与配对状态（语料锁定计划 §3.4）。
+   *
+   * 只读：任务不存在/跨用户为 404；状态不匹配不报错（详情页轮询始终拿得到）。
+   */
+  getTaskCorpus: (taskId: string) =>
+    api.get<CorpusListOut>(`/tasks/${taskId}/corpus`).then((response) => response.data),
+
+  /** 向语料清单追加题录（按归一化题名/DOI 幂等去重）。 */
+  addTaskCorpusItems: (taskId: string, items: CorpusItemInput[]) =>
+    api
+      .post<CorpusListOut>(`/tasks/${taskId}/corpus/items`, { items })
+      .then((response) => response.data),
+
+  /**
+   * 把已上传的知识库文档与语料条目配对（手动绑定优先，其余自动匹配）。
+   *
+   * @param documentIds 本次上传/选择的知识库文档 ID（1..50）
+   * @param manualBindings item_id → document_id 的手动绑定
+   */
+  matchTaskCorpusDocs: (
+    taskId: string,
+    documentIds: string[],
+    manualBindings: Record<string, string> = {},
+  ) =>
+    api
+      .post<CorpusMatchResultOut>(`/tasks/${taskId}/corpus/match-docs`, {
+        document_ids: documentIds,
+        manual_bindings: manualBindings,
+      })
+      .then((response) => response.data),
+
+  /**
+   * 确认锁定语料并启动规划（202 + 锁定后的清单）。
+   *
+   * @param allowAbstractOnlyIds 允许以「仅摘要」状态进入锁定的条目 ID
+   * @param removeItemIds 确认前剔除的条目 ID
+   */
+  confirmTaskCorpus: (
+    taskId: string,
+    allowAbstractOnlyIds: string[] = [],
+    removeItemIds: string[] = [],
+  ) =>
+    api
+      .post<CorpusListOut>(`/tasks/${taskId}/corpus/confirm`, {
+        allow_abstract_only_ids: allowAbstractOnlyIds,
+        remove_item_ids: removeItemIds,
+      })
+      .then((response) => response.data),
 
   approve: (taskId: string, revision: number) =>
     api

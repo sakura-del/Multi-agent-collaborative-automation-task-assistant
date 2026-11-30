@@ -65,9 +65,20 @@ class LiteratureContextBuilder:
         query: str,
         *,
         top_k: int = 8,
+        doc_ids: list[UUID] | None = None,
     ) -> EvidenceContext:
-        """检索当前用户的知识库并构建证据上下文。"""
-        results = await self.knowledge.search_for_context(user_id, query, top_k=top_k)
+        """检索当前用户的知识库并构建证据上下文。
+
+        ``doc_ids`` 透传给检索层做**严格限定**（语料锁定任务：证据只能来自
+        用户确认过的文档）；``None`` 表示不限制（原行为，且不改变既有检索器
+        实现的调用签名）。
+        """
+        if doc_ids is None:
+            results = await self.knowledge.search_for_context(user_id, query, top_k=top_k)
+        else:
+            results = await self.knowledge.search_for_context(
+                user_id, query, top_k=top_k, doc_ids=doc_ids
+            )
 
         evidence: list[Evidence] = []
         for item in results:

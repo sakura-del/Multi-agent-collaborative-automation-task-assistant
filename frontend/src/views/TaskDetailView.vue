@@ -13,6 +13,7 @@ import StatusBadge from "@/components/common/StatusBadge.vue";
 import AnnotationPanel from "@/components/collaboration/AnnotationPanel.vue";
 import NodeDetail from "@/components/tasks/NodeDetail.vue";
 import PlanPanel from "@/components/tasks/PlanPanel.vue";
+import TaskCorpusPanel from "@/components/tasks/TaskCorpusPanel.vue";
 import TaskDag from "@/components/tasks/TaskDag.vue";
 import TaskRefreshPanel from "@/components/tasks/TaskRefreshPanel.vue";
 import TaskLog from "@/components/tasks/TaskLog.vue";
@@ -399,6 +400,24 @@ const failedError = computed(() =>
   store.snapshot?.status === "failed" ? (store.snapshot.error ?? waitingReason.value) : "",
 );
 
+/**
+ * 是否处于「自主收集文献」的语料收集阶段。
+ *
+ * 该模式下创建任务直接进 `waiting_human`（`waiting_reason === "corpus_upload"`）
+ * 且不启动规划，页面主区域应直接给出语料锁定面板，而不是让用户对着空 DAG 猜。
+ * 事件里的 reason 可能先于快照到达，因此两处都认。
+ */
+const isCorpusCollection = computed(
+  () =>
+    store.snapshot?.status === "waiting_human" &&
+    (store.snapshot?.waiting_reason === "corpus_upload" || waitingReason.value === "corpus_upload"),
+);
+
+/** 语料锁定成功：任务回到规划阶段，重拉快照让 DAG / 状态跟上 */
+function onCorpusConfirmed() {
+  void refresh();
+}
+
 // ===== 执行事件时间线（beUI 风格）=====
 
 const TIMELINE_EVENTS = 12;
@@ -536,6 +555,15 @@ onBeforeUnmount(() => {
       </div>
 
       <ErrorBanner :message="errorMessage" @dismiss="errorMessage = null" />
+
+      <!-- 自主收集文献：语料锁定是本阶段的唯一主任务，直接铺在工作区顶部 -->
+      <TaskCorpusPanel
+        v-if="isCorpusCollection"
+        class="mb-4"
+        :task-id="taskId"
+        :topic="store.snapshot?.title ?? ''"
+        @confirmed="onCorpusConfirmed"
+      />
 
       <!-- 选项卡：共享 layoutId 滑块（useId() 实例隔离），显式 overflow-y-hidden 防止窄屏纵向滚动箭头（Issue #57） -->
       <nav

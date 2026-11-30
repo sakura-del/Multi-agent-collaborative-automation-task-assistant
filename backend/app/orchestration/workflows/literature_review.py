@@ -677,14 +677,16 @@ class LiteratureReviewWorkflow:
         """是否需要在检索后抓取 OA 全文（全文获取 Phase A · Task 7）。
 
         零外呼约束：显式 ``full_text=false``、离线数据集（``offline_dataset``）、
-        引用库模式（``reference_library``）一律不触发 —— 这些场景的证据必须
-        完全来自本地/既有来源（规范 §5.6 / §7）。
+        引用库模式（``reference_library``）、锁定语料（``strict_corpus``）一律
+        不触发 —— 这些场景的证据必须完全来自本地/既有来源（规范 §5.6 / §7）。
         """
         if self._fulltext_service is None:
             return False
         if not self._flag(task, "full_text", default=True):
             return False
         if self._flag(task, "offline_dataset", default=False):
+            return False
+        if self._flag(task, "strict_corpus", default=False):
             return False
         return not self._flag(task, "reference_library", default=False)
 
@@ -737,7 +739,47 @@ class LiteratureReviewWorkflow:
         user_id = getattr(task, "user_id", None)
         if not isinstance(user_id, UUID):
             raise HumanActionRequiredError("任务缺少 user_id，无法检索证据")
-        return await self._context_builder.build(user_id, query, top_k=self._top_k)
+        locked_ids = self._locked_document_ids(task)
+        if locked_ids is None:
+            # 非锁定任务不传 doc_ids：不影响既有构建器实现（含测试替身）的签名
+            return await self._context_builder.build(user_id, query, top_k=self._top_k)
+        return await self._context_builder.build(
+            user_id,
+            query,
+            top_k=self._top_k,
+            doc_ids=locked_ids,
+        )
+
+    @staticmethod
+    def _config_value(task: Any, name: str) -> Any:
+        """读任务 config 里的原始值（兼容 dict 与 Pydantic 对象）。"""
+        config = getattr(task, "config", None)
+        if config is None:
+            return None
+        if isinstance(config, dict):
+            return config.get(name)
+        return getattr(config, name, None)
+
+    def _locked_document_ids(self, task: Any) -> list[UUID] | None:
+        """锁定语料任务的知识库证据范围（`None` = 不限制）。
+
+        ``strict_corpus=True`` 时证据只允许来自用户确认过的文档；返回空列表是
+        有意义的状态（只锁定摘要条目，没有全文文档）——上层会得到空证据并标记
+        ``insufficient``，绝不能退化成检索整个知识库。
+        """
+        if not self._flag(task, "strict_corpus", default=False):
+            return None
+        raw = self._config_value(task, "locked_document_ids") or []
+        document_ids: list[UUID] = []
+        for value in raw:
+            try:
+                document_ids.append(UUID(str(value)))
+            except (ValueError, TypeError) as exc:
+                # 锁定清单是本地配置；坏了说明数据异常，绝不静默丢弃后扩大检索范围
+                raise HumanActionRequiredError(
+                    "锁定语料清单包含非法的文档 ID，请重新确认语料"
+                ) from exc
+        return document_ids
 
     # ===== 缝 3：节点执行 =====
 

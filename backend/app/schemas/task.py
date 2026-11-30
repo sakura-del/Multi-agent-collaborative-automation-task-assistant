@@ -86,6 +86,16 @@ class TaskCreate(BaseModel):
     full_text: bool = True
     """是否自动抓取 OA 正文（Issue #73）。离线任务 / reference_library 模式自动跳过。"""
 
+    corpus_mode: Literal["auto_search", "manual_collect"] = "auto_search"
+    """文献来源模式（2026-11-30 语料锁定计划 §3.1）。
+
+    `manual_collect` = 用户手工收集语料：创建后任务停在 waiting_human 等待上传/确认，
+    不启动规划；由语料端点补齐清单并确认后才进入规划。
+    """
+
+    strict_corpus: bool = False
+    """是否严格锁定语料（语料锁定计划 §3.2）。正常由语料确认端点置真，不在创建页暴露。"""
+
     llm_credential_id: UUID | None = Field(
         default=None,
         description="用户自带的模型凭据ID（Issue #15 BYOK）；不传=使用平台模型",

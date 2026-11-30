@@ -1,0 +1,389 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import TaskCorpusPanel from "@/components/tasks/TaskCorpusPanel.vue";
+import type { CorpusItem, CorpusListOut, KnowledgeDocument } from "@/api/types";
+
+// 语料锁定面板（2026-11-30 语料锁定计划 §5）。
+// 锁的是「清单怎么渲染、状态徽标怎么变、什么时候允许锁定、上传后打哪个接口」，
+// 不锁版式细节；后端配对/锁定语义由 backend/tests/test_task_corpus.py 负责。
+const toastSuccess = vi.fn();
+const toastInfo = vi.fn();
+
+vi.mock("@/api/tasks", () => ({
+  taskApi: {
+    getTaskCorpus: vi.fn(),
+    addTaskCorpusItems: vi.fn(),
+    matchTaskCorpusDocs: vi.fn(),
+    confirmTaskCorpus: vi.fn(),
+  },
+}));
+vi.mock("@/api/knowledge", () => ({
+  knowledgeApi: {
+    upload: vi.fn(),
+  },
+}));
+vi.mock("@/api/references", () => ({
+  importReferences: vi.fn(),
+}));
+vi.mock("@/lib/toast", () => ({
+  toastSuccess: (...args: unknown[]) => toastSuccess(...args),
+  toastInfo: (...args: unknown[]) => toastInfo(...args),
+  toastError: vi.fn(),
+  toastWarning: vi.fn(),
+  toast: vi.fn(),
+}));
+
+// store 只做接线：候选下拉读取 documents，上传后调用 loadAll
+const knowledgeStore = {
+  documents: [] as KnowledgeDocument[],
+  loadAll: vi.fn(),
+};
+vi.mock("@/stores/knowledge", () => ({
+  useKnowledgeStore: () => knowledgeStore,
+}));
+
+import { knowledgeApi } from "@/api/knowledge";
+import { taskApi } from "@/api/tasks";
+
+const mocked = vi.mocked(taskApi);
+const mockedKnowledge = vi.mocked(knowledgeApi);
+
+function corpusItem(overrides: Partial<CorpusItem> = {}): CorpusItem {
+  return {
+    item_id: "item-1",
+    title: "多智能体协作综述",
+    authors: ["张三", "李四"],
+    year: 2024,
+    journal: "软件学报",
+    doi: "10.1234/jos.2024.001",
+    url: "https://example.com/paper-1",
+    abstract: null,
+    status: "fulltext_ready",
+    doc_id: "doc-1",
+    doc_title: "paper-1.pdf",
+    ...overrides,
+  };
+}
+
+function corpusList(items: CorpusItem[]): CorpusListOut {
+  return {
+    items,
+    total: items.length,
+    pending_pdf: items.filter((item) => item.status === "pending_pdf").length,
+    fulltext_ready: items.filter((item) => item.status === "fulltext_ready").length,
+    abstract_only: items.filter((item) => item.status === "abstract_only").length,
+  };
+}
+
+function knowledgeDoc(overrides: Partial<KnowledgeDocument> = {}): KnowledgeDocument {
+  return {
+    id: "doc-9",
+    title: "paper",
+    doc_type: "pdf",
+    index_status: "ready",
+    chunk_count: 12,
+    created_at: "2026-11-30T03:00:00Z",
+    source: "upload",
+    original_name: "paper.pdf",
+    failure_reason: null,
+    ...overrides,
+  };
+}
+
+function pdfFile(name = "paper.pdf", sizeInBytes = 1024): File {
+  const file = new File(["x"], name, { type: "application/pdf" });
+  Object.defineProperty(file, "size", { value: sizeInBytes });
+  return file;
+}
+
+function mountPanel(props: Record<string, unknown> = {}) {
+  return mount(TaskCorpusPanel, {
+    props: { taskId: "task-1", topic: "多智能体协作", ...props },
+  });
+}
+
+/** happy-dom 下无法通过 trigger 设置 target.files，直接挂到 input 元素上 */
+async function chooseFiles(wrapper: ReturnType<typeof mount>, files: File[]) {
+  const input = wrapper.find('[data-test="corpus-file-input"]');
+  Object.defineProperty(input.element, "files", {
+    value: files,
+    writable: false,
+    configurable: true,
+  });
+  await input.trigger("change");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  knowledgeStore.documents = [];
+  knowledgeStore.loadAll.mockResolvedValue(undefined);
+  mocked.getTaskCorpus.mockResolvedValue(corpusList([]));
+  mocked.matchTaskCorpusDocs.mockResolvedValue({ matched: [], unmatched_document_ids: [] });
+  mocked.confirmTaskCorpus.mockResolvedValue(corpusList([]));
+});
+
+describe("TaskCorpusPanel 清单渲染与状态徽标", () => {
+  it("按题录渲染清单行，题名新窗口直达原页并标出配对状态", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem(),
+        corpusItem({
+          item_id: "item-2",
+          title: "证据约束生成",
+          authors: ["王五"],
+          year: 2023,
+          url: "https://example.com/paper-2",
+          status: "pending_pdf",
+          doc_id: null,
+          doc_title: null,
+        }),
+        corpusItem({
+          item_id: "item-3",
+          title: "引用可追溯性",
+          authors: [],
+          year: null,
+          url: null,
+          journal: null,
+          status: "abstract_only",
+          doc_id: null,
+          doc_title: null,
+        }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    expect(mocked.getTaskCorpus).toHaveBeenCalledWith("task-1");
+    expect(wrapper.findAll('[data-test^="corpus-row-"]')).toHaveLength(3);
+
+    const statuses = wrapper
+      .findAll('[data-test="corpus-status"]')
+      .map((node) => node.text());
+    expect(statuses).toEqual(["✓ 全文就绪", "待传 PDF", "仅用摘要"]);
+
+    const link = wrapper.find('[data-test="corpus-title-link"]');
+    expect(link.text()).toBe("多智能体协作综述");
+    expect(link.attributes("href")).toBe("https://example.com/paper-1");
+    expect(link.attributes("target")).toBe("_blank");
+
+    expect(wrapper.find('[data-test="corpus-bound-doc"]').text()).toContain("paper-1.pdf");
+    expect(wrapper.find('[data-test="corpus-summary"]').text()).toContain("共 3 篇");
+    // 作者未录入时不留空单元格
+    expect(wrapper.text()).toContain("作者未录入");
+  });
+
+  it("加载失败时给出重试入口", async () => {
+    mocked.getTaskCorpus.mockRejectedValueOnce(new Error("网络不可用"));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-load-error"]').text()).toContain("网络不可用");
+    mocked.getTaskCorpus.mockResolvedValueOnce(corpusList([corpusItem()]));
+    await wrapper.find('[data-test="corpus-retry"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findAll('[data-test^="corpus-row-"]')).toHaveLength(1);
+  });
+});
+
+describe("TaskCorpusPanel 确认锁定按钮", () => {
+  it("还有待传 PDF 时禁用并说明原因，移除该条目后启用", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem(),
+        corpusItem({
+          item_id: "item-2",
+          title: "证据约束生成",
+          status: "pending_pdf",
+          doc_id: null,
+          doc_title: null,
+        }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    const confirm = wrapper.find('[data-test="corpus-confirm"]');
+    expect(confirm.attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="corpus-confirm-hint"]').text()).toContain(
+      "还有 1 篇待传 PDF",
+    );
+
+    await wrapper.find('[data-test="corpus-row-item-2"] [data-test="corpus-remove"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-confirm"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.find('[data-test="corpus-confirm"]').text()).toContain("共 1 篇全文 + 0 篇摘要");
+    expect(wrapper.find('[data-test="corpus-confirm-hint"]').exists()).toBe(false);
+  });
+
+  it("清单为空时不允许锁定，并提示先导入题录", async () => {
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="corpus-confirm"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="corpus-confirm-hint"]').text()).toContain("先导入题录");
+  });
+
+  it("「改仅用摘要」暂存后徽标变化，确认时把条目 ID 交给后端", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({
+          item_id: "item-2",
+          title: "证据约束生成",
+          abstract: "本文提出证据约束生成方法……",
+          status: "pending_pdf",
+          doc_id: null,
+          doc_title: null,
+        }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await wrapper.find('[data-test="corpus-mark-abstract"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-status"]').text()).toBe("仅用摘要");
+    expect(wrapper.find('[data-test="corpus-undo-abstract"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="corpus-confirm"]').text()).toContain("0 篇全文 + 1 篇摘要");
+
+    await wrapper.find('[data-test="corpus-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(mocked.confirmTaskCorpus).toHaveBeenCalledWith("task-1", ["item-2"], []);
+    expect(wrapper.emitted("confirmed")).toHaveLength(1);
+    expect(toastSuccess).toHaveBeenCalled();
+  });
+
+  it("服务端已是「仅用摘要」的条目，确认时同样允许通过", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({
+          item_id: "item-3",
+          title: "引用可追溯性",
+          abstract: "摘要内容",
+          status: "abstract_only",
+          doc_id: null,
+          doc_title: null,
+        }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await wrapper.find('[data-test="corpus-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(mocked.confirmTaskCorpus).toHaveBeenCalledWith("task-1", ["item-3"], []);
+  });
+
+  it("确认失败时展示后端原因且不触发刷新", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(corpusList([corpusItem()]));
+    mocked.confirmTaskCorpus.mockRejectedValueOnce(new Error("锁定语料为空"));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await wrapper.find('[data-test="corpus-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-confirm-error"]').text()).toContain("锁定语料为空");
+    expect(wrapper.emitted("confirmed")).toBeUndefined();
+  });
+});
+
+describe("TaskCorpusPanel 全文上传与自动配对", () => {
+  it("选择 PDF 上传后自动调用 match-docs 并刷新清单", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({
+          item_id: "item-2",
+          title: "证据约束生成",
+          status: "pending_pdf",
+          doc_id: null,
+          doc_title: null,
+        }),
+      ]),
+    );
+    mockedKnowledge.upload.mockImplementation(async (_file, title, _strategy, onProgress) => {
+      onProgress?.(100);
+      return knowledgeDoc({ title: String(title) });
+    });
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await chooseFiles(wrapper, [pdfFile()]);
+    await flushPromises();
+
+    // 上传走既有知识库管线，标题取文件名；参数形状与 DocumentUpload 一致
+    expect(mockedKnowledge.upload).toHaveBeenCalledWith(
+      expect.any(File),
+      "paper",
+      "recursive",
+      expect.any(Function),
+    );
+    // 上传完必须自动配对，否则用户得自己猜该点哪一行
+    expect(mocked.matchTaskCorpusDocs).toHaveBeenCalledWith("task-1", ["doc-9"], {});
+    // 配对后重拉清单（挂载时一次 + 配对后一次）
+    expect(mocked.getTaskCorpus).toHaveBeenCalledTimes(2);
+    expect(knowledgeStore.loadAll).toHaveBeenCalled();
+  });
+
+  it("整夹拖拽上传同样触发配对", async () => {
+    mockedKnowledge.upload.mockResolvedValue(knowledgeDoc());
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    // happy-dom 的 DragEvent 不保证透传 dataTransfer：手工构造事件并挂上属性，
+    // 这样走到的是真实 @drop 处理器而不是测试专用入口
+    const dropEvent = new Event("drop", { bubbles: true, cancelable: true }) as Event & {
+      dataTransfer: unknown;
+    };
+    Object.defineProperty(dropEvent, "dataTransfer", {
+      value: { items: [], files: [pdfFile("论文全文.pdf")] },
+    });
+    wrapper.find('[data-test="corpus-dropzone"]').element.dispatchEvent(dropEvent);
+    await flushPromises();
+
+    expect(mockedKnowledge.upload).toHaveBeenCalledTimes(1);
+    expect(mocked.matchTaskCorpusDocs).toHaveBeenCalledWith("task-1", ["doc-9"], {});
+  });
+
+  it("知网 CAJ 被拦下并给出转 PDF 指引", async () => {
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await chooseFiles(wrapper, [new File(["x"], "论文.caj", { type: "application/octet-stream" })]);
+    await flushPromises();
+
+    expect(mockedKnowledge.upload).not.toHaveBeenCalled();
+    expect(mocked.matchTaskCorpusDocs).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-test="corpus-skipped"]').text()).toContain("CAJ");
+  });
+
+  it("配对失败只提示错误，不回滚已上传文档", async () => {
+    mockedKnowledge.upload.mockResolvedValue(knowledgeDoc());
+    mocked.matchTaskCorpusDocs.mockRejectedValueOnce(new Error("配对服务不可用"));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await chooseFiles(wrapper, [pdfFile()]);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="corpus-upload-error"]').text()).toContain(
+      "文档已上传，但自动配对失败",
+    );
+    expect(mockedKnowledge.upload).toHaveBeenCalledTimes(1);
+  });
+});

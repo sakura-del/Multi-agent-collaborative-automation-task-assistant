@@ -367,18 +367,40 @@ class KnowledgeDocumentService:
         query: str,
         *,
         top_k: int = 8,
+        doc_ids: list[UUID] | None = None,
     ) -> list[RetrievalResult]:
         """证据上下文检索入口（Plan 3 Task 2）：与 search 同一 owner 隔离语义。
 
         检索后把索引侧 chunk_id 解析为存储行 UUID（`VectorIndex.chroma_id` 映射），
         保证每条证据都能回溯到 `DocChunk` / `KnowledgeDoc`。
+
+        ``doc_ids`` 非 None 时**严格限定**只返回这些文档的分块（语料锁定任务）：
+        索引层的 ``where`` 只支持 user 过滤，没法按文档集合过滤，所以先把召回窗口
+        放大到 ``top_k × 10``（下限 50、上限 200）再在应用层过滤 —— 锁定文档通常
+        只占用户知识库的一小部分，用原始 top_k 直接查很可能一条都命不中。
+        过滤必须在 `_attach_storage_ids` 之后：未解析前 doc_id 可能还是索引侧串。
         """
+        if doc_ids is None:
+            results = await self.search(
+                user_id,
+                KnowledgeSearchIn(query=query, top_k=top_k),
+            )
+            resolved = await self._attach_storage_ids(results)
+            return await self._backfill_locator_metadata(resolved)
+
+        allowed = {str(doc_id) for doc_id in doc_ids}
+        if not allowed:
+            # 锁定语料但没有任何全文文档：返回空证据（由上层标记 insufficient），
+            # 绝不退化成「搜整个知识库」——那会违反锁定语义。
+            return []
+        expanded_top_k = min(max(top_k * 10, 50), 200)
         results = await self.search(
             user_id,
-            KnowledgeSearchIn(query=query, top_k=top_k),
+            KnowledgeSearchIn(query=query, top_k=expanded_top_k),
         )
         resolved = await self._attach_storage_ids(results)
-        return await self._backfill_locator_metadata(resolved)
+        filtered = [item for item in resolved if str(item.doc_id) in allowed][:top_k]
+        return await self._backfill_locator_metadata(filtered)
 
     async def _attach_storage_ids(
         self,

@@ -143,10 +143,13 @@ const hasWanfangKey = ref(false);
 // 引用核验默认关闭：与全局默认一致，避免用户无感知地引入外呼延迟（Issue #3 遗留项）
 const verifyReferences = ref(activePreset.value.defaults.verifyReferences);
 // 自动获取全文（全文获取 Phase B）：默认开——开放获取抓取是证据强度的主要提升手段；
-// 离线语料 / 引用库任务完全不外呼，由 fullTextDisabled 禁用并给出原因。
+// 离线语料 / 引用库 / 自主收集文献任务完全不外呼，由 fullTextDisabled 禁用并给出原因。
 const fullText = ref(true);
+// 自主收集文献（2026-11-30 语料锁定计划 §3.1）：创建后任务停在 waiting_human，
+// 用户在任务详情页先挑选文献并回传 PDF、确认语料后才开始规划；此时不自动外呼检索。
+const manualCollect = ref(false);
 const fullTextDisabled = computed(
-    () => offlineDataset.value || useReferenceLibrary.value,
+    () => offlineDataset.value || useReferenceLibrary.value || manualCollect.value,
 );
 
 function selectPreset(presetId: WorkflowPreset) {
@@ -575,6 +578,7 @@ function resetToDefaults() {
     citationStyle.value = "gbt7714";
     offlineDataset.value = false;
     useReferenceLibrary.value = false;
+    manualCollect.value = false;
     verifyReferences.value = activePreset.value.defaults.verifyReferences;
     fullText.value = true;
     selectedDocuments.value = [];
@@ -800,6 +804,26 @@ watch([useReferenceLibrary, libraryCount], ([enabled, count]) => {
     }
     if (enabled && count !== null && count > 0 && Number(maxDocuments.value) > count) {
         maxDocuments.value = count;
+    }
+});
+
+// 自主收集文献与「离线演示语料 / 引用库」互斥：勾选后另两者置灰不可用，
+// 并关闭自动全文抓取——全文来自用户回传的 PDF，不再外呼检索/抓取。
+watch(manualCollect, (enabled) => {
+    if (enabled) {
+        offlineDataset.value = false;
+        useReferenceLibrary.value = false;
+        selectedSources.value = [];
+        fullText.value = false;
+    } else {
+        fullText.value = true;
+    }
+});
+
+// 反向互斥：草稿恢复或程序化勾选离线语料/引用库时，取消自主收集，避免提交矛盾组合。
+watch([offlineDataset, useReferenceLibrary], ([offline, library]) => {
+    if ((offline || library) && manualCollect.value) {
+        manualCollect.value = false;
     }
 });
 
@@ -1189,6 +1213,8 @@ async function handleSubmit() {
         citation_style: citationStyle.value,
         offline_dataset: offlineDataset.value,
         reference_library: useReferenceLibrary.value,
+        // 自主收集文献：创建后停在语料上传步骤（waiting_human/corpus_upload），不启动规划
+        corpus_mode: manualCollect.value ? "manual_collect" : "auto_search",
         // 全景全文开关（Phase B）：离线/引用库任务后端会忽略，但 payload 始终显式带上，
         // 避免「用户看到的开关」与「后端实际行为」出现两份缺省值。
         full_text: fullText.value,
@@ -1196,9 +1222,10 @@ async function handleSubmit() {
         verify_references: verifyReferences.value,
         // Phase 2：开题报告可从已完成综述衍生，后端据此继承研究空白与基线
         ...(sourceTaskId.value ? { source_task_id: sourceTaskId.value } : {}),
-        // 引用库/离线语料模式不传检索源；不选 = 后端按语言与万方 Key 自动决定
+        // 引用库/离线语料/自主收集模式不传检索源；不选 = 后端按语言与万方 Key 自动决定
         ...(!useReferenceLibrary.value &&
         !offlineDataset.value &&
+        !manualCollect.value &&
         selectedSources.value.length > 0
             ? { literature_sources: [...selectedSources.value] }
             : {}),
@@ -1602,7 +1629,7 @@ async function handleSubmit() {
                         v-model="useReferenceLibrary"
                         data-test="reference-library"
                         type="checkbox"
-                        :disabled="libraryCount === 0"
+                        :disabled="libraryCount === 0 || manualCollect"
                         class="mt-0.5 size-4 rounded border-input accent-primary disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <span>
@@ -1635,11 +1662,39 @@ async function handleSubmit() {
                         v-model="offlineDataset"
                         data-test="offline"
                         type="checkbox"
-                        :disabled="useReferenceLibrary"
+                        :disabled="useReferenceLibrary || manualCollect"
                         class="size-4 rounded border-input accent-primary"
                     />
                     <span>使用离线演示语料（冻结 10 篇，不访问 arXiv）</span>
                 </label>
+
+                <!-- 自主收集文献（2026-11-30 语料锁定计划 §3.1）：勾选后创建即进入语料上传步骤 -->
+                <div class="border-t border-border/70 pt-3">
+                    <label class="flex items-start gap-2 text-sm" data-test="manual-collect-label">
+                        <input
+                            v-model="manualCollect"
+                            data-test="manual-collect"
+                            type="checkbox"
+                            class="mt-0.5 size-4 rounded border-input accent-primary"
+                        />
+                        <span class="grid gap-1">
+                            <span class="font-medium leading-none">
+                                自主收集文献（先从知网/维普挑选文献并回传 PDF，不自动外呼检索）
+                            </span>
+                            <span class="text-xs leading-relaxed text-muted-foreground">
+                                创建后任务停在上传语料步骤：把检索词复制到知网/维普挑选文献、回传
+                                PDF，确认文献齐全后才开始规划。全文来自你回传的 PDF。
+                            </span>
+                        </span>
+                    </label>
+                    <p
+                        v-if="manualCollect"
+                        data-test="manual-collect-exclusive-hint"
+                        class="mt-1.5 pl-6 text-xs leading-relaxed text-muted-foreground"
+                    >
+                        自主收集模式下「使用我的引用库」与「离线演示语料」不可用（文献来源三选一）。
+                    </p>
+                </div>
 
                 <!-- 自动获取全文（全文获取 Phase B）：默认开；离线/引用库模式下禁用并说明原因 -->
                 <div class="flex items-start gap-2.5 border-t border-border/70 pt-3">
@@ -1666,7 +1721,11 @@ async function handleSubmit() {
                             data-test="full-text-disabled-reason"
                             class="text-xs leading-relaxed text-muted-foreground"
                         >
-                            离线/引用库任务不发起外部全文抓取
+                            {{
+                                manualCollect
+                                    ? "自主收集模式下全文来自你回传的 PDF，不发起外部全文抓取"
+                                    : "离线/引用库任务不发起外部全文抓取"
+                            }}
                         </p>
                     </div>
                 </div>
@@ -1674,7 +1733,7 @@ async function handleSubmit() {
 
             <!-- 检索文献源（Issue #67）：万方中文源走用户自带 Key（BYOK） -->
             <div
-                v-if="!useReferenceLibrary && !offlineDataset"
+                v-if="!useReferenceLibrary && !offlineDataset && !manualCollect"
                 class="grid gap-1.5 border-t border-border/70 pt-3"
             >
                 <span class="text-sm font-medium leading-none">检索文献源（选填）</span>

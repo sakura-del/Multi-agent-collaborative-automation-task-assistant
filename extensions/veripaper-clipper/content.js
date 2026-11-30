@@ -13,6 +13,12 @@
  *
  * 提取顺序：`citation_*` 标准 meta 优先（Google Scholar 等通用方案），
  * 缺失字段再用知网/维普/万方的 DOM 选择器补；都没有时题名退回 `document.title` / `<h1>`。
+ *
+ * ## v1.3.0 新增：知网检索结果列表页批量提取（任务待下载清单）
+ *
+ * 用户在知网检索结果页勾选若干行后，只读当前页**已勾选行**的 DOM（不翻页、不发请求），
+ * 返回 `{ mode: "batch", items: [...] }`；未勾选或非知网列表页仍走既有单篇详情页逻辑
+ * `{ mode: "single", items: [{ item, source }] }`。
  */
 
 // 非内置站点（校园网代理、第三方数据库、自定义页面）由 popup 借助 activeTab
@@ -374,10 +380,184 @@ function extractItem() {
   return { item, source };
 }
 
+/* ------------------------------------------------------------------ *
+ * v1.3.0：知网检索结果列表页批量提取（任务待下载清单）
+ *
+ * 只读当前页 DOM，不翻页、不发请求；仅收集用户**已勾选**的行。
+ * ------------------------------------------------------------------ */
+
+/**
+ * 知网主站 / 子域名 / WebVPN 代理域名（如 kns-cnki-net-443.wvpn.sjlib.cn）统一识别。
+ * 代理域名的 host 里没有 `cnki.net` 后缀，只能靠 `-cnki-` 这类分隔片段判断。
+ */
+function isCnkiLikeHost(host) {
+  return /(^|[.-])cnki([.-]|$)/i.test(host || "");
+}
+
+/** 列表页单元格文本：压成单行，避免换行 / 制表符混进题名与作者。 */
+function cleanCellText(raw) {
+  return (raw || "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 知网检索结果列表页作者单元格拆分。
+ *
+ * 列表页作者通常是「张三;李四」「张三；李四」或带机构序号的「张三1;李四2」；
+ * 英文姓名（含空格）不按空格拆，整体作为一位作者；中文整段兜底复用详情页的
+ * 作者清洗逻辑（会剥掉名字后面的机构序号）。
+ */
+function splitListAuthorCell(raw) {
+  const text = cleanCellText(raw);
+  if (!text) {
+    return [];
+  }
+  const direct = text
+    .split(/[;；、]/)
+    .map((part) => part.replace(/[0-9,，]+$/g, "").trim())
+    .filter(Boolean);
+  if (direct.length > 1) {
+    return direct;
+  }
+  if (/[\u4e00-\u9fff]/.test(text)) {
+    return parseCnkiAuthorText(text);
+  }
+  return [text];
+}
+
+/** 列表页作者：优先取每个作者链接的文本（知网通常一位作者一个 `<a>`），否则拆整段文本。 */
+function listAuthorNames(row) {
+  const cell = row.querySelector("td.author");
+  if (!cell) {
+    return [];
+  }
+  const linked = Array.from(cell.querySelectorAll("a"))
+    .map((node) => cleanCellText(node.textContent || "").replace(/[0-9,，]+$/g, "").trim())
+    .filter(Boolean);
+  if (linked.length > 1) {
+    return linked;
+  }
+  return splitListAuthorCell(cell.textContent || "");
+}
+
+/**
+ * 列表页条目类型推断：优先看链接里的 dbcode（CDMD 硕博 / CPFD 会议），
+ * 再看行内类型文案。列表页 URL 是检索页，不能照搬详情页按 pathname 判断的 `inferType`。
+ */
+function inferListType(rowText, url) {
+  const haystack = `${url || ""} ${rowText || ""}`.toLowerCase();
+  if (/dbcode=cdmd|dbcode=cdfd|\/cdmd\/|\/cdfd\/|硕士|博士|学位论文/.test(haystack)) {
+    return "thesis";
+  }
+  if (/dbcode=cpfd|dbcode=ipfd|\/cpfd\/|会议/.test(haystack)) {
+    return "paper-conference";
+  }
+  return "article-journal";
+}
+
+/**
+ * 知网检索结果列表页批量提取。
+ *
+ * 返回 `null` 表示「不是可批量提取的列表页」（非知网域名 / 没有结果表 / 没勾选任何行），
+ * 由 `extractPage` 回落到既有单篇详情页逻辑。每项同时带 CslItem 字段与任务语料字段
+ * （`authors` / `journal` / `year`），由 background.js 发送前裁剪成后端 CorpusItemIn 白名单。
+ */
+function collectCnkiBatchItems() {
+  if (!isCnkiLikeHost(location.hostname)) {
+    return null;
+  }
+  const rows = Array.from(document.querySelectorAll("table.result-table-list tbody tr"));
+  if (rows.length === 0) {
+    return null;
+  }
+  const checkedRows = rows.filter((row) =>
+    row.querySelector('input[type="checkbox"]:checked'),
+  );
+  if (checkedRows.length === 0) {
+    return null;
+  }
+
+  const items = [];
+  for (const row of checkedRows) {
+    const link = row.querySelector("a.fz14");
+    const title = cleanCellText(link?.textContent || "");
+    if (!title || !titleLooksUsable(title)) {
+      continue;
+    }
+    let url = "";
+    const href = link?.getAttribute("href") || "";
+    if (href) {
+      try {
+        url = new URL(href, location.href).href;
+      } catch {
+        url = "";
+      }
+    }
+    // `javascript:void(0)` / 空链接都不是可追溯的文献地址，宁可跳过也不存假 URL
+    if (!/^https?:/i.test(url)) {
+      continue;
+    }
+
+    const rowText = cleanCellText(row.textContent || "");
+    const authors = listAuthorNames(row);
+    const journal = cleanCellText(row.querySelector("td.source")?.textContent || "");
+    const dateText = cleanCellText(row.querySelector("td.date")?.textContent || "");
+    const year = parseYear(dateText) ?? parseYear(rowText);
+    const doi = normalizeDoi(`${url} ${rowText}`);
+    const type = inferListType(rowText, url);
+
+    /** CslItem 形态 + 任务语料字段；字段名与 content.js 单篇保持一致。 */
+    const item = {
+      id: doi ? `doi:${doi}` : `title:${slugify(title)}`,
+      type,
+      title,
+      author: authors.map(toCslName).filter(Boolean),
+      url,
+      language: /[\u4e00-\u9fff]/.test(title) ? "zh-CN" : "en",
+      // 任务语料清单（后端 CorpusItemIn）直接要字符串数组，列表页作者已是字符串，无需再拆
+      authors,
+    };
+    if (journal) {
+      item.container_title = journal;
+      item.journal = journal;
+    }
+    if (year) {
+      item.issued_year = year;
+      item.year = year;
+    }
+    if (doi) {
+      item.doi = doi;
+    }
+    items.push(item);
+  }
+  return items;
+}
+
+/**
+ * 页面级提取入口（v1.3.0）：
+ * - 知网检索结果页且勾选了文献行 → `{ mode: "batch", items: [...] }`；
+ * - 其余页面（详情页 / 开放 HTML / 代理页 / 未勾选的列表页）→
+ *   `{ mode: "single", items: [{ item, source }] }`，与 v1.2.x 的 `extractItem` 结构一致。
+ */
+function extractPage() {
+  const batchItems = collectCnkiBatchItems();
+  if (batchItems !== null) {
+    return { mode: "batch", items: batchItems };
+  }
+  return { mode: "single", items: [extractItem()] };
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "VERIPAPER_EXTRACT") {
     try {
-      sendResponse({ ok: true, ...extractItem() });
+      const page = extractPage();
+      if (page.mode === "batch") {
+        sendResponse({ ok: true, mode: "batch", items: page.items });
+        return false;
+      }
+      const single = page.items[0] || { item: null, source: {} };
+      // 兼容 v1.2.x popup：字段直接平铺在响应上（`item` / `source` 仍可读），
+      // 同时补 `mode` 与 `items` 供 v1.3.0 popup 统一处理。
+      sendResponse({ ok: true, mode: "single", ...single, items: [single.item] });
     } catch (error) {
       sendResponse({ ok: false, error: String(error?.message || error) });
     }

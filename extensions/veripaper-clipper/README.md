@@ -4,6 +4,10 @@
 [VeriPaper](https://veripaper.me) 引用库；PDF 全文上传是**独立按钮**，由你决定要不要真的上传
 （v1.2.3 起「保存到引用库」只保存题录，不会顺带把文件传上去）。
 
+v1.3.0 起还可以**自主收集文献**：在知网**检索结果页勾选**若干条 → 批量「加入任务待下载清单」，
+由任务页按清单下载 PDF 后整夹拖回（见 [「自主收集文献」](#自主收集文献把知网检索结果批量加入任务清单v130)）。
+任务清单阶段同样只收集题录，零爬虫红线不变。
+
 > Issue #67 Step 2：**零爬虫、100% 合规** —— 只读用户自己打开的页面 DOM 与 `<meta>`，
 > 不站内翻页、不批量抓取、不请求第三方接口。保存走用户自己的 API Key（BYOK）。
 > 附带的 PDF 是用户**自己下载**的文件，扩展只上传、不代下。
@@ -11,6 +15,8 @@
 ## 支持的页面
 
 - 内置站点（打开即自动识别）：知网 `kns.cnki.net`、维普 `qikan.cqvip.com`、万方 `*.wanfangdata.com.cn`
+- **知网检索结果列表页**（v1.3.0）：`table.result-table-list` 结果表里**勾选**若干行后可批量提取
+  （只读勾选行的标题 / 作者 / 期刊 / 年份 / 链接，不翻页、不发请求），用于「加入任务待下载清单」
 - **自定义站点**：校园网 / 机构代理（如 `cnki.ccki.top` 这类镜像域名）、第三方数据库、
   开放获取平台等，**任意文献详情页**都可以——点「提取题录」时扩展会借 `activeTab`
   临时权限把读取脚本注入当前标签页，只读取这一页，不申请「所有网站」常驻权限。
@@ -19,8 +25,8 @@
 
 不需要克隆仓库、不需要找目录，下载打包好的 zip 即可：
 
-1. 下载 [`release/veripaper-clipper-1.2.3.zip`](release/veripaper-clipper-1.2.3.zip)（本仓库内直接下载）
-2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.2.3/` 目录，里面有 `manifest.json`）
+1. 下载 [`release/veripaper-clipper-1.3.0.zip`](release/veripaper-clipper-1.3.0.zip)（本仓库内直接下载）
+2. 解压到任意固定位置（解压后应看到 `veripaper-clipper-1.3.0/` 目录，里面有 `manifest.json`）
 3. Chrome 打开 `chrome://extensions`（Edge 为 `edge://extensions`）
 4. 打开右上角「开发者模式」→「加载已解压的扩展程序」→ 选择**解压后的目录**（选到含 `manifest.json` 的那一层）
 5. 点扩展图标 →「连接设置」配置 VeriPaper 地址与 API Key（见下）
@@ -39,8 +45,10 @@
 
 1. 在**任意**文献详情页（内置站点，或校园网代理/第三方数据库）打开扩展
    - 弹窗会显示「已识别内置站点」或「自定义网页：<域名>（点提取时临时注入读取）」；
+   - 顶部「发送到」默认是**个人引用库**（v1.2.3 的保存行为不变）；要批量收集文献给某个任务时
+     改选「指定任务清单」（见下一节）；
 2. 点「提取当前页题录」→ 预览题名 / 期刊 / 年份，并显示「含摘要」「DOI」「含正文」标记
-   - 列表页 / 首页没有题录结构，需要在文献**详情页**操作；
+   - 列表页 / 首页没有题录结构，需要在文献**详情页**操作（知网检索结果页勾选后走批量模式，例外）；
 3. 点「保存到引用库（仅题录）」→ 只保存题录，**不会**上传任何文件；提示「已保存题录：新增 N 条 / 已存在 N 条」；
 4. （可选）想同时入库全文：在官网点「PDF 下载」，回到扩展选择该 PDF，再点**「上传 PDF 到知识库」** →
    提示「PDF 已上传到知识库，N 个分块，已关联到这条题录」；
@@ -48,6 +56,49 @@
    - 先提取/保存题录再上传 PDF 时，扩展会自动带上 `ref_id` 关联到这条题录；
 5. 回到 VeriPaper「导入文献」页或「引用库」页即可看到条目；全文关联后可在「知识库」页看到对应文档，
    创建任务时勾选「我的引用库」即可让综述引用全文分片
+
+## 自主收集文献：把知网检索结果批量加入任务清单（v1.3.0）
+
+适用于「任务需要一批文献、但想自己挑」的场景：在知网检索结果页勾选文献 → 批量加入任务的
+**待下载清单** → 回任务页按清单下载 PDF → 整夹拖回。扩展在这一步**只收集题录**，不代下、不代传 PDF。
+
+前置条件：
+
+- 任务创建时选择「自主收集文献」（任务详情页有「文献收集」面板，可一键复制**任务 ID**）；
+- API Key 需要 `tasks:write` 权限（开放 API 的默认 scope 已包含；缺权限时请求返回 403）。
+
+使用步骤：
+
+1. 打开知网检索结果页（`kns.cnki.net` 或校园网 WebVPN 代理域名均可），在结果表
+   `table.result-table-list` 里**勾选**想要的文献行（可多选，单次最多 100 条）；
+2. 打开扩展，顶部「发送到」选**「指定任务清单」**，在「任务 ID」里粘贴任务详情页复制的 ID
+   （只需填一次，之后由 `chrome.storage.local` 记住，下次打开自动带出）；
+3. 点「提取当前页题录」→ 状态显示「已提取 N 篇」，主按钮变成**「一键加入任务待下载清单」**；
+   - 只采集**已勾选**的行：标题取 `a.fz14`、作者取 `td.author`、期刊取 `td.source`、
+     年份取 `td.date`（缺失时用正则兜底）；链接按当前域名解析成绝对地址；
+   - 未勾选任何行、或当前页不是结果表时，仍按原有单篇详情页逻辑提取（不会误报批量）；
+4. 点「一键加入任务待下载清单」→ 提示「已加入任务待下载清单：共 N 篇（待传 PDF N 篇）」
+   （请求 `POST /api/v1/tasks/{task_id}/corpus/items`，`X-API-Key`，body 为 `{items: [...]}`）；
+5. 回 VeriPaper 任务详情页「文献收集」面板，按清单逐条下载 PDF，再**整夹拖回**完成全文入库。
+
+任务清单模式的界面差异：
+
+- PDF 选择 / 上传区域会**自动隐藏**（批量阶段只收集题录，不上传 PDF）；
+- 批量题录**只能**发到「指定任务清单」：在「个人引用库」目标下即使提取到批量结果，主按钮也保持禁用并提示切换；
+- 切换「发送到」不会丢失已提取结果；单篇详情页 + 个人引用库模式与 v1.2.3 完全一致；
+- 加入失败会给出原因：401/403 检查 API Key 与 `tasks:write` 权限，404 检查任务 ID，
+  400 表示任务状态已不允许收集（例如已开始执行 / 已结束）。
+
+### WebVPN / 校园网代理兼容
+
+- 代理域名（如 `kns-cnki-net-443.wvpn.sjlib.cn`）不在 `content_scripts` 的内置匹配里，
+  点「提取题录」时仍由 `activeTab` 临时注入 `content.js`（仅当前标签页、关闭即失效）；
+- 列表页识别**不依赖 `cnki.net` 后缀**：域名里出现 `-cnki-` / `.cnki.` 这类分隔片段即视为知网站点，
+  因此 `kns-cnki-net-443.wvpn.sjlib.cn` 与 `cnki.ccki.top` 之类的镜像也能批量提取；
+- 链接按**当前代理域名**解析成绝对地址（如 `https://kns-cnki-net-443.wvpn.sjlib.cn/kcms2/article/abstract?v=...`），
+  后续在同一个代理会话里下载 PDF 即可；任务清单里存的是题录元数据，不依赖代理链接长期有效；
+- 代理站若已登录过期，页面可能跳登录页：此时结果表不存在，扩展会回落到单篇逻辑并提示
+  「看起来不是文献详情页」，重新登录后再勾选即可。
 
 ## 自定义站点 / 校园网代理（v1.2.0）
 
@@ -70,7 +121,9 @@
   并剥离「_知网」「_中国知网」「附视频」等站点后缀；**以冒号结尾的标签文案一律视为通用**；
 - 没有作者 / DOI / 期刊等详情页特征、且题名候选都不可用时，弹窗提示
   「这看起来不是文献详情页」或「没读到可用题名」并**禁用保存**；
-- 需要保存时请先在检索结果里点开某篇文献的详情页。
+- **v1.3.0 例外**：知网检索结果页（`table.result-table-list`）里如果**勾选了文献行**，
+  会走批量提取 + 任务清单流程，不再报「不是详情页」；没有勾选时行为不变（仍拒绝保存到引用库）；
+- 需要保存到引用库时请先在检索结果里点开某篇文献的详情页。
 
 ## 知网 kcms2 详情页适配（v1.2.2）
 
@@ -130,13 +183,16 @@
 （不是 `Authorization: Bearer`）：
 
 - `POST /api/v1/reference-library`（题录，JSON）；
-- `POST /api/v1/knowledge/documents`（附带 PDF，multipart，带 `ref_id` 关联）。
+- `POST /api/v1/knowledge/documents`（附带 PDF，multipart，带 `ref_id` 关联）；
+- `POST /api/v1/tasks/{task_id}/corpus/items`（v1.3.0，批量题录加入任务待下载清单，JSON `{items: [...]}`）。
 
 其他说明：
 
 - Key 由用户自己生成、可随时在设置页吊销；
 - 保存结果按 `ref_id`（DOI 优先，否则题名派生）幂等 —— 重复剪藏不会产生重复条目；
-- 套餐不含「开放 API」时返回 403，扩展会提示检查套餐。
+- 套餐不含「开放 API」时返回 403，扩展会提示检查套餐；
+- 任务清单接口额外要求 Key 具备 `tasks:write` scope（缺权限 403）；任务不存在 404、
+  任务状态已不允许收集 400，扩展会把后端 detail 原样提示，不做猜测性重试。
 
 ## 隐私
 
@@ -167,26 +223,31 @@ PLAYWRIGHT_ROOT=$HOME/vp-test/frontend \
 `search.example.edu.cn` / 校园网代理域名 `kns-cnki-net-*.wvpn.sjlib.cn` 的请求替换成本地
 fixture 页面（分别覆盖 `citation_*` meta 路径、DOM 兜底路径、无 `citation_*` 的开放 HTML
 正文页 `test/fixture-open-access.html`、不在 `content_scripts` 里的自定义站点、知网 kcms2
-真实详情页形状、代理页「选文说明:」标签形状），再用本地 mock 服务同时接收
-`POST /api/v1/reference-library`（题录 JSON）与 `POST /api/v1/knowledge/documents`
-（PDF multipart），校验 `X-API-Key`、`{created,skipped,merged,rejected}` 响应链路、
-`VERIPAPER_SAVE` 与 `VERIPAPER_UPLOAD_PDF` 两个独立入口、`ref_id` + `file` 表单字段、
-浏览器生成的 multipart boundary；并回归「保存题录不传文件」「上传 PDF 不存题录」
+真实详情页形状、代理页「选文说明:」标签形状、知网检索结果表 `table.result-table-list`
+勾选/未勾选两种形状），再用本地 mock 服务同时接收 `POST /api/v1/reference-library`
+（题录 JSON）、`POST /api/v1/knowledge/documents`（PDF multipart）与
+`POST /api/v1/tasks/{task_id}/corpus/items`（v1.3.0 任务清单 JSON），校验 `X-API-Key`、
+`{created,skipped,merged,rejected}` 响应链路、`VERIPAPER_SAVE` / `VERIPAPER_UPLOAD_PDF` /
+`VERIPAPER_ADD_CORPUS` 三个独立入口、`ref_id` + `file` 表单字段、浏览器生成的 multipart
+boundary、任务清单请求的路径与 `{items}` 长度；并回归「保存题录不传文件」「上传 PDF 不存题录」
 「选 `.caj` 提示转 PDF」「自定义站点按需注入后提取」「列表页/代理页拒绝保存」
-五条弹窗路径。真实站点冒烟需要用户自己的知网/维普账号，未在此自动化内跑。
+「知网结果页勾选 2 行 → mode=batch 且字段正确」「WebVPN 代理域名同样批量提取」
+「popup 任务清单模式：已提取 2 篇 + 一键加入 → mock 收到 corpus 请求且 X-API-Key 正确」
+「个人引用库模式不产生 corpus 请求」等路径。真实站点冒烟需要用户自己的知网/维普账号，
+未在此自动化内跑。
 
 ## 文件结构
 
 ```
 extensions/veripaper-clipper/
-├── manifest.json                  Manifest V3（v1.2.3）
-├── content.js                     页面题录提取 + 开放 HTML 页正文提取（只读 DOM/meta）
-├── background.js                  Service Worker：题录 POST（VERIPAPER_SAVE）+ PDF multipart 上传（VERIPAPER_UPLOAD_PDF）
-├── popup.html                     弹窗 UI（「保存到引用库」与「上传 PDF 到知识库」两个独立按钮）
-├── popup.js                       设置 + 提取 + 保存题录 / 上传 PDF 两条独立流程
+├── manifest.json                  Manifest V3（v1.3.0）
+├── content.js                     页面题录提取 + 开放 HTML 页正文提取 + 知网检索结果页批量提取（只读 DOM/meta）
+├── background.js                  Service Worker：题录 POST（VERIPAPER_SAVE）+ PDF multipart 上传（VERIPAPER_UPLOAD_PDF）+ 任务清单 POST（VERIPAPER_ADD_CORPUS，v1.3.0）
+├── popup.html                     弹窗 UI（「发送到」单选 + 「保存到引用库」/「上传 PDF 到知识库」两个独立按钮 + 任务 ID 输入）
+├── popup.js                       设置 + 提取（单篇/批量）+ 保存题录 / 上传 PDF / 一键加入任务待下载清单三条流程
 ├── README.md
 ├── scripts/package.mjs            打包脚本（生成 release/*.zip）
-├── test/verify-extension.mjs      自动化冒烟（Playwright + fixture 站点 + mock 后端）
+├── test/verify-extension.mjs      自动化冒烟（Playwright + fixture 站点 + mock 后端，含批量/任务清单场景）
 ├── test/fixture-open-access.html  开放 HTML 正文页 fixture（无 citation_*）
 └── release/                       打包产物（*.zip，可一键加载）
 ```

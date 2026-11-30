@@ -153,6 +153,8 @@ describe("TaskCreateForm", () => {
             offline_dataset: true,
             // 设计变更（2026-10-26 引用库计划）：新增文献源开关，默认 false
             reference_library: false,
+            // 语料锁定（2026-11-30）：默认自动检索模式
+            corpus_mode: "auto_search",
             // 全文获取 Phase B：自动获取全文默认开启，显式随任务下发
             full_text: true,
             document_ids: ["doc-1"],
@@ -1804,5 +1806,101 @@ describe("TaskCreateForm · 开题报告衍生（Phase 2）", () => {
 
         expect(wrapper.emitted("submit")).toBeUndefined();
         expect(wrapper.text()).toContain("关键词至少 1 个");
+    });
+});
+
+describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(api.get).mockImplementation((url: string) => {
+            if (url === "/citation-styles") {
+                return Promise.resolve({
+                    data: {
+                        styles: [apiStyleRow()],
+                        default_style_id: "gbt7714-2025-numeric",
+                    },
+                });
+            }
+            if (url === "/reference-library/summary") {
+                return Promise.resolve({
+                    data: { total: 3, usable_as_source: 3 },
+                });
+            }
+            return Promise.reject(new Error(`unexpected url ${url}`));
+        });
+    });
+
+    it("默认不勾选自主收集，payload 带 corpus_mode: auto_search", async () => {
+        const wrapper = mountForm();
+        await flushPromises();
+        await fillValidForm(wrapper);
+        await wrapper.find('[data-test="submit"]').trigger("click");
+
+        const payload = wrapper.emitted("submit")?.[0]?.[0] as Record<string, unknown>;
+        expect(payload.corpus_mode).toBe("auto_search");
+    });
+
+    it("勾选后提交 corpus_mode: manual_collect 且关闭自动全文抓取", async () => {
+        const wrapper = mountForm();
+        await flushPromises();
+        await fillValidForm(wrapper);
+
+        await wrapper.find('[data-test="manual-collect"]').setValue(true);
+        await flushPromises();
+        await wrapper.find('[data-test="submit"]').trigger("click");
+
+        const payload = wrapper.emitted("submit")?.[0]?.[0] as Record<string, unknown>;
+        expect(payload.corpus_mode).toBe("manual_collect");
+        // 全文来自用户回传的 PDF，不能同时开着自动抓取
+        expect(payload.full_text).toBe(false);
+        // 三种文献来源互斥：离线语料 / 引用库必须为 false，检索源不下发
+        expect(payload.offline_dataset).toBe(false);
+        expect(payload.reference_library).toBe(false);
+        expect(payload.literature_sources).toBeUndefined();
+    });
+
+    it("勾选后全文开关禁用并说明原因，离线/引用库互斥置灰", async () => {
+        const wrapper = mountForm();
+        await flushPromises();
+
+        await wrapper.find('[data-test="manual-collect"]').setValue(true);
+        await flushPromises();
+
+        const toggle = wrapper.find('[data-test="full-text-toggle"]');
+        expect(toggle.attributes("disabled")).toBeDefined();
+        expect(
+            wrapper.find('[data-test="full-text-disabled-reason"]').text(),
+        ).toContain("自主收集模式");
+
+        expect(
+            (wrapper.find('[data-test="offline"]').element as HTMLInputElement).disabled,
+        ).toBe(true);
+        expect(
+            (wrapper.find('[data-test="reference-library"]').element as HTMLInputElement)
+                .disabled,
+        ).toBe(true);
+        expect(
+            wrapper.find('[data-test="manual-collect-exclusive-hint"]').exists(),
+        ).toBe(true);
+    });
+
+    it("取消勾选后恢复自动全文抓取与互斥开关", async () => {
+        const wrapper = mountForm();
+        await flushPromises();
+
+        await wrapper.find('[data-test="manual-collect"]').setValue(true);
+        await flushPromises();
+        await wrapper.find('[data-test="manual-collect"]').setValue(false);
+        await flushPromises();
+
+        const toggle = wrapper.find('[data-test="full-text-toggle"]');
+        expect(toggle.attributes("disabled")).toBeUndefined();
+        expect(toggle.attributes("aria-checked")).toBe("true");
+        expect(
+            (wrapper.find('[data-test="offline"]').element as HTMLInputElement).disabled,
+        ).toBe(false);
+        expect(
+            wrapper.find('[data-test="manual-collect-exclusive-hint"]').exists(),
+        ).toBe(false);
     });
 });

@@ -8,16 +8,19 @@
  *   - 开放 HTML 正文页（无 `citation_*`，正文取 `<article>` / `<main>` 内 `<p>`）
  *   - 知网 kcms2 真实详情页形状（无 meta，登录浮层 h1 + h3.author + .abstract-text）
  *   - 校园网代理页误提取形状（「选文说明:」标签 + 2026 + 作者挂件）
- * 并用本地 mock 服务同时模拟两个后端入口：
+ * 并用本地 mock 服务同时模拟三个后端入口：
  *   - `POST /api/v1/reference-library`（题录 JSON）
  *   - `POST /api/v1/knowledge/documents`（PDF multipart，字段 `ref_id` + `file`）
+ *   - `POST /api/v1/tasks/{task_id}/corpus/items`（v1.3.0 任务待下载清单 JSON）
  *
- * 验证（v1.2.3：题录保存与 PDF 上传是两个独立动作）：
+ * 验证（v1.3.0：在 v1.2.3「题录保存 / PDF 上传」两独立动作之上新增知网批量 + 任务清单）：
  *   1. Manifest V3 扩展能正常加载、Service Worker 启动；
  *   2. content.js 能提取 CslItem（题录/摘要），开放 HTML 页还能给出 `source.extracted_text`；
- *   3. `VERIPAPER_SAVE` 只 POST 题录、`VERIPAPER_UPLOAD_PDF` 只 POST multipart 并带 `ref_id`；
- *   4. popup 的「保存到引用库」与「上传 PDF 到知识库」互不影响（分别点击、分别计数）；
- *   5. 列表页 / 代理页的「使用帮助」「选文说明:」不会被当成题名保存。
+ *   3. 知网检索结果页勾选文献行 → `mode=batch`（含 WebVPN 代理域名），未勾选仍走 `mode=single`；
+ *   4. `VERIPAPER_SAVE` 只 POST 题录、`VERIPAPER_UPLOAD_PDF` 只 POST multipart 并带 `ref_id`；
+ *   5. `VERIPAPER_ADD_CORPUS` 只 POST `{items}` 到任务 corpus 路径（X-API-Key + 字段白名单）；
+ *   6. popup 的「保存到引用库」「上传 PDF 到知识库」「一键加入任务待下载清单」三条路径互不影响；
+ *   7. 列表页 / 代理页的「使用帮助」「选文说明:」不会被当成题名保存。
  *
  * 运行（需要 Playwright + Linux 无头环境用 Xvfb）：
  *   PLAYWRIGHT_ROOT=/home/ylin/vp-test/frontend \
@@ -41,6 +44,9 @@ const { chromium } = requireFromPlaywrightRoot("playwright");
 
 const LIBRARY_PATH = "/api/v1/reference-library";
 const DOCUMENTS_PATH = "/api/v1/knowledge/documents";
+// v1.3.0：任务待下载清单（请求体由 background.js 裁剪成后端 CorpusItemIn 白名单）
+const CORPUS_TASK_ID = "task-smoke-123";
+const CORPUS_ITEMS_PATH = `/api/v1/tasks/${CORPUS_TASK_ID}/corpus/items`;
 
 const CNKI_URL = "https://kns.cnki.net/kcms2/article/abstract?v=ext-smoke";
 const CQVIP_URL = "https://qikan.cqvip.com/Qikan/Article/Detail?id=ext-smoke";
@@ -108,6 +114,44 @@ const PROXY_HTML = `<!doctype html>
 <div class="title">选文说明:</div>
 <div class="year">2026</div>
 <div class="author">李四</div>
+</body></html>`;
+
+// 知网检索结果列表页 fixture（v1.3.0）：`table.result-table-list` + 行首勾选复选框。
+// 只收集已勾选行（第 1、2 行）；第 3 行未勾选，必须被忽略；链接是相对地址，提取时须绝对化。
+const BATCH_URL = "https://kns.cnki.net/kns8s/defaultresult/index?kw=batch-smoke";
+// 同一张结果表放到校园网 WebVPN 代理域名下：content.js 必须同样识别（域名里含 `-cnki-` 片段）。
+const BATCH_PROXY_URL =
+  "https://kns-cnki-net-443.wvpn.sjlib.cn/kns8s/defaultresult/index?kw=batch-proxy-smoke";
+const BATCH_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>检索结果_中国知网</title>
+</head><body>
+<table class="result-table-list">
+  <thead><tr><th>选择</th><th>题名</th><th>作者</th><th>来源</th><th>发表时间</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="checkbox"><input type="checkbox" checked /></td>
+      <td class="name"><a class="fz14" href="/kcms2/article/abstract?v=batch-item-1&amp;uniplatform=NZKPT">大语言模型在软件工程中的应用研究</a></td>
+      <td class="author"><a href="/knavi/defaultresult?author=张三">张三</a><a href="/knavi/defaultresult?author=李四">李四</a></td>
+      <td class="source">软件学报</td>
+      <td class="date">2025-03-15</td>
+    </tr>
+    <tr>
+      <td class="checkbox"><input type="checkbox" checked /></td>
+      <td class="name"><a class="fz14" href="/kcms2/article/abstract?v=batch-item-2&amp;uniplatform=NZKPT">检索增强生成综述（批量冒烟）</a></td>
+      <td class="author">王五;赵六</td>
+      <td class="source">计算机学报</td>
+      <td class="date">2024-11-02</td>
+    </tr>
+    <tr>
+      <td class="checkbox"><input type="checkbox" /></td>
+      <td class="name"><a class="fz14" href="/kcms2/article/abstract?v=batch-item-3&amp;uniplatform=NZKPT">未勾选的文献不应被批量收集</a></td>
+      <td class="author">赵七</td>
+      <td class="source">自动化学报</td>
+      <td class="date">2023</td>
+    </tr>
+  </tbody>
+</table>
 </body></html>`;
 
 const CQVIP_HTML = `<!doctype html>
@@ -198,7 +242,8 @@ async function main() {
     const path = (request.url || "").split("?")[0];
     const isLibrary = path === LIBRARY_PATH;
     const isDocuments = path === DOCUMENTS_PATH;
-    if (request.method !== "POST" || (!isLibrary && !isDocuments)) {
+    const isCorpus = path === CORPUS_ITEMS_PATH;
+    if (request.method !== "POST" || (!isLibrary && !isDocuments && !isCorpus)) {
       response.writeHead(404, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ detail: "not found" }));
       return;
@@ -208,7 +253,7 @@ async function main() {
     request.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8");
       let body = null;
-      if (isLibrary) {
+      if (isLibrary || isCorpus) {
         try {
           body = JSON.parse(raw);
         } catch {
@@ -224,6 +269,19 @@ async function main() {
       }
 
       response.writeHead(201, { "Content-Type": "application/json" });
+      if (isCorpus) {
+        const items = Array.isArray(body?.items) ? body.items : [];
+        response.end(
+          JSON.stringify({
+            items,
+            total: items.length,
+            pending_pdf: items.length,
+            fulltext_ready: 0,
+            abstract_only: items.length,
+          }),
+        );
+        return;
+      }
       if (isDocuments) {
         response.end(
           JSON.stringify({
@@ -303,6 +361,22 @@ async function main() {
         status: 200,
         contentType: "text/html; charset=utf-8",
         body: PROXY_HTML,
+      }),
+    );
+    // v1.3.0：知网检索结果列表页（普通域名 + WebVPN 代理域名）。
+    // 具体 URL 路由在 `kns.cnki.net/kns8s/**` 泛路由之后注册，按 Playwright「后注册者优先」覆盖它。
+    await context.route(BATCH_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: BATCH_HTML,
+      }),
+    );
+    await context.route(BATCH_PROXY_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: BATCH_HTML,
       }),
     );
 
@@ -946,6 +1020,303 @@ async function main() {
     );
     await popupForProxy.close();
     await proxyPage.close();
+
+    // ---- 16. 知网检索结果页：勾选行批量提取（v1.3.0，含 WebVPN 代理域名） ----
+    check(
+      "single extract keeps mode=single",
+      cnkiResult?.mode === "single" &&
+        Array.isArray(cnkiResult?.items) &&
+        cnkiResult.items.length === 1,
+      JSON.stringify({ mode: cnkiResult?.mode, items: cnkiResult?.items?.length }),
+    );
+
+    const batchPage = watchPage(await context.newPage());
+    await batchPage.goto(BATCH_URL, { waitUntil: "load" });
+    await batchPage.bringToFront();
+    const batchTabId = await activeTabId(serviceWorker);
+    check("batch fixture tab visible", Boolean(batchTabId), String(batchTabId));
+    const batchResult = await sendExtract(serviceWorker, batchTabId);
+    check("batch extract ok", batchResult?.ok === true, JSON.stringify(batchResult?.error));
+    check("batch mode reported", batchResult?.mode === "batch", String(batchResult?.mode));
+    const batchItems = Array.isArray(batchResult?.items) ? batchResult.items : [];
+    check(
+      "batch collects only checked rows",
+      batchItems.length === 2,
+      JSON.stringify(batchItems.map((item) => item.title)),
+    );
+    check(
+      "batch title from a.fz14",
+      batchItems[0]?.title === "大语言模型在软件工程中的应用研究" &&
+        batchItems[1]?.title === "检索增强生成综述（批量冒烟）",
+      JSON.stringify(batchItems.map((item) => item.title)),
+    );
+    check(
+      "batch url resolved absolute",
+      batchItems[0]?.url ===
+        "https://kns.cnki.net/kcms2/article/abstract?v=batch-item-1&uniplatform=NZKPT",
+      String(batchItems[0]?.url),
+    );
+    check(
+      "batch authors from td.author anchors",
+      JSON.stringify(batchItems[0]?.authors) === '["张三","李四"]',
+      JSON.stringify(batchItems[0]?.authors),
+    );
+    check(
+      "batch authors split by semicolon",
+      JSON.stringify(batchItems[1]?.authors) === '["王五","赵六"]',
+      JSON.stringify(batchItems[1]?.authors),
+    );
+    check(
+      "batch journal from td.source",
+      batchItems[0]?.journal === "软件学报" && batchItems[1]?.journal === "计算机学报",
+      JSON.stringify(batchItems.map((item) => item.journal)),
+    );
+    check(
+      "batch year parsed from td.date",
+      batchItems[0]?.year === 2025 && batchItems[1]?.year === 2024,
+      JSON.stringify(batchItems.map((item) => item.year)),
+    );
+    check(
+      "batch csl fields assembled",
+      typeof batchItems[0]?.id === "string" &&
+        batchItems[0].id.length > 0 &&
+        batchItems[0]?.type === "article-journal" &&
+        batchItems[0]?.language === "zh-CN" &&
+        (batchItems[0]?.author || []).length === 2 &&
+        batchItems[0]?.container_title === "软件学报" &&
+        batchItems[0]?.issued_year === 2025,
+      JSON.stringify({
+        id: batchItems[0]?.id,
+        type: batchItems[0]?.type,
+        author: batchItems[0]?.author,
+        container_title: batchItems[0]?.container_title,
+        issued_year: batchItems[0]?.issued_year,
+      }),
+    );
+
+    // 16b. WebVPN 代理域名：真实环境由 popup 借 activeTab 注入 content.js，
+    // 这里直接注入并驱动它注册的消息监听（沿用第 15 段的做法）。
+    const proxyBatchPage = watchPage(await context.newPage());
+    await proxyBatchPage.addInitScript(() => {
+      const runtimeStub = {
+        onMessage: {
+          addListener: (fn) => {
+            window.__vpListener = fn;
+          },
+        },
+      };
+      try {
+        Object.defineProperty(window, "chrome", {
+          configurable: true,
+          value: { runtime: runtimeStub },
+        });
+      } catch {
+        window.chrome = { runtime: runtimeStub };
+      }
+    });
+    await proxyBatchPage.goto(BATCH_PROXY_URL, { waitUntil: "load" });
+    await proxyBatchPage.addScriptTag({
+      content: readFileSync(join(extensionRoot, "content.js"), "utf8"),
+    });
+    const proxyBatchResult = await proxyBatchPage.evaluate(
+      () =>
+        new Promise((resolvePromise) => {
+          if (typeof window.__vpListener !== "function") {
+            resolvePromise({ ok: false, error: "content script listener not registered" });
+            return;
+          }
+          window.__vpListener({ type: "VERIPAPER_EXTRACT" }, {}, resolvePromise);
+        }),
+    );
+    check(
+      "proxy batch extract ok",
+      proxyBatchResult?.ok === true,
+      JSON.stringify(proxyBatchResult?.error),
+    );
+    check(
+      "proxy batch mode reported",
+      proxyBatchResult?.mode === "batch",
+      String(proxyBatchResult?.mode),
+    );
+    const proxyBatchItems = Array.isArray(proxyBatchResult?.items) ? proxyBatchResult.items : [];
+    check(
+      "proxy batch items keep proxy host urls",
+      proxyBatchItems.length === 2 &&
+        proxyBatchItems.every((item) =>
+          String(item.url).startsWith("https://kns-cnki-net-443.wvpn.sjlib.cn/"),
+        ),
+      JSON.stringify(proxyBatchItems.map((item) => item.url)),
+    );
+    await batchPage.close();
+    await proxyBatchPage.close();
+
+    // ---- 17. popup 任务清单模式：批量结果 → 一键加入任务待下载清单（v1.3.0） ----
+    const popupForTask = watchPage(await context.newPage());
+    await popupForTask.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: "load" });
+    await popupForTask.evaluate(
+      async ({ result, base, key, taskId }) => {
+        chrome.tabs.query = async () => [
+          { id: 7373, url: "https://kns.cnki.net/kns8s/defaultresult/index?kw=batch-smoke" },
+        ];
+        chrome.tabs.sendMessage = async () => result;
+        await chrome.storage.local.set({
+          veripaper_clipper_settings: { apiBase: base, apiKey: key },
+          veripaper_clipper_target: "task",
+          veripaper_clipper_task_id: taskId,
+        });
+        // 让 popup 加载时的初始 loadSettings / loadTargetSettings 先落地，
+        // 再按「记忆值」重放一次，避免两者竞态。
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
+        await loadSettings();
+        await loadTargetSettings();
+      },
+      { result: batchResult, base: apiBase, key: "maa_smoke_test", taskId: CORPUS_TASK_ID },
+    );
+    check(
+      "popup v1.3.0 target controls render",
+      (await popupForTask.locator("#target-library").count()) === 1 &&
+        (await popupForTask.locator("#target-task").count()) === 1 &&
+        (await popupForTask.locator("#task-id").count()) === 1,
+    );
+    const rememberedTask = await popupForTask.evaluate(() => ({
+      target: document.getElementById("target-task").checked,
+      taskId: document.getElementById("task-id").value,
+      taskRowHidden: document.getElementById("task-row").hidden,
+      saveText: document.getElementById("save").textContent,
+    }));
+    check(
+      "popup remembers task target and id from storage",
+      rememberedTask.target === true &&
+        rememberedTask.taskId === "task-smoke-123" &&
+        rememberedTask.taskRowHidden === false &&
+        /一键加入任务待下载清单/.test(rememberedTask.saveText || ""),
+      JSON.stringify(rememberedTask),
+    );
+
+    await popupForTask.bringToFront();
+    await popupForTask.click("#extract");
+    await popupForTask.waitForFunction(
+      () => /已提取 2 篇/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 10000 },
+    );
+    const taskExtractState = await popupForTask.evaluate(() => ({
+      status: document.getElementById("status").textContent,
+      saveText: document.getElementById("save").textContent,
+      saveDisabled: document.getElementById("save").disabled,
+      attachHidden: document.getElementById("attach").hidden,
+      taskRowHidden: document.getElementById("task-row").hidden,
+    }));
+    check(
+      "popup task mode shows extracted count",
+      /已提取 2 篇/.test(taskExtractState.status || ""),
+      taskExtractState.status,
+    );
+    check(
+      "popup task mode button wording",
+      /加入任务/.test(taskExtractState.saveText || ""),
+      taskExtractState.saveText,
+    );
+    check(
+      "popup task mode hides pdf area",
+      taskExtractState.attachHidden === true && taskExtractState.saveDisabled === false,
+      JSON.stringify(taskExtractState),
+    );
+
+    const corpusCapturesBefore = capturesOf(captured, CORPUS_ITEMS_PATH).length;
+    await popupForTask.click("#save");
+    await popupForTask.waitForFunction(
+      () => /已加入任务待下载清单/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 20000 },
+    );
+    const taskStatus = await popupForTask.locator("#status").textContent();
+    check(
+      "popup task success message shows total",
+      /共 2 篇/.test(taskStatus || "") && /待传 PDF 2 篇/.test(taskStatus || ""),
+      taskStatus,
+    );
+    const corpusCaptures = capturesOf(captured, CORPUS_ITEMS_PATH);
+    const corpusCapture = corpusCaptures[corpusCapturesBefore] || {};
+    check(
+      "popup task posts to task corpus path",
+      corpusCaptures.length === corpusCapturesBefore + 1 &&
+        corpusCapture.path === "/api/v1/tasks/task-smoke-123/corpus/items",
+      corpusCapture.path,
+    );
+    check(
+      "corpus request keeps X-API-Key",
+      corpusCapture.headers?.["x-api-key"] === "maa_smoke_test",
+      JSON.stringify(corpusCapture.headers?.["x-api-key"]),
+    );
+    check(
+      "corpus body carries two whitelisted items",
+      Array.isArray(corpusCapture.body?.items) &&
+        corpusCapture.body.items.length === 2 &&
+        corpusCapture.body.items[0].title === "大语言模型在软件工程中的应用研究" &&
+        JSON.stringify(corpusCapture.body.items[0].authors) === '["张三","李四"]' &&
+        corpusCapture.body.items[0].year === 2025 &&
+        corpusCapture.body.items[0].journal === "软件学报" &&
+        !("author" in corpusCapture.body.items[0]) &&
+        !("id" in corpusCapture.body.items[0]),
+      JSON.stringify(corpusCapture.body?.items),
+    );
+
+    // 切回「个人引用库」：批量结果禁用保存（不产生 corpus 请求），单篇仍只 POST 引用库。
+    await popupForTask.evaluate(
+      () =>
+        new Promise((resolvePromise) => {
+          document.getElementById("target-library").click();
+          setTimeout(resolvePromise, 150);
+        }),
+    );
+    const libraryModeBatch = await popupForTask.evaluate(() => ({
+      status: document.getElementById("status").textContent,
+      saveDisabled: document.getElementById("save").disabled,
+      saveText: document.getElementById("save").textContent,
+    }));
+    check(
+      "popup library mode blocks batch save",
+      libraryModeBatch.saveDisabled === true &&
+        /批量题录只能发送到/.test(libraryModeBatch.status || ""),
+      JSON.stringify(libraryModeBatch),
+    );
+
+    const corpusBeforeLibrary = capturesOf(captured, CORPUS_ITEMS_PATH).length;
+    const libraryBeforeLibrary = capturesOf(captured, LIBRARY_PATH).length;
+    await popupForTask.evaluate(async (single) => {
+      chrome.tabs.sendMessage = async () => single;
+    }, cnkiResult);
+    await popupForTask.click("#extract");
+    await popupForTask.waitForFunction(
+      () => /已提取题录/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 10000 },
+    );
+    const librarySaveText = await popupForTask.evaluate(
+      () => document.getElementById("save").textContent,
+    );
+    check(
+      "popup library mode restores save wording",
+      /保存到引用库/.test(librarySaveText || ""),
+      librarySaveText,
+    );
+    await popupForTask.click("#save");
+    await popupForTask.waitForFunction(
+      () => /已保存题录/.test(document.getElementById("status").textContent || ""),
+      null,
+      { timeout: 20000 },
+    );
+    check(
+      "popup library mode does not post corpus",
+      capturesOf(captured, CORPUS_ITEMS_PATH).length === corpusBeforeLibrary &&
+        capturesOf(captured, LIBRARY_PATH).length === libraryBeforeLibrary + 1,
+      JSON.stringify({
+        corpus: capturesOf(captured, CORPUS_ITEMS_PATH).length - corpusBeforeLibrary,
+        library: capturesOf(captured, LIBRARY_PATH).length - libraryBeforeLibrary,
+      }),
+    );
+    await popupForTask.close();
 
     // 关闭浏览器前核对页面异常
     check("no page errors", pageErrors.length === 0, JSON.stringify(pageErrors));

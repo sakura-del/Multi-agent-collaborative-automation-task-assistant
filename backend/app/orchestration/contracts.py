@@ -391,6 +391,25 @@ class LiteratureReviewRequest(BaseModel):
     full_text: bool = True
     """是否自动抓取 OA 正文（Issue #73）。离线任务 / reference_library 模式自动跳过。"""
 
+    corpus_mode: Literal["auto_search", "manual_collect"] = "auto_search"
+    """文献来源模式（2026-11-30 语料锁定计划 §3.1）。
+
+    - ``auto_search``（默认）：按检索源自动检索文献（原有行为）；
+    - ``manual_collect``：用户**手工收集**文献清单并在任务里锁定 ——
+      创建后任务直接停在 ``waiting_human``（``_waiting_reason="corpus_upload"``），
+      用户在「语料」面板补充条目、上传并配对全文后再确认启动规划。
+    """
+
+    strict_corpus: bool = False
+    """是否严格锁定语料（语料锁定计划 §3.2，确认后由服务端置真）。
+
+    为 ``True`` 时：检索节点只用 ``task.config["corpus_items"]`` 构造的
+    ``LockedCorpusSource``（零外呼、绝不回退外部源），知识库证据严格限定
+    ``task.config["locked_document_ids"]``，且不抓取 OA 正文、不做外部引用核验。
+    创建请求允许显式传 ``True`` 以便脚本化预置清单；正常流程由
+    ``POST /tasks/{task_id}/corpus/confirm`` 写入。
+    """
+
     # ===== 实验画像开关（2026-10-22 实验矩阵）=====
     #
     # ## 为什么放在请求契约而不是全局配置

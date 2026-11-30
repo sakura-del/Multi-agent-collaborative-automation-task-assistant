@@ -123,6 +123,17 @@ export interface TaskCreate {
   /** 本任务是否做外部引用核验：true 时即使离线语料也与 CrossRef/OpenAlex 比对（Issue #3 遗留项） */
   verify_references?: boolean;
   /**
+   * 文献来源模式（2026-11-30 语料锁定计划 §3.1）。
+   * `manual_collect` = 自主收集文献：创建后任务停在 `waiting_human`（`waiting_reason === "corpus_upload"`），
+   * 用户先挑选文献并回传 PDF，确认语料后才开始规划；此时不自动外呼检索。
+   */
+  corpus_mode?: "auto_search" | "manual_collect";
+  /**
+   * 是否严格锁定语料（语料锁定计划 §3.2）。
+   * 正常由语料确认端点置真，创建页不暴露；保留字段仅用于契约完整性。
+   */
+  strict_corpus?: boolean;
+  /**
    * 本任务使用的模型凭据（Issue #15 BYOK）。
    * 不传 = 平台默认模型；传了则规划与写作都走该凭据。
    */
@@ -134,6 +145,48 @@ export interface TaskCreate {
 export interface TaskCreateOut {
   task_id: string;
   status: string;
+}
+
+/** 语料条目配对状态（人工收集语料模式，2026-11-30 语料锁定计划 §3.2） */
+export type CorpusItemStatus = "pending_pdf" | "fulltext_ready" | "abstract_only";
+
+/** 用户录入的一条语料题录（仅元数据，不含正文；`CorpusItemIn` 的前端镜像） */
+export interface CorpusItemInput {
+  /** 题名（必填） */
+  title: string;
+  /** 作者列表，缺省为空数组 */
+  authors?: string[];
+  year?: number | null;
+  journal?: string | null;
+  /** DOI（可带 URL 前缀） */
+  doi?: string | null;
+  /** 可访问链接 */
+  url?: string | null;
+  /** 摘要（「仅用摘要」证据用） */
+  abstract?: string | null;
+}
+
+/** 服务端持久化的语料条目：题录 + 条目 ID + 配对状态 + 已绑定文档 */
+export interface CorpusItem extends CorpusItemInput {
+  item_id: string;
+  status: CorpusItemStatus;
+  doc_id: string | null;
+  doc_title: string | null;
+}
+
+/** 语料清单（含分状态计数，前端不用自己再统计） */
+export interface CorpusListOut {
+  items: CorpusItem[];
+  total: number;
+  pending_pdf: number;
+  fulltext_ready: number;
+  abstract_only: number;
+}
+
+/** 文档与语料条目配对结果：已配对条目 + 本次未配上的文档 ID */
+export interface CorpusMatchResultOut {
+  matched: CorpusItem[];
+  unmatched_document_ids: string[];
 }
 
 export interface TaskSummary {

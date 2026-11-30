@@ -489,12 +489,20 @@ class TaskExecution:
     ) -> UUID:
         """创建任务：持久化 CREATED → PLANNING，提交后启动后台规划。
 
+        ``manual_collect``（人工收集语料）例外：持久化 CREATED → WAITING_HUMAN，
+        写 ``_waiting_reason="corpus_upload"`` 后**不启动规划**，等语料确认端点
+        推进（见 `start_planning`）。
+
         `llm_credential_id` 只影响「用哪把 key」：运行时由 `_bind_task_llm`
         解析并在当前协程内绑定。**不写进 `config`**（那是编排层合约）。
         """
         trace_id = uuid.uuid4().hex
         config = request.model_dump(mode="json")
         config["trace_id"] = trace_id
+        # 人工收集语料：创建即等待（用户要先去收集/上传文献，规划现在做只会空转）
+        manual_collect = request.corpus_mode == "manual_collect"
+        if manual_collect:
+            config["_waiting_reason"] = "corpus_upload"
 
         async with self._session_factory() as session:
             reference_library_count: int | None = None
@@ -543,24 +551,75 @@ class TaskExecution:
             )
             session.add(task)
             await session.flush()
-            await repo.transition(task, {TaskStatus.CREATED}, TaskStatus.PLANNING)
-            event = await self._append_event(
-                session,
-                task.id,
-                event_type="task_status",
-                status=TaskStatus.PLANNING.value,
-                payload={"trace_id": trace_id},
-            )
+            if manual_collect:
+                # 不进入规划：先等用户补齐并确认语料（confirm 端点会再次推进状态）
+                await repo.transition(task, {TaskStatus.CREATED}, TaskStatus.WAITING_HUMAN)
+                event = await self._append_event(
+                    session,
+                    task.id,
+                    event_type="task_status",
+                    status=TaskStatus.WAITING_HUMAN.value,
+                    payload={"trace_id": trace_id, "waiting_reason": "corpus_upload"},
+                )
+            else:
+                await repo.transition(task, {TaskStatus.CREATED}, TaskStatus.PLANNING)
+                event = await self._append_event(
+                    session,
+                    task.id,
+                    event_type="task_status",
+                    status=TaskStatus.PLANNING.value,
+                    payload={"trace_id": trace_id},
+                )
             task_id = task.id
             await session.commit()
 
         await self._publish(event)
+        if manual_collect:
+            # 语料确认前不调度任何后台协程：任务不会自己往下跑
+            logger.info("task_awaiting_corpus", task_id=str(task_id), trace_id=trace_id)
+            return task_id
         if request.workflow_preset == "verify_citations":
             self.container.track(task_id, self._run_verify_citations(task_id))
         else:
             self.container.track(task_id, self._plan(task_id))
         logger.info("task_submitted", task_id=str(task_id), trace_id=trace_id)
         return task_id
+
+    async def start_planning(self, task_id: UUID) -> None:
+        """把等待语料确认的任务推进到 PLANNING 并启动后台规划。
+
+        供 `TaskCorpusService.confirm_and_start` 调用（HTTP 端点不直接碰私有 `_plan`）：
+
+        - 状态必须仍是 ``waiting_human``（已取消/已规划时明确报错，不静默忽略）；
+        - 清理 `_waiting_reason` 并追加 ``task_status`` 事件（与 submit 同一形状），
+          前端据此从「待上传语料」切到「规划中」；
+        - 事务提交后才调度 ``_plan``，避免后台协程读到未提交的配置。
+        """
+        async with self._session_factory() as session:
+            repo = TaskRepository(session)
+            try:
+                task = await repo.lock_for_update(task_id)
+            except LookupError as exc:
+                raise NotFoundException("任务不存在") from exc
+            if task.status != TaskStatus.WAITING_HUMAN.value:
+                raise ValidationException(
+                    "当前任务不在语料待确认状态", details={"status": task.status}
+                )
+            config = task.config if isinstance(task.config, dict) else {}
+            _clear_task_reasons(task)
+            await repo.transition(task, {TaskStatus.WAITING_HUMAN}, TaskStatus.PLANNING)
+            event = await self._append_event(
+                session,
+                task_id,
+                event_type="task_status",
+                status=TaskStatus.PLANNING.value,
+                payload={"trace_id": config.get("trace_id")},
+            )
+            await session.commit()
+
+        await self._publish(event)
+        logger.info("task_planning_started", task_id=str(task_id))
+        self.container.track(task_id, self._plan(task_id))
 
     async def approve_plan(
         self,
@@ -2233,8 +2292,9 @@ class TaskExecution:
         表示不抓取，检索节点保持零外呼。不装配的三种情况：
 
         - 非文献任务 / 容器没有知识库（走通用 Agent 路径）；
-        - 任务显式 ``full_text=false``、离线数据集（``offline_dataset``）或
-          引用库模式（``reference_library``）—— 这些场景的证据必须来自本地；
+        - 任务显式 ``full_text=false``、离线数据集（``offline_dataset``）、
+          引用库模式（``reference_library``）或锁定语料（``strict_corpus``）
+          —— 这些场景的证据必须来自本地；
         - 全局 ``fulltext.enabled=false``，或知识库组件不可用（直接 DB 调用场景）。
 
         本方法是全文抓取的**唯一**开关点：``FulltextService`` 在 enabled=false 时
@@ -2250,6 +2310,9 @@ class TaskExecution:
         if self._config_flag(config, "offline_dataset", default=False):
             return None, None
         if self._config_flag(config, "reference_library", default=False):
+            return None, None
+        if self._config_flag(config, "strict_corpus", default=False):
+            # 锁定语料：全文只能来自用户上传并已配对的文档，绝不能抓外部 OA
             return None, None
         if not bool(getattr(get_settings().fulltext, "enabled", True)):
             return None, None

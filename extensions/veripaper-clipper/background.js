@@ -1,14 +1,18 @@
 /**
- * VeriPaper Clipper —— Service Worker：题录保存与 PDF 上传是两个独立动作（v1.2.3）。
+ * VeriPaper Clipper —— Service Worker：题录保存、PDF 上传与批量加入任务清单
+ * 是三个独立动作（v1.3.0）。
  *
- * ## 两个独立入口
+ * ## 三个独立入口
  *
  * 1. `VERIPAPER_SAVE` → `POST /api/v1/reference-library`（JSON）把题录取进引用库；
  * 2. `VERIPAPER_UPLOAD_PDF` → `POST /api/v1/knowledge/documents`（multipart）
  *    只上传用户选中的 PDF；有当前题录时带 `ref_id`（DOI 优先，否则题名派生）
  *    自动关联引用库条目，没有题录时仍允许上传但不关联。
+ * 3. `VERIPAPER_ADD_CORPUS`（v1.3.0）→ `POST /api/v1/tasks/{task_id}/corpus/items`
+ *    （JSON）把知网检索结果页**勾选行**的题录批量加入任务的「待下载清单」；
+ *    任务语料阶段只收集元数据，**不上传 PDF**。
  *
- * 两个请求都从 Service Worker 发出（popup 只负责读文件/展示结果），这样页面关闭、
+ * 三个请求都从 Service Worker 发出（popup 只负责读文件/展示结果），这样页面关闭、
  * popup 失焦都不会打断请求。popup 与 SW 之间只能传 JSON，所以 PDF 先由 popup
  * 读成 data URL 再随消息传过来，这里还原成 Blob 组 multipart。
  *
@@ -18,6 +22,9 @@
  * **`X-API-Key` 头**，不是 `Authorization: Bearer` —— 把 Key 塞进 Bearer
  * 会被 JWT 解析器拒绝（401）。这是设计方案的笔误，落地以代码为准。
  * Key 只在请求头里出现，**不写日志、不持久化到 service worker**。
+ *
+ * 任务语料接口要求 Key 具备 `tasks:write` scope；缺 scope / 任务不存在会返回
+ * 401/403/404，原样交给 popup 提示，不做猜测性重试。
  *
  * ## 权限说明
  *
@@ -30,6 +37,10 @@ const LIBRARY_PATH = "/api/v1/reference-library";
 const DOCUMENTS_PATH = "/api/v1/knowledge/documents";
 /** 与后端 `/knowledge/documents` 的上传上限保持一致（默认 30 MB）。 */
 const MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
+/** 任务语料清单接口前缀：`POST /api/v1/tasks/{task_id}/corpus/items`。 */
+const CORPUS_TASK_PATH = "/api/v1/tasks";
+/** 后端 `CorpusAddRequest.items` 单次上限（min 1 / max 100）。 */
+const MAX_CORPUS_ITEMS = 100;
 
 function normalizeBase(apiBase) {
   return (apiBase || DEFAULT_API_BASE).replace(/\/+$/, "");
@@ -177,6 +188,119 @@ async function uploadPdf({ item, attachment, apiBase, apiKey }) {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * v1.3.0：知网检索结果批量加入任务「待下载清单」
+ * ------------------------------------------------------------------ */
+
+/** `POST /api/v1/tasks/{task_id}/corpus/items`（task_id 走路径，必须 encode）。 */
+function corpusItemsPath(taskId) {
+  return `${CORPUS_TASK_PATH}/${encodeURIComponent(taskId)}/corpus/items`;
+}
+
+/**
+ * 把 content.js 的「CslItem + 语料字段」裁剪成后端 `CorpusItemIn` 契约。
+ *
+ * 后端模型 `extra="forbid"`：多带 `id` / `type` / `container_title` / `issued_year`
+ * 等 CslItem 字段会直接 422，所以这里做一次**显式白名单映射**，只保留：
+ * `title`（必填）、`authors`、`year`、`journal`、`doi`、`url`、`abstract`。
+ * 超出后端长度/范围上限的值截断或丢弃，缺失字段不编造。
+ */
+function toCorpusItem(item) {
+  const source = item || {};
+  const title = String(source.title || "").trim();
+  if (!title) {
+    return null;
+  }
+
+  const rawAuthors = Array.isArray(source.authors)
+    ? source.authors
+    : Array.isArray(source.author)
+      ? source.author.map((entry) => {
+          if (typeof entry === "string") {
+            return entry;
+          }
+          const name = [entry?.family, entry?.given].filter(Boolean).join(" ").trim();
+          return name || String(entry?.literal || "");
+        })
+      : [];
+  const authors = rawAuthors
+    .map((name) => String(name || "").trim())
+    .filter(Boolean)
+    .slice(0, 20);
+
+  const yearCandidate = Number.isFinite(source.year)
+    ? source.year
+    : Number.isFinite(source.issued_year)
+      ? source.issued_year
+      : null;
+  const year =
+    Number.isInteger(yearCandidate) && yearCandidate >= 1900 && yearCandidate <= 2100
+      ? yearCandidate
+      : null;
+
+  const journal = String(source.journal || source.container_title || "").trim();
+  const doi = String(source.doi || "").trim();
+
+  const payload = { title: title.slice(0, 500) };
+  if (authors.length > 0) {
+    payload.authors = authors;
+  }
+  if (year !== null) {
+    payload.year = year;
+  }
+  if (journal) {
+    payload.journal = journal.slice(0, 200);
+  }
+  if (doi) {
+    payload.doi = doi.slice(0, 200);
+  }
+  if (source.url) {
+    payload.url = String(source.url).slice(0, 1024);
+  }
+  if (source.abstract) {
+    payload.abstract = String(source.abstract).slice(0, 4000);
+  }
+  return payload;
+}
+
+/**
+ * 「一键加入任务待下载清单」：`POST /api/v1/tasks/{task_id}/corpus/items`。
+ *
+ * 批量语料阶段只传题录元数据（不传 PDF），鉴权仍是 `X-API-Key`。
+ * 返回统一 `{ok, status, body}`（成功时额外带 `count`，body 是后端 `CorpusListOut`；
+ * 后端 422 时 body 为校验错误 detail），失败时 `status=0` + 可读 `error`。
+ */
+async function addCorpus({ taskId, items, apiBase, apiKey }) {
+  const base = normalizeBase(apiBase);
+  const task = String(taskId || "").trim();
+  if (!task) {
+    return { ok: false, status: 0, body: null, error: "缺少任务 ID，请先在弹窗里填写" };
+  }
+  const normalized = (Array.isArray(items) ? items : [])
+    .map(toCorpusItem)
+    .filter(Boolean)
+    .slice(0, MAX_CORPUS_ITEMS);
+  if (normalized.length === 0) {
+    return { ok: false, status: 0, body: null, error: "没有可发送的题录（缺少题名）" };
+  }
+
+  const response = await fetch(`${base}${corpusItemsPath(task)}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": apiKey,
+    },
+    body: JSON.stringify({ items: normalized }),
+  });
+  const result = {
+    ok: response.ok,
+    status: response.status,
+    body: await readJson(response),
+    count: normalized.length,
+  };
+  return result;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "VERIPAPER_SAVE") {
     saveLibrary(message)
@@ -197,6 +321,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           error: String(error?.message || error),
           refId: null,
         })
+      );
+    return true;
+  }
+  if (message?.type === "VERIPAPER_ADD_CORPUS") {
+    addCorpus(message)
+      .then((result) => sendResponse(result))
+      .catch((error) =>
+        sendResponse({ ok: false, status: 0, body: null, error: String(error?.message || error) })
       );
     return true;
   }

@@ -11,8 +11,14 @@
     POST   /api/v1/tasks/{task_id}/refresh        增量检索新文献（Issue #27）
     GET    /api/v1/tasks/{task_id}/refreshes      刷新历史
     GET/PUT/DELETE /api/v1/tasks/{task_id}/routine 定时重跑排期
+    GET    /api/v1/tasks/{task_id}/corpus         语料锁定清单（人工收集模式）
+    POST   /api/v1/tasks/{task_id}/corpus/items   追加语料条目（幂等去重）
+    POST   /api/v1/tasks/{task_id}/corpus/match-docs 上传文档与条目配对
+    POST   /api/v1/tasks/{task_id}/corpus/confirm 确认锁定语料并启动规划
 
 鉴权：全部端点要求 Bearer access token；跨用户访问统一 404。
+语料写端点（items / match-docs / confirm）同时支持 API Key（`tasks:write` scope），
+便于 Agent 工具代用户导入语料；读端点同样兼容双通道。
 """
 
 from __future__ import annotations
@@ -38,8 +44,16 @@ from app.core.quota import QuotaService
 from app.db.models.user import User
 from app.db.session import get_db
 from app.orchestration.contracts import STATUS_GROUPS, TaskSnapshot, TaskStatus
+from app.orchestration.services.task_corpus import TaskCorpusService
 from app.orchestration.services.task_execution import TaskExecution
 from app.orchestration.services.task_submission import submit_review_task
+from app.schemas.corpus import (
+    CorpusAddRequest,
+    CorpusConfirmRequest,
+    CorpusListOut,
+    CorpusMatchDocsRequest,
+    CorpusMatchResultOut,
+)
 from app.schemas.routine import RefreshOut, RoutineIn, RoutineOut
 from app.schemas.task import (
     MatrixFillGapOut,
@@ -246,7 +260,108 @@ async def create_task(
         await TaskDraftService().delete(db, current_user.id)
     except Exception:
         logger.warning("task_draft_cleanup_failed", user_id=str(current_user.id))
-    return TaskCreateOut(task_id=task_id, status=TaskStatus.PLANNING.value)
+    # 人工收集语料的任务创建后停在 waiting_human：必须如实回显真实状态，
+    # 否则前端会按 planning 渲染并在「规划中」空转（不启动 _plan）。
+    create_status = (
+        TaskStatus.WAITING_HUMAN.value
+        if payload.corpus_mode == "manual_collect"
+        else TaskStatus.PLANNING.value
+    )
+    return TaskCreateOut(task_id=task_id, status=create_status)
+
+
+# ===== 语料锁定（人工收集文献）=====
+
+
+@router.get(
+    "/{task_id}/corpus",
+    response_model=CorpusListOut,
+    summary="读取语料锁定清单",
+)
+async def get_task_corpus(
+    task_id: UUID,
+    current_user: ApiUserDep,
+    _scope: TasksReadScope,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CorpusListOut:
+    """人工收集模式的语料清单与配对状态（只读）。
+
+    任务不存在/跨用户统一 404；状态不匹配不报错（详情页轮询要永远拿得到）。
+    """
+    return await TaskCorpusService(db).get_corpus(current_user.id, task_id)
+
+
+@router.post(
+    "/{task_id}/corpus/items",
+    response_model=CorpusListOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="向语料清单追加条目",
+)
+async def add_task_corpus_items(
+    task_id: UUID,
+    payload: CorpusAddRequest,
+    current_user: ApiUserDep,
+    _scope: TasksWriteScope,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CorpusListOut:
+    """追加题录（按归一化题名/DOI 幂等去重）。
+
+    双通道鉴权：JWT 与 API Key（`tasks:write`）都可用 —— Agent 工具要能代用户
+    批量导入语料；状态不对（非 manual_collect / 不在 waiting_human）返回 400。
+    """
+    try:
+        return await TaskCorpusService(db).add_items(current_user.id, task_id, payload)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post(
+    "/{task_id}/corpus/match-docs",
+    response_model=CorpusMatchResultOut,
+    summary="上传文档与语料条目配对",
+)
+async def match_task_corpus_docs(
+    task_id: UUID,
+    payload: CorpusMatchDocsRequest,
+    current_user: ApiUserDep,
+    _scope: TasksWriteScope,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CorpusMatchResultOut:
+    """把已上传知识库文档配到语料条目（手动绑定优先，其余自动匹配）。
+
+    跨用户/不存在的文档一律 400（不暴露「这个 id 属于别人」）。
+    """
+    try:
+        return await TaskCorpusService(db).match_uploaded_docs(current_user.id, task_id, payload)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post(
+    "/{task_id}/corpus/confirm",
+    response_model=CorpusListOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="确认锁定语料并启动规划",
+)
+async def confirm_task_corpus(
+    task_id: UUID,
+    payload: CorpusConfirmRequest,
+    execution: ExecutionDep,
+    current_user: ApiUserDep,
+    _scope: TasksWriteScope,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CorpusListOut:
+    """确认语料锁定（写 strict_corpus / locked_document_ids / document_ids）并启动规划。
+
+    规划在后台异步执行，因此返回 202 + 锁定后的清单；状态推进后的快照由
+    `GET /tasks/{task_id}` 轮询获取。
+    """
+    try:
+        return await TaskCorpusService(db).confirm_and_start(
+            current_user.id, task_id, payload, execution=execution
+        )
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
 
 
 @router.get("/counts", response_model=TaskCountsOut, summary="任务分组计数")

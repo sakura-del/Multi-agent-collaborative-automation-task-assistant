@@ -27,6 +27,7 @@
         }
       }
       * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
       body {
         width: 360px;
         margin: 0;
@@ -64,6 +65,19 @@
       .status { margin-top: 10px; font-size: 12px; min-height: 18px; }
       .status.ok { color: var(--ok); }
       .status.error { color: var(--error); }
+      .target { margin-top: 12px; }
+      .target .group-label { margin-bottom: 4px; font-size: 12px; color: var(--muted); }
+      .target label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin: 0 14px 0 0;
+        font-size: 12px;
+        color: var(--fg);
+      }
+      .target input[type="radio"] { width: auto; margin: 0; padding: 0; }
+      .task-row { margin-top: 8px; }
+      .task-row input { font-size: 12px; }
       .attach { margin-top: 12px; }
       .attach label { margin-top: 0; }
       .attach input[type="file"] { padding: 6px 7px; font-size: 12px; }
@@ -98,8 +112,25 @@
       任意文献详情页点「提取题录」（知网 / 维普 / 万方及校园网代理、第三方数据库均可：
       自定义网页会在点击时临时注入读取当前标签页）。确认后「保存到引用库」只保存题录；
       如果刚下载了 PDF，可再单独点「上传 PDF 到知识库」，两个动作互不影响。
+      知网<strong>检索结果页勾选文献</strong>后可批量「加入任务待下载清单」（v1.3.0）。
     </p>
     <p class="hint small" id="site-info"></p>
+
+    <div id="target" class="target">
+      <div class="group-label">发送到</div>
+      <label
+        ><input type="radio" name="target" id="target-library" value="library" checked /> 个人引用库</label
+      >
+      <label><input type="radio" name="target" id="target-task" value="task" /> 指定任务清单</label>
+    </div>
+    <div id="task-row" class="task-row" hidden>
+      <label for="task-id">任务 ID（在 VeriPaper 任务详情页复制，自动记住）</label>
+      <input id="task-id" type="text" placeholder="粘贴任务 ID，例如 6f1c2a9e-..." autocomplete="off" />
+      <p class="hint small">
+        任务清单模式只收集题录（不上传 PDF）：在知网检索结果页勾选文献 → 点「提取当前页题录」
+        →「一键加入任务待下载清单」。没有勾选或不是检索结果页时，仍按单篇详情页提取。
+      </p>
+    </div>
 
     <details id="settings">
       <summary style="cursor: pointer; color: var(--muted); font-size: 12px">连接设置</summary>
@@ -119,7 +150,7 @@
       <button id="save" type="button" disabled>保存到引用库（仅题录）</button>
     </div>
 
-    <div class="attach">
+    <div id="attach" class="attach">
       <label for="attach-pdf">PDF 文件（可选，用于上传全文）</label>
       <input id="attach-pdf" type="file" accept=".pdf" />
       <div id="attach-info" class="attach-info" role="status"></div>
@@ -129,6 +160,7 @@
       <p class="hint small">
         两个动作互相独立：「保存到引用库」只存题录，<strong>不会</strong>上传文件；「上传 PDF 到知识库」只上传全文。
         先提取（或保存）题录再上传，会自动关联到同一篇文献；.caj 请先在官网转成 PDF（扩展只接收 PDF）。
+        任务清单模式（v1.3.0）只收集题录，此区域会隐藏。
       </p>
     </div>
 
@@ -146,7 +178,8 @@
     </div>
 
     <footer>
-      Key 在 <a href="https://veripaper.me/settings/api-keys" target="_blank" rel="noopener noreferrer">VeriPaper 设置 · 开放 API</a> 生成。
+      Key 在 <a href="https://veripaper.me/settings/api-keys" target="_blank" rel="noopener noreferrer">VeriPaper 设置 · 开放 API</a> 生成
+      （任务清单模式需要 <code>tasks:write</code> 权限）。
       题录与附带的 PDF 只发送到你上面填的 VeriPaper 地址，不向任何第三方发送数据。
     </footer>
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VeriPaper Clipper",
-  "version": "1.2.3",
-  "description": "把文献详情页的题录（含摘要）保存到 VeriPaper 引用库，支持自定义站点/校园网代理（activeTab 按需注入）；题录保存与 PDF 全文上传是两个独立按钮，按需选择（BYOK，零爬虫）。",
+  "version": "1.3.0",
+  "description": "把文献详情页题录保存到 VeriPaper 引用库；知网检索结果页勾选文献可批量加入任务待下载清单（v1.3.0）；兼容自定义站点/校园网 WebVPN 代理（activeTab 按需注入），题录保存与 PDF 上传是两个独立按钮（BYOK，零爬虫）。",
   "permissions": ["activeTab", "storage", "scripting"],
   "host_permissions": [
     "https://veripaper.me/*",
@@ -11,7 +11,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "保存到 VeriPaper"
+    "default_title": "剪藏到 VeriPaper"
   },
   "background": {
     "service_worker": "background.js"
