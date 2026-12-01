@@ -4785,3 +4785,47 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - 删除 10 个测试知识库文档（`vp-*`，全部 200 后 REMAINING 0）；服务器 `/root/vp-upload*`、`/tmp/vp-upload*`、测试机 `/tmp/vp-upload*` 清理
 - 遗留：对象存储（七牛云 Kodo）曾出现 `AccountProblem` 账号级故障（2026-11-30 早先上传 500），需在七牛控制台处理；与本修复无关
 
+---
+
+## 锁定语料「6 篇文献只引用 1 篇」修复（2026-12-01，用户 m09618）
+
+**现象**：任务 `bd3303f4`（manual_collect，锁定 6 篇全文）完成后，参考文献只有 1 条、正文通篇 `[E1]`。
+
+**根因（生产 DB + 容器日志实证，四处叠加）**
+
+| # | 根因 | 证据 |
+| --- | --- | --- |
+| 1 | 上下文检索只用 `plan.search_queries[0]`，而该检索式是**英文**；5 篇中文正文检索不中，只命中王世豪论文里的英文参考文献 chunk | `literature_review._query_for`；n4–n9 的 excerpt 证据 doc_id 全是 `1f2e68b9` |
+| 2 | 王世豪条目 `year=null`（DOI 内含 2023）→ `corpus_item_to_record` 返回 None → 6 条语料只有 5 条进检索池 | `locked_corpus_source_skipped_invalid skipped=5 total=6`；n1–n3 artifacts=5 |
+| 3 | write 节点只从**直接依赖**的 artifacts 取元数据证据，而它依赖 extract 节点（无 artifacts）→ 元数据证据整批丢失 | n7/n8/n9 evidence 只有 excerpt |
+| 4 | 上传重试+无幂等 → knowledge_doc 出现 23 份重复（6 个标题各 3–7 份） | knowledge_doc 按 title 分组统计；canonical 6 份被任务引用 |
+
+**修复**
+
+- `backend/app/tools/literature/locked_corpus_source.py`：新增 `_infer_year(doi, url)` —— 缺 year 时从 DOI/URL 取最后一个 19xx/20xx 兜底，跳过 arXiv 编号类标识（`arxiv`、`10.48550/`）；推断失败仍返回 None（不编造）；日志 `locked_corpus_year_inferred`
+- `backend/app/knowledge/services/document_service.py`：新增 `_round_robin_by_doc(items, limit)` —— `search_for_context` 的 doc_ids 分支按文档轮转取 chunk 后截断 `top_k`，不再让单篇文档占满召回窗口
+- `backend/app/orchestration/workflows/literature_review.py`：`prepare_node` 在 strict_corpus 时增加 `_corpus_records(task)`（遍历 config.corpus_items，按 source_id 去重）补齐元数据证据；新增 `_context_query(task, plan, fallback)`，上下文检索优先使用含中文的 topic / search_queries，避免英文单查询只召回单文档
+- 上传幂等与轮询容错（`26a9885`）：`KnowledgeConfig.upload_dedupe_window_seconds=900`，`submit_upload` 命中同 user+同 title+900s 内文档直接复用（日志 `knowledge_doc_upload_reused`）；前端 `knowledgeApi.findRecentUpload()` + `waitForReady` 连续 ≤6 次网络错误继续轮询；语料面板等待失败前先核对「已入库 ready」再判失败
+- 限流配置修订（`da346a4`）：`config/default.yaml` 的 `upload: {limit: 20}` 覆盖了代码默认 300（pydantic-settings 中 yaml 优先级高于代码默认）→ 改为 `300/小时`
+
+**测试**
+
+- 后端 `tests/test_locked_corpus_source.py`（年份推断/中文 query/corpus records/写节点元数据证据）、`tests/test_task_corpus.py`（文档轮转分布）、`tests/test_knowledge_async_upload.py`（同名复用）→ 定向 122 + 39 passed
+- 前端 `knowledge.test.ts`（轮询断网容错）、`TaskCorpusPanel.test.ts`（核对已入库不误报）→ 30 passed；black / ruff / mypy 298 文件全绿
+
+**生产验证（任务 `bf0c014e-93c4-4227-a016-c175f7bf8f93`，用原任务 6 条语料含 DOI/URL 重建）**
+
+- `completed` plan v1；`search artifacts = 6,6,6`（6 篇全部进检索池）；证据覆盖 **6/6** 篇（含年份推断的王世豪）；参考文献 **5 条**、正文引用 `[E1]–[E5]` 与参考文献索引完全对齐
+- 中间验证暴露的必要条件：语料条目必须带 **url 或 doi**（`corpus_item_to_record` 不编造 URL，缺则跳过）——「仅摘要」条目目前不会进入锁定语料检索，属已知设计边界
+
+**提交与部署**
+
+- `2318be8` 锁定语料证据覆盖全部文献；`26a9885` 同名重传复用 + 轮询断网核对；`da346a4` 上传限流 YAML 修正
+- 后端最终 HEAD `da346a4308`，镜像 `sha256:b494a5b17010663eb85f37c42e87696e1504643d3c5c55d3c9c1669d8302aa6a`，`/health/ready` 200，容器内 `upload` 限流已为 300/小时
+- 前端 Pages 最新别名含语料面板复制题名/检索词与上传修复；生产 `multi-agent-assistant.pages.dev`
+
+**清理**
+
+- 删除 23 个重复 knowledge_doc（保留任务引用的 canonical 6 份 + OmniEval + Issue35 文档）；限流桶 `ratelimit:3600:upload:user:*` 已 DEL
+- 遗留：同一成稿存在「摘要」与「微控制器选型」段落逐字重复（reviewer 去重未覆盖跨节点段落，独立问题待修）；`aa82a033`/`fc439bbb` 为验证过程任务，保留在用户账号下未删（完成态无法 cancel）
+
