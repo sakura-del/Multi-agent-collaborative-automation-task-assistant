@@ -1,0 +1,112 @@
+[
+  {
+    "name": "admin-login",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "name": "import-typo-and-single-submit",
+    "ok": true,
+    "detail": "submitCount=1 textarea=1"
+  },
+  {
+    "name": "task-validation-banner-visible",
+    "ok": true,
+    "detail": "y=13"
+  },
+  {
+    "name": "styles-chinese-enums",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "library-chinese-type",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "observability-new-rate",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "api-key-vp-prefix",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "toast-below-topbar",
+    "ok": true,
+    "detail": "{\"top\":64,\"right\":16,\"position\":\"fixed\"}"
+  },
+  {
+    "name": "api-key-cleanup",
+    "ok": true,
+    "detail": "status=204"
+  },
+  {
+    "name": "oauth-callback-card",
+    "ok": true,
+    "detail": "w=448"
+  },
+  {
+    "name": "demo-citation-clickable",
+    "ok": true,
+    "detail": "cites=1"
+  },
+  {
+    "name": "password-reset-empty-error",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "landing-authenticated-cta",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "knowledge-962-no-page-overflow",
+    "ok": true,
+    "detail": "{\"vw\":962,\"sw\":962,\"overflow\":0}"
+  },
+  {
+    "name": "knowledge-th-nowrap",
+    "ok": true,
+    "detail": "{\"total\":6,\"bad\":[]}"
+  },
+  {
+    "name": "knowledge-962-fab-clearance",
+    "ok": true,
+    "detail": "{\"paddingBottom\":\"96px\",\"fabTop\":732,\"lastRowBottom\":703,\"clear\":true}"
+  },
+  {
+    "name": "admin-962-no-page-overflow",
+    "ok": true,
+    "detail": "{\"vw\":962,\"sw\":962,\"overflow\":0}"
+  },
+  {
+    "name": "tasks-962-pills-nowrap",
+    "ok": true,
+    "detail": "[{\"text\":\"全部 165\",\"h\":28,\"whiteSpace\":\"nowrap\"},{\"text\":\"待我处理 22\",\"h\":28,\"whiteSpace\":\"nowrap\"},{\"text\":\"进行中 2\",\"h\":28,\"whiteSpace\":\"nowrap\"},{\"text\":\"已完成 113\",\"h\":28,\"whiteSpace\":\"nowrap\"}]"
+  },
+  {
+    "name": "tasks-962-no-page-overflow",
+    "ok": true,
+    "detail": "{\"vw\":962,\"sw\":962,\"overflow\":0}"
+  },
+  {
+    "name": "templates-962-buttons-single-line",
+    "ok": true,
+    "detail": "[{\"text\":\"校验模板\",\"h\":32},{\"text\":\"校验模板\",\"h\":32}]"
+  },
+  {
+    "name": "tasks-393-no-page-overflow",
+    "ok": true,
+    "detail": "{\"vw\":393,\"sw\":393,\"overflow\":0}"
+  },
+  {
+    "name": "knowledge-393-no-page-overflow",
+    "ok": true,
+    "detail": "{\"vw\":393,\"sw\":393,\"overflow\":0}"
+  }
+]
