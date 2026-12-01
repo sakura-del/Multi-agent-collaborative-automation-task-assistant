@@ -435,6 +435,9 @@ class ReviewerAgent(BaseAgent):
         results = [ExecutionResult.model_validate(item) for item in results_payload]
         validations = self._normalize_validations(input_data.get("validations") or [])
         topic = str(input_data.get("topic") or "文献综述")
+        # 参考文献渲染样式（Issue #72 用户体验反馈）：任务创建时选择的引用样式，
+        # 未指定则用 CSL 默认样式（GB/T 7714-2025 顺序编码制）。
+        citation_style = str(input_data.get("citation_style") or "").strip() or None
         event_stats = dict(input_data.get("event_stats") or {})
 
         # 证据形状留痕（Issue #17）：search 节点 ev=0（走 artifacts）、
@@ -613,6 +616,7 @@ class ReviewerAgent(BaseAgent):
             limitations=limitations or ["（无）"],
             bibliography=bibliography,
             reference_verification=verification_summary,
+            citation_style=citation_style,
         )
         stats = {
             "node_count": len(results),
@@ -899,7 +903,79 @@ class ReviewerAgent(BaseAgent):
         return ""
 
     @staticmethod
+    def _format_reference_body(entry: dict[str, Any], citation_style: str | None) -> str:
+        """按引用样式渲染单条参考文献正文（不含编号与核验标记）。
+
+        设计约束（用户反馈 2026-12-01）：成稿「参考文献」必须按引用格式输出，
+        **不得把 source_url 原样拼进 Markdown**（kns.cnki.net 详情链接长达数百字符，
+        既不符合 GB/T 7714，也破坏阅读）。因此优先复用 CSL 渲染器；任何异常
+        （未知样式、条目缺 title 等）都降级为「题名」纯文本，绝不回退到裸链接。
+        """
+        title = str(entry.get("title") or entry.get("source_id") or "未命名文献").strip()
+        try:
+            # 方法内导入：避免编排层在模块加载期依赖 CSL 工具包（与 exporter 同策略）
+            from app.tools.csl.models import (
+                DEFAULT_STYLE_ID,
+                csl_item_from_bibliography_entry,
+            )
+            from app.tools.csl.renderer import CitationRenderer
+
+            # 不把 source_url 交给 CSL：GB/T 7714 的 CSL 样式遇到 URL 会渲染成
+            # ``[J/OL]. https://…``（在线获取路径），正是用户反馈要避免的裸链接。
+            # doi.org 形式的 URL 仍要保留 DOI 语义，因此先归一化出 DOI 再剔除 URL。
+            sanitized = {
+                key: value
+                for key, value in entry.items()
+                if key not in {"source_url", "url", "URL", "urL", "UrL"}
+            }
+            raw_url = str(entry.get("source_url") or entry.get("url") or "").strip()
+            doi_from_source_url = re.match(
+                r"^https?://(?:dx\.)?doi\.org/(?P<doi>.+)$", raw_url, re.IGNORECASE
+            )
+            if doi_from_source_url and not sanitized.get("doi"):
+                sanitized["doi"] = doi_from_source_url.group("doi").strip()
+
+            item = csl_item_from_bibliography_entry(sanitized)
+            if item is None:
+                return title
+            rendered = CitationRenderer().render(
+                [item], style_id=citation_style or DEFAULT_STYLE_ID
+            )
+            if not rendered.entries:
+                return title
+            # 渲染结果自带 "[n] " 前缀（单条从 1 起）；章节内部统一由 Markdown 列表编号
+            body = re.sub(r"^\[\d+\]\s*", "", rendered.entries[0]).strip()
+            # 兜底：任何样式仍输出 URL 时直接剔除，避免裸链接再次混入成稿
+            if "http://" in body or "https://" in body:
+                body = re.sub(r"\s*https?://\S+", "", body)
+                body = re.sub(r"(?:\s*[.,;:]){2,}", ".", body)
+                body = re.sub(r"\s{2,}", " ", body).strip()
+            return body or title
+        except Exception as exc:  # 样式不存在 / 条目异常都不得让复盘失败
+            logger.warning(
+                "reviewer_bibliography_render_failed",
+                style=citation_style,
+                error=str(exc),
+            )
+            return title
+
+    @classmethod
+    def _bibliography_markdown_lines(
+        cls,
+        bibliography: list[dict[str, Any]],
+        citation_style: str | None,
+    ) -> list[str]:
+        """渲染「参考文献」章节行：`- [n] 样式化正文` + 核验标记（保持既有编号解析契约）。"""
+        lines: list[str] = []
+        for entry in bibliography:
+            mark = _verification_mark(entry.get("verification_status"), entry.get("is_retracted"))
+            body = cls._format_reference_body(entry, citation_style)
+            lines.append(f"- [{entry['index']}] {body}{mark}")
+        return lines
+
+    @classmethod
     def _compose_review_markdown(
+        cls,
         *,
         topic: str,
         abstract: str,
@@ -907,6 +983,7 @@ class ReviewerAgent(BaseAgent):
         limitations: list[str],
         bibliography: list[dict[str, Any]],
         reference_verification: dict[str, Any] | None = None,
+        citation_style: str | None = None,
     ) -> str:
         """组装复盘 Markdown；注入核验统计时追加 `## 引用核验` 章节与逐行核验标记。"""
         parts = [f"# {topic}"]
@@ -916,14 +993,7 @@ class ReviewerAgent(BaseAgent):
             parts.append(body)
         parts.append("## 局限性\n" + "\n".join(f"- {item}" for item in limitations))
         if bibliography:
-            lines = []
-            for entry in bibliography:
-                title = entry.get("title") or entry.get("source_id") or "未命名文献"
-                url = entry.get("source_url") or ""
-                mark = _verification_mark(
-                    entry.get("verification_status"), entry.get("is_retracted")
-                )
-                lines.append(f"- [{entry['index']}] {title} — {url}".rstrip(" —") + mark)
+            lines = cls._bibliography_markdown_lines(bibliography, citation_style)
             parts.append("## 参考文献\n" + "\n".join(lines))
         if reference_verification is not None:
             parts.append(f"{_REFERENCE_SECTION}\n{_verification_line(reference_verification)}")

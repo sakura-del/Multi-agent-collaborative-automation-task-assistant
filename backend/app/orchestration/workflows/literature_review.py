@@ -1366,10 +1366,17 @@ class LiteratureReviewWorkflow:
             raise HumanActionRequiredError("复盘缺少节点结果")
         if self._reviewer is None:
             raise HumanActionRequiredError("缺少复盘 Agent")
+        config = getattr(task, "config", None) or {}
+        if not isinstance(config, dict):
+            config = {}
         payload = await self._reviewer.execute(
             {
                 "task_id": str(getattr(task, "id", "")),
                 "trace_id": self._trace_id(task),
+                # 综述标题与引用样式：复盘据此渲染「参考文献」（用户反馈 2026-12-01：
+                # 不得把 source_url 原样拼进成稿，按任务选择的引用样式输出）。
+                "topic": str(config.get("topic") or getattr(task, "title", "") or "文献综述"),
+                "citation_style": config.get("citation_style"),
                 "results": [item.model_dump(mode="json") for item in results],
             }
         )

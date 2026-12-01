@@ -255,9 +255,14 @@ class TestReviewerAssembly:
             }
         )
 
-        assert report["final_markdown"].startswith("# 检索增强生成的评估方法")
-        assert "参考文献" in report["final_markdown"]
-        assert "https://arxiv.org/abs/2401.12341v1" in report["final_markdown"]
+        markdown = report["final_markdown"]
+        assert markdown.startswith("# 检索增强生成的评估方法")
+        assert "参考文献" in markdown
+        # 用户反馈 2026-12-01：参考文献按引用样式渲染，不得把 source_url 裸拼进成稿
+        references = markdown.split("## 参考文献", 1)[1]
+        assert "http://" not in references
+        assert "https://" not in references
+        assert "证据一" in references
         assert report["bibliography"][0]["source_url"] == "https://arxiv.org/abs/2401.12341v1"
         assert report["scores"]["citation_traceability"] == 0.9
         assert report["stats"]["event_count"] == 12

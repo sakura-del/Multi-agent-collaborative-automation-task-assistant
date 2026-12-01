@@ -165,8 +165,11 @@ class TestAuthorNodesOnly:
 
         markdown = report["final_markdown"]
         assert markdown.count("## 参考文献") == 1
-        # 复盘生成的参考文献必须保留
-        assert "https://arxiv.org/abs/2309.15217v2" in markdown
+        # 复盘生成的参考文献必须保留（用户反馈 2026-12-01：按引用格式渲染，不得出现裸链接）
+        references = markdown.split("## 参考文献", 1)[1]
+        assert "Ragas" in references
+        assert "http://" not in references
+        assert "https://" not in references
         # 正文其他内容不得被连带删除
         assert "中文 RAG 评估方法综述" in markdown
         assert "在图像生成领域" in markdown
