@@ -1,0 +1,62 @@
+{
+  "base": "https://veripaper.me",
+  "checks": [
+    {
+      "name": "tasks-filtered-empty-keeps-toolbar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "extraction-create-form-visible",
+      "ok": true,
+      "detail": "template_empirical_pressed=true"
+    },
+    {
+      "name": "chat-start-task-visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "workspace-owner-dissolve-button",
+      "ok": true,
+      "detail": "leave_buttons=0"
+    },
+    {
+      "name": "workspace-dissolved-404",
+      "ok": true,
+      "detail": "GET status=404"
+    },
+    {
+      "name": "conversation-created",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "chat-list-in-viewport-962",
+      "ok": true,
+      "detail": "{\"right\":937,\"bottom\":326,\"clientHeight\":32,\"overflowY\":\"auto\",\"vw\":962,\"vh\":800}"
+    },
+    {
+      "name": "chat-delete-btn-visible",
+      "ok": true,
+      "detail": "opacity=0.6"
+    },
+    {
+      "name": "chat-collapsed-after-route",
+      "ok": true,
+      "detail": "shell_count=0"
+    },
+    {
+      "name": "chat-list-in-viewport-393",
+      "ok": true,
+      "detail": "{\"right\":368,\"bottom\":377,\"clientHeight\":32,\"overflowY\":\"auto\",\"vw\":393,\"vh\":851}"
+    },
+    {
+      "name": "chat-delete-btn-visible-393",
+      "ok": true,
+      "detail": "opacity=0.6"
+    }
+  ],
+  "errors": [],
+  "video": "video/"
+}
