@@ -36,7 +36,7 @@ from app.tools.literature.models import LiteratureRecord, LiteratureSearch
 
 logger = get_logger(__name__)
 
-__all__ = ["LockedCorpusSource", "corpus_item_to_record"]
+__all__ = ["LockedCorpusSource", "corpus_item_to_record", "infer_year_from_identifiers"]
 
 #: 语料条目接受的年份范围（与 `CorpusItemIn` 契约一致；配置里的历史数据还要再挡一次）
 _MIN_YEAR = 1900
@@ -51,7 +51,7 @@ _YEAR_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
 _YEAR_UNSAFE_MARKERS = ("arxiv", "10.48550/")
 
 
-def _infer_year(doi: str, url: str) -> int | None:
+def infer_year_from_identifiers(doi: str, url: str) -> int | None:
     """从 DOI / URL 等标识符里推断出版年（仅当条目缺 year 时使用）。
 
     生产案例：万方/知网题录的 year 字段为空，但 DOI 里带 `.2023.`，
@@ -101,7 +101,7 @@ def corpus_item_to_record(item: Any) -> LiteratureRecord | None:
     url = str(_field(item, "url") or "").strip()
     if year is None:
         # 缺年份但标识符里能确定年份 → 兜底；推断失败仍按设计跳过（不编造）
-        year = _infer_year(doi, url)
+        year = infer_year_from_identifiers(doi, url)
         if year is not None:
             logger.info("locked_corpus_year_inferred", item_id=item_id, year=year)
     if year is None:

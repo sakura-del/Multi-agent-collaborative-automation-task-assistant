@@ -302,6 +302,101 @@ def _enrich_reference_entry(entry: dict[str, Any], artifact: Mapping[str, Any]) 
         entry["type"] = str(artifact["type"])
 
 
+def _normalize_corpus_metadata(raw: Any) -> dict[str, dict[str, Any]]:
+    """把任务语料清单归一化成 ``doc_id → 权威题录``。
+
+    锁定语料任务的写节点证据只有 ``doc_id`` 与「题名-作者连写」的 ``doc_title``，
+    ``source_url`` 为空 → 匹配不到检索 artifacts，作者/年份必然丢失。任务语料
+    （``config.corpus_items``）是用户确认过的权威来源，按 doc_id 回填即可，零外呼。
+
+    缺 ``doc_id``（无法与证据对上）或题名的条目直接跳过，不编造。
+    """
+    if not isinstance(raw, (list, tuple)):
+        return {}
+
+    # 方法内导入：与 `_enrich_reference_entry` 同策略，编排层不强依赖工具包加载期
+    from app.tools.csl.models import clean_csl_title, parse_year
+    from app.tools.literature.locked_corpus_source import infer_year_from_identifiers
+
+    by_doc: dict[str, dict[str, Any]] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        doc_id = str(item.get("doc_id") or "").strip()
+        title = clean_csl_title(item.get("title") or item.get("doc_title"))
+        if not doc_id or not title:
+            continue
+        authors = [text for value in (item.get("authors") or []) if (text := str(value).strip())]
+        doi = str(item.get("doi") or "").strip()
+        url = str(item.get("url") or "").strip()
+        entry: dict[str, Any] = {"title": title, "authors": authors}
+        # 语料 year 允许为空：与检索记录一致，能从 DOI/URL 确定年份时兜底（不编造）
+        year = parse_year(item.get("year")) or infer_year_from_identifiers(doi, url)
+        if year is not None:
+            entry["year"] = year
+        journal = str(item.get("journal") or "").strip()
+        if journal:
+            entry["journal"] = journal
+        if doi:
+            entry["doi"] = doi
+        by_doc[doc_id] = entry
+    return by_doc
+
+
+def _apply_corpus_metadata(
+    bibliography: list[dict[str, Any]],
+    corpus_metadata: Mapping[str, Mapping[str, Any]],
+) -> int:
+    """按 doc_id 用任务语料的权威题录校正参考文献条目，返回改写条数。
+
+    语料是用户确认过的来源，因此这里允许**覆盖**评审链路上已写入的题名：
+    写节点的 ``doc_title`` 形如「题名-作者连写」（语料导入时用于去重的后缀），
+    直接渲染会得到「……设计与开发-王世豪」这种文件名式题名，既不是题名也不是
+    作者字段。作者/年份同时按 doc_id 回填，修复「参考文献只有链接没有责任者」。
+    """
+    if not corpus_metadata:
+        return 0
+
+    from app.tools.csl.models import detect_language
+
+    applied = 0
+    for entry in bibliography:
+        doc_id = str(entry.get("doc_id") or "").strip()
+        meta = corpus_metadata.get(doc_id) if doc_id else None
+        if not isinstance(meta, Mapping):
+            continue
+        title = str(meta.get("title") or "").strip()
+        if title:
+            entry["title"] = title
+        authors = [str(item) for item in (meta.get("authors") or []) if str(item).strip()]
+        if authors:
+            entry["authors"] = authors
+        year = meta.get("year")
+        if isinstance(year, int) and not isinstance(year, bool):
+            entry["year"] = year
+        journal = str(meta.get("journal") or "").strip()
+        if journal:
+            entry["journal"] = journal
+        doi = str(meta.get("doi") or "").strip()
+        if doi:
+            entry["doi"] = doi
+        # language 决定逐条 locale 切换（中文条目被渲染成英文样式会输出「等」）
+        if not entry.get("language"):
+            entry["language"] = detect_language(
+                title=str(entry.get("title") or title),
+                authors=[str(item) for item in (entry.get("authors") or authors)],
+            )
+        applied += 1
+    return applied
+
+
+def _non_empty_limitations(items: Any) -> list[str]:
+    """过滤「（无）」之类的空占位局限性（口径与导出侧同一实现，避免成稿/导出不一致）。"""
+    from app.tools.literature.exporter import _is_empty_limitation_item
+
+    return [str(item) for item in (items or []) if not _is_empty_limitation_item(item)]
+
+
 _ATTRIBUTION_PROMPT = """请分析以下任务执行日志，定位失败根因并给出改进建议。
 
 执行日志（JSON）：
@@ -439,6 +534,9 @@ class ReviewerAgent(BaseAgent):
         # 未指定则用 CSL 默认样式（GB/T 7714-2025 顺序编码制）。
         citation_style = str(input_data.get("citation_style") or "").strip() or None
         event_stats = dict(input_data.get("event_stats") or {})
+        # 锁定语料任务的权威题录：写节点证据只有 doc_id（source_url 为空），
+        # 靠它回填作者/年份并覆盖「题名-作者连写」的文件名式题名（用户反馈 2026-12-01）。
+        corpus_metadata = _normalize_corpus_metadata(input_data.get("corpus_metadata"))
 
         # 证据形状留痕（Issue #17）：search 节点 ev=0（走 artifacts）、
         # write 节点的 chunk 证据 URL 可能为空——这是排查「编号脱节」的关键观测点
@@ -553,6 +651,9 @@ class ReviewerAgent(BaseAgent):
         bibliography = [
             {"index": index, **entry} for index, entry in enumerate(citations.values(), start=1)
         ]
+        enriched = _apply_corpus_metadata(bibliography, corpus_metadata)
+        if enriched:
+            logger.info("reviewer_corpus_metadata_applied", entries=enriched)
         # Issue #3：核验最终 bibliography（导出报告展示的就是这份列表）
         bibliography, verification_summary = await self._verify_bibliography(bibliography)
         allowed_citations = {
@@ -608,12 +709,14 @@ class ReviewerAgent(BaseAgent):
         # 合法编号保留、悬空编号剔除（确定性 limitations 也一并过滤）。
         abstract = _strip_unknown_citations(abstract, allowed_citations)
         limitations = [_strip_unknown_citations(item, allowed_citations) for item in limitations]
+        # 用户反馈 2026-12-01：局限性全是「（无）」空占位时不该在成稿里输出整节
+        limitations = _non_empty_limitations(limitations)
 
         final_markdown = self._compose_review_markdown(
             topic=topic,
             abstract=abstract,
             body=_assemble_body(body_parts),
-            limitations=limitations or ["（无）"],
+            limitations=limitations,
             bibliography=bibliography,
             reference_verification=verification_summary,
             citation_style=citation_style,
@@ -991,7 +1094,10 @@ class ReviewerAgent(BaseAgent):
             parts.append(f"## 摘要\n{abstract}")
         if body:
             parts.append(body)
-        parts.append("## 局限性\n" + "\n".join(f"- {item}" for item in limitations))
+        # 整节都是「（无）」空占位时不输出该章节（与导出侧空局限性清洗同口径）
+        limitations = _non_empty_limitations(limitations)
+        if limitations:
+            parts.append("## 局限性\n" + "\n".join(f"- {item}" for item in limitations))
         if bibliography:
             lines = cls._bibliography_markdown_lines(bibliography, citation_style)
             parts.append("## 参考文献\n" + "\n".join(lines))

@@ -1377,6 +1377,9 @@ class LiteratureReviewWorkflow:
                 # 不得把 source_url 原样拼进成稿，按任务选择的引用样式输出）。
                 "topic": str(config.get("topic") or getattr(task, "title", "") or "文献综述"),
                 "citation_style": config.get("citation_style"),
+                # 锁定语料的权威题录（用户反馈 2026-12-01）：写节点证据只有 doc_id，
+                # 复盘靠它补作者/年份并去掉「题名-作者连写」的文件名式题名。
+                "corpus_metadata": self._review_corpus_metadata(config),
                 "results": [item.model_dump(mode="json") for item in results],
             }
         )
@@ -1407,6 +1410,36 @@ class LiteratureReviewWorkflow:
         if isinstance(config, dict) and config.get("trace_id"):
             return str(config["trace_id"])
         return f"literature-{getattr(task, 'id', 'unknown')}"
+
+    @staticmethod
+    def _review_corpus_metadata(config: dict[str, Any]) -> list[dict[str, Any]]:
+        """复盘用任务语料元数据（doc_id → 题名/作者/年份/期刊/DOI）。
+
+        只取参考文献渲染需要的字段：摘要等大字段不进复盘 payload，避免无谓放大。
+        缺 doc_id 的条目录不进参考文献，直接跳过。
+        """
+        items = config.get("corpus_items")
+        if not isinstance(items, list):
+            return []
+        picked: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            doc_id = str(item.get("doc_id") or "").strip()
+            if not doc_id:
+                continue
+            picked.append(
+                {
+                    "doc_id": doc_id,
+                    "title": item.get("title") or item.get("doc_title"),
+                    "authors": item.get("authors") or [],
+                    "year": item.get("year"),
+                    "journal": item.get("journal"),
+                    "doi": item.get("doi"),
+                    "url": item.get("url"),
+                }
+            )
+        return picked
 
     @staticmethod
     def _as_node(node: PlanNode | dict[str, Any]) -> PlanNode:
