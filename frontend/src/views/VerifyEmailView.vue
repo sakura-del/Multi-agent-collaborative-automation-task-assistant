@@ -26,6 +26,8 @@ const auth = useAuthStore();
 const router = useRouter();
 const confirming = ref(false);
 const requesting = ref(false);
+/** 失效链接确认失败后，允许切回「重发验证邮件」表单（issue #76：不给死胡同）。 */
+const showRequestForm = ref(false);
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
 const confirmed = ref(false);
@@ -74,18 +76,49 @@ async function handleRequest() {
     requesting.value = false;
   }
 }
+
+/** 失效链接 → 切回「重发验证邮件」表单，并清掉旧的确认失败提示。 */
+function openResendForm() {
+  error.value = null;
+  message.value = null;
+  showRequestForm.value = true;
+}
 </script>
 
 <template>
-  <section class="mx-auto mt-10 w-full max-w-md rounded-lg border border-border bg-card p-5 sm:p-6">
-    <header class="mb-4">
-      <h1 class="text-lg font-semibold tracking-tight">邮箱验证</h1>
-      <p class="mt-0.5 text-sm text-muted-foreground">
-        验证邮箱后即可完整使用账号功能。邮件里的链接有效期 24 小时，过期可重新发送。
-      </p>
-    </header>
+  <!-- 公共页不在 AppLayout 内，必须自己铺背景并显式声明前景色：
+       否则深色主题下标题会继承浅色主题的 --foreground（近黑），对比度掉到 1.06（issue #76）。 -->
+  <div class="flex min-h-dvh items-start justify-center bg-background px-4 py-10 text-foreground">
+    <section class="w-full max-w-md rounded-lg border border-border bg-card p-5 text-card-foreground sm:p-6">
+      <header class="mb-4">
+        <h1 class="text-lg font-semibold tracking-tight text-foreground">邮箱验证</h1>
+        <p class="mt-0.5 text-sm text-muted-foreground">
+          验证邮箱后即可完整使用账号功能。邮件里的链接有效期 24 小时，过期可重新发送。
+        </p>
+      </header>
 
-    <ErrorBanner :message="error" testid="verify-error" @dismiss="error = null" />
+      <ErrorBanner :message="error" testid="verify-error" @dismiss="error = null" />
+
+      <!-- 失效链接的出口（issue #76）：重发验证邮件 / 返回登录，不能只留一条错误提示。
+           重发点击后切回下方邮箱表单，复用既有 verify-email-input + verify-request 契约。 -->
+      <div
+        v-if="props.token && error && !confirmed && !confirming && !showRequestForm"
+        class="mb-3 flex flex-wrap items-center gap-2"
+      >
+        <Button type="button" size="sm" data-test="verify-resend" @click="openResendForm">
+          <MailCheck :size="15" aria-hidden="true" />
+          <span>重新发送验证邮件</span>
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-test="verify-back-login"
+          @click="router.push({ name: 'login' })"
+        >
+          返回登录页
+        </Button>
+      </div>
 
     <Alert
       v-if="message && confirmed"
@@ -137,7 +170,7 @@ async function handleRequest() {
       </Button>
     </template>
 
-    <template v-else-if="!props.token">
+    <template v-else-if="!props.token || showRequestForm">
       <div class="mb-3 space-y-1.5">
         <Label for="verify-email">注册邮箱</Label>
         <Input
@@ -161,5 +194,6 @@ async function handleRequest() {
         <span>{{ requesting ? "发送中…" : "重发验证邮件" }}</span>
       </Button>
     </template>
-  </section>
+    </section>
+  </div>
 </template>

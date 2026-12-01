@@ -19,6 +19,11 @@ vi.mock("@/lib/toast", () => ({
   toastWarning: vi.fn(),
 }));
 
+vi.mock("@/api/billing", () => ({
+  getBillingUsage: vi.fn(),
+}));
+
+import { getBillingUsage } from "@/api/billing";
 import { createApiKey, listApiKeys, revokeApiKey } from "@/api/api-keys";
 
 function keyInfo(overrides: Record<string, unknown> = {}) {
@@ -43,6 +48,9 @@ beforeEach(() => {
   vi.mocked(listApiKeys).mockReset();
   vi.mocked(createApiKey).mockReset();
   vi.mocked(revokeApiKey).mockReset();
+  vi.mocked(getBillingUsage).mockReset();
+  // 既有用例默认按「套餐含开放 API」走；门禁用例各自覆盖
+  vi.mocked(getBillingUsage).mockResolvedValue({ allow_api_access: true } as never);
   toastSuccess.mockReset();
 });
 
@@ -296,5 +304,56 @@ describe("ApiKeyView", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-test="apikey-row-k1"]').text()).toContain("已过期");
+  });
+
+  it("套餐不含开放 API 时展示升级引导并收起生成入口（issue #76）", async () => {
+    vi.mocked(listApiKeys).mockResolvedValue([] as never);
+    vi.mocked(getBillingUsage).mockResolvedValue({
+      allow_api_access: false,
+      plan_id: "free",
+      plan_name: "免费版",
+    } as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    const gate = wrapper.find('[data-test="apikeys-plan-gate"]');
+    expect(gate.exists()).toBe(true);
+    expect(gate.text()).toContain("当前套餐不含开放 API");
+    expect(gate.text()).toContain("升级");
+    expect(wrapper.find('[data-test="apikeys-create-toggle"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="apikey-create-form"]').exists()).toBe(false);
+  });
+
+  it("后端不返回 allow_api_access 时按可用处理（旧后端兼容）", async () => {
+    vi.mocked(listApiKeys).mockResolvedValue([] as never);
+    vi.mocked(getBillingUsage).mockResolvedValue({} as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="apikeys-plan-gate"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="apikeys-create-toggle"]').exists()).toBe(true);
+  });
+
+  it("创建被后端 403 PLAN_FEATURE_UNAVAILABLE 拦下时切换为升级引导", async () => {
+    vi.mocked(listApiKeys).mockResolvedValue([] as never);
+    const blocked = Object.assign(new Error("当前套餐不含开放 API（开放 API）"), {
+      code: "PLAN_FEATURE_UNAVAILABLE",
+    });
+    vi.mocked(createApiKey).mockRejectedValue(blocked);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.get('[data-test="apikeys-create-toggle"]').trigger("click");
+    await wrapper.get('[data-test="apikey-name"]').setValue("越权尝试");
+    await wrapper.get('[data-test="apikey-create-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(createApiKey).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-test="apikeys-plan-gate"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="apikeys-create-toggle"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="apikeys-error"]').text()).toContain("当前套餐不含开放 API");
   });
 });

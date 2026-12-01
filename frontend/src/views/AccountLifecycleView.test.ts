@@ -144,6 +144,67 @@ describe("VerifyEmailView", () => {
     await userCta.trigger("click");
     expect(routerPush).toHaveBeenCalledWith({ name: "tasks" });
   });
+
+  // ===== issue #76：失效链接与深色主题对比度 =====
+
+  it("失效 token 确认失败后给出「重发」与「返回登录」出口，不是死胡同", async () => {
+    vi.mocked(confirmEmailVerification).mockRejectedValue(
+      new Error("验证链接无效，请重新申请。"),
+    );
+
+    const wrapper = mount(VerifyEmailView, { props: { token: "invalid-token-12345" } });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="verify-error"]').text()).toContain("验证链接无效");
+    expect(wrapper.find('[data-test="verify-resend"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="verify-back-login"]').exists()).toBe(true);
+    // 出口按钮只在失败态出现，正常确认阶段不应干扰
+    expect(wrapper.find('[data-test="verify-request"]').exists()).toBe(false);
+  });
+
+  it("点「重新发送验证邮件」切回邮箱表单并清掉确认失败提示", async () => {
+    vi.mocked(confirmEmailVerification).mockRejectedValue(new Error("验证链接无效。"));
+    vi.mocked(requestEmailVerification).mockResolvedValue({ message: "验证邮件已发送。" });
+
+    const wrapper = mount(VerifyEmailView, { props: { token: "invalid-token-12345" } });
+    await flushPromises();
+
+    await wrapper.get('[data-test="verify-resend"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="verify-error"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="verify-email-input"]').exists()).toBe(true);
+
+    await wrapper.get('[data-test="verify-email-input"]').setValue("ylin@example.com");
+    await wrapper.get('[data-test="verify-request"]').trigger("click");
+    await flushPromises();
+
+    expect(requestEmailVerification).toHaveBeenCalledWith("ylin@example.com");
+    expect(wrapper.find('[data-test="verify-message"]').text()).toContain("验证邮件已发送");
+  });
+
+  it("失效 token 失败态可直接返回登录页", async () => {
+    vi.mocked(confirmEmailVerification).mockRejectedValue(new Error("验证链接无效。"));
+
+    const wrapper = mount(VerifyEmailView, { props: { token: "invalid-token-12345" } });
+    await flushPromises();
+
+    await wrapper.get('[data-test="verify-back-login"]').trigger("click");
+
+    expect(routerPush).toHaveBeenCalledWith({ name: "login" });
+  });
+
+  it("公共页显式声明前景色/背景色（深色对比度回归，issue #76）", async () => {
+    // 真正的对比度由 e2e/ux-matrix.spec.ts 用浏览器实测；这里锁住修复结构，
+    // 防止后续把外层 bg-background/text-foreground 或 h1 的 text-foreground 删掉。
+    const wrapper = mount(VerifyEmailView, { props: { token: "" } });
+    await flushPromises();
+
+    expect(wrapper.get("div").classes()).toContain("bg-background");
+    expect(wrapper.get("div").classes()).toContain("text-foreground");
+    expect(wrapper.get("section").classes()).toContain("text-card-foreground");
+    expect(wrapper.get("h1").classes()).toContain("text-foreground");
+  });
 });
 
 describe("PasswordResetView", () => {

@@ -119,10 +119,30 @@ test.describe("账号生命周期", () => {
     });
   });
 
-  test("带 token 的验证链接：自动确认并展示结果", async ({ page }) => {
+  test("带 token 的验证链接：无效时展示原因并给出重发/返回登录出口（issue #76）", async ({
+    page,
+  }) => {
     await page.goto("/verify-email?token=invalid-token-12345");
     // 无效令牌应展示后端可读原因，而不是白屏或静默失败
     await expect(page.locator('[data-test="verify-error"]')).toBeVisible({ timeout: 30_000 });
+
+    // 失效链接不是死胡同：必须有一键重发与返回登录两条出口
+    const resend = page.locator('[data-test="verify-resend"]');
+    const backLogin = page.locator('[data-test="verify-back-login"]');
+    await expect(resend).toBeVisible();
+    await expect(backLogin).toBeVisible();
+
+    // 点重发切回邮箱表单，原错误提示消失
+    await resend.click();
+    await expect(page.locator('[data-test="verify-email-input"]')).toBeVisible();
+    await expect(page.locator('[data-test="verify-request"]')).toBeVisible();
+    await expect(page.locator('[data-test="verify-error"]')).toHaveCount(0);
+
+    // 再回失效链接点「返回登录」（注意：不带 token 时确认接口不会被调用）
+    await page.goto("/verify-email?token=invalid-token-12345");
+    await expect(page.locator('[data-test="verify-back-login"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('[data-test="verify-back-login"]').click();
+    await expect(page).toHaveURL(/\/login/);
   });
 
   test("账号两页无横向溢出", async ({ page }) => {

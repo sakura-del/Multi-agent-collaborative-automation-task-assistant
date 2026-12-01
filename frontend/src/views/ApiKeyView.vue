@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-vue-next";
 
@@ -16,6 +17,8 @@ import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { DURATION, EASE_OUT } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
 import { createApiKey, listApiKeys, revokeApiKey } from "@/api/api-keys";
+import { getBillingUsage } from "@/api/billing";
+import type { ApiError } from "@/api/client";
 import type { ApiKeyInfo, ApiKeyScope } from "@/api/types";
 
 /**
@@ -30,8 +33,16 @@ import type { ApiKeyInfo, ApiKeyScope } from "@/api/types";
  *
  * ⚠️ 测试契约：`apikeys-empty` / `apikeys-error` / `apikeys-list` /
  * `apikey-row-<id>` / `apikey-create-form` / `apikey-name` / `apikey-scope-<scope>` /
- * `apikey-create-submit` / `apikey-created` / `apikey-copy` / `apikey-revoke-<id>`。
+ * `apikey-create-submit` / `apikey-created` / `apikey-copy` / `apikey-revoke-<id>` /
+ * `apikeys-plan-gate` / `apikeys-upgrade` / `apikeys-create-toggle`。
+ *
+ * ## 套餐门禁（issue #76）
+ *
+ * 免费/学生档 `allow_api_access=false`：原先只在「用 Key 调业务接口」时 403，
+ * 用户照样能生成一把永远不可用的 Key。现在创建前就展示升级引导并收起入口；
+ * 后端 `POST /api-keys` 也加了同一道门禁兜底。
  */
+const router = useRouter();
 const keys = ref<ApiKeyInfo[]>([]);
 const loading = ref(false);
 const showSkeleton = useDelayedLoading(loading);
@@ -51,6 +62,10 @@ let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
 const busyId = ref<string | null>(null);
 const confirmRevokeId = ref<string | null>(null);
+
+/** 当前套餐是否含开放 API（null = 权益尚未加载完）。旧后端不返回该字段 → 视为可用。 */
+const allowApiAccess = ref<boolean | null>(null);
+const apiBlocked = computed(() => allowApiAccess.value === false);
 
 /** scope 的中文说明（用户不该去读文档才知道每个 scope 干什么）。 */
 const SCOPE_INFO: { value: ApiKeyScope; label: string; hint: string }[] = [
@@ -79,6 +94,7 @@ const isEmpty = computed(() => keys.value.length === 0);
 
 onMounted(() => {
   void refresh();
+  void loadPlanEntitlements();
 });
 
 onBeforeUnmount(() => {
@@ -100,6 +116,22 @@ async function refresh() {
   }
 }
 
+/**
+ * 拉取套餐权益，决定创建入口是否开放（issue #76）。
+ *
+ * - 只有后端**显式**返回 `allow_api_access=false` 才收起入口；
+ *   旧后端/字段缺失一律按可用处理，避免误伤。
+ * - 计费接口失败不阻塞 Key 管理：创建端点自身仍有 403 兜底。
+ */
+async function loadPlanEntitlements() {
+  try {
+    const usage = await getBillingUsage();
+    allowApiAccess.value = usage.allow_api_access !== false;
+  } catch {
+    allowApiAccess.value = true;
+  }
+}
+
 function toggleScope(scope: ApiKeyScope) {
   if (selectedScopes.value.includes(scope)) {
     selectedScopes.value = selectedScopes.value.filter((item) => item !== scope);
@@ -109,6 +141,10 @@ function toggleScope(scope: ApiKeyScope) {
 }
 
 async function submitCreate() {
+  if (apiBlocked.value) {
+    error.value = "当前套餐不含开放 API，请先升级套餐";
+    return;
+  }
   if (!newName.value.trim()) {
     error.value = "请填写 Key 名称";
     return;
@@ -133,6 +169,11 @@ async function submitCreate() {
     expiresInDays.value = undefined;
     await refresh();
   } catch (err) {
+    if ((err as ApiError).code === "PLAN_FEATURE_UNAVAILABLE") {
+      // 后端兜底门禁命中（例如刚被降级）：立即切换到权限说明态，别让用户反复重试
+      allowApiAccess.value = false;
+      showCreate.value = false;
+    }
     error.value = (err as Error).message || "生成失败";
   } finally {
     creating.value = false;
@@ -213,11 +254,35 @@ function formatTime(value: string | null): string {
       title="API Key"
       description="用 Key 从脚本、MCP 客户端或其他系统调用本服务。Key 只显示一次，请妥善保存。"
     >
-      <Button variant="secondary" size="sm" @click="showCreate = !showCreate">
+      <Button
+        v-if="!apiBlocked"
+        variant="secondary"
+        size="sm"
+        data-test="apikeys-create-toggle"
+        @click="showCreate = !showCreate"
+      >
         <Plus />
         生成 Key
       </Button>
     </PageHeader>
+
+    <!-- 套餐门禁（issue #76）：当前档位不含开放 API 时收起创建入口并给升级引导。
+         后端创建端点同样会 403 PLAN_FEATURE_UNAVAILABLE，前端这层让用户少走一步。 -->
+    <div
+      v-if="apiBlocked"
+      class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5"
+      data-test="apikeys-plan-gate"
+    >
+      <div class="min-w-0">
+        <p class="text-sm font-medium text-warning">当前套餐不含开放 API</p>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          免费版与学生版无法创建 API Key；升级到专业版或机构版后即可从脚本 / MCP 客户端调用。
+        </p>
+      </div>
+      <Button size="sm" data-test="apikeys-upgrade" @click="router.push({ name: 'plan' })">
+        查看套餐并升级
+      </Button>
+    </div>
 
     <ErrorBanner :message="error" testid="apikeys-error" @dismiss="error = null" />
 
@@ -268,7 +333,7 @@ function formatTime(value: string | null): string {
     </div>
 
     <!-- 创建表单（平滑折叠展开） -->
-    <AnimatedCollapse :open="showCreate">
+    <AnimatedCollapse :open="showCreate && !apiBlocked">
       <form
         class="mb-4 rounded-lg border border-border bg-card p-3"
         data-test="apikey-create-form"
