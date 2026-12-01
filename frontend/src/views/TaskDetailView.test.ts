@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { taskApi } from "@/api/tasks";
 import type { TaskSnapshot } from "@/api/types";
 import TaskDetailView from "@/views/TaskDetailView.vue";
+import { useTaskStore } from "@/stores/tasks";
 
 vi.mock("@/api/tasks", () => ({
   taskApi: {
@@ -426,5 +427,123 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     expect(
       wrapper.get('[data-test="plan-progress-step-validating_contract"]').attributes("data-state"),
     ).toBe("active");
+  });
+
+  it("completed 但复盘尚未落库时结果 Tab 可用并显示加载占位（issue #77）", async () => {
+    vi.mocked(taskApi.get).mockResolvedValue({
+      ...COMPLETED_SNAPSHOT,
+      status: "completed",
+      review_report: null,
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        { path: "/tasks/:taskId/screening", name: "task-screening", component: { template: "<div />" } },
+      ],
+    });
+    await router.push({
+      name: "task-detail",
+      params: { taskId: "task-done-1" },
+      query: { tab: "result" },
+    });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    const resultTab = wrapper.get('[data-test="tab-result"]');
+    expect(resultTab.attributes("disabled")).toBeUndefined();
+    expect(resultTab.attributes("title")).toBeUndefined();
+    expect(wrapper.find('[data-test="result-loading"]').exists()).toBe(true);
+  });
+
+  it("waiting_approval 但快照 plan 未到时显示加载占位而不是「暂无规划」（issue #77）", async () => {
+    vi.mocked(taskApi.get).mockResolvedValue({
+      ...COMPLETED_SNAPSHOT,
+      status: "waiting_approval",
+      plan: null,
+      revision: 0,
+      review_report: null,
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        { path: "/tasks/:taskId/screening", name: "task-screening", component: { template: "<div />" } },
+      ],
+    });
+    await router.push({
+      name: "task-detail",
+      params: { taskId: "task-done-1" },
+      query: { tab: "plan" },
+    });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="plan-loading"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("暂无规划");
+    expect(wrapper.find('[data-test="plan-approve"]').exists()).toBe(false);
+  });
+
+  it("批准规划后立刻重拉快照，避免步骤条/DAG 更新延迟（issue #77）", async () => {
+    const waitingSnapshot: TaskSnapshot = {
+      ...COMPLETED_SNAPSHOT,
+      status: "waiting_approval",
+      revision: 1,
+      review_report: null,
+    };
+    vi.mocked(taskApi.get).mockResolvedValue(waitingSnapshot);
+    vi.mocked(taskApi.approve).mockResolvedValue({
+      ...waitingSnapshot,
+      status: "running",
+      revision: 2,
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        { path: "/tasks/:taskId/screening", name: "task-screening", component: { template: "<div />" } },
+      ],
+    });
+    await router.push({
+      name: "task-detail",
+      params: { taskId: "task-done-1" },
+      query: { tab: "plan" },
+    });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+    expect(taskApi.get).toHaveBeenCalledTimes(1);
+
+    await wrapper.get('[data-test="plan-approve"]').trigger("click");
+    await flushPromises();
+
+    expect(taskApi.approve).toHaveBeenCalledTimes(1);
+    expect(taskApi.get).toHaveBeenCalledTimes(2);
   });
 });

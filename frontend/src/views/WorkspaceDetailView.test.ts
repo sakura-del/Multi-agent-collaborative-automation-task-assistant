@@ -9,6 +9,7 @@ vi.mock("@/api/collaboration", () => ({
   removeMember: vi.fn(),
   changeMemberRole: vi.fn(),
   leaveWorkspace: vi.fn(),
+  dissolveWorkspace: vi.fn(),
   createInvite: vi.fn(),
 }));
 
@@ -22,6 +23,7 @@ vi.mock("vue-router", () => ({
 import {
   changeMemberRole,
   createInvite,
+  dissolveWorkspace,
   getWorkspace,
   leaveWorkspace,
   listMembers,
@@ -68,6 +70,7 @@ beforeEach(() => {
     removeMember,
     changeMemberRole,
     leaveWorkspace,
+    dissolveWorkspace,
     createInvite,
   ]) {
     vi.mocked(fn).mockReset();
@@ -447,5 +450,66 @@ describe("WorkspaceDetailView：真实缺陷修复（2026-10-26）", () => {
     await flushPromises();
     expect(sel2.attributes("disabled")).toBeUndefined();
     expect(rm2.attributes("disabled")).toBeUndefined();
+  });
+});
+
+describe("WorkspaceDetailView：拥有者解散团队（issue #77）", () => {
+  it("拥有者看到解散入口，二次确认后才调用接口并跳回列表", async () => {
+    vi.mocked(getWorkspace).mockResolvedValue(workspace() as never);
+    vi.mocked(listMembers).mockResolvedValue([member()] as never);
+    vi.mocked(dissolveWorkspace).mockResolvedValue(undefined as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="workspace-dissolve"]').exists()).toBe(true);
+    await wrapper.get('[data-test="workspace-dissolve"]').trigger("click");
+    await flushPromises();
+
+    // 二次确认：点一下不解散
+    expect(dissolveWorkspace).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-test="workspace-dissolve-confirm"]').exists()).toBe(true);
+    await wrapper.get('[data-test="workspace-dissolve-cancel"]').trigger("click");
+    await flushPromises();
+    expect(dissolveWorkspace).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-test="workspace-dissolve-confirm"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="workspace-dissolve"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="workspace-dissolve-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(dissolveWorkspace).toHaveBeenCalledTimes(1);
+    expect(dissolveWorkspace).toHaveBeenCalledWith("w1");
+    expect(push).toHaveBeenCalledWith({ name: "workspaces" });
+  });
+
+  it("解散失败留在原页并显示错误（不能假装成功跳走）", async () => {
+    vi.mocked(getWorkspace).mockResolvedValue(workspace() as never);
+    vi.mocked(listMembers).mockResolvedValue([member()] as never);
+    vi.mocked(dissolveWorkspace).mockRejectedValue(new Error("权限不足"));
+    vi.mocked(push).mockClear();
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.get('[data-test="workspace-dissolve"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="workspace-dissolve-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(push).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-test="workspace-detail-error"]').text()).toContain("权限不足");
+  });
+
+  it("非拥有者看不到解散入口，只能退出", async () => {
+    vi.mocked(getWorkspace).mockResolvedValue(workspace({ my_role: "admin" }) as never);
+    vi.mocked(listMembers).mockResolvedValue([member(), member({ user_id: "u2", username: "李四", role: "admin" })] as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="workspace-dissolve"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="workspace-leave"]').exists()).toBe(true);
   });
 });

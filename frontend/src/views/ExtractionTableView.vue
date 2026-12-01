@@ -19,6 +19,7 @@ import {
 
 import {
   addExtractionColumn,
+  createExtractionTable,
   deleteExtractionTable,
   exportExtractionTableCsv,
   getExtractionTable,
@@ -30,6 +31,8 @@ import {
   type ExtractionTableStatus,
   type ExtractionTableSummaryOut,
 } from "@/api/extractions";
+import { knowledgeApi } from "@/api/knowledge";
+import type { KnowledgeDocument } from "@/api/types";
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -42,6 +45,7 @@ import MotionDrawer from "@/components/ui/drawer/MotionDrawer.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { EXTRACTION_TEMPLATES } from "@/config/extraction-presets";
 import { toastSuccess } from "@/lib/toast";
 import { highlightQuote } from "@/utils/claim-highlight";
 import { formatEvidenceLocator } from "@/utils/claim-verdict";
@@ -55,6 +59,8 @@ const router = inject(routerKey, null);
 const reducedMotion = useReducedMotion();
 
 const loading = ref(false);
+/** 首轮加载是否完成（issue #77）：loading 初始 false，空态必须等请求回来再渲染。 */
+const loaded = ref(false);
 const showSkeleton = useDelayedLoading(loading);
 const error = ref<string | null>(null);
 const tables = ref<ExtractionTableSummaryOut[]>([]);
@@ -64,6 +70,24 @@ const activeTableId = ref<string | null>(props.tableId || null);
 // 列表删除二次确认
 const confirmDeleteId = ref<string | null>(null);
 const deletingId = ref<string | null>(null);
+
+// 列表页新建抽取表（issue #77）：此前列表页没有建表入口，只能先去知识库或 PRISMA
+const createOpen = ref(false);
+const createTitle = ref("");
+const createTemplateId = ref<string>(EXTRACTION_TEMPLATES[0]!.id);
+const createDocIds = ref<string[]>([]);
+const createAutoRun = ref(true);
+const createSubmitting = ref(false);
+const createError = ref<string | null>(null);
+const knowledgeDocs = ref<KnowledgeDocument[]>([]);
+const knowledgeLoading = ref(false);
+
+const readyDocs = computed(() =>
+  knowledgeDocs.value.filter((doc) => doc.index_status === "ready"),
+);
+const selectedTemplate = computed(
+  () => EXTRACTION_TEMPLATES.find((tpl) => tpl.id === createTemplateId.value) ?? EXTRACTION_TEMPLATES[0],
+);
 
 // 导出 CSV 选项
 const includeQuotes = ref(true);
@@ -165,6 +189,7 @@ async function loadList() {
     error.value = (err as Error).message || "加载抽取表列表失败";
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -204,6 +229,76 @@ function backToList() {
     void router.push({ name: "extractions" });
   }
   void loadList();
+}
+
+// ===== 列表页新建抽取表（issue #77） =====
+async function toggleCreateForm() {
+  createOpen.value = !createOpen.value;
+  createError.value = null;
+  if (!createOpen.value || knowledgeDocs.value.length || knowledgeLoading.value) return;
+  knowledgeLoading.value = true;
+  try {
+    knowledgeDocs.value = (await knowledgeApi.list()).documents;
+  } catch (err) {
+    createError.value = (err as Error).message || "加载知识库文档失败";
+  } finally {
+    knowledgeLoading.value = false;
+  }
+}
+
+function closeCreateForm() {
+  createOpen.value = false;
+  createError.value = null;
+}
+
+function toggleCreateDoc(docId: string) {
+  createDocIds.value = createDocIds.value.includes(docId)
+    ? createDocIds.value.filter((id) => id !== docId)
+    : [...createDocIds.value, docId];
+}
+
+function toggleAllCreateDocs() {
+  createDocIds.value =
+    createDocIds.value.length === readyDocs.value.length
+      ? []
+      : readyDocs.value.map((doc) => doc.id);
+}
+
+async function handleCreateExtraction() {
+  const title = createTitle.value.trim();
+  if (!title) {
+    createError.value = "请填写抽取表名称";
+    return;
+  }
+  if (!createDocIds.value.length) {
+    createError.value = "请至少选择一篇已就绪的知识库文档";
+    return;
+  }
+  const template = selectedTemplate.value;
+  if (!template) return;
+  createSubmitting.value = true;
+  createError.value = null;
+  try {
+    const created = await createExtractionTable({
+      title,
+      columns: template.columns.map((column) => ({ ...column })),
+      sources: createDocIds.value.map((docId) => ({
+        source_type: "knowledge_doc" as const,
+        source_id: docId,
+      })),
+      auto_run: createAutoRun.value,
+    });
+    toastSuccess(createAutoRun.value ? "已创建抽取表，正在后台抽取" : "已创建抽取表草稿");
+    createOpen.value = false;
+    createTitle.value = "";
+    createDocIds.value = [];
+    await loadList();
+    openTable(created.id);
+  } catch (err) {
+    createError.value = (err as Error).message || "创建抽取表失败";
+  } finally {
+    createSubmitting.value = false;
+  }
 }
 
 function existingColumnKeys(): string[] {
@@ -434,9 +529,131 @@ onBeforeUnmount(() => {
         eyebrow="数据抽取"
         title="论文数据抽取表"
         description="按自定义列批量抽取文献核心信息，逐格绑定原文引用与页码定位，支持导出 CSV。"
-      />
+      >
+        <Button data-test="extraction-create-open" @click="toggleCreateForm">
+          <Plus :size="14" aria-hidden="true" />
+          <span>新建抽取表</span>
+        </Button>
+      </PageHeader>
 
       <ErrorBanner :message="error" testid="extraction-error" @dismiss="error = null" />
+
+      <!-- 列表页建表（issue #77）：选择字段模板 + 已就绪知识库文档，创建后直接进入详情抽取 -->
+      <AnimatedCollapse :open="createOpen">
+        <div
+          class="mb-4 space-y-3 rounded-lg border border-border bg-muted/30 p-3.5"
+          data-test="extraction-create-form"
+        >
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="extraction-create-title" class="text-xs text-muted-foreground">
+                抽取表名称
+              </Label>
+              <Input
+                id="extraction-create-title"
+                v-model="createTitle"
+                data-test="extraction-create-title"
+                placeholder="例如：RAG 评估论文对比表"
+                class="h-8 text-xs"
+              />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-muted-foreground">字段模板</Label>
+              <div class="flex flex-wrap gap-1.5" role="group" aria-label="字段模板">
+                <Button
+                  v-for="tpl in EXTRACTION_TEMPLATES"
+                  :key="tpl.id"
+                  type="button"
+                  size="sm"
+                  :variant="createTemplateId === tpl.id ? 'default' : 'outline'"
+                  :data-test="`extraction-template-${tpl.id}`"
+                  :aria-pressed="createTemplateId === tpl.id"
+                  @click="createTemplateId = tpl.id"
+                >
+                  {{ tpl.label }}
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <Label class="text-xs text-muted-foreground">论文来源（已就绪知识库文档）</Label>
+              <button
+                v-if="readyDocs.length"
+                type="button"
+                class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                data-test="extraction-create-select-all"
+                @click="toggleAllCreateDocs"
+              >
+                全选
+              </button>
+            </div>
+            <p v-if="knowledgeLoading" class="text-xs text-muted-foreground">
+              正在加载知识库文档…
+            </p>
+            <p
+              v-else-if="!readyDocs.length"
+              class="text-xs text-muted-foreground"
+              data-test="extraction-create-no-docs"
+            >
+              知识库还没有已就绪的文档，请先到「知识库」上传并等待解析完成。
+            </p>
+            <div v-else class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto overscroll-contain">
+              <button
+                v-for="doc in readyDocs"
+                :key="doc.id"
+                type="button"
+                class="max-w-full truncate rounded-md border px-2.5 py-1 text-xs transition-colors"
+                :class="
+                  createDocIds.includes(doc.id)
+                    ? 'border-primary/40 bg-primary/10 text-foreground'
+                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                "
+                :data-test="`extraction-create-doc-${doc.id}`"
+                :aria-pressed="createDocIds.includes(doc.id)"
+                @click="toggleCreateDoc(doc.id)"
+              >
+                {{ doc.title }}
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                v-model="createAutoRun"
+                type="checkbox"
+                data-test="extraction-create-autorun"
+                class="size-3.5 accent-primary"
+              />
+              创建后立即开始后台抽取
+            </label>
+            <div class="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                :disabled="createSubmitting"
+                data-test="extraction-create-submit"
+                @click="handleCreateExtraction"
+              >
+                {{ createSubmitting ? "创建中…" : "创建抽取表" }}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-test="extraction-create-cancel"
+                @click="closeCreateForm"
+              >
+                取消
+              </Button>
+            </div>
+          </div>
+          <p v-if="createError" class="text-xs text-destructive" data-test="extraction-create-error">
+            {{ createError }}
+          </p>
+        </div>
+      </AnimatedCollapse>
 
       <div
         v-if="showSkeleton && !tables.length"
@@ -455,10 +672,10 @@ onBeforeUnmount(() => {
       </div>
 
       <EmptyState
-        v-else-if="!loading && !tables.length"
+        v-else-if="loaded && !loading && !tables.length"
         testid="extraction-list-empty"
         title="还没有论文抽取表"
-        description="前往「知识库」勾选已就绪 PDF，或在「PRISMA 筛选」点击「生成数据抽取表」即可创建。"
+        description="点击右上角「新建抽取表」选择已就绪 PDF；也可在「PRISMA 筛选」中点击「生成数据抽取表」。"
       >
         <template #icon>
           <Table2 class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
@@ -718,10 +935,11 @@ onBeforeUnmount(() => {
         <div class="h-14 w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
       </div>
 
-      <!-- 横向对比矩阵 -->
+      <!-- 横向对比矩阵：外层限高 + overflow-auto，表头纵向吸顶；首列横向吸顶（issue #77） -->
       <div
         v-else-if="table"
-        class="relative overflow-x-auto rounded-lg border border-border bg-card"
+        class="relative max-h-[70vh] overflow-auto rounded-lg border border-border bg-card"
+        data-test="extraction-table-scroll"
       >
         <table class="w-full border-separate border-spacing-0 text-xs" data-test="extraction-table">
           <thead>
@@ -729,7 +947,7 @@ onBeforeUnmount(() => {
               <th
                 scope="col"
                 data-test="extraction-sticky-header"
-                class="sticky left-0 z-20 w-64 min-w-64 max-w-72 border-r border-b border-border-strong bg-muted px-3.5 py-2.5 font-semibold text-foreground shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]"
+                class="sticky top-0 left-0 z-30 w-40 min-w-40 max-w-44 border-r border-b border-border-strong bg-muted px-3.5 py-2.5 font-semibold text-foreground shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] sm:w-64 sm:min-w-64 sm:max-w-72"
               >
                 论文（{{ table.sources.length }}）
               </th>
@@ -737,7 +955,7 @@ onBeforeUnmount(() => {
                 v-for="col in table.columns"
                 :key="col.key"
                 scope="col"
-                class="min-w-44 border-b border-border bg-muted/40 px-3.5 py-2.5 font-semibold text-foreground"
+                class="sticky top-0 z-20 min-w-44 border-b border-border bg-muted px-3.5 py-2.5 font-semibold text-foreground"
                 :title="col.prompt"
               >
                 <div>{{ col.label }}</div>
@@ -755,7 +973,7 @@ onBeforeUnmount(() => {
               :data-test="`extraction-row-${src.source_id}`"
             >
               <td
-                class="sticky left-0 z-10 w-64 min-w-64 max-w-72 border-r border-b border-r-border-strong border-b-border bg-card px-3.5 py-3 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] group-last:border-b-0"
+                class="sticky left-0 z-10 w-40 min-w-40 max-w-44 border-r border-b border-r-border-strong border-b-border bg-card px-3.5 py-3 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] group-last:border-b-0 sm:w-64 sm:min-w-64 sm:max-w-72"
               >
                 <p class="font-medium leading-snug text-foreground">{{ src.title }}</p>
                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5">

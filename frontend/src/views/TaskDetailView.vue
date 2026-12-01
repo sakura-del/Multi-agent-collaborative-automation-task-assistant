@@ -120,7 +120,24 @@ const activeTab = computed<TabKey>(() => {
   return (TABS as readonly string[]).includes(value) ? (value as TabKey) : "plan";
 });
 
-const resultAvailable = computed(() => Boolean(store.snapshot?.review_report));
+const resultAvailable = computed(
+  () =>
+    Boolean(store.snapshot?.review_report) ||
+    ["reviewing", "completed"].includes(store.snapshot?.status ?? ""),
+);
+
+/**
+ * 任务已进入「有规划」阶段、但快照里的 plan 还没到（事件先到、快照后到）——
+ * issue #77：这时应展示加载占位，而不是闪一下「暂无规划」。
+ */
+const planTransientLoading = computed(() => {
+  const status = store.snapshot?.status ?? "";
+  return (
+    !store.snapshot?.plan &&
+    (store.detailLoading ||
+      ["waiting_approval", "running", "reviewing"].includes(status))
+  );
+});
 
 /** 当前状态是否需要用户行动（决定头部是否出现提示）。 */
 const needsAction = computed(() => needsUserAction(store.snapshot?.status ?? "created"));
@@ -327,6 +344,9 @@ async function handleApprove(version?: number) {
   conflictMessage.value = null;
   try {
     await store.approve(props.taskId, version ?? store.snapshot?.plan_version ?? 1);
+    // 批准后立刻重拉快照：approve 响应只保证状态推进，子任务/DAG 的
+    // started_at 等字段可能还没反映到本页（issue #77 状态同步延迟）。
+    await refresh();
   } catch (error) {
     const message = (error as Error).message;
     // 409 版本冲突：重新拉取快照并提示，而不是静默失败
@@ -636,7 +656,19 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="activeTab === 'plan'">
+        <div
+          v-if="planTransientLoading"
+          data-test="plan-loading"
+          class="min-h-[20rem] space-y-3 rounded-lg border border-border bg-card p-4"
+          aria-busy="true"
+        >
+          <div class="h-5 w-56 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+          <div class="h-3 w-40 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+          <div class="h-24 animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none" />
+          <div class="h-24 animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none" />
+        </div>
         <PlanPanel
+          v-else
           :plan="store.snapshot?.plan ?? null"
           :pending="pending"
           :planning="isPlanning"
@@ -668,6 +700,12 @@ onBeforeUnmount(() => {
             :statuses="statuses"
             :selected="selectedNodeId"
             @select="selectExecutionNode"
+          />
+          <div
+            v-else-if="planTransientLoading"
+            data-test="execution-plan-loading"
+            class="h-56 animate-pulse rounded-2xl border border-border bg-muted/40 motion-reduce:animate-none"
+            aria-busy="true"
           />
           <p v-else class="text-sm text-muted-foreground">暂无规划，无法展示 DAG。</p>
           <BeTraceWaterfall
@@ -746,6 +784,19 @@ onBeforeUnmount(() => {
           :subtasks="store.snapshot.subtasks ?? []"
           @refresh="refresh"
         />
+        <!-- issue #77：completed / reviewing 时复盘可能还在落库，先给加载占位，
+             不要让 Tab 短暂禁用或闪「尚未产出」空态。 -->
+        <div
+          v-else-if="['reviewing', 'completed'].includes(store.snapshot?.status ?? '')"
+          data-test="result-loading"
+          class="min-h-[20rem] space-y-3 rounded-lg border border-border bg-card p-4"
+          aria-busy="true"
+        >
+          <div class="h-5 w-48 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+          <div class="h-3 w-full animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+          <div class="h-3 w-4/5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+          <div class="h-3 w-2/3 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+        </div>
         <EmptyState
           v-else
           title="任务尚未产出复盘报告"

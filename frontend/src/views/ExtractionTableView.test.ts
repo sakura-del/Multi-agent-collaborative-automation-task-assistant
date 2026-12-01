@@ -11,16 +11,25 @@ vi.mock("@/api/extractions", () => ({
   runExtractionTable: vi.fn(),
   deleteExtractionTable: vi.fn(),
   exportExtractionTableCsv: vi.fn(),
+  createExtractionTable: vi.fn(),
+}));
+
+vi.mock("@/api/knowledge", () => ({
+  knowledgeApi: {
+    list: vi.fn(),
+  },
 }));
 
 import {
   addExtractionColumn,
+  createExtractionTable,
   deleteExtractionTable,
   exportExtractionTableCsv,
   getExtractionTable,
   listExtractionTables,
   runExtractionTable,
 } from "@/api/extractions";
+import { knowledgeApi } from "@/api/knowledge";
 
 const SAMPLE_TABLE: ExtractionTableOut = {
   id: "tbl-1",
@@ -263,6 +272,50 @@ describe("ExtractionTableView（Issue #36）", () => {
     expect(deleteExtractionTable).toHaveBeenCalledWith("tbl-1");
     expect(wrapper.find('[data-test="extraction-list-item-tbl-1"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="extraction-list-item-tbl-2"]').exists()).toBe(true);
+  });
+
+  it("列表页可新建抽取表：选模板与已就绪文档后提交（issue #77）", async () => {
+    vi.mocked(listExtractionTables).mockResolvedValue([]);
+    vi.mocked(knowledgeApi.list).mockResolvedValue({
+      documents: [
+        { id: "doc-1", title: "RAG 论文", index_status: "ready" },
+        { id: "doc-2", title: "未就绪论文", index_status: "indexing" },
+      ],
+    } as never);
+    vi.mocked(createExtractionTable).mockResolvedValue({
+      ...SAMPLE_TABLE,
+      id: "tbl-new",
+      title: "新抽取表",
+    });
+
+    const wrapper = mount(ExtractionTableView, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="extraction-create-open"]').exists()).toBe(true);
+    await wrapper.get('[data-test="extraction-create-open"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="extraction-create-form"]').exists()).toBe(true);
+    // 只列出已就绪文档；未就绪的不进入可选列表
+    expect(wrapper.find('[data-test="extraction-create-doc-doc-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="extraction-create-doc-doc-2"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="extraction-create-title"]').setValue("新抽取表");
+    await wrapper.get('[data-test="extraction-create-doc-doc-1"]').trigger("click");
+    await wrapper.get('[data-test="extraction-create-submit"]').trigger("click");
+    await flushPromises();
+
+    expect(createExtractionTable).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "新抽取表",
+        sources: [{ source_type: "knowledge_doc", source_id: "doc-1" }],
+        auto_run: true,
+      }),
+    );
+    // 创建成功后直接打开新表
+    expect(getExtractionTable).toHaveBeenCalledWith("tbl-new");
   });
 
   it("列表卡片展示基于 scaleX 的单元抽取进度条，并在无 total_cells 时保持兼容", async () => {

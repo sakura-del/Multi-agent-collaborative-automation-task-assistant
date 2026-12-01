@@ -74,6 +74,11 @@ const keyword = ref("");
 /** 筛选：`all` / `needs-me` / `active` / `done`。 */
 const filter = ref<"all" | "needs-me" | "active" | "done">("all");
 const showSkeleton = useDelayedLoading(() => store.listLoading && !store.items.length);
+/**
+ * 首轮加载是否已完成（issue #77）：空态必须等第一轮请求回来再渲染。
+ * `store.listLoading` 初始为 false，仅凭它会在首帧先闪一下「还没有任务」。
+ */
+const loaded = ref(false);
 
 // 建任务草稿（2026-11-26 用户反馈：去导入文献再回来，填写内容全丢）
 const formRef = ref<InstanceType<typeof TaskCreateForm> | null>(null);
@@ -156,6 +161,8 @@ async function refresh(page = 1, query = keyword.value) {
     ]);
   } catch (error) {
     errorMessage.value = (error as Error).message;
+  } finally {
+    loaded.value = true;
   }
 }
 
@@ -526,9 +533,11 @@ const rows = computed(() =>
       </BeTimeline>
     </div>
 
-    <!-- 唯一单排工具栏：状态筛选（含计数）+ 待我处理快捷提示 + 搜索 -->
+    <!-- 唯一单排工具栏：状态筛选（含计数）+ 待我处理快捷提示 + 搜索。
+         issue #77：工具栏与数据量解耦——空列表 / 空筛选结果时也必须保留，
+         否则用户失去「换关键词、切回全部」的入口（此前整条工具栏会被 v-if 卸载）。 -->
     <div
-      v-if="store.items.length || isFiltered || store.counts.all > 0"
+      data-test="task-toolbar"
       class="mb-4 flex flex-wrap items-center gap-2"
     >
       <div class="flex flex-wrap gap-1" role="group" aria-label="按状态筛选">
@@ -592,7 +601,7 @@ const rows = computed(() =>
       </div>
     </div>
 
-    <!-- 延迟骨架屏：避免闪现空态 -->
+    <!-- 骨架屏：首轮请求未回前立即占位，避免闪现空态（issue #77） -->
     <div
       v-if="showSkeleton"
       data-test="task-list-skeleton"
@@ -612,7 +621,7 @@ const rows = computed(() =>
 
     <!-- 真·空态（区别于筛选无结果；RECHECK-B3 加 !loading && !showSkeleton 守卫） -->
     <EmptyState
-      v-else-if="!store.listLoading && !showSkeleton && !store.items.length && !isFiltered"
+      v-else-if="loaded && !store.listLoading && !showSkeleton && !store.items.length && !isFiltered"
       testid="empty-state"
       title="还没有任务"
       description="点击一键运行内置示例任务，1 分钟内体验 PRISMA 初筛与带引用综述成稿（首次免扣免费额度）；或新建您的研究课题。"
@@ -649,7 +658,7 @@ const rows = computed(() =>
 
     <!-- 筛选/搜索无结果：给出「怎么回到有结果」的引导，不是空白表格 -->
     <div
-      v-else-if="!rows.length"
+      v-else-if="loaded && !rows.length"
       data-test="filtered-empty"
       class="rounded-lg border border-border bg-card px-4 py-10 text-center"
     >

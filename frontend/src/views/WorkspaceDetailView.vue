@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ArrowLeft, Copy, UserMinus } from "lucide-vue-next";
+import { ArrowLeft, Copy, Trash2, UserMinus } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
@@ -13,6 +13,7 @@ import { toastError, toastSuccess } from "@/lib/toast";
 import {
   changeMemberRole,
   createInvite,
+  dissolveWorkspace,
   getWorkspace,
   leaveWorkspace,
   listMembers,
@@ -35,7 +36,7 @@ import { formatDateTime } from "@/utils/task-status";
  *
  * ⚠️ 测试契约：`workspace-detail-error` / `workspace-detail-name` /
  * `workspace-seat-usage` / `member-row-<user_id>` / `member-role-<user_id>` /
- * `member-remove-<user_id>` / `workspace-leave`。
+ * `member-remove-<user_id>` / `workspace-leave` / `workspace-dissolve`。
  */
 const route = useRoute();
 const router = useRouter();
@@ -65,6 +66,8 @@ function setUserBusy(userId: string, busy: boolean) {
 }
 const confirmLeave = ref(false);
 const leaving = ref(false);
+const confirmDissolve = ref(false);
+const dissolving = ref(false);
 const rollbackUserId = ref<string | null>(null);
 let rollbackTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -239,6 +242,24 @@ async function handleLeave() {
     toastError(msg);
   } finally {
     leaving.value = false;
+  }
+}
+
+async function handleDissolve() {
+  dissolving.value = true;
+  error.value = null;
+  try {
+    await dissolveWorkspace(workspaceId.value);
+    confirmDissolve.value = false;
+    toastSuccess("已解散工作区");
+    await router.push({ name: "workspaces" });
+  } catch (err) {
+    // 解散失败要留在原页并说明原因（不能假装成功跳走）
+    const msg = (err as Error).message || "解散失败";
+    error.value = msg;
+    toastError(msg);
+  } finally {
+    dissolving.value = false;
   }
 }
 
@@ -503,10 +524,35 @@ function formatDate(value: string): string {
           @cancel="confirmLeave = false"
         />
       </div>
-      <!-- 拥有者是团队的最后一个锚点：没有转让/解散功能前，退出会留下无主团队 -->
-      <p v-else class="mt-1.5 text-xs text-muted-foreground">
-        你是拥有者，无法退出。团队需由拥有者保留，或联系管理员处理。
-      </p>
+      <!-- 拥有者是团队的最后一个锚点：解散是唯一出口（退出会留下无主团队） -->
+      <div v-else class="mt-1.5 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="destructive"
+            size="sm"
+            data-test="workspace-dissolve"
+            :disabled="dissolving"
+            @click="confirmDissolve = true"
+          >
+            <Trash2 />
+            解散团队
+          </Button>
+          <span class="text-xs text-muted-foreground">
+            工作区与成员关系会被删除；团队任务会回落为个人任务，不会被删除
+          </span>
+        </div>
+        <ConfirmBar
+          v-if="confirmDissolve"
+          title="确认解散该团队？"
+          consequence="解散后成员立即失去访问权限，邀请码全部失效。团队任务会保留为发起人的个人任务，不会被删除。此操作不可撤销。"
+          confirm-label="确认解散"
+          :loading="dissolving"
+          confirm-testid="workspace-dissolve-confirm"
+          cancel-testid="workspace-dissolve-cancel"
+          @confirm="handleDissolve"
+          @cancel="confirmDissolve = false"
+        />
+      </div>
     </section>
   </section>
 </template>

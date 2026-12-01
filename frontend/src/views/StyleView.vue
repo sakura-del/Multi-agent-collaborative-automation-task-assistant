@@ -65,6 +65,8 @@ const previews = ref<CitationStylePreview[]>([]);
 const previewError = ref<string | null>(null);
 const defaultStyleId = ref("");
 const loading = ref(false);
+/** 首轮加载是否完成（issue #77）：loading 初始 false，空态必须等请求回来再渲染。 */
+const loaded = ref(false);
 const showSkeleton = useDelayedLoading(() => loading.value && !styles.value.length);
 const loadError = ref<string | null>(null);
 const uploadError = ref<string | null>(null);
@@ -141,6 +143,7 @@ async function refresh() {
     }
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -276,7 +279,7 @@ async function confirmDelete(styleId: string) {
       </div>
     </div>
     <EmptyState
-      v-else-if="!loading && !styles.length"
+      v-else-if="loaded && !loading && !styles.length"
       testid="style-empty"
       title="还没有可用样式"
       description="上传一个 .csl 文件即可作为自定义引用样式使用。"

@@ -499,3 +499,83 @@ test.describe("会话内核：工具调用（真实模型）", () => {
     await expect(page.locator('[data-test="chat-error"]')).toHaveCount(0);
   });
 });
+
+test.describe("会话列表：可见性与跨路由收起（issue #77）", () => {
+  test.beforeAll(async ({ request }) => {
+    await cleanup(request);
+  });
+  test.afterAll(async ({ request }) => {
+    await cleanup(request);
+  });
+
+  test("962px 桌面与移动端列表完整可见、删除入口常显，跨路由收起浮窗", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    const isMobile = test.info().project.name === "mobile-chrome";
+    await login(page, request);
+    // 会话列表需要至少一条会话才有删除入口（空列表只有「说一句开始吧」占位）。
+    // 用带 MARKER 的标题建一条，afterAll 的 cleanup 会兜底清理。
+    {
+      const { account, password } = demoCreds();
+      const token = (await fetchAuthToken(request, account, password)).access_token;
+      await request.post(`${API}/conversations`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: { title: `${MARKER} issue77 列表` },
+      });
+    }
+    await page.setViewportSize(
+      isMobile ? { width: 393, height: 851 } : { width: 962, height: 800 },
+    );
+    // 固定 floating 形态 + 展开态，复现 issue #77 描述的遮挡场景
+    await page.evaluate(() => {
+      localStorage.setItem("vp:chat:variant", "floating");
+      localStorage.setItem("vp:chat:open", "1");
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+
+    const shell = page.locator('[data-test="chat-shell"]');
+    await expect(shell).toBeVisible({ timeout: 30_000 });
+    await page.locator('[data-test="chat-toggle-list"]').click();
+
+    const list = page.locator('[data-test="chat-conversation-list"]');
+    await expect(list).toBeVisible();
+    const ul = list.locator("ul");
+    await expect(ul.locator("li").first()).toBeVisible({ timeout: 15_000 });
+
+    // 列表容器完整落在视口内（旧实现被 192px 限高容器裁切）
+    const box = await list.boundingBox();
+    expect(box).not.toBeNull();
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+
+    // 列表自身可滚动而不是被裁切
+    const ulMetrics = await ul.evaluate((el) => ({
+      overflowY: getComputedStyle(el).overflowY,
+      clientHeight: el.clientHeight,
+    }));
+    expect(["auto", "scroll"]).toContain(ulMetrics.overflowY);
+    expect(ulMetrics.clientHeight).toBeGreaterThan(0);
+
+    // 删除入口常显（旧实现 sm:opacity-0 仅 hover 可见）
+    const deleteButton = ul.locator("li").first().getByRole("button", { name: "删除会话" });
+    await expect(deleteButton).toBeVisible();
+    expect(
+      await deleteButton.evaluate((el) => Number(getComputedStyle(el).opacity)),
+    ).toBeGreaterThan(0);
+
+    // 浮窗开着时跨路由（点任务行进入详情）：应自动收起，不遮挡下一个页面。
+    // 移动端浮窗会覆盖整行，跨路由路径由桌面视口 + ChatShell 单测覆盖。
+    if (!isMobile) {
+      // 点标题单元格（左侧）而不是整行中心：整行中心可能被右下角浮窗覆盖，
+      // 点击仍会冒泡到行上的 @click 处理器。
+      await page.locator('[data-test="task-title-main"]').first().click();
+      await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}/);
+      await expect(page.locator('[data-test="chat-shell"]')).toHaveCount(0);
+      await expect(page.locator('[data-test="chat-conversation-list"]')).toHaveCount(0);
+    }
+  });
+});

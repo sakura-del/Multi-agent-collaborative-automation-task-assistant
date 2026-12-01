@@ -7,7 +7,7 @@ defineOptions({ inheritAttrs: false });
  * 形态/开关记忆在 localStorage（`vp:chat:*`）——切形态不丢会话与草稿。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   FileText,
@@ -20,6 +20,7 @@ import {
   PanelRight,
   Paperclip,
   Plus,
+  Sparkles,
   Square,
   Trash2,
   Wrench,
@@ -66,6 +67,7 @@ const SEED_PROMPTS = [
 ];
 
 const router = useRouter();
+const route = useRoute();
 const store = useChatStore();
 const reduced = useReducedMotion();
 
@@ -143,6 +145,34 @@ watch(
 watch(showList, (visible) => {
   if (!visible) confirmDeleteTarget.value = null;
 });
+
+// 跨路由时收起浮窗与会话列表：全局 Teleport 的浮窗如果留在下一个页面，
+// 会盖住右上角的操作区（issue #77）。dock / full 是用户显式选择的工作区形态，保持。
+watch(
+  () => route.fullPath,
+  () => {
+    showList.value = false;
+    confirmDeleteTarget.value = null;
+    if (variant.value === "floating") open.value = false;
+  },
+);
+
+// 「基于当前需求发起任务」（issue #77）：把当前草稿（或最近一条用户消息）作为 topic
+// 带到 /tasks，由任务页的 ?topic= 预填新建表单——补上会话→任务的显式衔接。
+const lastUserMessage = computed(() =>
+  [...store.activePath].reverse().find((message) => message.role === "user"),
+);
+
+function startTaskFromChat() {
+  const topic = (draft.value.trim() || lastUserMessage.value?.content || store.detail?.title || "")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!topic) {
+    toastError("先输入一句研究需求，或发送一条消息后再发起任务");
+    return;
+  }
+  void router.push({ name: "tasks", query: { topic: topic.slice(0, 200) } });
+}
 
 // ===== 附件（P2）：文档上传走知识库管线，消息只带引用 =====
 const DEFAULT_MAX_ATTACHMENTS = 5;
@@ -547,6 +577,16 @@ const panelTransition = computed(() => {
             <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 生成中
           </span>
           <button
+            type="button"
+            data-test="chat-start-task"
+            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="基于当前需求发起任务"
+            title="基于当前需求发起任务"
+            @click="startTaskFromChat"
+          >
+            <Sparkles class="size-3.5" />
+          </button>
+          <button
             v-if="variant !== 'full'"
             type="button"
             data-test="chat-variant-toggle"
@@ -584,7 +624,7 @@ const panelTransition = computed(() => {
 
         <!-- 会话列表覆盖层 -->
         <AnimatedCollapse :open="showList">
-          <div data-test="chat-conversation-list" class="border-b border-border bg-muted/30 p-2">
+          <div data-test="chat-conversation-list" class="shrink-0 border-b border-border bg-muted/30 p-2">
             <div class="mb-1.5 flex items-center gap-1.5">
               <button
                 type="button"
@@ -595,7 +635,7 @@ const panelTransition = computed(() => {
                 <Plus class="size-3.5" /> 新会话
               </button>
             </div>
-            <ul class="max-h-48 overflow-y-auto">
+            <ul class="max-h-[min(40vh,16rem)] overflow-y-auto overscroll-contain">
               <li v-for="item in store.conversations" :key="item.id" class="group flex items-center gap-1">
                 <button
                   type="button"
@@ -611,7 +651,7 @@ const panelTransition = computed(() => {
                 </button>
                 <button
                   type="button"
-                  class="shrink-0 rounded p-1 text-muted-foreground opacity-75 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                  class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
                   aria-label="删除会话"
                   @click="confirmDeleteTarget = item"
                 >
@@ -647,7 +687,17 @@ const panelTransition = computed(() => {
             @scroll.passive="onMessagesScroll"
           >
             <div
-              v-if="!store.activePath.length"
+              v-if="store.loading && !store.activePath.length"
+              data-test="chat-loading-skeleton"
+              class="flex flex-1 flex-col items-center justify-center gap-3"
+              aria-busy="true"
+            >
+              <div class="h-8 w-8 animate-pulse rounded-full bg-muted/60 motion-reduce:animate-none" />
+              <div class="h-3.5 w-40 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+              <div class="h-3 w-64 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+            </div>
+            <div
+              v-else-if="!store.activePath.length"
               class="flex flex-1 flex-col items-center justify-center gap-2 text-center"
             >
               <MessageSquare class="size-8 text-muted-foreground/50" />

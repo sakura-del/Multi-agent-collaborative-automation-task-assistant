@@ -54,6 +54,8 @@ const sectionRef = ref<HTMLElement | null>(null);
 const records = ref<ScreeningRecord[]>([]);
 const prisma = ref<PrismaCounts | null>(null);
 const loading = ref(false);
+/** 首轮加载是否完成（issue #77）：loading 初始 false，空态必须等请求回来再渲染。 */
+const loaded = ref(false);
 const showSkeleton = useDelayedLoading(() => loading.value && !records.value.length);
 const error = ref<string | null>(null);
 const success = ref<string | null>(null);
@@ -416,6 +418,7 @@ async function refresh() {
     error.value = (err as Error).message || "筛选数据加载失败";
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -655,7 +658,7 @@ async function submitDecision(
         </div>
 
         <EmptyState
-          v-else-if="!loading && !records.length"
+          v-else-if="loaded && !loading && !records.length"
           testid="screening-empty"
           title="还没有候选记录"
           description="先在任务里执行检索，检索结果会作为快照进入筛选队列；跨源重复已在落库时去除。"

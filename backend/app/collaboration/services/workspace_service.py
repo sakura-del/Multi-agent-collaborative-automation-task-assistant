@@ -31,11 +31,12 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.logging import get_logger
+from app.db.models.task import Task
 from app.db.models.user import User
 from app.db.models.workspace import (
     DEFAULT_SEAT_LIMIT,
@@ -286,6 +287,41 @@ class WorkspaceService:
             assert member is not None
             await session.delete(member)
             await session.commit()
+
+    async def dissolve(self, actor_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+        """**解散工作区：仅 owner**（issue #77）。
+
+        删除前先把工作区任务回落为个人任务（`workspace_id=NULL`）：
+        任务里是用户真实产出，不能随团队解散一起消失；`workspace_id` 的
+        `ON DELETE SET NULL` 是数据库层兜底，而 SQLite 默认不开外键级联，
+        所以这里显式 UPDATE，并**显式写回 `updated_at`**——`Task` 带
+        `onupdate`，不显式赋值会把任务更新时间刷成解散时刻（AGENTS #17）。
+
+        成员与邀请码显式删除（不依赖外键 CASCADE）：SQLite 测试库默认不启用
+        外键，且显式删除让语义在两种数据库上一致。
+        """
+        async with self._session_factory() as session:
+            await self._require_role(session, actor_id, workspace_id, minimum="owner")
+            await session.execute(
+                update(Task)
+                .where(Task.workspace_id == workspace_id)
+                .values(workspace_id=None, updated_at=Task.updated_at)
+            )
+            await session.execute(
+                delete(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)
+            )
+            await session.execute(
+                delete(WorkspaceInvite).where(WorkspaceInvite.workspace_id == workspace_id)
+            )
+            workspace = await session.get(Workspace, workspace_id)
+            assert workspace is not None  # _require_role 已确认存在
+            await session.delete(workspace)
+            await session.commit()
+            logger.info(
+                "workspace_dissolved",
+                workspace_id=str(workspace_id),
+                actor=str(actor_id),
+            )
 
     # ===== 邀请 =====
 

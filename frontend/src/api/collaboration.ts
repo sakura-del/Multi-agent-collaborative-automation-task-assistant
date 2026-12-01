@@ -79,6 +79,11 @@ export async function leaveWorkspace(workspaceId: string): Promise<void> {
   await api.post(`/workspaces/${encodeURIComponent(workspaceId)}/leave`);
 }
 
+/** 解散工作区（仅拥有者）。团队任务回落为个人任务，不会被删除。 */
+export async function dissolveWorkspace(workspaceId: string): Promise<void> {
+  await api.delete(`/workspaces/${encodeURIComponent(workspaceId)}`);
+}
+
 // ===== 邀请 =====
 
 /** 生成一次性邀请码（admin+）。码只在这次返回，之后无法再取。 */

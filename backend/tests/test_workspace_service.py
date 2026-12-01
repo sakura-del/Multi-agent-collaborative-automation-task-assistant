@@ -20,6 +20,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.db.models  # noqa: F401
@@ -30,7 +31,9 @@ from app.collaboration.services.workspace_service import (
     WorkspaceService,
 )
 from app.db.base import Base
+from app.db.models.task import Task
 from app.db.models.user import User
+from app.db.models.workspace import WorkspaceInvite, WorkspaceMember
 
 
 @pytest.fixture
@@ -263,6 +266,90 @@ class TestPermissions:
 
         members = await service.list_members(owner.id, workspace.id)
         assert [m.user_id for m in members] == [owner.id]
+
+
+class TestDissolve:
+    """拥有者解散工作区（issue #77 第 1 项）。
+
+    解散必须做到三件事：成员/邀请码清零、工作区不可见、工作区任务**回落个人**
+    （`workspace_id=NULL`）而不是被删除——任务里是用户跑出来的真实成果。
+    """
+
+    @pytest.mark.asyncio
+    async def test_owner_dissolves_workspace_and_tasks_become_personal(self, factory) -> None:
+        owner = await _user(factory, "ds_owner")
+        member = await _user(factory, "ds_member")
+        service = WorkspaceService(factory)
+        workspace = await service.create(owner.id, name="组", slug="dissolve1", seat_limit=5)
+        invite = await service.create_invite(owner.id, workspace.id, role="member")
+        await service.accept_invite(member.id, invite.code)
+        async with factory() as session:
+            team_task = Task(
+                user_id=owner.id,
+                workspace_id=workspace.id,
+                title="团队任务",
+                description="部门问答",
+            )
+            personal_task = Task(
+                user_id=owner.id,
+                workspace_id=None,
+                title="个人任务",
+                description="个人综述",
+            )
+            session.add_all([team_task, personal_task])
+            await session.commit()
+            team_task_id = team_task.id
+            personal_task_id = personal_task.id
+            team_task_updated_at = team_task.updated_at
+
+        await service.dissolve(owner.id, workspace.id)
+
+        assert await service.get_for_user(owner.id, workspace.id) is None
+        assert await service.get_for_user(member.id, workspace.id) is None
+        assert await service.list_for_user(owner.id) == []
+        async with factory() as session:
+            assert (
+                await session.scalar(
+                    select(WorkspaceMember.id).where(WorkspaceMember.workspace_id == workspace.id)
+                )
+                is None
+            )
+            assert (
+                await session.scalar(
+                    select(WorkspaceInvite.id).where(WorkspaceInvite.workspace_id == workspace.id)
+                )
+                is None
+            )
+            team = await session.get(Task, team_task_id)
+            personal = await session.get(Task, personal_task_id)
+            assert team is not None and team.workspace_id is None
+            assert personal is not None and personal.workspace_id is None
+            # 任务内容与更新时间保持不变（解散不是「任务发生变更」）
+            assert team.title == "团队任务"
+            assert team.updated_at == team_task_updated_at
+
+    @pytest.mark.asyncio
+    async def test_member_cannot_dissolve(self, factory) -> None:
+        owner = await _user(factory, "ds2_owner")
+        member = await _user(factory, "ds2_member")
+        service = WorkspaceService(factory)
+        workspace = await service.create(owner.id, name="组", slug="dissolve2", seat_limit=5)
+        invite = await service.create_invite(owner.id, workspace.id, role="admin")
+        await service.accept_invite(member.id, invite.code)
+
+        with pytest.raises(PermissionError_, match="权限"):
+            await service.dissolve(member.id, workspace.id)
+        assert await service.get_for_user(owner.id, workspace.id) is not None
+
+    @pytest.mark.asyncio
+    async def test_non_member_cannot_dissolve(self, factory) -> None:
+        owner = await _user(factory, "ds3_owner")
+        outsider = await _user(factory, "ds3_outsider")
+        service = WorkspaceService(factory)
+        workspace = await service.create(owner.id, name="组", slug="dissolve3", seat_limit=5)
+
+        with pytest.raises(WorkspaceError, match="不存在"):
+            await service.dissolve(outsider.id, workspace.id)
 
 
 class TestConcurrency:

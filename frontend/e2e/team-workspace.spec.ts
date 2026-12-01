@@ -125,3 +125,50 @@ test("任务详情页展示导师批注面板", async ({ page, request }) => {
     timeout: 30_000,
   });
 });
+
+test("团队页：拥有者解散团队需二次确认，解散后列表消失且接口 404（issue #77）", async ({
+  page,
+  request,
+}) => {
+  const stamp = `${Date.now()}-${test.info().project.name}`;
+  const teamName = `E2E 解散 ${stamp}`;
+  const slug = `e2e-dissolve-${stamp}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+  const { account, password } = demoCreds();
+  const token = (await fetchAuthToken(request, account, password)).access_token;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  await seedAuthByApi(page, request, account, password, "/workspaces");
+  await expect(page.getByRole("heading", { name: "团队" })).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("button", { name: /创建团队/ }).click();
+  const form = page.locator('[data-test="workspace-create-form"]');
+  await expect(form).toBeVisible();
+  await page.locator("#ws-slug").fill(slug);
+  await page.locator("#ws-name").fill(teamName);
+  await form.getByRole("button", { name: "创建" }).click();
+
+  const row = page.locator('[data-test^="workspace-row-"]').filter({ hasText: teamName });
+  await expect(row).toHaveCount(1, { timeout: 30_000 });
+  await row.getByRole("link", { name: "管理成员" }).click();
+  await expect(page.locator('[data-test="workspace-detail-name"]')).toHaveText(teamName);
+
+  const matched = page.url().match(/workspaces\/([0-9a-f-]{36})/);
+  expect(matched, "详情页 URL 应包含 workspace_id").not.toBeNull();
+  const workspaceId = matched![1];
+
+  // 拥有者看到的是「解散团队」而不是「退出该团队」
+  await expect(page.locator('[data-test="workspace-dissolve"]')).toBeVisible();
+  await expect(page.locator('[data-test="workspace-leave"]')).toHaveCount(0);
+
+  // 二次确认 → 解散 → 回列表且该团队消失
+  await page.locator('[data-test="workspace-dissolve"]').click();
+  await expect(page.locator('[data-test="workspace-dissolve-confirm"]')).toBeVisible();
+  await page.locator('[data-test="workspace-dissolve-confirm"]').click();
+  await expect(page).toHaveURL(/\/workspaces$/);
+  await expect(
+    page.locator('[data-test^="workspace-row-"]').filter({ hasText: teamName }),
+  ).toHaveCount(0, { timeout: 30_000 });
+
+  const detailResp = await request.get(`${API}/workspaces/${workspaceId}`, { headers });
+  expect(detailResp.status()).toBe(404);
+});

@@ -101,6 +101,8 @@ async function mountWith(
     documents?: Array<{ id: string; title: string }>;
     /** 注入登录用户（草稿按用户 id 隔离，自动展开要在挂载时就能读到 auth.user）。 */
     user?: { id: string } | null;
+    /** 首轮请求挂起（验证加载期间不闪空态）。 */
+    pendingLoad?: boolean;
   },
 ) {
   setActivePinia(createPinia());
@@ -134,6 +136,11 @@ async function mountWith(
   store.loadList = async () => {};
   store.loadCounts = async () => {};
   store.listLoading = false;
+  if (options?.pendingLoad) {
+    store.loadList = () => new Promise<void>(() => {});
+    store.loadCounts = () => new Promise<void>(() => {});
+    store.listLoading = true;
+  }
 
   // 新建表单接线（P2 回归）：真实表单需要知识库文档列表；直接注入状态，
   // 避免展开表单时发请求。默认仍 stub 掉 TaskCreateForm，保证既有用例零网络。
@@ -150,6 +157,8 @@ async function mountWith(
       stubs: options?.realForm ? {} : { TaskCreateForm: true },
     },
   });
+  // 等首轮加载的 loaded 标记落地，否则「空态」用例会看到骨架（issue #77）
+  await flushPromises();
   return wrapper;
 }
 
@@ -332,9 +341,52 @@ describe("筛选与搜索", () => {
     expect(empty.exists()).toBe(true);
     expect(empty.text()).toContain("没有");
   });
+
+  it("筛选/搜索无结果时顶部工具栏不被卸载，仍可切回全部（issue #77）", async () => {
+    const wrapper = await mountWith([task({ status: "completed" })]);
+    await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
+
+    expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
+
+    await wrapper.find('[data-test="reset-filters"]').trigger("click");
+    expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="filter-all"]').attributes("aria-pressed")).toBe("true");
+  });
 });
 
 describe("既有测试契约必须保留", () => {
+  it("首轮加载未完成时显示骨架，不闪空态（issue #77）", async () => {
+    vi.useFakeTimers();
+    setActivePinia(createPinia());
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/tasks", component: TaskListView }] });
+    await router.push("/tasks");
+    await router.isReady();
+
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    store.items = [];
+    store.listLoading = true;
+    store.loadList = async () => {};
+    store.loadCounts = async () => {};
+
+    const wrapper = mount(TaskListView, {
+      global: { plugins: [router], stubs: { TaskCreateForm: true } },
+    });
+
+    // 首帧：空态被 loaded 守卫拦住；骨架按既有 180ms 延迟展示（不闪烁但有占位）
+    expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(200);
+    await nextTick();
+    expect(wrapper.find('[data-test="task-list-skeleton"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false);
+    vi.useRealTimers();
+  });
+
   it("保留 new-task / task-row-<id> / empty-state", async () => {
     const wrapper = await mountWith([task({ task_id: "keep-me" })]);
 
@@ -345,6 +397,14 @@ describe("既有测试契约必须保留", () => {
   it("真正无任务时仍用 empty-state（区别于筛选无结果）", async () => {
     const wrapper = await mountWith([]);
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(true);
+  });
+
+  it("空任务列表也保留筛选工具栏与搜索入口（issue #77）", async () => {
+    const wrapper = await mountWith([]);
+    expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="filter-all"]').exists()).toBe(true);
   });
 
   it("整行可点击进入详情，且行内有具名的「打开」按钮", async () => {

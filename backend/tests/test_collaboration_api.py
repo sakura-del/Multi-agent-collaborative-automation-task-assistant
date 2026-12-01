@@ -209,6 +209,45 @@ class TestWorkspaceEndpoints:
         resp = client.patch(f"/api/v1/workspaces/{created['workspace_id']}", json={"name": "改名"})
         assert resp.status_code == 403, resp.text
 
+    def test_owner_can_dissolve_workspace(self, api, owner) -> None:
+        """拥有者解散后：204、工作区不再可见、列表清空（issue #77 第 1 项）。"""
+        client = _client(api)
+        created = client.post(
+            "/api/v1/workspaces", json={"name": "A", "slug": "api-ws4", "seat_limit": 5}
+        ).json()
+
+        resp = client.delete(f"/api/v1/workspaces/{created['workspace_id']}")
+        assert resp.status_code == 204, resp.text
+        assert client.get(f"/api/v1/workspaces/{created['workspace_id']}").status_code == 404
+        assert client.get("/api/v1/workspaces").json() == []
+
+    def test_member_cannot_dissolve_returns_403(self, api, owner, other) -> None:
+        client = _client(api)
+        created = client.post(
+            "/api/v1/workspaces", json={"name": "A", "slug": "api-ws5", "seat_limit": 5}
+        ).json()
+        invite = client.post(
+            f"/api/v1/workspaces/{created['workspace_id']}/invites", json={"role": "admin"}
+        ).json()
+        api.state.set_user(other)
+        client.post("/api/v1/workspaces/accept", json={"code": invite["code"]})
+
+        resp = client.delete(f"/api/v1/workspaces/{created['workspace_id']}")
+        assert resp.status_code == 403, resp.text
+
+        api.state.set_user(owner)
+        assert client.get(f"/api/v1/workspaces/{created['workspace_id']}").status_code == 200
+
+    def test_non_member_dissolve_returns_404(self, api, owner, other) -> None:
+        client = _client(api)
+        created = client.post(
+            "/api/v1/workspaces", json={"name": "A", "slug": "api-ws6", "seat_limit": 5}
+        ).json()
+
+        api.state.set_user(other)
+        resp = client.delete(f"/api/v1/workspaces/{created['workspace_id']}")
+        assert resp.status_code == 404, resp.text
+
 
 class TestInviteEndpoints:
     def test_invite_returns_code_once(self, api, owner, other) -> None:

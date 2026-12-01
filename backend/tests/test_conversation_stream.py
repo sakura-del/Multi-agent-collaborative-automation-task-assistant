@@ -14,7 +14,7 @@ import json
 import uuid
 from typing import Any
 
-from app.orchestration.services.conversation_stream import sse
+from app.orchestration.services.conversation_stream import TOOL_POLICY, sse
 
 
 class TestSseFrame:
@@ -113,3 +113,12 @@ class TestConversationsDocstring:
         assert "/stop" in doc
         assert "没有 stop 端点" not in doc
         assert "**没有** stop 端点" not in doc
+
+
+class TestToolPolicy:
+    def test_policy_forbids_internal_tool_identifiers(self) -> None:
+        """issue #77：回答里出现内部工具名/原始参数会误导用户，策略必须明令禁止。"""
+        assert "禁止出现内部工具标识符" in TOOL_POLICY
+        for identifier in ("search_web", "search_knowledge", "create_task"):
+            assert identifier in TOOL_POLICY
+        assert "tool_call_id" in TOOL_POLICY

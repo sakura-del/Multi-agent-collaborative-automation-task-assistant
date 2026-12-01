@@ -240,6 +240,16 @@ async def leave_workspace(workspace_id: UUID, current_user: CurrentUserDep, db: 
         raise _map_error(exc) from exc
 
 
+@router.delete("/{workspace_id}", status_code=204, summary="解散工作区（仅拥有者）")
+async def dissolve_workspace(workspace_id: UUID, current_user: CurrentUserDep, db: DbDep) -> None:
+    """拥有者解散工作区：成员与邀请码清理，工作区任务回落为个人任务（不删任务）。"""
+    service: WorkspaceService = _service(db)
+    try:
+        await service.dissolve(current_user.id, workspace_id)
+    except (WorkspaceError, PermissionError_) as exc:
+        raise _map_error(exc) from exc
+
+
 # ===== 邀请 =====
 
 

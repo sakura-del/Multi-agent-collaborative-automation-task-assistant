@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { nextTick } from "vue";
+import { nextTick, reactive } from "vue";
 
 const pushMock = vi.fn();
 const toastSuccessMock = vi.fn();
@@ -14,8 +14,13 @@ const removeMock = vi.fn();
 const capabilitiesMock = vi.fn();
 const sendMessageMock = vi.fn();
 
+// 必须用 reactive：组件里 watch(() => route.fullPath) 只能追踪响应式对象，
+// 普通对象在用例里改 fullPath 不会触发 watcher，跨路由收起用例会假红（issue #77）。
+const routeState = reactive({ fullPath: "/tasks" });
+
 vi.mock("vue-router", () => ({
   useRouter: () => ({ push: pushMock }),
+  useRoute: () => routeState,
 }));
 
 vi.mock("@/lib/toast", () => ({
@@ -52,6 +57,7 @@ describe("ChatShell 会话内核", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    routeState.fullPath = "/tasks";
     setActivePinia(createPinia());
     pushMock.mockReset();
     toastSuccessMock.mockReset();
@@ -203,8 +209,9 @@ describe("ChatShell 会话内核", () => {
     await flushPromises();
 
     const deleteTrigger = wrapper.get('button[aria-label="删除会话"]');
-    expect(deleteTrigger.classes()).toContain("opacity-75");
-    expect(deleteTrigger.classes()).toContain("sm:opacity-0");
+    // issue #77：删除入口不再仅在 hover 时出现（触控设备无法 hover，入口等于不存在）
+    expect(deleteTrigger.classes()).toContain("opacity-60");
+    expect(deleteTrigger.classes()).not.toContain("sm:opacity-0");
 
     await deleteTrigger.trigger("click");
     await flushPromises();
@@ -238,6 +245,57 @@ describe("ChatShell 会话内核", () => {
 
     expect(removeMock).toHaveBeenCalledWith("conv-1");
     expect(toastSuccessMock).toHaveBeenCalledWith("已删除会话");
+  });
+
+  it("跨路由切换时收起浮窗与会话列表，避免遮挡下一个页面（issue #77）", async () => {
+    localStorage.setItem("vp:chat:open", "1");
+    const wrapper = mount(ChatShell, { props: { variant: "floating" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const shell = document.body.querySelector('[data-test="chat-shell"]') as HTMLElement;
+    expect(shell).not.toBeNull();
+    (shell.querySelector('[data-test="chat-toggle-list"]') as HTMLButtonElement).click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="chat-conversation-list"]')).not.toBeNull();
+
+    routeState.fullPath = "/tasks/another-task";
+    await nextTick();
+    await flushPromises();
+
+    expect(document.body.querySelector('[data-test="chat-conversation-list"]')).toBeNull();
+    expect(document.body.querySelector('[data-test="chat-shell"]')).toBeNull();
+    expect(document.body.querySelector('[data-test="chat-fab"]')).not.toBeNull();
+  });
+
+  it("头部「基于当前需求发起任务」把草稿作为 topic 带到任务页（issue #77）", async () => {
+    const wrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const textarea = wrapper.get('[data-test="chat-input"]').element as HTMLTextAreaElement;
+    textarea.value = "多智能体协作综述";
+    textarea.dispatchEvent(new Event("input"));
+    await flushPromises();
+
+    await wrapper.get('[data-test="chat-start-task"]').trigger("click");
+    await flushPromises();
+
+    expect(pushMock).toHaveBeenCalledWith({
+      name: "tasks",
+      query: { topic: "多智能体协作综述" },
+    });
+  });
+
+  it("会话加载中显示骨架，而不是先闪一下「说一句话开始」（issue #77）", async () => {
+    const store = useChatStore();
+    store.loading = true;
+    const wrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="chat-loading-skeleton"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("说一句话开始");
   });
 
   it("流式回复支持 autoFollow 跟底，用户上滚 >48px 打断并浮现「回到最新 ↓」胶囊", async () => {
