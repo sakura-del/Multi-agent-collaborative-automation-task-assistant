@@ -4973,5 +4973,56 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 
 **遗留**：无。
 
+## Issue #78：全站交互与排版融合打磨（2026-12-01）
+
+**现象**（issue #78，2026-12-01 全站体检，12 项：P2 8 项 + P3 4 项）
+
+- (#1) 上传文件名污染参考文献标题、APA 无作者题名自重复、导出残留「模型推断」变体
+- (#2) 导入页错别字「知识库」+ 双发送按钮
+- (#3) 正文 `[E#]` 内部编号暴露、连续重复角标
+- (#4) 校验失败反馈在表单底部、展开态图标未变、密码重置空邮箱走原生校验
+- (#5) 主题切换三处入口、硬编码 ⌘K、深色头像白底
+- (#6) 英文枚举泄漏（citation-number/article-journal/bug/node_status 等）、API Key 前缀 maa_
+- (#7) 成功率口径含待人工、图例与胶囊重复、部分活跃模型无单价
+- (#8) /demo 正文角标不可点、/login 与 /register 雷同
+- (#9) 962px 表格/筛选胶囊/按钮溢出折行
+- (#10) chat-fab 遮挡底行、Toast 压顶栏
+- (#11) /auth/callback 错误卡「重试」孤字折行
+- (#12) 瀑布图耗时精度、输出字段右缘裁切
+
+**修复（`ed9e36c feat(ux): …（issue #78）`，51 文件 +866/−401；补丁 `fe9cb37` 演示页角标可点）**
+
+- Batch 1（#1/#3/#7）
+  - `backend/app/knowledge/services/document_service.py`：新增 `clean_filename_title`（剥扩展名/下载序号前缀/尾部编号、下划线换空格）与 `looks_like_filename_title`；`submit_upload` 入库前清洗，PDF 再用 `pdf_metadata_title`（PyMuPDF 元数据）覆盖。
+  - `backend/app/tools/csl/renderer.py`：`_render_item` 抽出 `_render_engine`；无作者且题名在条目中出现 ≥2 次时，以题名作 `author: [{literal: title}]` 重渲染，仅当题名只出现一次才采用。
+  - `backend/app/tools/literature/exporter.py`：`_MODEL_INFER_RE` 覆盖括号/行内变体，`_cleanup_export_body` 统一剥离。
+  - `frontend/src/utils/citation-quality.ts`：`collapseDuplicateCitationMarkers`、`stripCitationMarkers`、角标渲染数字 `[1]`；`ClaimEvidenceDrawer.vue` 清洗证据片段。
+  - `ObservabilityView.vue` + `backend/app/api/v1/endpoints/observability.py`：成功率口径改 `completed/(completed+failed)`，分母 0 返回 null、前端显示「—」；`DonutChart` 增 `showLegend`；`model_prices.py` 补 qwen3.8-27b-uncensored-fp8/hy3 与家族兜底。
+- Batch 2（#2/#4/#5/#8）
+  - `ReferenceImportView.vue`：原生 textarea 替换 BePromptInput（单提交入口），错别字「知网」。
+  - `TaskCreateForm.vue`：校验/提交错误横幅移到 Card 顶部并 `scrollIntoView`；`TaskListView.vue` 展开态图标 `ChevronUp`。
+  - `frontend/src/utils/platform.ts`：按平台显示 `⌘K` / `Ctrl+K`；`TopBar.vue` 删除三态主题菜单（仅留快捷切换），`AppSidebar.vue` 删除不可见边缘轨道入口、快捷键统一、深色头像 `bg-primary/15`；`AppLayout.test.ts` 同步删除旧用例。
+  - `LandingView.vue` 已登录显示「进入工作台」；`PasswordResetView.vue` 表单 `novalidate` + 自定义空邮箱提示；`DemoReviewView.vue` 正文 `[1]/[2]` 渲染为带 `data-cite` 按钮并联动证据卡（补丁 `fe9cb37`）。
+- Batch 3（#6）
+  - 新增 `frontend/src/utils/enum-labels.ts`（CSL 编号/排序/语言、文献类型、反馈分类、任务事件映射 + `enumLabel`），接入 StyleView / ReferenceLibraryView / AdminConsoleView / TaskDetailView / TaskLog。
+  - `backend/app/db/models/api_key.py`：新签发前缀 `API_KEY_PREFIX = "vp_"`，新增 `ACCEPTED_API_KEY_PREFIXES = ("vp_", "maa_")`；`api_key_service.authenticate` 接受两种前缀；mcp 示例与前端占位文案同步；测试锁定历史 `maa_` Key 兼容。
+- Batch 4（#9-12）
+  - 962px：DocumentTable/AdminConsole 表格 `w-full overflow-x-auto`、表头 `whitespace-nowrap`、操作列 `shrink-0`；TaskListView 筛选胶囊 `shrink-0 whitespace-nowrap`；TemplateView 校验按钮不折行。
+  - `AppLayout.vue` 非 chat 分支 `main` 加 `pb-24`；`App.vue` Toaster `offset {top:64,right:16}` + `zIndex 50`；OAuthCallbackView 错误卡 `max-w-md` + `text-balance`；BeAgentPlan/NodeDetail 耗时取整与 `break-words`。
+
+**门禁 / 部署**
+
+- 后端定向 10 个测试文件 **238 passed**；`black --check` / `ruff` / `mypy app`（298 files）全绿。
+- 前端定向 **22 files / 378 tests passed**；`vue-tsc -b` + `vite build` 通过。
+- 生产后端 HEAD `ed9e36c`，镜像 `sha256:3ebadaf4b12e`，`/api/v1/health/ready` = 200；前端 Pages 两次部署：`bd8ffd85…`（`index-YDn5FClJ.js`）→ `6c09e4cc…`（`index-DjgiSKIt.js`，含演示页角标补丁）。
+- 事故与处置：第二次 Pages 部署后浏览器全站白屏（模块脚本 MIME `text/html`），根因 = Cloudflare 边缘把部署瞬间的 SPA fallback 当作不可变资产缓存（`cf-cache-status: HIT`、`cache-control: immutable`）；用 CF API `purge_cache`（zone `bce6a388…`，`purge_everything`）清除后恢复。教训：Pages 部署后必须用浏览器态核资产 `content-type`，异常时先清缓存再排查代码。
+
+**生产验收（issue #78 评论 #issuecomment-7308855669；证据分支 `evidence` @ `ab4f52c` 的 `issue78/`；mp4 附件）**
+
+- 生产 Playwright 22/22 全 PASS：导入页单提交+textarea、校验横幅置顶、引用样式/引用库中文枚举、可观测性新口径、API Key `vp_`、Toast `top=64`、OAuth 卡宽 448、演示页角标可点、空邮箱自定义错误、已登录 CTA、962/393 无溢出、知识库表头 nowrap（6/6）、fab 余量（pb=96 / fabTop=732 / lastRowBottom=703）、任务胶囊 nowrap、模板按钮单行。
+- 回读评论 `body_html`：`<img>`×17、`<video>`×1（mp4 附件渲染）；issue 已关闭。
+
+**遗留**：`/knowledge` 生产 admin 账号暂无就绪文档（表格空态下验证，行内布局由 962px 页面级断言覆盖）。
+
 
 
