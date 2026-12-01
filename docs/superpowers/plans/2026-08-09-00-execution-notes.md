@@ -4829,3 +4829,28 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - 删除 23 个重复 knowledge_doc（保留任务引用的 canonical 6 份 + OmniEval + Issue35 文档）；限流桶 `ratelimit:3600:upload:user:*` 已 DEL
 - 遗留：同一成稿存在「摘要」与「微控制器选型」段落逐字重复（reviewer 去重未覆盖跨节点段落，独立问题待修）；`aa82a033`/`fc439bbb` 为验证过程任务，保留在用户账号下未删（完成态无法 cancel）
 
+## 参考文献按 GB/T 7714 渲染（2026-12-01，用户 m10190）
+
+**现象**：任务 `bf0c014e` 结果页参考文献第 [1] 条后直接拼接数百字符知网 URL（`https://kns.cnki.net/kcms2/article/abstract?v=…`）；用户要求「按格式来不会有链接」。
+
+**根因**：`ReviewerAgent._compose_review_markdown` 自己拼 `- [n] {title} — {source_url}`，从未调用 CSL 引擎；导出 DOCX 走 CSL 不受影响，只有 Markdown 成稿带裸链。
+
+**修复（`6dd6bb0`）**
+
+- `backend/app/orchestration/agents/reviewer.py`：新增 `_format_reference_body(entry, citation_style)` 与 `_bibliography_markdown_lines(...)`，逐条用 `CitationRenderer` 按任务的 `citation_style` 渲染（默认 gbt7714-2025-numeric）；渲染前剔除 `source_url`/`url` 键（GB/T 7714 样式遇到 URL 会输出 `[J/OL]. https://…`），`https://doi.org/…` 归一为 `doi` 字段；渲染失败降级题名并 `logger.warning`；结果仍含 http(s) 时兜底剔除
+- `backend/app/orchestration/workflows/literature_review.py::review()`：reviewer payload 补 `topic` 与 `citation_style`（此前只有 task_id/trace_id/results，样式永远默认）
+- 回归 `backend/tests/test_reviewer_bibliography_format.py`（5 例）+ 修订 `test_exporter.py` / `test_review_body_dedup.py` 旧断言（不再要求成稿含 URL，`bibliography` 数据仍保留 `source_url`）
+
+**门禁 / 部署**
+
+- 后端 8 文件定向 **108 passed**；black / ruff / mypy 298 文件全绿
+- 服务器 HEAD `6dd6bb0e40`，镜像 `sha256:7d7a59f2b9bab6411ee8953ec5c2959c91cc55a709b0b98050eadadf810012ec`，`/api/v1/health/ready` 200
+
+**生产验证（任务 `8d5e5efe-3dfe-4108-b080-806e104053ec`，同 6 条语料重建）**
+
+- completed plan v1；参考文献 5 条且**无 http(s)**；编号 `- [1]…[5]` 与 `bibliography` 对齐；`search artifacts = 6×5`、证据覆盖 4 篇
+- Playwright 生产页面 **PASS**：`reference_lines=5`、`references_has_http=false`、`page_errors=0`
+- 已知外观遗留：部分条目作者信息来自上传文件名后缀（如「…设计与开发-王世豪[J]」），需元数据补全才能完全干净；「局限性」空条目仍显示「（无）」
+
+**证据**：`docs/evidence/2026-12-01-bibliography-format/`（01-result.png、02-references.png、result.json）
+
