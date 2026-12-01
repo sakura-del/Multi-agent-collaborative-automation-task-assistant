@@ -4904,7 +4904,7 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - `ux-matrix.spec.ts` 输出 `UX_MATRIX_CONTRAST_SUMMARY={"totalChecks":2904,"passedChecks":2904,"minRatio":4.55}` → 全站对比度 100%
 - 后端生产 HEAD `e94ff62d78`，镜像 `sha256:3a9d3006b4ad…`，`/api/v1/health/ready` 200；前端 Pages 部署 `44b979bb…`，`https://veripaper.me` 引用 `assets/index-C4n0GXV5.js`
 
-**生产验收（issue #76 评论 #issuecomment-7303160497；证据分支 `evidence` 的 `issue76/`，commit `a839860`）**
+**生产验收（issue #76 评论 #issuecomment-7303160497；证据分支 `evidence` 的 `issue76/`，commit `d5c9a75`；录屏为 mp4 附件，`gh issue comment --attach` 上传，GitHub 渲染为播放器）**
 
 - 深色 `/verify-email` 标题浅色可见（截图）；`ux-matrix` 2904/2904 通过
 - 失效 token：错误横幅 + 「重新发送验证邮件」/「返回登录页」两个出口；点重发出现邮箱表单，返回登录到 `/login`
