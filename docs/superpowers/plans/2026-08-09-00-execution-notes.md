@@ -4883,4 +4883,32 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 
 **遗留**：语料 `journal` 全为 null（CNKI 导入未抓期刊名），参考文献暂只到「年份 + DOI」，期刊名待数据侧补全；[1] 仍走 `source_url` artifact 富化，与本修复并存。
 
+## Issue #76：邮箱验证深色对比度 / 失效链接出口 / 免费版 API Key 前置门禁（2026-12-01）
+
+**现象**（2026-12-01 全站双环境体检，基线 3a5ea5e）
+
+- `/verify-email` 深色主标题对比度 1.06（fg #111827 / bg #111213），393/768/1440 dark 全部不达标
+- `/verify-email?token=<invalid>` 只显示错误，无重发 / 返回登录出口
+- 免费/学生版 `allow_api_access=False` 只在用 Key 调业务接口时拦截；`POST /api/v1/api-keys` 仍 201，前端可生成不可用 Key
+
+**修复（`14cda65` 后端 + `e94ff62` 前端与 E2E）**
+
+- 后端 `backend/app/api/v1/endpoints/api_keys.py`：create 前 `plan_service.require_feature(current_user.id, "api")`（依赖 `get_plan_service`，复用 workspaces 端点的注入模式）→ 403 `PLAN_FEATURE_UNAVAILABLE`
+- 前端 `frontend/src/views/VerifyEmailView.vue`：公共页外层补 `min-h-dvh bg-background text-foreground`、卡片 `text-card-foreground`、h1 `text-foreground`；带 token 确认失败时提供「重新发送验证邮件」（切回邮箱表单）与「返回登录页」
+- 前端 `frontend/src/views/ApiKeyView.vue`：`getBillingUsage().allow_api_access === false` 时显示套餐门禁卡 + 升级按钮、隐藏创建入口；创建返回 403 时同样切门禁态
+- 测试：`tests/test_plan_feature_gates.py` 新增 `TestApiKeyCreationGate` 4 例（先红后绿：free/student 403、pro/institution 201）；`tests/test_api_key_endpoints.py` 注入 permissive stub；ApiKeyView / AccountLifecycleView Vitest 新增 7 例；新增 `frontend/e2e/api-key-plan-gate.spec.ts`、扩展 `frontend/e2e/account-lifecycle.spec.ts`
+
+**门禁 / 部署**
+
+- 后端定向 28 passed；前端 Vitest 2 文件 31 passed；Playwright E2E 22/22（chromium + mobile-chrome）
+- `ux-matrix.spec.ts` 输出 `UX_MATRIX_CONTRAST_SUMMARY={"totalChecks":2904,"passedChecks":2904,"minRatio":4.55}` → 全站对比度 100%
+- 后端生产 HEAD `e94ff62d78`，镜像 `sha256:3a9d3006b4ad…`，`/api/v1/health/ready` 200；前端 Pages 部署 `44b979bb…`，`https://veripaper.me` 引用 `assets/index-C4n0GXV5.js`
+
+**生产验收（issue #76 评论 #issuecomment-7303160497；证据分支 `evidence` 的 `issue76/`，commit `a839860`）**
+
+- 深色 `/verify-email` 标题浅色可见（截图）；`ux-matrix` 2904/2904 通过
+- 失效 token：错误横幅 + 「重新发送验证邮件」/「返回登录页」两个出口；点重发出现邮箱表单，返回登录到 `/login`
+- 免费档探针：`POST /api/v1/api-keys` → 403 `PLAN_FEATURE_UNAVAILABLE`，页面门禁卡可见且无创建入口；管理员（institution）创建 201、`X-API-Key` 调 `/tasks` 200、吊销 204
+- 临时探针账号与测试数据、服务器/测试机临时脚本、限流桶均已清理；issue 已关闭
+
 
