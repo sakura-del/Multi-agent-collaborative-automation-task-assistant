@@ -91,8 +91,16 @@ class TestCorpusItemToRecord:
         assert str(record.source_url).startswith("https://arxiv.org/")
 
     def test_missing_year_returns_none(self) -> None:
-        """缺年份跳过：绝不补 1970 之类的占位值。"""
+        """缺年份且标识符无法安全推断时跳过：绝不补 1970 之类的占位值。"""
+        # arXiv DOI 里的 2005 是编号（2020 年 5 月），不是出版年 → 不推断
         assert corpus_item_to_record(_item(year=None)) is None
+
+    def test_missing_year_inferred_from_cnki_doi(self) -> None:
+        """知网 DOI 里的 `.2023.` 可以确定出版年：不能因为 year 缺失就丢文献。"""
+        doi = "10.27390/d.cnki.gxbfc.2023.000046"
+        record = corpus_item_to_record(_item(year=None, doi=doi, url=f"https://doi.org/{doi}"))
+        assert record is not None
+        assert record.published_at.year == 2023
 
     def test_year_out_of_range_returns_none(self) -> None:
         assert corpus_item_to_record(_item(year=1800)) is None
@@ -125,7 +133,7 @@ class TestLockedCorpusSearch:
         assert len(records) == 3
         assert [record.source_id for record in records] == ["ci_a", "ci_b", "ci_c"]
 
-    async def test_skips_invalid_items_and_warns(self, caplog: pytest.LogCaptureFixture) -> None:
+    async def test_skips_invalid_items_and_warns(self, capsys: pytest.CaptureFixture[str]) -> None:
         """非法条目跳过 + warning；合法条目照常返回（不整批失败）。"""
         source = LockedCorpusSource(
             [
@@ -134,10 +142,10 @@ class TestLockedCorpusSearch:
                 _item(item_id="ci_no_url", url=None, doi=None),
             ]
         )
-        with caplog.at_level("WARNING"):
-            records = await source.search(LiteratureSearch(query="RAG", max_results=10))
+        records = await source.search(LiteratureSearch(query="RAG", max_results=10))
         assert [record.source_id for record in records] == ["ci_ok"]
-        assert "locked_corpus_source_skipped_invalid" in caplog.text
+        # 日志走 structlog 的 stdout 渲染（不是 stdlib logging），用 capsys 断言
+        assert "locked_corpus_source_skipped_invalid" in capsys.readouterr().out
 
     async def test_empty_items_returns_empty(self) -> None:
         source = LockedCorpusSource([])
@@ -232,3 +240,58 @@ class TestWorkflowStrictCorpusWiring:
             config={"strict_corpus": False, "full_text": True, "offline_dataset": False}
         )
         assert workflow._fulltext_requested(task) is True
+
+    def test_context_query_prefers_chinese_topic(self) -> None:
+        """规划检索式可能是英文；上下文检索应优先用中文主题（生产事故 bd3303f4）。"""
+        workflow, _builder = self._workflow()
+        task = SimpleNamespace(config={"topic": "基于STM32运动手环设计与实现的智能健康监测系统"})
+        plan = SimpleNamespace(search_queries=["STM32 microcontroller wristband design"])
+        assert workflow._context_query(task, plan, "STM32 microcontroller") == task.config["topic"]
+
+    def test_context_query_falls_back_to_node_query(self) -> None:
+        workflow, _builder = self._workflow()
+        task = SimpleNamespace(config={"topic": "Smart wristband design"})
+        plan = SimpleNamespace(search_queries=["smart wristband design"])
+        assert workflow._context_query(task, plan, "STM32 wristband") == "STM32 wristband"
+
+    def test_corpus_records_include_year_inferred_items(self) -> None:
+        """锁定清单里的文献（含 year 缺失但 DOI 可推断的）都要能进证据池。"""
+        workflow, _builder = self._workflow()
+        task = SimpleNamespace(
+            config={
+                "strict_corpus": True,
+                "corpus_items": [
+                    _item(item_id="ci_a"),
+                    _item(
+                        item_id="ci_cnki",
+                        year=None,
+                        doi="10.27390/d.cnki.gxbfc.2023.000046",
+                        url="https://doi.org/10.27390/d.cnki.gxbfc.2023.000046",
+                    ),
+                ],
+            }
+        )
+        records = workflow._corpus_records(task)
+        assert [record.source_id for record in records] == ["ci_a", "ci_cnki"]
+
+    async def test_prepare_node_adds_corpus_metadata_for_write_nodes(self) -> None:
+        """写节点直接依赖抽取节点（没有 artifacts）时，锁定语料元数据仍要进证据池。"""
+        workflow, _builder = self._workflow()
+        task = SimpleNamespace(
+            user_id=uuid.uuid4(),
+            topic="基于STM32运动手环设计与实现的智能健康监测系统",
+            config={
+                "strict_corpus": True,
+                "corpus_items": [_item(item_id="ci_locked", title="锁定语料文献甲")],
+                "locked_document_ids": [],
+            },
+        )
+        prepared = await workflow.prepare_node(
+            task,
+            {"id": "n7", "type": "write", "title": "撰写章节"},
+            dependency_outputs={},
+        )
+        assert prepared["evidence"], "锁定语料必须产生证据"
+        metadata = [item for item in prepared["evidence"] if item.get("kind") == "metadata"]
+        assert metadata, "写节点拿不到检索 artifacts 时仍需补锁定语料元数据"
+        assert any("锁定语料文献甲" in str(item.get("excerpt", "")) for item in metadata)

@@ -697,6 +697,28 @@ class TestSearchForContextScoping:
         assert [item.doc_id for item in results] == [str(doc_id)]
         assert service.requested_top_k == [50]
 
+    async def test_distributes_chunks_across_locked_documents(self) -> None:
+        """锁定语料的每篇文档都要有机会进证据池（生产事故 bd3303f4）。
+
+        单查询只命中一篇文档时，6 篇锁定语料会变成「只引用 1 篇」。轮转取数应保证
+        命中结果里每篇文档至少先拿一条，再按检索分序回填。
+        """
+        doc_a, doc_b, doc_c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        service = _ScopedDocumentService(
+            [
+                _hit(doc_a),
+                _hit(doc_a),
+                _hit(doc_a),
+                _hit(doc_b),
+                _hit(doc_b),
+                _hit(doc_c),
+            ]
+        )
+        results = await service.search_for_context(
+            uuid.uuid4(), "STM32 运动手环", top_k=3, doc_ids=[doc_a, doc_b, doc_c]
+        )
+        assert {item.doc_id for item in results} == {str(doc_a), str(doc_b), str(doc_c)}
+
     async def test_search_provider_forwards_doc_ids(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """`KnowledgeSearchProvider` 必须把 doc_ids 透传给存储层服务。
 

@@ -53,6 +53,7 @@ from app.orchestration.workflows.prompts import (
     render_executor_prompt,
     render_planner_prompt,
 )
+from app.tools.literature.locked_corpus_source import corpus_item_to_record
 from app.tools.literature.models import (
     MAX_SEARCH_RESULTS,
     MIN_SEARCH_RESULTS,
@@ -61,6 +62,9 @@ from app.tools.literature.models import (
 )
 
 logger = get_logger(__name__)
+
+#: 判题名/检索词是否含中文（锁定语料多为中文文献，英文查询命不中）
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 #: 检索节点未指定条数时的默认值（与 `LiteratureSearch.max_results` 默认一致）
 DEFAULT_SEARCH_RESULTS = 10
@@ -464,6 +468,15 @@ class LiteratureReviewWorkflow:
                 # 形状不对的 artifact 不能静默丢弃 —— 留一条可观测痕迹，
                 # 否则「检索到了但没进证据池」会变成查不出的问题
                 prepared["warnings"].append("invalid_search_artifact")
+            # ①' 锁定语料：写/抽取节点往往不直接依赖检索节点（检索→抽取→写作），
+            # 直接依赖里没有 artifacts 时元数据证据会整批丢失（生产事故 bd3303f4：
+            # 成稿只引用 1 篇）。锁定清单本身就是权威记录来源，按 source_id 去重补齐。
+            if self._flag(task, "strict_corpus", default=False):
+                seen_sources = {record.source_id for record in records}
+                for record in self._corpus_records(task):
+                    if record.source_id not in seen_sources:
+                        seen_sources.add(record.source_id)
+                        records.append(record)
 
             retrieval_disabled = self._retrieval_mode(task) == "none"
             seen_keys: set[tuple[str, str]] = set()
@@ -484,7 +497,13 @@ class LiteratureReviewWorkflow:
 
             # ④ 知识库原文证据（补充材料：用户自己的笔记/PDF）
             if not retrieval_disabled:
-                context = await self._build_context(task, prepared["query"])
+                # 锁定语料多为中文文献，而规划期 search_queries 可能是英文
+                # （生产事故 bd3303f4：英文查询只召回一篇论文的英文参考文献段）。
+                # 有中文主题/检索词时优先用它做上下文检索，保证中文正文能被命中。
+                context = await self._build_context(
+                    task,
+                    self._context_query(task, plan, prepared["query"]),
+                )
                 for item in context.evidence:
                     self._append_evidence(prepared, item, seen_keys=seen_keys)
                 prepared["insufficient_evidence"] = context.insufficient
@@ -790,6 +809,48 @@ class LiteratureReviewWorkflow:
         if isinstance(config, dict):
             return config.get(name)
         return getattr(config, name, None)
+
+    def _context_query(self, task: Any, plan: TaskPlan | None, fallback: str) -> str:
+        """选择知识库上下文检索用的查询。
+
+        优先含中文的候选（任务主题 → 规划检索式），否则退回节点查询。锁定语料以
+        中文文献为主时，规划期生成的英文检索式会把中文正文全部漏掉，只命中个别
+        文档里的英文参考文献段（生产事故 bd3303f4）。
+        """
+        candidates: list[str] = [str(self._config_value(task, "topic") or "")]
+        if plan is not None:
+            candidates.extend(str(query) for query in getattr(plan, "search_queries", []) or [])
+        candidates.append(str(fallback or ""))
+        for candidate in candidates:
+            text = candidate.strip()
+            if text and _CJK_RE.search(text):
+                return text
+        return fallback
+
+    def _corpus_records(self, task: Any) -> list[LiteratureRecord]:
+        """把锁定语料清单转成文献记录（供证据节点补齐元数据证据）。
+
+        与 `LockedCorpusSource` 共用 `corpus_item_to_record`：缺年份/URL+DOI 的
+        条目仍然跳过（不编造），但年份可从 DOI/URL 推断时不再丢文献。
+        """
+        if not self._flag(task, "strict_corpus", default=False):
+            return []
+        items = self._config_value(task, "corpus_items") or []
+        records: list[LiteratureRecord] = []
+        skipped = 0
+        for item in items:
+            record = corpus_item_to_record(item)
+            if record is None:
+                skipped += 1
+                continue
+            records.append(record)
+        if skipped:
+            logger.warning(
+                "locked_corpus_records_skipped",
+                skipped=skipped,
+                total=len(items),
+            )
+        return records
 
     def _locked_document_ids(self, task: Any) -> list[UUID] | None:
         """锁定语料任务的知识库证据范围（`None` = 不限制）。

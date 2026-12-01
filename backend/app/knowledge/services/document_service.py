@@ -74,6 +74,33 @@ def resolve_retrieval_ids(
     return resolved
 
 
+def _round_robin_by_doc(items: list[RetrievalResult], limit: int) -> list[RetrievalResult]:
+    """按文档轮转挑选检索结果，保证锁定语料的每篇文档都有代表证据。
+
+    生产事故（任务 bd3303f4）：单一英文查询只命中 6 篇中文文献中一篇的英文参考文献
+    段，导致「上传了 6 篇、成稿只引用 1 篇」。锁定语料场景下检索分高的文档不能把
+    名额全部占满 —— 先每篇取一条，再按原顺序回溯补足到 ``limit``。
+    """
+    if limit <= 0 or not items:
+        return []
+    buckets: dict[str, list[RetrievalResult]] = {}
+    for item in items:
+        buckets.setdefault(str(item.doc_id), []).append(item)
+    ordered: list[RetrievalResult] = []
+    while len(ordered) < limit:
+        progressed = False
+        for bucket in buckets.values():
+            if not bucket:
+                continue
+            ordered.append(bucket.pop(0))
+            progressed = True
+            if len(ordered) >= limit:
+                break
+        if not progressed:
+            break
+    return ordered
+
+
 def extract_locator_metadata(position: Any, chunk_meta: Any) -> dict[str, Any]:
     """从 `DocChunk.position` / `chunk_meta` 提取标量定位字段，供索引与检索透传。"""
     meta: dict[str, Any] = {}
@@ -473,7 +500,12 @@ class KnowledgeDocumentService:
             KnowledgeSearchIn(query=query, top_k=expanded_top_k),
         )
         resolved = await self._attach_storage_ids(results)
-        filtered = [item for item in resolved if str(item.doc_id) in allowed][:top_k]
+        matched = [item for item in resolved if str(item.doc_id) in allowed]
+        # 锁定语料任务的核心承诺是「每篇锁定文献都该有机会进证据池」：
+        # 单一查询往往只命中一篇文档（生产事故 bd3303f4：英文查询只命中一篇论文的
+        # 英文参考文献段，6 篇锁定语料只有 1 篇被引用）。因此按文档轮转取 chunk，
+        # 先保证覆盖面，再按原检索分序在文档内排序。
+        filtered = _round_robin_by_doc(matched, top_k)
         return await self._backfill_locator_metadata(filtered)
 
     async def _attach_storage_ids(

@@ -24,6 +24,7 @@ warning，而不是补 `1970-01-01` 或假 URL —— 编造的题录一旦进�
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -40,6 +41,36 @@ __all__ = ["LockedCorpusSource", "corpus_item_to_record"]
 #: 语料条目接受的年份范围（与 `CorpusItemIn` 契约一致；配置里的历史数据还要再挡一次）
 _MIN_YEAR = 1900
 _MAX_YEAR = 2100
+
+#: DOI / URL 里常见的四位年份（如 `10.27390/d.cnki.gxbfc.2023.000046`）。
+#: 只在条目本身没有 year 时兜底使用；取**最后一个** 19xx/20xx。
+_YEAR_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
+
+#: 这些标识符里的四位数字不是出版年（arXiv 编号 `2005.11401` 表示 2020 年 5 月），
+#: 命中时拒绝推断，避免把编号当成出版年（比缺年份更糟）。
+_YEAR_UNSAFE_MARKERS = ("arxiv", "10.48550/")
+
+
+def _infer_year(doi: str, url: str) -> int | None:
+    """从 DOI / URL 等标识符里推断出版年（仅当条目缺 year 时使用）。
+
+    生产案例：万方/知网题录的 year 字段为空，但 DOI 里带 `.2023.`，
+    导致 6 条锁定语料只有 5 条进入检索池 —— 少一篇文献比「年份不完美」更严重，
+    因此在能确定年份的标识符上兜底，并保持「不编造」：推断不出来仍然跳过。
+    """
+    for value in (doi, url):
+        if not value:
+            continue
+        lowered = value.casefold()
+        if any(marker in lowered for marker in _YEAR_UNSAFE_MARKERS):
+            continue
+        matches = _YEAR_RE.findall(value)
+        if not matches:
+            continue
+        year = int(matches[-1])
+        if _MIN_YEAR <= year <= _MAX_YEAR:
+            return year
+    return None
 
 
 def _field(item: Any, name: str, default: Any = None) -> Any:
@@ -60,8 +91,6 @@ def corpus_item_to_record(item: Any) -> LiteratureRecord | None:
     if isinstance(raw_year, int) and not isinstance(raw_year, bool):
         if _MIN_YEAR <= raw_year <= _MAX_YEAR:
             year = raw_year
-    if year is None:
-        return None
 
     item_id = str(_field(item, "item_id") or "").strip()
     if not item_id:
@@ -70,6 +99,14 @@ def corpus_item_to_record(item: Any) -> LiteratureRecord | None:
 
     doi = str(_field(item, "doi") or "").strip()
     url = str(_field(item, "url") or "").strip()
+    if year is None:
+        # 缺年份但标识符里能确定年份 → 兜底；推断失败仍按设计跳过（不编造）
+        year = _infer_year(doi, url)
+        if year is not None:
+            logger.info("locked_corpus_year_inferred", item_id=item_id, year=year)
+    if year is None:
+        return None
+
     if not url and doi:
         url = f"https://doi.org/{doi}"
     if not url:
