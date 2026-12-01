@@ -276,7 +276,7 @@ function handleLogout() {
         :class="
           route.name === 'chat'
             ? 'px-4 py-0 md:px-8'
-            : 'px-4 pt-5 pb-20 md:px-8 md:pt-6 md:pb-20'
+            : 'px-4 pt-5 pb-24 md:px-8 md:pt-6 md:pb-24'
         "
       >
         <div class="mx-auto w-full max-w-[1440px]">

@@ -121,6 +121,7 @@ async function handleConfirm() {
             v-if="!isConfirmPhase"
             class="flex flex-col gap-3.5"
             data-test="reset-request-form"
+            novalidate
             @submit.prevent="handleRequest"
           >
             <!-- 申请阶段 -->

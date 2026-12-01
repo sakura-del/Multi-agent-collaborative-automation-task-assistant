@@ -1017,3 +1017,41 @@ class TestGoldenSnapshots:
         assert "李四" in entry
         assert "牛, ." not in entry
         assert ". 耕田" not in entry
+
+
+class TestNoAuthorTitleSubstitution:
+    """Issue #78 #1：无作者条目在 APA 下不得把题名同时渲染到作者位与题名位。
+
+    citeproc-py 不支持 CSL 的 `<substitute>`，APA 样式遇到「无作者」时会把题名
+    渲染两遍（`Title. (n.d.). Title.`）。渲染器检测到重复后应重渲染一次，
+    且不能把 GB/T / IEEE 等本来正常的样式改坏。
+    """
+
+    @staticmethod
+    def _no_author_item(*, container: str | None = "Journal of Tests") -> CslItem:
+        return CslItem(
+            id="no-author-sample",
+            type="article-journal",
+            title="PDF File Name Pollution",
+            author=[],
+            container_title=container,
+            issued_year=2024,
+            language="en-US",
+        )
+
+    def test_apa_renders_title_once(self) -> None:
+        entry = CitationRenderer().render([self._no_author_item()], style_id="apa").entries[0]
+        assert entry.count("PDF File Name Pollution") == 1
+        # 题名被移到作者位：条目以题名开头
+        assert entry.startswith("PDF File Name Pollution.")
+
+    def test_apa_without_container_still_single_title(self) -> None:
+        item = self._no_author_item(container=None)
+        entry = CitationRenderer().render([item], style_id="apa").entries[0]
+        assert entry.count("PDF File Name Pollution") == 1
+
+    @pytest.mark.parametrize("style_id", ["ieee", "nature"])
+    def test_other_styles_keep_single_title(self, style_id: str) -> None:
+        """替换 payload 只在检测到重复时触发：其他样式仍只出现一次题名。"""
+        entry = CitationRenderer().render([self._no_author_item()], style_id=style_id).entries[0]
+        assert entry.count("PDF File Name Pollution") == 1

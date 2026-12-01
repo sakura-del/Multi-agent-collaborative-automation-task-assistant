@@ -309,7 +309,7 @@ class TestApiKeyCreationGate:
         )
 
         assert resp.status_code == 201, resp.text
-        assert resp.json()["key"].startswith("maa_")
+        assert resp.json()["key"].startswith("vp_")
 
     def test_institution_can_create_key(self, env) -> None:
         user = _user(env, "ak4")

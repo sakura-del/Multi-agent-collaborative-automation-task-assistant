@@ -284,7 +284,7 @@ class TestExportNormalizationAndDocxSafety:
 摘要不应该带任何引用角标 [E1][E2]。
 
 ## 方法与结果
-现有架构显著降低延迟 [E1][E2][E3]。模型推断：仍需协处理器辅助。
+现有架构显著降低延迟 [E1][E2][E3]。模型推断：仍需协处理器辅助。另见（模型推断：部署成本仍是阻碍。）与[模型推断]标记。
 
 ## 参考文献
 - [1] Dirty Title. — https://example.org/1
@@ -322,7 +322,9 @@ class TestExportNormalizationAndDocxSafety:
         joined = "\n".join(p.text for p in doc.paragraphs)
 
         assert not re.search(r"\[E\d+\]", joined)
-        assert "模型推断：" not in joined
+        # Issue #78 #1：行首变体与括号变体都要剥离；行首变体保留推断内容，括号变体整段移除
+        assert "模型推断" not in joined
+        assert "仍需协处理器辅助" in joined
         assert "<p>" not in joined and "<sup>" not in joined
         assert "[1-3]" in joined
         # 摘要不含数字角标

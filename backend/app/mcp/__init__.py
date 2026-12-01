@@ -15,7 +15,7 @@ MCP = Model Context Protocol。让 Claude Desktop / Cursor / Continue 等客户�
 ## stdio 模式用法
 
 ```bash
-export MAA_API_KEY=maa_xxxx
+export MAA_API_KEY=vp_xxxx
 export MAA_API_BASE=http://127.0.0.1:48080/api/v1
 python -m app.mcp.server
 ```
@@ -28,7 +28,7 @@ Claude Desktop 配置（`claude_desktop_config.json`）：
     "maa": {
       "command": "python",
       "args": ["-m", "app.mcp.server"],
-      "env": {"MAA_API_KEY": "maa_xxxx", "MAA_API_BASE": "http://..."}
+      "env": {"MAA_API_KEY": "vp_xxxx", "MAA_API_BASE": "http://..."}
     }
   }
 }

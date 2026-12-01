@@ -205,15 +205,22 @@ const recentTokenBars = computed<BarTrendItem[]>(() =>
     })),
 );
 
-/** 成功率显示为百分比（后端给 0~1 的小数）。 */
+/** 成功率显示为百分比（后端给 0~1 的小数；分母为 0 时后端给 null → 显示「—」）。 */
 const successRateText = computed(() => {
-  const rate = overview.value?.success_rate ?? 0;
+  const rate = overview.value?.success_rate;
+  if (rate === null || rate === undefined) {
+    return "—";
+  }
   return `${(rate * 100).toFixed(1)}%`;
 });
 
+/** 成功率数值卡（0~100）。后端无分母时显示「—」，不伪造 0%。 */
+const successRatePercent = computed(() => (overview.value?.success_rate ?? 0) * 100);
+const hasSuccessRate = computed(() => overview.value?.success_rate != null);
+
 /** 成功率的分子（已完成数）—— 直接从后端字段取，不重算。 */
 const successCount = computed(() => overview.value?.tasks.completed ?? 0);
-/** 成功率的分母（后端定义的终态数）。 */
+/** 成功率的分母（completed + failed，Issue #78 #7）。 */
 const terminalCount = computed(() => overview.value?.terminal_count ?? 0);
 
 /**
@@ -289,7 +296,7 @@ async function refresh(manual = false) {
     <PageHeader
       eyebrow="用量与健康"
       title="用量与健康"
-      description="你的任务成功率与 token 消耗。数据由服务端统计，只包含你自己的任务。"
+      description="你的任务成功率与 token 消耗。成功率 = 已完成 /（已完成 + 失败）；待人工与已取消不计入。数据由服务端统计，只包含你自己的任务。"
     >
       <Button
         variant="outline"
@@ -346,19 +353,19 @@ async function refresh(manual = false) {
 
         <AnimatedStatCard
           label="成功率"
-          :numeric-value="(overview.success_rate ?? 0) * 100"
-          :formatter="(n) => `${n.toFixed(1)}%`"
+          :numeric-value="successRatePercent"
+          :formatter="(n) => (hasSuccessRate ? n.toFixed(1) + '%' : '—')"
           value-testid="observability-success-rate"
         >
-          <!-- 分母必须露出来：76.9% 是 20/26 还是 20/27，用户要能自己核对；含待人工时显式标明口径（Issue #57） -->
+          <!-- 分母必须露出来：76.9% 是 20/26 还是 20/27，用户要能自己核对；含待人工时显式标明不计入（Issue #57/#78） -->
           <template #hint>
             <p
               class="mt-0.5 text-[11px] text-muted-foreground"
               data-test="observability-success-denominator"
             >
-              已完成 {{ successCount }} / {{ terminalCount }} 个已完结任务<template
+              已完成 {{ successCount }} / {{ terminalCount }} 个系统完结任务<template
                 v-if="overview.tasks.waiting_human > 0"
-              >（含 {{ overview.tasks.waiting_human }} 个待人工）</template>
+              >（另有 {{ overview.tasks.waiting_human }} 个待人工，不计入成功率）</template>
             </p>
           </template>
         </AnimatedStatCard>
@@ -417,6 +424,7 @@ async function refresh(manual = false) {
             :segments="statusSegments"
             :center-value="successRateText"
             center-label="完结成功率"
+            :show-legend="false"
           />
           <div class="flex flex-wrap gap-1.5 border-t border-border pt-2.5" data-test="observability-statuses">
             <Badge

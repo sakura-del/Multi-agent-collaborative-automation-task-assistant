@@ -12,7 +12,7 @@ import {
   claimSeverity,
   formatEvidenceLocator,
 } from "@/utils/claim-verdict";
-import { QUALITY_FLAG_LABELS, parseQualityFlags } from "@/utils/citation-quality";
+import { QUALITY_FLAG_LABELS, parseQualityFlags, stripCitationMarkers } from "@/utils/citation-quality";
 
 // 点击正文 [En] 打开的「来源核验」抽屉（Issue #31 Phase 2）。
 //
@@ -44,7 +44,8 @@ const safeUrl = computed(() => {
 /** 每条论断的原文高亮结果：quote 不在片段里时不标红，并给出明确提示。 */
 const renderedClaims = computed(() =>
   sortedClaims.value.map((claim) => {
-    const passage = claim.evidence_passage ?? "";
+    // 内部证据编号（`[E1]`）在抽屉里没有联动意义，展示前先移除（Issue #78 #3）
+    const passage = stripCitationMarkers(claim.evidence_passage ?? "");
     const highlighted = passage
       ? highlightQuote(passage, claim.evidence_quote)
       : { html: "", matched: false };
@@ -78,7 +79,7 @@ const renderedClaims = computed(() =>
           引用核验
         </p>
         <h2 class="mt-1 truncate text-sm font-semibold">
-          {{ title || `来源核验 · [E${index ?? "?"}]` }}
+          {{ title || `来源核验 · [${index ?? "?"}]` }}
         </h2>
       </div>
       <Button

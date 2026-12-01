@@ -48,6 +48,7 @@ import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
 import { formatDateTime } from "@/utils/task-status";
+import { FEEDBACK_CATEGORY_LABELS, enumLabel } from "@/utils/enum-labels";
 
 const DAY_OPTIONS = [7, 30, 90] as const;
 const PAGE_SIZE = 20;
@@ -447,7 +448,7 @@ onMounted(async () => {
             title="没有符合条件的任务"
             description="换个状态或关键词试试。"
           />
-          <div v-else-if="!tasksLoading && !showTasksSkeleton" class="overflow-x-auto">
+          <div v-else-if="!tasksLoading && !showTasksSkeleton" class="w-full overflow-x-auto">
             <table class="w-full min-w-[46rem] text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
@@ -560,7 +561,7 @@ onMounted(async () => {
             title="没有符合条件的用户"
             description="换个角色或关键词试试。"
           />
-          <div v-else-if="!usersLoading && !showUsersSkeleton" class="overflow-x-auto">
+          <div v-else-if="!usersLoading && !showUsersSkeleton" class="w-full overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
@@ -688,7 +689,9 @@ onMounted(async () => {
                   class="space-y-1 px-3.5 py-2.5 text-xs"
                 >
                   <div class="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline" class="text-[10px]">{{ fb.category }}</Badge>
+                    <Badge variant="outline" class="text-[10px]">{{
+                      enumLabel(FEEDBACK_CATEGORY_LABELS, fb.category)
+                    }}</Badge>
                     <span class="font-medium">{{ fb.username }}</span>
                     <span class="text-muted-foreground">({{ fb.email }})</span>
                     <span v-if="fb.page_path" class="font-mono text-[10px] text-muted-foreground">

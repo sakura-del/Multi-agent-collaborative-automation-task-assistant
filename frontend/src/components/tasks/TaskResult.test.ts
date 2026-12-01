@@ -468,8 +468,9 @@ describe("TaskResult · 引用核验集成", () => {
     // 只标红被撤稿的角标，其他引用保持原样
     const highlighted = wrapper.findAll('[data-test="retracted-citation"]');
     expect(highlighted).toHaveLength(1);
-    expect(highlighted[0].text()).toBe("[E1]");
-    expect(wrapper.find('[data-test="result-markdown"]').text()).toContain("[E2]");
+    // Issue #78 #3：读者只看数字角标
+    expect(highlighted[0].text()).toBe("[1]");
+    expect(wrapper.find('[data-test="result-markdown"]').text()).toContain("[2]");
   });
 
   it("does not warn or highlight when no reference is retracted", () => {

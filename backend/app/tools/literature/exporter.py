@@ -40,7 +40,13 @@ _SINGLE_E_RE = re.compile(r"\[E(\d+)\]")
 _ABSTRACT_CITE_RE = re.compile(
     r"\s*(?:\[\[cite:[^\]]+\]\]|\[E\d+\]|\[\d+(?:(?:\s*,\s*|\s*[-–]\s*)\d+)*\])"
 )
-_MODEL_INFER_RE = re.compile(r"(?:模型推断[：:]\s*|（模型推断）|\(模型推断\))")
+#: 「模型推断」痕迹：行内/行首标记（`模型推断：xxx`）与括号变体（`（模型推断）` /
+#: `（模型推断：…）` / `[模型推断]` / `【模型推断】`）。Issue #78 #1：原来只认全角
+#: 括号的两种写法，`（模型推断：…）`、方括号、行内「模型推断：」等变体漏网，正文残留字样。
+_MODEL_INFER_RE = re.compile(
+    r"[（(\[【]\s*模型推断[^）)\]】]*[）)\]】]|模型推断[：:]\s*",
+    re.MULTILINE,
+)
 _EXTRACT_NOISE_HEADING_RE = re.compile(r"^#{1,3}\s+.*(?:证据提取|证据局限性说明)\s*$")
 _EXISTING_HEADING_PREFIX_RE = re.compile(
     r"^(?:\d+(?:\.\d+)*\.?\s+|[一二三四五六七八九十]+[、.．]\s*|（[一二三四五六七八九十]+）\s*)"
@@ -782,7 +788,12 @@ def _dedupe_adjacent_paragraphs(body: str) -> str:
 
 
 def _cleanup_export_body(body: str) -> str:
-    return _dedupe_adjacent_paragraphs(_strip_empty_limitations(body))
+    """导出正文清理：剥离「模型推断」标记 → 去空局限性 → 去相邻重复段。
+
+    「模型推断」分支原本只在文字导出路径剥离，模板/DOCX 导出经此函数时漏网
+    （Issue #78 #1）。统一在入口剥离，所有导出格式共用一套清洗规则。
+    """
+    return _dedupe_adjacent_paragraphs(_strip_empty_limitations(_MODEL_INFER_RE.sub("", body)))
 
 
 def _has_numeric_citations(document: str) -> bool:

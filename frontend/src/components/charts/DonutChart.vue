@@ -17,10 +17,13 @@ const props = withDefaults(
     centerLabel?: string;
     size?: number;
     strokeWidth?: number;
+    /** 是否显示右侧图例（调用方已有自己的图例时传 false，避免重复，Issue #78 #7） */
+    showLegend?: boolean;
   }>(),
   {
     size: 132,
     strokeWidth: 14,
+    showLegend: true,
   },
 );
 
@@ -117,7 +120,7 @@ const activeArc = computed(() =>
       </div>
     </div>
 
-    <ul class="min-w-36 flex-1 space-y-1.5 text-xs">
+    <ul v-if="props.showLegend" class="min-w-36 flex-1 space-y-1.5 text-xs">
       <li
         v-for="item in props.segments"
         :key="item.id"

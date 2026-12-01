@@ -27,10 +27,11 @@ import { getObservabilityOverview } from "@/api/observability";
 
 function overview(overrides: Record<string, unknown> = {}) {
   return {
-    tasks: { total: 4, completed: 2, failed: 0, cancelled: 1, waiting_human: 1 },
-    by_status: { completed: 2, cancelled: 1, waiting_human: 1 },
-    terminal_count: 4,
-    success_rate: 0.5,
+    tasks: { total: 5, completed: 2, failed: 1, cancelled: 1, waiting_human: 1 },
+    by_status: { completed: 2, failed: 1, cancelled: 1, waiting_human: 1 },
+    // Issue #78 #7：分母 = completed + failed = 3，成功率 = 2/3
+    terminal_count: 3,
+    success_rate: 0.6667,
     tokens: { total_used: 45_000, avg_per_task: 15_000, recorded_task_count: 3 },
     recent: [
       {
@@ -71,26 +72,28 @@ describe("ObservabilityView", () => {
     const wrapper = mountView();
     await flushPromises();
 
-    expect(wrapper.find('[data-test="observability-total"]').text()).toBe("4");
-    // 后端给 0.5，前端显示 50.0%（格式化，不是重算口径）
-    expect(wrapper.find('[data-test="observability-success-rate"]').text()).toBe("50.0%");
+    expect(wrapper.find('[data-test="observability-total"]').text()).toBe("5");
+    // 后端给 0.6667，前端显示 66.7%（格式化，不是重算口径）
+    expect(wrapper.find('[data-test="observability-success-rate"]').text()).toBe("66.7%");
     expect(wrapper.find('[data-test="observability-token-total"]').text()).toBe("45,000");
     expect(wrapper.find('[data-test="observability-token-avg"]').text()).toBe("15,000");
   });
 
   it("成功率必须带上分母，否则用户无法核对", async () => {
-    // 后端只给 0.5 时用户看不出分母是 4 还是 8；重设计后必须显示「2 / 4 终态任务」
+    // 后端只给 0.6667 时用户看不出分母是什么；重设计后必须显示「2 / 3 系统完结任务」
     vi.mocked(getObservabilityOverview).mockResolvedValue(overview() as never);
 
     const wrapper = mountView();
     await flushPromises();
 
     const rate = wrapper.find('[data-test="observability-success-rate"]');
-    expect(rate.text()).toContain("50.0%");
+    expect(rate.text()).toContain("66.7%");
     const hint = wrapper.find('[data-test="observability-success-denominator"]');
     expect(hint.exists()).toBe(true);
     expect(hint.text()).toContain("2");
-    expect(hint.text()).toContain("4");
+    expect(hint.text()).toContain("3");
+    // Issue #78 #7：待人工不进分母，必须显式说明
+    expect(hint.text()).toContain("待人工");
   });
 
   it("状态分布覆盖全部状态，且合计等于任务总数（自洽）", async () => {
@@ -98,10 +101,10 @@ describe("ObservabilityView", () => {
     // 不在其中 → 页面出现「总数 5 / 分布合计 4」，差值不可见。
     vi.mocked(getObservabilityOverview).mockResolvedValue(
       overview({
-        tasks: { total: 5, completed: 2, failed: 0, cancelled: 1, waiting_human: 1 },
-        by_status: { completed: 2, cancelled: 1, waiting_human: 1, waiting_approval: 1 },
-        terminal_count: 4,
-        success_rate: 0.5,
+        tasks: { total: 5, completed: 2, failed: 1, cancelled: 1, waiting_human: 1 },
+        by_status: { completed: 2, failed: 1, cancelled: 1, waiting_human: 1, waiting_approval: 1 },
+        terminal_count: 3,
+        success_rate: 0.6667,
         tokens: { total_used: 45_000, avg_per_task: 15_000, recorded_task_count: 3 },
       }) as never
     );
@@ -115,7 +118,7 @@ describe("ObservabilityView", () => {
     // 计数合计 == total（这条是「看板不说谎」的硬断言）
     const sum = wrapper.find('[data-test="observability-status-sum"]');
     expect(sum.exists()).toBe(true);
-    expect(sum.text()).toContain("5");
+    expect(sum.text()).toContain("6");
   });
 
   it("最近任务显示标题而不是只有 8 位 UUID", async () => {
@@ -233,8 +236,9 @@ describe("ObservabilityView", () => {
     const badges = wrapper.find('[data-test="observability-statuses"]');
     expect(badges.text()).toContain("已完成 2");
     expect(badges.text()).toContain("待人工");
-    // failed=0，不该出现
-    expect(badges.text()).not.toContain("失败");
+    expect(badges.text()).toContain("失败 1");
+    // 计数为 0 的状态（执行中）不该出现
+    expect(badges.text()).not.toContain("执行中");
   });
 
   it("有历史任务但累计 token 为 0 时，要说明是「老数据未统计」而不是沉默", async () => {
@@ -271,23 +275,17 @@ describe("ObservabilityView", () => {
     vi.mocked(getObservabilityOverview).mockResolvedValue(
       overview({
         tasks: { total: 6, completed: 2, failed: 0, cancelled: 1, waiting_human: 1 },
-        by_status: {
-          completed: 2,
-          waiting_approval: 1,
-          waiting_human: 1,
-          paused: 1,
-          cancelled: 1,
-        },
-        terminal_count: 4,
+        by_status: { completed: 2, waiting_approval: 1, waiting_human: 1, paused: 1, cancelled: 1 },
+        terminal_count: 2,
       }) as never,
     );
 
     const wrapper = mountView();
     await flushPromises();
 
-    // 分母显式提示含待人工任务
+    // 分母显式提示含待人工任务（待人工不进分母，Issue #78 #7）
     expect(wrapper.get('[data-test="observability-success-denominator"]').text()).toContain(
-      "含 1 个待人工",
+      "1 个待人工",
     );
 
     // 柱状图必须渲染 3 个 Y 轴数值刻度（顶 / 中 / 0）

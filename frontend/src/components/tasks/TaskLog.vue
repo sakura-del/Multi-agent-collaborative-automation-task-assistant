@@ -17,6 +17,8 @@ const LEVEL_TONE: Record<string, NonNullable<BadgeVariants["variant"]>> = {
   debug: "muted",
 };
 
+import { TASK_EVENT_LABELS, enumLabel } from "@/utils/enum-labels";
+
 const LEVEL_LABELS: Record<string, string> = {
   info: "信息",
   warning: "警告",
@@ -24,22 +26,7 @@ const LEVEL_LABELS: Record<string, string> = {
   debug: "调试",
 };
 
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  task_created: "任务创建",
-  plan_ready: "规划就绪",
-  task_status: "任务状态变更",
-  task_waiting_human: "等待人工介入",
-  task_completed: "任务完成",
-  task_failed: "任务失败",
-  task_cancelled: "任务已终止",
-  subtask_state_transition: "子任务状态流转",
-  subtask_status: "子任务状态",
-  subtask_started: "子任务开始",
-  subtask_completed: "子任务完成",
-  subtask_failed: "子任务失败",
-  node_completed: "节点完成",
-  node_failed: "节点失败",
-};
+// 事件类型文案统一由 @/utils/enum-labels 提供（Issue #78 #6），避免各页面各写一份漂移。
 
 // 结构化日志查看器：按 Agent / 节点 / 级别过滤，默认分页 100 行；一律文本插值（不用 v-html）
 const props = withDefaults(
@@ -218,7 +205,7 @@ function resetFilters() {
             {{ LEVEL_LABELS[row.level] ?? row.level }}
           </Badge>
           <span class="text-muted-foreground">
-            {{ EVENT_TYPE_LABELS[row.eventType] ?? row.eventType }}
+            {{ enumLabel(TASK_EVENT_LABELS, row.eventType) }}
           </span>
           <span class="text-muted-foreground">{{ taskStatusLabel(row.status) }}</span>
           <span>{{ row.agent }}</span>

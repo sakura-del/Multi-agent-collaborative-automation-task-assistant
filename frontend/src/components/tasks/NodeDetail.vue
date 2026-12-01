@@ -163,7 +163,7 @@ function formatDuration(ms: number): string {
             class="flex items-start justify-between gap-2 rounded-md bg-muted/40 px-2 py-1"
           >
             <dt class="shrink-0 font-mono text-[10px] text-muted-foreground">{{ item.label }}</dt>
-            <dd class="min-w-0 truncate text-right text-[11px]" :title="item.value">
+            <dd class="min-w-0 break-words text-right text-[11px]" :title="item.value">
               <Repeat2 v-if="item.label === '重试'" class="mr-0.5 inline size-3" />
               {{ item.value }}
             </dd>

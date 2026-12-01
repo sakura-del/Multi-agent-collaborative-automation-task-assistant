@@ -877,13 +877,13 @@ export interface ObservabilityOverview {
    */
   by_status?: Record<string, number>;
   /**
-   * 已进入终态的任务数（成功率的分母）。
+   * 成功率分母：`completed + failed`（系统真正跑完的任务数，Issue #78 #7）。
    *
-   * 2026-10-26 重设计新增：不给分母，用户无法核对 76.9% 是怎么来的。
+   * 待人工 / 已取消不计入：前者在等用户、后者是用户主动中止，都不是系统失败。
    */
   terminal_count?: number;
-  /** 成功率 = completed / 已进入终态的任务数（0 表示暂无终态任务） */
-  success_rate: number;
+  /** 成功率 = completed / (completed + failed)；暂无分母时为 null（前端显示「—」） */
+  success_rate: number | null;
   tokens: {
     total_used: number;
     avg_per_task: number;
@@ -978,7 +978,7 @@ export type ApiKeyScope =
 export interface ApiKeyInfo {
   key_id: string;
   name: string;
-  /** 明文前缀（如 maa_7Kx9mQ2p），用于辨认是哪个脚本的 Key */
+  /** 明文前缀（如 vp_7Kx9mQ2p；历史 Key 为 maa_ 开头），用于辨认是哪个脚本的 Key */
   prefix: string;
   scopes: ApiKeyScope[];
   last_used_at: string | null;

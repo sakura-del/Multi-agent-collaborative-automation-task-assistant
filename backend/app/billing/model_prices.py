@@ -50,6 +50,10 @@ _PRICES: dict[str, ModelPrice] = {
     # 生产默认模型（model.rhzy.ai 中转别名）。中转站不公开单价，
     # 按 deepseek-chat 的公开标价估算；实际结算价不同时改这一行即可。
     "deepseek-v4.1-flash": _price("0.27", "1.10"),
+    # rhzy.ai 中转的 hy3（思考内容走 reasoning_content），按 deepseek-chat 估算。
+    "hy3": _price("0.27", "1.10"),
+    # 生产主模型（model.rhdata.cn 内部网关）。内部结算价未公开，按 qwen-plus 估算。
+    "qwen3.8-27b-uncensored-fp8": _price("0.40", "1.20"),
     # 阿里云通义（国际站标价）
     "qwen-max": _price("1.60", "6.40"),
     "qwen-plus": _price("0.40", "1.20"),
@@ -74,6 +78,19 @@ _SORTED_KEYS = sorted(_PRICES, key=len, reverse=True)
 #: 允许的模型名后缀分隔符（`gpt-4o-2024-08-06`、`qwen-plus:free`）。
 _SUFFIX_RE = re.compile(r"^[-:/@]")
 
+#: 家族兜底（Issue #78 #7）：只为代表型号维护公开标价，同家族的新版本/自建实例
+#: （`qwen3-32b`、自建 `deepseek-v4.1` 变体等）按代表型号估算，而不是显示「未收录」。
+#: 顺序有意义：更具体的家族前缀在前。
+_FAMILY_FALLBACK: tuple[tuple[str, str], ...] = (
+    ("qwen3", "qwen-plus"),
+    ("qwen", "qwen-plus"),
+    ("deepseek", "deepseek-chat"),
+    ("glm", "glm-4-plus"),
+    ("claude", "claude-sonnet-4"),
+    ("gpt", "gpt-4o"),
+    ("gemini", "gemini-2.0-flash"),
+)
+
 
 def normalize_model(model: str) -> str:
     """去掉厂商前缀与首尾空白，转小写。"""
@@ -94,6 +111,10 @@ def lookup_price(model: str | None) -> ModelPrice | None:
     for key in _SORTED_KEYS:
         if name.startswith(key) and _SUFFIX_RE.match(name[len(key) :]):
             return _PRICES[key]
+    # 家族兜底：同家族的新版本/自建实例按代表型号估算（Issue #78 #7）
+    for family, representative in _FAMILY_FALLBACK:
+        if name.startswith(family):
+            return _PRICES[representative]
     return None
 
 

@@ -359,10 +359,11 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
               </Badge>
               <Badge variant="muted">{{ template.placeholders.length }} 个占位符</Badge>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex shrink-0 items-center gap-1.5">
               <Button
                 variant="outline"
                 size="sm"
+                class="shrink-0 whitespace-nowrap"
                 :data-test="`template-render-${template.template_id}`"
                 :disabled="renderingId === template.template_id"
                 title="用示例文本填充并下载，确认模板可用（不是真实成稿）"

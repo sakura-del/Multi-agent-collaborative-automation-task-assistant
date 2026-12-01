@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import BePromptInput from "@/components/motion/BePromptInput.vue";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Motion, useReducedMotion } from "motion-v";
@@ -225,21 +224,25 @@ function metaText(item: ImportedReferenceItem): string {
     <PageHeader
       eyebrow="导入文献"
       title="导入参考文献"
-      description="粘贴 BibTeX / RIS / NoteExpress 文本，或选择知识库/维普/万方导出的 .net / .txt 文件；支持从 Zotero / EndNote / 知网 / 维普 / 万方导出。解析后可以保存到引用库，创建任务时选择「我的引用库」就会用这些文献。"
+      description="粘贴 BibTeX / RIS / NoteExpress 文本，或选择知网/维普/万方导出的 .net / .txt 文件；支持从 Zotero / EndNote / 知网 / 维普 / 万方导出。解析后可以保存到引用库，创建任务时选择「我的引用库」就会用这些文献。"
     />
 
     <Card as="form" class="mb-3 min-w-0 gap-3 p-4" data-test="import-form" @submit.prevent="handleImport">
       <div class="grid min-w-0 gap-1.5">
         <Label for="import-content">引用文本</Label>
-        <BePromptInput
+        <!-- Issue #78 #2：原来内嵌 BePromptInput 自带发送键，和下方「解析预览」构成双提交；
+             这里改回普通 textarea，唯一的提交入口是表单里的「解析预览」按钮。 -->
+        <textarea
           id="import-content"
           v-model="content"
           data-test="import-content"
+          rows="10"
           placeholder="粘贴 BibTeX（@article{...}）、RIS（TY  - JOUR ... ER  - ）或 NoteExpress（{Reference Type}: ...）"
-          hint="支持 @article / @inproceedings 等；RIS 以 TY  - 开头；NoteExpress 为 {Tag}: 值 形式"
-          min-height="10rem"
-          @submit="handleImport"
+          class="min-h-40 w-full resize-y rounded-lg border border-input bg-background p-3 text-sm text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
         />
+        <p class="text-xs text-muted-foreground">
+          支持 @article / @inproceedings 等；RIS 以 TY  - 开头；NoteExpress 为 {Tag}: 值 形式
+        </p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <input

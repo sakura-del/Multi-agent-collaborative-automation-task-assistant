@@ -36,6 +36,7 @@ import {
   releaseScrollLock,
   removeOverlay,
 } from "@/lib/overlay";
+import { formatShortcut } from "@/utils/platform";
 
 import type { SidebarNavGroup, SidebarNavItem } from "./sidebar-types";
 
@@ -257,7 +258,7 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
         type="button"
         data-test="nav-collapse"
         aria-label="收起侧栏"
-        title="收起侧栏 (⌘B)"
+        :title="`收起侧栏 (${formatShortcut('B')})`"
         class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         @click="emit('update:collapsed', true)"
       >
@@ -270,7 +271,7 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
       <button
         type="button"
         aria-label="快速跳转或搜索命令"
-        :title="props.collapsed ? '命令面板 (⌘K)' : undefined"
+        :title="props.collapsed ? `命令面板 (${formatShortcut('K')})` : undefined"
         class="flex h-7 w-full items-center gap-2 rounded-md border border-sidebar-border bg-background/70 px-2 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
         :class="props.collapsed ? 'justify-center px-0' : 'justify-between'"
         @click="emit('openCommand')"
@@ -283,7 +284,7 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
           v-if="!props.collapsed"
           class="shrink-0 font-mono text-[10px] text-muted-foreground"
         >
-          ⌘K
+          {{ formatShortcut("K") }}
         </kbd>
       </button>
     </div>
@@ -422,14 +423,14 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
         data-test="nav-avatar"
         :aria-label="`${props.username} · 展开侧栏`"
         :title="`${props.username} · 展开侧栏`"
-        class="grid size-8 shrink-0 place-items-center rounded-md bg-foreground text-xs font-medium text-background outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="grid size-8 shrink-0 place-items-center rounded-md bg-primary/15 text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('update:collapsed', false)"
       >
         {{ props.username.slice(0, 1) || "V" }}
       </button>
       <span
         v-else
-        class="grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-xs font-medium text-background"
+        class="grid size-7 shrink-0 place-items-center rounded-md bg-primary/15 text-xs font-medium text-primary"
         aria-hidden="true"
       >
         {{ props.username.slice(0, 1) || "V" }}
@@ -452,15 +453,6 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
         <LogOut :size="14" aria-hidden="true" />
       </button>
     </div>
-
-    <!-- 边缘轨道：点击折叠/展开 -->
-    <button
-      type="button"
-      aria-label="切换侧栏"
-      tabindex="-1"
-      class="absolute inset-y-0 right-0 z-10 w-2 translate-x-1/2 outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-transparent after:transition-colors hover:after:bg-border"
-      @click="emit('update:collapsed', !props.collapsed)"
-    />
   </Motion>
 
   <!-- 移动端 sheet -->
@@ -517,7 +509,7 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
             <button
               type="button"
               data-test="mobile-open-command"
-              aria-label="快速搜索 (⌘K)"
+              :aria-label="`快速搜索 (${formatShortcut('K')})`"
               class="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               @click="openMobileCommand"
             >
@@ -525,7 +517,7 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
                 <Search :size="13" aria-hidden="true" />
                 <span>快速搜索…</span>
               </span>
-              <kbd class="font-mono text-[10px] text-muted-foreground">⌘K</kbd>
+              <kbd class="font-mono text-[10px] text-muted-foreground">{{ formatShortcut("K") }}</kbd>
             </button>
             <GlobalPromptEntry :collapsed="false" @navigate="closeMobileIfOpen" />
           </div>
@@ -602,7 +594,7 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
           </nav>
 
           <div class="flex items-center gap-2 border-t border-border px-4 py-3">
-            <span class="grid size-8 place-items-center rounded-full bg-foreground text-xs text-background">
+            <span class="grid size-8 place-items-center rounded-full bg-primary/15 text-xs text-primary">
               {{ props.username.slice(0, 1) || "V" }}
             </span>
             <div class="min-w-0 flex-1">

@@ -161,6 +161,8 @@ function selectPreset(presetId: WorkflowPreset) {
 const selectedDocuments = ref<string[]>([]);
 const validationMessages = ref<string[]>([]);
 const validationErrorFields = ref<Set<string>>(new Set());
+// Issue #78 #4：校验/提交错误横幅移到表单顶部，这里持有引用以便滚动到可见位置。
+const formBannerRef = ref<HTMLElement | null>(null);
 const advancedOpen = ref(false);
 const reduced = useReducedMotion();
 const optionalRouter = inject(routerKey, null);
@@ -1173,6 +1175,10 @@ async function handleSubmit() {
             advancedOpen.value = true;
         }
         await nextTick();
+        formBannerRef.value?.scrollIntoView?.({
+            block: "nearest",
+            behavior: reduced.value ? "auto" : "smooth",
+        });
         if (result.firstField) {
             const selector = FIELD_SELECTORS[result.firstField];
             const el = selector ? (document.querySelector(selector) as HTMLElement | null) : null;
@@ -1262,6 +1268,20 @@ async function handleSubmit() {
         @change.capture="markDraftDirty"
         @click.capture="markDraftDirty"
     >
+        <!-- Issue #78 #4：校验/提交错误横幅放在表单顶部，避免反馈出现在按钮下方被忽略 -->
+        <div ref="formBannerRef" class="scroll-mt-20">
+            <ErrorBanner
+                v-if="validationMessages.length"
+                :message="validationMessages.join('；')"
+                testid="validation-error"
+                @dismiss="validationMessages = []"
+            />
+            <ErrorBanner
+                :message="props.error"
+                testid="form-error"
+                @dismiss="emit('dismissError')"
+            />
+        </div>
         <!-- 跨设备草稿冲突提示条（Issue #68） -->
         <div
             v-if="draftConflict"
@@ -2082,18 +2102,6 @@ async function handleSubmit() {
                 </div>
             </AnimatedCollapse>
         </div>
-
-        <ErrorBanner
-            v-if="validationMessages.length"
-            :message="validationMessages.join('；')"
-            testid="validation-error"
-            @dismiss="validationMessages = []"
-        />
-        <ErrorBanner
-            :message="props.error"
-            testid="form-error"
-            @dismiss="emit('dismissError')"
-        />
 
         <div class="flex gap-2">
             <!-- 使用 type="button" + @click 显式提交，彻底禁用多字段表单的浏览器原生回车隐式提交（Issue #58） -->

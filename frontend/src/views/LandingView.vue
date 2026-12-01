@@ -7,6 +7,7 @@ import LandingShowcase, { type ShowcaseTab } from "@/components/landing/LandingS
 import { TRUST_SOURCES } from "@/components/landing/landing-demo-data";
 import { trackEvent } from "@/api/growth";
 import { useTheme, type ThemeMode } from "@/composables/useTheme";
+import { useAuthStore } from "@/stores/auth";
 
 const LandingReportDrawer = defineAsyncComponent(
   () => import("@/components/landing/LandingReportDrawer.vue"),
@@ -17,6 +18,9 @@ const GITHUB_REPO_URL =
 
 const router = useRouter();
 const { mode, isDark, setTheme, toggleTheme } = useTheme();
+// Issue #78 #5：已登录用户访问落地页时不再展示「登录/注册」，直接给工作台入口。
+const auth = useAuthStore();
+const isAuthenticated = computed(() => auth.authenticated);
 
 const themeMenuOpen = ref(false);
 const themeMenuWrap = ref<HTMLElement | null>(null);
@@ -232,21 +236,32 @@ function jumpToShowcase(tab: ShowcaseTab) {
             </Transition>
           </div>
 
-          <RouterLink
-            :to="{ name: 'login' }"
-            data-test="landing-login"
-            class="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-[#374151] transition-colors hover:bg-black/5 hover:text-[#111827] sm:px-3 dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground"
-          >
-            登录
-          </RouterLink>
+          <template v-if="isAuthenticated">
+            <RouterLink
+              :to="{ name: 'tasks' }"
+              data-test="landing-dashboard"
+              class="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md bg-[#0F4C3A] px-3 text-xs font-medium text-white transition-colors hover:bg-[#135D47] sm:px-3.5 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
+            >
+              进入工作台
+            </RouterLink>
+          </template>
+          <template v-else>
+            <RouterLink
+              :to="{ name: 'login' }"
+              data-test="landing-login"
+              class="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-[#374151] transition-colors hover:bg-black/5 hover:text-[#111827] sm:px-3 dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground"
+            >
+              登录
+            </RouterLink>
 
-          <RouterLink
-            :to="{ name: 'register' }"
-            data-test="landing-register"
-            class="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md bg-[#0F4C3A] px-3 text-xs font-medium text-white transition-colors hover:bg-[#135D47] sm:px-3.5 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
-          >
-            免费开始
-          </RouterLink>
+            <RouterLink
+              :to="{ name: 'register' }"
+              data-test="landing-register"
+              class="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md bg-[#0F4C3A] px-3 text-xs font-medium text-white transition-colors hover:bg-[#135D47] sm:px-3.5 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
+            >
+              免费开始
+            </RouterLink>
+          </template>
         </div>
       </div>
     </header>

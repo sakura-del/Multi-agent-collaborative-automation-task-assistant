@@ -51,6 +51,12 @@ import { Label } from "@/components/ui/label";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastSuccess } from "@/lib/toast";
 import {
+  CSL_NUMBERING_LABELS,
+  CSL_ORDERING_LABELS,
+  LOCALE_LABELS,
+  enumLabel,
+} from "@/utils/enum-labels";
+import {
   deleteCitationStyle,
   listCitationStyles,
   previewCitationStyles,
@@ -317,7 +323,11 @@ async function confirmDelete(styleId: string) {
               </div>
               <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <code class="rounded bg-muted px-1 py-0.5">{{ style.style_id }}</code>
-                <span>{{ style.numbering }} · {{ style.ordering }} · {{ style.default_locale }}</span>
+                <span
+                  >{{ enumLabel(CSL_NUMBERING_LABELS, style.numbering) }} ·
+                  {{ enumLabel(CSL_ORDERING_LABELS, style.ordering) }} ·
+                  {{ enumLabel(LOCALE_LABELS, style.default_locale) }}</span
+                >
               </div>
             </div>
             <Button

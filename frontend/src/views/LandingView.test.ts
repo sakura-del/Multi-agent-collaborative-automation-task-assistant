@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import LandingView from "./LandingView.vue";
@@ -20,7 +21,7 @@ async function mountLanding() {
   await router.push("/");
   await router.isReady();
   const wrapper = mount(LandingView, {
-    global: { plugins: [router] },
+    global: { plugins: [router, createPinia()] },
   });
   await flushPromises();
   return { wrapper, router };

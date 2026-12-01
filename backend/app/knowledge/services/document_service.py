@@ -17,6 +17,7 @@ import asyncio
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -50,6 +51,105 @@ _EXT_TO_DOC_TYPE: dict[str, str] = {
 _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+
+#: 文件名式标题的常见噪声：下载序号前缀、知网/万方式的「_2024.12345」尾部编号、扩展名。
+_FILENAME_EXT_RE = re.compile(r"\.(?:pdf|docx?|md|markdown|txt|caj)$", re.IGNORECASE)
+_FILENAME_LEADING_INDEX_RE = re.compile(r"^(?:\d{1,3}[_\-\s]+|\d{4}_)")
+_FILENAME_TRAILING_ID_RE = re.compile(r"(?:__|_|-)\d{4}\.\d{4,5}(?:v\d+)?$")
+_FILENAME_SEPARATOR_RE = re.compile(r"[_\s]+")
+
+#: PDF 元数据里没有信息量的标题（下载器 / Office 默认值）。
+_USELESS_EMBEDDED_TITLES = frozenset(
+    {
+        "untitled",
+        "无标题",
+        "未命名",
+        "未命名文档",
+        "document",
+        "new document",
+        "新建文档",
+        "microsoft word",
+    }
+)
+
+
+def looks_like_filename_title(value: str) -> bool:
+    """判断标题是否「文件名式」（Issue #78 #1）。
+
+    以 `2024_XXX.pdf`、`Attention_Is_All_You_Need` 这类下载文件名为代表：
+    带扩展名、下载序号前缀、`_2024.12345` 尾部编号，或下划线连写且无空格。
+    """
+    text = (value or "").strip()
+    if not text:
+        return True
+    if _FILENAME_EXT_RE.search(text):
+        return True
+    if _FILENAME_LEADING_INDEX_RE.match(text):
+        return True
+    if _FILENAME_TRAILING_ID_RE.search(text):
+        return True
+    return "_" in text and " " not in text
+
+
+def clean_filename_title(value: str, *, fallback: str = "") -> str:
+    """把「文件名式」标题清洗成可读题名（Issue #78 #1）。
+
+    只处理文件名特征明显的输入；正常人工标题（含中文空格）原样返回，
+    避免误伤 `2024 年……` 这类合法的数字开头标题。
+    """
+    text = (value or "").strip()
+    if not text:
+        return fallback
+    if not looks_like_filename_title(text):
+        return text[:256].strip()
+    cleaned = _FILENAME_EXT_RE.sub("", text).strip()
+    cleaned = _FILENAME_LEADING_INDEX_RE.sub("", cleaned)
+    cleaned = _FILENAME_TRAILING_ID_RE.sub("", cleaned)
+    cleaned = _FILENAME_SEPARATOR_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._-")
+    if not cleaned:
+        return fallback
+    return cleaned[:256].strip()
+
+
+def _usable_embedded_title(value: str) -> bool:
+    """PDF 元数据标题是否可用（Issue #78 #1）。"""
+    text = (value or "").strip()
+    if not 4 <= len(text) <= 256:
+        return False
+    if "\n" in text or "\r" in text:
+        return False
+    if text.lower().strip(" ._-") in _USELESS_EMBEDDED_TITLES:
+        return False
+    # Office/下载器常见的 `<软件名> - 文件名` 前缀，不是真实题名
+    if text.lower().startswith(("microsoft word", "microsoft powerpoint", "adobe acrobat")):
+        return False
+    if looks_like_filename_title(text):
+        return False
+    # 至少包含一个字母或汉字才有信息量（排除纯数字/编号标题）
+    return re.search(r"[A-Za-z\u4e00-\u9fff]", text) is not None
+
+
+def pdf_metadata_title(path: Path) -> str | None:
+    """读取 PDF 内嵌元数据标题；不可用或读取失败时返回 None。
+
+    PyMuPDF 只在真正需要时懒导入，且任何异常都降级为 None —— 元数据标题只是
+    锦上添花，不能影响上传主流程。
+    """
+    try:
+        import fitz
+    except Exception:  # pragma: no cover - 依赖缺失时静默降级
+        return None
+    try:
+        with fitz.open(path) as document:
+            metadata = document.metadata or {}
+        title = str(metadata.get("title") or "").strip()
+    except Exception:
+        logger.debug("knowledge_doc_pdf_metadata_unavailable", path=str(path))
+        return None
+    if not _usable_embedded_title(title):
+        return None
+    return title[:256]
 
 
 def resolve_retrieval_ids(
@@ -180,7 +280,12 @@ class KnowledgeDocumentService:
         `doi` 写进 `meta_info`，Phase B 的全文补全据此把 OA 正文挂到引用库那一条
         文献上。匹配失败不影响上传，只是不写关联字段。
         """
-        # 0. 同名文档去重：上传响应在网络中断时会丢失，客户端自动重试可能让同一
+        # 0. 标题清洗：下载器给的 `2024_XXX.pdf` / `Attention_Is_All_You_Need` 类
+        #    文件名直接入库会污染参考文献（Issue #78 #1）。只清洗文件名特征明显的
+        #    输入，正常人工标题保持原样。
+        title = clean_filename_title(title, fallback=title.strip() or "未命名文档")
+
+        # 1. 同名文档去重：上传响应在网络中断时会丢失，客户端自动重试可能让同一
         #    份文件落库多次（2026-12-01 生产事故：6 篇文献被重试成 20+ 条重复）。
         #    窗口内同名文档直接复用已有记录，不再重复存储/解析/embedding。
         recent = await self._find_recent_duplicate(user_id, title)
@@ -193,9 +298,19 @@ class KnowledgeDocumentService:
             )
             return recent
 
-        # 1. 受控存储（路径穿越/签名/大小校验）
+        # 2. 受控存储（路径穿越/签名/大小校验）
         stored = await self._storage.save(user_id, upload)
         doc_type = _EXT_TO_DOC_TYPE.get(stored.extension, "txt")
+        # PDF 内嵌元数据标题通常比下载文件名更接近真实论文题名（Issue #78 #1）
+        if doc_type == "pdf":
+            embedded_title = pdf_metadata_title(stored.path)
+            if embedded_title:
+                logger.info(
+                    "knowledge_doc_title_from_pdf_metadata",
+                    doc_id=str(stored.doc_uuid),
+                    pdf_title=embedded_title,
+                )
+                title = embedded_title
         doc_id_str = str(stored.doc_uuid)
         ref_hint = ref_id.strip() if ref_id else None
         doi_hint = doi_from_ref_id(ref_hint)

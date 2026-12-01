@@ -108,7 +108,7 @@ class TestCreateKey:
 
         assert resp.status_code == 201, resp.text
         body = resp.json()
-        assert body["key"].startswith("maa_")
+        assert body["key"].startswith("vp_")
         assert body["prefix"] == body["key"][: len(body["prefix"])]
         assert body["name"] == "我的脚本"
         assert set(body["scopes"]) == {"tasks:read", "tasks:write"}

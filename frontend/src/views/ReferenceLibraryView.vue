@@ -43,6 +43,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Input } from "@/components/ui/input";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastSuccess } from "@/lib/toast";
+import { CSL_TYPE_LABELS, enumLabel } from "@/utils/enum-labels";
 import {
   clearLibrary,
   deleteLibraryItem,
@@ -422,7 +423,7 @@ async function saveEdit(item: LibraryItemOut) {
               {{ item.authors.length ? item.authors.join("；") : "（无作者）" }}
             </div>
             <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <Badge variant="muted">{{ item.type }}</Badge>
+              <Badge variant="muted">{{ enumLabel(CSL_TYPE_LABELS, item.type) }}</Badge>
               <span v-if="item.container_title">{{ item.container_title }}</span>
               <span v-if="item.year">{{ item.year }}</span>
               <code v-if="item.doi" class="rounded bg-muted px-1 py-0.5">{{ item.doi }}</code>

@@ -67,7 +67,7 @@ function confirmRemove(docId: string) {
 </script>
 
 <template>
-  <div class="relative overflow-x-auto rounded-lg border border-border bg-card">
+  <div class="relative w-full overflow-x-auto rounded-lg border border-border bg-card">
     <table class="w-full border-collapse text-sm" data-test="document-table">
       <thead>
         <tr class="border-b border-border text-left">
@@ -82,25 +82,25 @@ function confirmRemove(docId: string) {
               @change="emit('toggleSelectAll')"
             />
           </th>
-          <th scope="col" class="px-3 py-2 text-xs font-medium text-muted-foreground">标题</th>
-          <th scope="col" class="w-20 px-3 py-2 text-xs font-medium text-muted-foreground">类型</th>
+          <th scope="col" class="px-3 py-2 text-xs font-medium whitespace-nowrap text-muted-foreground">标题</th>
+          <th scope="col" class="w-20 px-3 py-2 text-xs font-medium whitespace-nowrap text-muted-foreground">类型</th>
           <th
             v-if="showSource"
             scope="col"
             data-test="doc-col-source"
-            class="w-20 px-3 py-2 text-xs font-medium text-muted-foreground"
+            class="w-20 px-3 py-2 text-xs font-medium whitespace-nowrap text-muted-foreground"
           >
             来源
           </th>
-          <th scope="col" class="w-24 px-3 py-2 text-xs font-medium text-muted-foreground">
+          <th scope="col" class="w-24 px-3 py-2 text-xs font-medium whitespace-nowrap text-muted-foreground">
             索引状态
           </th>
-          <th scope="col" class="w-16 px-3 py-2 text-right text-xs font-medium text-muted-foreground">
+          <th scope="col" class="w-16 px-3 py-2 text-right text-xs font-medium whitespace-nowrap text-muted-foreground">
             分块
           </th>
           <th
             scope="col"
-            class="w-32 px-3 py-2 text-xs font-medium text-muted-foreground max-lg:hidden"
+            class="w-32 px-3 py-2 text-xs font-medium whitespace-nowrap text-muted-foreground max-lg:hidden"
           >
             创建时间
           </th>
@@ -169,7 +169,7 @@ function confirmRemove(docId: string) {
               {{ formatDateTime(doc.created_at) }}
             </td>
             <td class="px-2 py-2.5" data-label="操作">
-              <div class="flex items-center justify-end gap-1.5">
+              <div class="flex shrink-0 items-center justify-end gap-1.5">
                 <Button
                   variant="ghost"
                   size="icon-sm"

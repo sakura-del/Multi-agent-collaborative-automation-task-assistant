@@ -48,16 +48,16 @@ router = APIRouter(prefix="/observability", tags=["observability"])
 #: 最近任务列表的上限（看板只展示最近这些）
 _RECENT_LIMIT = 10
 
-#: 计入「成功」的状态（只有 completed 算成功；
-#: waiting_human 是"等人工"，不算成功也不算失败）
+#: 计入「成功」的状态（只有 completed 算成功）。
 _SUCCESS_STATUS = "completed"
 
-#: 计入成功率分母的「已进入终态」状态。
+#: 计入成功率分母的状态（Issue #78 #7）。
 #:
-#: `waiting_human` 也算终态：它意味着本段执行已结束、等用户介入，不会再自己推进。
-#: `waiting_approval` / `planning` / `running` 等**不算**——它们还在系统手里，
-#: 拿它们当分母会让「刚提交 5 个任务」的成功率凭空变成 0%。
-_TERMINAL_STATUSES = ("completed", "failed", "cancelled", "waiting_human")
+#: 口径 = `completed / (completed + failed)`：只回答「系统跑完的任务里有多少成功」。
+#: `waiting_human`（等人工）与 `cancelled`（用户主动取消）都**不是系统失败**，
+#: 放进分母会把「一提交就取消」和「等用户确认」算成系统不可靠。
+#: 分母为 0 时成功率为 `None`（前端显示「—」），不伪造 0%。
+_RATE_DENOMINATOR_STATUSES = ("completed", "failed")
 
 
 @router.get("/overview", summary="我的任务健康与成本概览")
@@ -75,7 +75,7 @@ async def overview(
       "by_status": {"completed": 0, "failed": 0, "cancelled": 0,
                     "waiting_human": 0, "waiting_approval": 0, "running": 0, ...},
       "terminal_count": 0,
-      "success_rate": 0.0,
+      "success_rate": null,
       "tokens": {"total_used": 0, "avg_per_task": 0, "recorded_task_count": 0,
                      "cache_hit_tokens": 0, "cache_hit_rate": 0.0},
       "recent": [{"task_id": "...", "title": "...", "status": "...",
@@ -120,9 +120,10 @@ async def overview(
     # 分母取 prompt 总量，命中为 0 时命中率就是 0，语义正确。
     cache_hit_rate = (cache_hit_tokens / prompt_tokens_total) if prompt_tokens_total else 0.0
 
-    # 成功率的分母：只算**已进入终态**的任务（等待规划/执行中的不该拉低成功率）
-    terminal = sum(counts.get(status, 0) for status in _TERMINAL_STATUSES)
-    rate = (counts.get(_SUCCESS_STATUS, 0) / terminal) if terminal else 0.0
+    # 成功率口径（Issue #78 #7）：completed / (completed + failed)；分母 0 时返回 None，
+    # 前端显示「—」而不是伪造 0%。waiting_human/cancelled 不计入分母。
+    terminal = sum(counts.get(status, 0) for status in _RATE_DENOMINATOR_STATUSES)
+    rate = (counts.get(_SUCCESS_STATUS, 0) / terminal) if terminal else None
 
     recent_rows = await db.execute(
         select(Task)
@@ -155,7 +156,7 @@ async def overview(
         # 用 dict(counts) 而不是枚举常量：新增状态不该要求改这个端点。
         "by_status": counts,
         "terminal_count": terminal,
-        "success_rate": round(rate, 4),
+        "success_rate": round(rate, 4) if rate is not None else None,
         "tokens": {
             "total_used": total_tokens,
             # 平均只在**有用量记录**的任务之间算：否则历史 0 会把均值拉成假的低值

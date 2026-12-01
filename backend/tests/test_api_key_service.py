@@ -30,7 +30,7 @@ import app.db.models  # noqa: F401
 from app.db.base import Base
 from app.db.models.api_key import API_KEY_PREFIX, ApiKey
 from app.db.models.user import User
-from app.security.api_key_service import ApiKeyService
+from app.security.api_key_service import ApiKeyService, hash_api_key
 
 
 @pytest.fixture
@@ -138,6 +138,30 @@ class TestAuthenticate:
         assert result is not None
         found_record, found_user = result
         assert found_record.id == record.id
+        assert found_user.id == user.id
+
+    @pytest.mark.asyncio
+    async def test_legacy_maa_prefix_key_still_authenticates(self, factory) -> None:
+        """历史 Key（改动前签发、以 `maa_` 开头）必须继续可认证（Issue #78 #6）。"""
+        user = await _user(factory, "a_legacy")
+        plaintext = "maa_legacykeymaterial000000000000000000"
+        async with factory() as session:
+            session.add(
+                ApiKey(
+                    user_id=user.id,
+                    name="历史 Key",
+                    prefix=plaintext[:12],
+                    key_hash=hash_api_key(plaintext),
+                    scopes=["tasks:read"],
+                )
+            )
+            await session.commit()
+
+        result = await ApiKeyService(factory).authenticate(plaintext)
+
+        assert result is not None
+        record, found_user = result
+        assert record.prefix.startswith("maa_")
         assert found_user.id == user.id
 
     @pytest.mark.asyncio

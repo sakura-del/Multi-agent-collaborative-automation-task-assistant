@@ -158,9 +158,9 @@ class TestOverviewEndpoint:
             "cancelled",
             "waiting_human",
         }
-        # 新用户：全 0、成功率 0（不抛错、不返回 null）
+        # 新用户：全 0、成功率 None（无分母 → 前端显示「—」，不伪造 0%）
         assert body["tasks"]["total"] == 0
-        assert body["success_rate"] == 0.0
+        assert body["success_rate"] is None
         assert body["tokens"]["total_used"] == 0
         assert body["tokens"]["avg_per_task"] == 0
         assert body["recent"] == []
@@ -199,8 +199,10 @@ class TestOverviewEndpoint:
         assert body["tasks"]["completed"] == 2
         assert body["tasks"]["waiting_human"] == 1
         assert body["tasks"]["cancelled"] == 1
-        # 成功率 = completed / 全部终态 = 2/4
-        assert body["success_rate"] == 0.5
+        # 成功率 = completed / (completed + failed) = 2/2（Issue #78 #7：
+        # 待人工与已取消不是系统失败，不进分母）
+        assert body["terminal_count"] == 2
+        assert body["success_rate"] == 1.0
         assert body["tokens"]["total_used"] == 45_000
         # 平均值口径**设计变更**（2026-10-26 看板重设计）：
         # 分母从「全部任务数(4)」改为「有用量记录的任务数(3)」。
@@ -324,11 +326,11 @@ class TestOverviewContractForRedesign:
     def test_terminal_count_makes_success_rate_checkable(
         self, overview_app: tuple[Any, uuid.UUID]
     ) -> None:
-        """`terminal_count` 让前端能显示「成功率 76.9%（20/26）」而不是孤零零的百分比。
+        """`terminal_count` 让前端能显示「成功率 66.7%（2/3）」而不是孤零零的百分比。
 
-        旧契约只给 `success_rate`，用户无法判断这个百分比的分母是什么。
-        实测 demo：`waiting_approval=1` 时分母是 26 而不是 27——不告诉用户就会
-        被当成算错。
+        Issue #78 #7 口径：分母 = `completed + failed`（系统真正跑完的任务）；
+        `cancelled`（用户取消）与 `waiting_human`（等人工）都不计入——
+        它们不代表系统失败，算进分母会系统性压低成功率。
         """
         import asyncio
 
@@ -337,8 +339,14 @@ class TestOverviewContractForRedesign:
 
         async def _seed() -> None:
             async with factory() as session:
-                # 2 完成 + 1 取消（终态 3），再加 1 个 waiting_approval（非终态）
-                for status in ("completed", "completed", "cancelled", "waiting_approval"):
+                # 2 完成 + 1 失败（系统完结 3）；另有 1 取消 + 1 待确认，不计入分母
+                for status in (
+                    "completed",
+                    "completed",
+                    "failed",
+                    "cancelled",
+                    "waiting_approval",
+                ):
                     session.add(
                         Task(
                             user_id=user_id,
@@ -354,11 +362,9 @@ class TestOverviewContractForRedesign:
         client = TestClient(app)
         body = client.get("/api/v1/observability/overview").json()
 
-        assert (
-            body["terminal_count"] == 3
-        ), "终态数 = completed + failed + cancelled + waiting_human"
+        assert body["terminal_count"] == 3, "分母 = completed + failed（不含 cancelled/待人工）"
         assert body["success_rate"] == round(2 / 3, 4)
-        # 前端用它算「已完成 2 / 终态 3」，与 success_rate 同源
+        # 前端用它算「已完成 2 / 系统完结 3」，与 success_rate 同源
         assert body["tasks"]["completed"] == 2
 
     def test_recent_rows_carry_title_and_created_at(

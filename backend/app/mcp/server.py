@@ -32,7 +32,7 @@ handler 签名也变了：`(ServerRequestContext, Params) -> Result`，
 ## stdio 用法
 
 ```bash
-export MAA_API_KEY=maa_xxxx
+export MAA_API_KEY=vp_xxxx
 export MAA_API_BASE=http://127.0.0.1:48080/api/v1
 python -m app.mcp.server
 ```
@@ -214,7 +214,7 @@ def main() -> None:
     if not api_key:
         raise SystemExit(
             f"缺少环境变量 {API_KEY_ENV}。请在网页「API Key」页生成后设置：\n"
-            f"  export {API_KEY_ENV}=maa_xxxx"
+            f"  export {API_KEY_ENV}=vp_xxxx"
         )
     base_url = os.environ.get(API_BASE_ENV)
     logger.info("mcp_server_starting", transport="stdio", base_url=base_url or "(default)")

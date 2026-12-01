@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   QUALITY_FLAG_LABELS,
+  collapseDuplicateCitationMarkers,
   decorateCitationMarkers,
   parseQualityFlags,
   parseSourceType,
   retractedIndices,
+  stripCitationMarkers,
 } from "@/utils/citation-quality";
 
 describe("parseQualityFlags", () => {
@@ -59,12 +61,12 @@ describe("decorateCitationMarkers", () => {
   const marker = (index: number) =>
     `<button type="button" class="citation-marker inline cursor-pointer rounded-[2px] px-0.5 ` +
     `font-semibold transition-colors text-primary hover:bg-primary/10" data-cite="${index}" ` +
-    `title="查看 [E${index}] 的来源与论断核验" data-test="citation-marker">[E${index}]</button>`;
+    `title="查看 [${index}] 的来源与论断核验" data-test="citation-marker">[${index}]</button>`;
 
   const retractedMarker = (index: number) =>
     `<button type="button" class="citation-marker inline cursor-pointer rounded-[2px] px-0.5 ` +
     `font-semibold transition-colors bg-destructive/10 text-destructive" data-cite="${index}" ` +
-    `title="该文献已被撤稿：点击查看来源与论断核验" data-test="retracted-citation">[E${index}]</button>`;
+    `title="该文献已被撤稿：点击查看来源与论断核验" data-test="retracted-citation">[${index}]</button>`;
 
   it("turns every citation marker into a clickable button", () => {
     const html = "<p>结论 [E1]，对照 [E2]。</p>";
@@ -97,5 +99,40 @@ describe("decorateCitationMarkers", () => {
 
   it("returns empty input unchanged", () => {
     expect(decorateCitationMarkers("")).toBe("");
+  });
+});
+
+describe("collapseDuplicateCitationMarkers（Issue #78 #3）", () => {
+  it("collapses adjacent repeats of the same marker", () => {
+    expect(collapseDuplicateCitationMarkers("<p>[E1][E1] [E1] 正文</p>")).toBe("<p>[E1] 正文</p>");
+  });
+
+  it("keeps non-adjacent repeats untouched", () => {
+    expect(collapseDuplicateCitationMarkers("<p>[E1] 中间正文 [E1]</p>")).toBe(
+      "<p>[E1] 中间正文 [E1]</p>",
+    );
+  });
+
+  it("does not merge different markers", () => {
+    expect(collapseDuplicateCitationMarkers("<p>[E1][E2][E2]</p>")).toBe("<p>[E1][E2]</p>");
+  });
+
+  it("returns empty input unchanged", () => {
+    expect(collapseDuplicateCitationMarkers("")).toBe("");
+  });
+});
+
+describe("stripCitationMarkers（Issue #78 #3）", () => {
+  it("removes internal evidence indices from reader-visible text", () => {
+    expect(stripCitationMarkers("结论 [E1] 与 [E2]-[E3] 成立。")).toBe("结论与成立。");
+  });
+
+  it("tidies spaces before punctuation but keeps the sentence", () => {
+    expect(stripCitationMarkers("实验表明 [E1] ，方法有效。")).toBe("实验表明，方法有效。");
+  });
+
+  it("returns normal text unchanged and handles empty input", () => {
+    expect(stripCitationMarkers("没有任何角标。")).toBe("没有任何角标。");
+    expect(stripCitationMarkers("")).toBe("");
   });
 });

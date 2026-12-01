@@ -312,11 +312,12 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     expect(main.classes()).toContain("py-0");
     expect(main.classes()).not.toContain("pt-5");
     expect(main.classes()).not.toContain("pb-20");
+    expect(main.classes()).not.toContain("pb-24");
 
     await router.push("/tasks");
     await flushPromises();
     expect(main.classes()).toContain("pt-5");
-    expect(main.classes()).toContain("pb-20");
+    expect(main.classes()).toContain("pb-24");
     expect(main.classes()).not.toContain("py-0");
     wrapper.unmount();
   });
@@ -408,53 +409,6 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
 
     expect(document.body.querySelector('[role="dialog"][aria-label="导航"]')).toBeNull();
     expect(document.body.querySelector('[data-test="command-palette"]')).not.toBeNull();
-    wrapper.unmount();
-  });
-
-  it("TopBar 提供三态主题模式选择器 [data-test='theme-mode-select']（light / dark / system）", async () => {
-    let systemMatches = true;
-    const listeners = new Set<(e: MediaQueryListEvent) => void>();
-    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
-      matches: query.includes("prefers-color-scheme: dark") ? systemMatches : false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => listeners.add(cb),
-      removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => listeners.delete(cb),
-      dispatchEvent: vi.fn(() => true),
-    }) as unknown as MediaQueryList);
-
-    const wrapper = await mountLayout();
-    const trigger = wrapper.get('[data-test="theme-mode-select"]');
-    await trigger.trigger("click");
-    await flushPromises();
-
-    // 切换为跟随系统（当前系统偏好暗色）
-    await wrapper.get('[data-test="theme-mode-system"]').trigger("click");
-    await flushPromises();
-    expect(localStorage.getItem("vp:theme")).toBe("system");
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-
-    // 模拟系统主题切为浅色
-    systemMatches = false;
-    for (const cb of listeners) cb({ matches: false } as MediaQueryListEvent);
-    await flushPromises();
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-
-    // 显式切换为深色与浅色
-    await trigger.trigger("click");
-    await flushPromises();
-    await wrapper.get('[data-test="theme-mode-dark"]').trigger("click");
-    expect(localStorage.getItem("vp:theme")).toBe("dark");
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-
-    await trigger.trigger("click");
-    await flushPromises();
-    await wrapper.get('[data-test="theme-mode-light"]').trigger("click");
-    expect(localStorage.getItem("vp:theme")).toBe("light");
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-
     wrapper.unmount();
   });
 

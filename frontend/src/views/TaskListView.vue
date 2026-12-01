@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ChevronRight, Clock, List, Loader2, Plus, Search, Sparkles, X } from "lucide-vue-next";
+import { ChevronRight, ChevronUp, Clock, List, Loader2, Plus, Search, Sparkles, X } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import BeTimeline from "@/components/motion/BeTimeline.vue";
@@ -418,7 +418,8 @@ const rows = computed(() =>
           </button>
         </div>
         <Button size="sm" data-test="new-task" @click="toggleCreateForm">
-          <Plus :size="14" aria-hidden="true" />
+          <!-- Issue #78 #4：展开态用向上箭头，与「收起」语义一致，避免 + 号暗示「继续新建」。 -->
+          <component :is="showForm ? ChevronUp : Plus" :size="14" aria-hidden="true" />
           <span>{{ showForm ? "收起" : "新建任务" }}</span>
         </Button>
       </div>
@@ -548,7 +549,7 @@ const rows = computed(() =>
           :data-test="`filter-${option.value}`"
           :aria-pressed="filter === option.value"
           :class="[
-            'relative px-1.5 py-1.5 text-xs font-medium transition-colors after:absolute after:right-0 after:-bottom-1 after:left-0 after:h-0.5 after:rounded-full',
+            'relative shrink-0 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors after:absolute after:right-0 after:-bottom-1 after:left-0 after:h-0.5 after:rounded-full',
             filter === option.value
               ? 'text-foreground after:bg-primary'
               : 'text-muted-foreground after:bg-transparent hover:text-foreground',
@@ -566,7 +567,7 @@ const rows = computed(() =>
         <button
           type="button"
           data-test="attention-needs-me"
-          class="inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs transition-colors"
+          class="inline-flex shrink-0 items-center gap-2 rounded-md border px-2.5 py-1 text-xs whitespace-nowrap transition-colors"
           :class="
             counts.needs_me > 0
               ? 'border-warning/35 bg-warning/10 text-warning hover:bg-warning/15'

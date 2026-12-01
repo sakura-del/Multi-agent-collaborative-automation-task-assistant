@@ -54,6 +54,46 @@ export function retractedIndices(
 }
 
 const CITATION_MARKER_RE = /\[E(\d+)\]/g;
+/** 连续重复的同一角标：`[E1] [E1] [E1]` / `[E1][E1]`（Issue #78 #3）。 */
+const DUPLICATE_MARKER_RE = /(\[E\d+\])(?:\s*\1)+/g;
+/** 内部证据编号（含区间 `[E1]-[E3]`），只用于联动，不该出现在读者可见文本里。 */
+const INTERNAL_MARKER_RE = /\[E\d+\](?:[ \t]*[-–][ \t]*\[E\d+\])?/g;
+/** 中日韩文字：移除内部编号后不要留下「结论 与」这类空格（Issue #78 #3）。 */
+const CJK_CHAR = "\\u3400-\\u4dbf\\u4e00-\\u9fff";
+const CJK_SPACE_RE = new RegExp(`([${CJK_CHAR}])[ \\t]+(?=[${CJK_CHAR}])`, "g");
+
+/**
+ * 移除内部证据编号（Issue #78 #3）。
+ *
+ * 摘要/证据片段里的 `[E1]`、`[E1]-[E3]` 是给系统联动的内部序号；在「来源核验」
+ * 抽屉里读者看到的是这段原文，混入内部编号只会让人困惑。移除后顺手收拢
+ * 中文之间的多余空格与标点前空格，避免留下「结论 ，」这种排版瑕疵。
+ */
+export function stripCitationMarkers(text: string): string {
+  if (!text) {
+    return text;
+  }
+  return text
+    .replace(INTERNAL_MARKER_RE, " ")
+    .replace(CJK_SPACE_RE, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([，。；：、,.!?！？])/g, "$1")
+    .trim();
+}
+
+/**
+ * 折叠连续重复的引用角标（Issue #78 #3）。
+ *
+ * 模型汇总段落常把同一篇文献连写多遍（`[E1][E1][E1]`），读者只看到一串重复编号。
+ * 只折叠**紧挨着**的重复项；`[E1]……[E1]` 这种中间隔了正文的保留，因为它表达的是
+ * 两处独立引用。
+ */
+export function collapseDuplicateCitationMarkers(html: string): string {
+  if (!html) {
+    return html;
+  }
+  return html.replace(DUPLICATE_MARKER_RE, "$1");
+}
 
 export interface CitationMarkerOptions {
   /** 已撤稿文献的序号集合：这些角标用红色强警示样式 */
@@ -67,6 +107,9 @@ export interface CitationMarkerOptions {
  * `<button>`，不引入任何用户可控的标签/属性（序号只接受纯数字）。
  * 点击由 `TaskResult` 的事件委托处理，打开右侧「来源核验」抽屉。
  *
+ * 显示为数字角标 `[1]`（Issue #78 #3：`[E1]` 的 E 是内部编号，暴露给读者没有意义），
+ * 但 `data-cite` 仍是内部序号，点击联动不受影响。
+ *
  * 为什么是按钮而不是 span：键盘用户要能聚焦并用 Enter 打开；
  * 已撤稿角标复用同一元素、只换配色，避免「红角标不可点、可点角标不红」。
  *
@@ -78,21 +121,24 @@ export function decorateCitationMarkers(html: string, options: CitationMarkerOpt
   if (!html) {
     return html;
   }
-  return html.replace(CITATION_MARKER_RE, (match, rawIndex: string) => {
-    const index = Number(rawIndex);
-    const isRetracted = retracted.has(index);
-    const classes =
-      "citation-marker inline cursor-pointer rounded-[2px] px-0.5 font-semibold transition-colors " +
-      (isRetracted ? "bg-destructive/10 text-destructive" : "text-primary hover:bg-primary/10");
-    const title = isRetracted
-      ? "该文献已被撤稿：点击查看来源与论断核验"
-      : `查看 [E${index}] 的来源与论断核验`;
-    const testAttr = isRetracted
-      ? ' data-test="retracted-citation"'
-      : ' data-test="citation-marker"';
-    return (
-      `<button type="button" class="${classes}" data-cite="${index}" title="${title}"` +
-      `${testAttr}>${match}</button>`
-    );
-  });
+  return collapseDuplicateCitationMarkers(html).replace(
+    CITATION_MARKER_RE,
+    (_match, rawIndex: string) => {
+      const index = Number(rawIndex);
+      const isRetracted = retracted.has(index);
+      const classes =
+        "citation-marker inline cursor-pointer rounded-[2px] px-0.5 font-semibold transition-colors " +
+        (isRetracted ? "bg-destructive/10 text-destructive" : "text-primary hover:bg-primary/10");
+      const title = isRetracted
+        ? "该文献已被撤稿：点击查看来源与论断核验"
+        : `查看 [${index}] 的来源与论断核验`;
+      const testAttr = isRetracted
+        ? ' data-test="retracted-citation"'
+        : ' data-test="citation-marker"';
+      return (
+        `<button type="button" class="${classes}" data-cite="${index}" title="${title}"` +
+        `${testAttr}>[${index}]</button>`
+      );
+    },
+  );
 }

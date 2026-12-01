@@ -54,6 +54,22 @@ class TestPriceCatalog:
         assert price is not None
         assert price.input_per_mtok == Decimal("0.27")
 
+    def test_production_gateway_models_are_priced(self) -> None:
+        """生产主模型/思考模型也要收录，否则看板整月「未收录单价」（Issue #78 #7）。"""
+        primary = lookup_price("qwen3.8-27b-uncensored-fp8")
+        thinker = lookup_price("hy3")
+        assert primary is not None and primary.input_per_mtok == Decimal("0.40")
+        assert thinker is not None and thinker.input_per_mtok == Decimal("0.27")
+
+    def test_family_fallback_for_uncatalogued_versions(self) -> None:
+        """同家族未收录型号按代表型号估算，而不是显示「未收录」（Issue #78 #7）。"""
+        qwen = lookup_price("qwen3-32b-instruct")
+        deepseek = lookup_price("deepseek-v5-preview")
+        glm = lookup_price("glm-5")
+        assert qwen is not None and qwen.input_per_mtok == Decimal("0.40")
+        assert deepseek is not None and deepseek.input_per_mtok == Decimal("0.27")
+        assert glm is not None and glm.input_per_mtok == Decimal("0.70")
+
     def test_unknown_model_returns_none(self) -> None:
         assert lookup_price("totally-unknown-model") is None
         assert lookup_price(None) is None

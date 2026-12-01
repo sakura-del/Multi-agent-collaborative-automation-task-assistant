@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.logging import get_logger
 from app.db.models.api_key import (
+    ACCEPTED_API_KEY_PREFIXES,
     API_KEY_PREFIX,
     API_KEY_SCOPES,
     DEFAULT_API_KEY_SCOPES,
@@ -131,7 +132,7 @@ class ApiKeyService:
     async def authenticate(self, plaintext: str) -> tuple[ApiKey, User] | None:
         """校验明文 Key，返回 `(记录, 用户)`；任何失效原因都返回 `None`。"""
         candidate = (plaintext or "").strip()
-        if not candidate or not candidate.startswith(API_KEY_PREFIX):
+        if not candidate or not candidate.startswith(ACCEPTED_API_KEY_PREFIXES):
             return None
 
         async with self._session_factory() as session:

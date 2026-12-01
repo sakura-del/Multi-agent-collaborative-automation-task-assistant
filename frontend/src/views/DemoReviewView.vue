@@ -15,6 +15,7 @@ import {
 } from "lucide-vue-next";
 
 import { trackEvent } from "@/api/growth";
+import { decorateCitationMarkers } from "@/utils/citation-quality";
 
 import {
   DEMO_CITATIONS,
@@ -40,6 +41,22 @@ const VERDICT_LABEL: Record<string, string> = {
   maybe: "待定复核",
   exclude: "已排除",
 };
+
+// Issue #78 #8：正文段落里的 [1]/[2] 之前只是纯文本，和下方可点击的试听角标不一致。
+// 统一用与成稿相同的角标装饰器渲染，点击走事件委托联动右侧引用信息。
+function renderReportParagraph(paragraph: string): string {
+  return decorateCitationMarkers(paragraph);
+}
+
+function onReportParagraphClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  const marker = target?.closest<HTMLElement>("[data-cite]");
+  if (!marker) return;
+  const index = Number(marker.dataset.cite);
+  if (Number.isFinite(index) && index > 0) {
+    activeCitationIndex.value = index;
+  }
+}
 
 onMounted(() => {
   trackEvent("demo_view");
@@ -234,9 +251,12 @@ onMounted(() => {
           <div class="md-body font-display">
             <template v-for="section in DEMO_FULL_REPORT.sections" :key="section.heading">
               <h2>{{ section.heading }}</h2>
-              <p v-for="(para, idx) in section.paragraphs" :key="idx">
-                {{ para }}
-              </p>
+              <p
+                v-for="(para, idx) in section.paragraphs"
+                :key="idx"
+                @click="onReportParagraphClick"
+                v-html="renderReportParagraph(para)"
+              />
             </template>
           </div>
 

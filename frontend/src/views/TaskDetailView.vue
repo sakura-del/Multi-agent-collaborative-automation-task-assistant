@@ -32,6 +32,7 @@ import {
   needsUserAction,
 } from "@/utils/task-status";
 import { adviceForWaitingReason, latestWaitingReason } from "@/utils/waiting-reason";
+import { TASK_EVENT_LABELS, enumLabel } from "@/utils/enum-labels";
 
 // 任务详情：Tab 由路由 query 驱动（刷新不丢），规划确认与 DAG 联查。
 //
@@ -446,7 +447,7 @@ const timelineEvents = computed(() =>
   store.events.slice(-TIMELINE_EVENTS).map((event) => ({
     id: String(event.event_id),
     date: event.occurred_at,
-    title: event.event_type,
+    title: enumLabel(TASK_EVENT_LABELS, event.event_type),
   })),
 );
 

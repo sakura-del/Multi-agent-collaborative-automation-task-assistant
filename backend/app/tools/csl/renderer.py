@@ -352,22 +352,46 @@ class CitationRenderer:
 
         # 前序条目 + 当前条目一起进引擎，保证 citation-number 与全局序号一致
         all_items = [*preceding, item]
-        source = CiteProcJSON([_csl_json_for_engine(entry) for entry in all_items])
-        engine = CitationStylesBibliography(style, source, formatter.plain)
-        citations = [Citation([CitationItem(entry.id)]) for entry in all_items]
-        for citation in citations:
-            engine.register(citation)
+        engine_entries = [_csl_json_for_engine(entry) for entry in all_items]
+        entry, marker = self._render_engine(style, engine_entries, all_items)
 
-        target = citations[-1]
-        raw_entries = [str(entry) for entry in engine.bibliography()]
-        raw_marker = engine.cite(target, lambda _missing: None)
+        # Issue #78 #1：citeproc-py 不支持 CSL 的 `<substitute>`，APA 这类「无作者时
+        # 把题名移到作者位」的样式会把题名同时渲染在作者位与题名位
+        # （`Title. (n.d.). Title.`）。检测到重复时，把题名当作匿名作者再渲染一次；
+        # 只有新条目里题名只出现一次才采用，避免把 GB/T 等本来正确的样式改坏。
+        title = item.title or ""
+        if not item.author and title and entry.count(title) >= 2:
+            substituted = [dict(payload) for payload in engine_entries]
+            substituted[-1] = {
+                **substituted[-1],
+                "author": [{"literal": title}],
+                "title": "",
+            }
+            retry_entry, retry_marker = self._render_engine(style, substituted, all_items)
+            if retry_entry.strip() and retry_entry.count(title) == 1:
+                entry, marker = retry_entry, retry_marker
 
-        # 引擎按注册顺序输出 bibliography，当前条目是最后一条
-        entry = raw_entries[-1] if raw_entries else ""
-        marker = str(raw_marker) if raw_marker else ""
         if not entry.strip():
             _add_warning(
                 bibliography,
                 f"样式 {bibliography.style_id} 对条目 {item.id} 输出为空，已回退内置极简格式化器",
             )
         return entry, marker
+
+    @staticmethod
+    def _render_engine(
+        style: CitationStylesStyle,
+        entries: Sequence[dict[str, object]],
+        items: Sequence[CslItem],
+    ) -> tuple[str, str]:
+        """用给定 payload 渲染最后一条条目的 bibliography 文本与行内 marker。"""
+        source = CiteProcJSON([dict(entry) for entry in entries])
+        engine = CitationStylesBibliography(style, source, formatter.plain)
+        citations = [Citation([CitationItem(entry.id)]) for entry in items]
+        for citation in citations:
+            engine.register(citation)
+        target = citations[-1]
+        raw_entries = [str(entry) for entry in engine.bibliography()]
+        raw_marker = engine.cite(target, lambda _missing: None)
+        entry = raw_entries[-1] if raw_entries else ""
+        return entry, str(raw_marker) if raw_marker else ""

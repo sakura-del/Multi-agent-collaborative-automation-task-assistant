@@ -9,7 +9,7 @@
 代价：用户忘记 Key 只能重建。这是**正确的取舍**——Key 泄漏的代价
 （他人消耗配额、读写用户数据）远高于「重建一次」的不便。
 
-**② 固定前缀 `maa_`，便于泄漏扫描。**
+**② 固定前缀 `vp_`（历史 Key 仍以 `maa_` 开头且继续有效），便于泄漏扫描。**
 GitHub Secret Scanning / gitleaks 能通过固定前缀识别并告警。行业惯例
 （`sk-`、`ghp_`、`AKIA`）。同时 `prefix` 列存明文前几位，让用户在列表里
 认出「这是我哪个脚本的 Key」。
@@ -62,7 +62,11 @@ API_KEY_SCOPES: tuple[str, ...] = (
 DEFAULT_API_KEY_SCOPES: tuple[str, ...] = ("tasks:read", "tasks:write")
 
 #: 明文 Key 的固定前缀（便于泄漏扫描；行业惯例 `sk-` / `ghp_` / `AKIA`）。
-API_KEY_PREFIX = "maa_"
+#: Issue #78 #6：从 `maa_` 改为 `vp_`（产品名 VeriPaper）；历史 Key 继续接受。
+API_KEY_PREFIX = "vp_"
+
+#: 认证时接受的前缀（新 Key `vp_`，历史 Key `maa_`；弃用旧前缀需等存量全部过期）。
+ACCEPTED_API_KEY_PREFIXES: tuple[str, ...] = ("vp_", "maa_")
 
 #: `prefix` 列存多少个明文字符（够用户在列表里辨认，又不足以被暴力补齐）。
 PREFIX_DISPLAY_LENGTH = 12
@@ -93,7 +97,7 @@ class ApiKey(Base):
         String(16),
         nullable=False,
         index=True,
-        comment="明文前缀（列表展示用，如 maa_7Kx9mQ2p）",
+        comment="明文前缀（列表展示用，如 vp_7Kx9mQ2p）",
     )
     key_hash: Mapped[str] = mapped_column(
         String(128), nullable=False, comment="sha256(明文)；绝不存明文"

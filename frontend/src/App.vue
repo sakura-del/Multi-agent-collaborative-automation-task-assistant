@@ -29,6 +29,7 @@ function topRouteKey(route: RouteLocationNormalizedLoaded): string {
     rich-colors
     :duration="2800"
     :visible-toasts="4"
-    :toast-options="{ style: { borderRadius: 'var(--radius)' } }"
+    :offset="{ top: 64, right: 16 }"
+    :toast-options="{ style: { borderRadius: 'var(--radius)', zIndex: 50 } }"
   />
 </template>
