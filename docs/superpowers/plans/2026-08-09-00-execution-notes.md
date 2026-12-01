@@ -4933,5 +4933,45 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - 后端统一「账号或密码错误」是 2026-11-11 安全审计结论（登录端点统一提示，防账号枚举），因此不区分「用户名不存在」与「密码错误」
 - 浏览器自动填充：Chrome 密码下拉的**预览态**会临时绘制淡蓝底（浏览器 UI，页面 CSS 无法覆盖）；选中确认后按主题渲染（深色底 + 浅色字，已实测）；既有 `input:-webkit-autofill` 规则继续兜底
 
+---
+
+## Issue #77：工作区解散 / 会话列表遮挡 / 空态闪烁与状态同步（2026-12-01）
+
+**现象**（issue #77，2026-12-01 全站体检，7 项）
+
+- 团队工作区拥有者无解散出口（危险区只提示「无法退出」）
+- ~962px 会话列表被裁切/遮挡、删除按钮仅 hover 可见、浮窗跨路由不收起
+- `/tasks` 空筛选把筛选工具栏一起卸载；`/extractions` 列表无建表入口、表头不吸顶、393px 首列过宽
+- 对话暴露内部工具名；`/chat` 缺「基于当前需求发起任务」入口
+- 六页异步加载首帧闪空态；任务状态瞬态不同步（规划面板闪「暂无规划」、结果 Tab 短暂禁用、批准后 DAG 延迟）；PRISMA 排除缺理由
+
+**修复（`fa4f524 feat: 补齐工作区解散与抽取表新建，修复会话列表遮挡/空态闪烁（issue #77）`，22 文件 +1189/−32）**
+
+- 后端
+  - `backend/app/collaboration/services/workspace_service.py` 新增 `dissolve(actor_id, workspace_id)`：仅 owner（`_require_role(minimum="owner")`）；团队任务 `workspace_id=NULL` 回落个人（显式写回 `updated_at` 防 `onupdate` 刷新）；显式删 `WorkspaceMember`/`WorkspaceInvite`（SQLite 默认不启用外键级联）后再删工作区
+  - `backend/app/api/v1/endpoints/workspaces.py` 新增 `DELETE /api/v1/workspaces/{workspace_id}`（204）
+  - `backend/app/orchestration/services/conversation_stream.py`：`TOOL_POLICY` 禁止向用户暴露内部工具标识符（search_web/search_knowledge/create_task）、原始 JSON 参数、tool_call_id
+  - 测试：workspace service 3 例 + API 3 例（先红：6 failed → 实现后 44 passed）；新增 `TestToolPolicy`
+- 前端
+  - `frontend/src/views/WorkspaceDetailView.vue`：owner 危险区「解散团队」按钮 + `ConfirmBar` 二次确认；`frontend/src/api/collaboration.ts` 新增 `dissolveWorkspace`
+  - `frontend/src/components/chat/ChatShell.vue`：监听 `route.fullPath` 跨路由收起列表（仅 floating 自动关浮窗）；列表 `max-h-[min(40vh,16rem)] overflow-y-auto overscroll-contain`；删除按钮常显 `opacity-60`；空会话 `store.loading` 时渲染骨架；新增 `chat-start-task` 入口（topic 取草稿/最后用户消息/会话标题，跳 `/tasks?topic=…`）
+  - `frontend/src/views/TaskListView.vue`：工具栏常驻（去掉 `v-if`），`loaded` 守卫空态，骨架沿用 `showSkeleton`
+  - `frontend/src/views/ExtractionTableView.vue`：列表页「新建抽取表」（模板 + 就绪文档多选 + auto_run）+ 详情 `max-h-[70vh] overflow-auto`、`thead` 吸顶、移动端首列 160px
+  - `ScreeningView` / `StyleView` / `ExtractionTableView` 加 `loaded` 守卫；`TaskDetailView`：`waiting_approval` 且无 plan 时规划骨架、`reviewing/completed` 结果 Tab 不再禁用、批准后立即 `refresh()`（注意：issue 正文写的 `awaiting_approval` 是笔误，真实枚举为 `waiting_approval`）
+  - 测试：vitest 5 文件 87 passed；E2E 新增 `frontend/e2e/issue77.spec.ts`、`team-workspace.spec.ts` 解散用例、`chat-kernel.spec.ts` 会话列表可见性/跨路由用例
+
+**门禁 / 部署**
+
+- 后端回归 `tests/test_conversation_stream.py tests/test_workspace_service.py tests/test_collaboration_api.py tests/test_plan_feature_gates.py tests/test_api_key_endpoints.py` → 79 passed
+- E2E（测试机隔离栈 `vp-e2e`，chromium + mobile-chrome）全绿：issue77 / team-workspace / chat-kernel（12 passed, 6 skipped 真实模型）/ account-lifecycle / api-key-plan-gate；`ux-matrix` chromium 8978/8978、mobile 2927/2927（minRatio 4.55）
+- 生产后端 HEAD `fa4f524688dcc8ec70349829dfed745498fff270`，镜像 `sha256:e8fb4b0648b197288e5872d33b1b4971b0633f701dd89f3e2f707c1588aabc5e`，`/api/v1/health/ready` = ready；前端 Pages 部署 `1159f5e0…`，`https://veripaper.me` 引用 `assets/index-CKjzj-S6.js`
+
+**生产验收（issue #77 评论 #issuecomment-7305974208；证据分支 `evidence` @ `fc9c82c` 的 `issue77/`；录屏 mp4 附件）**
+
+- 生产 Playwright 11 项检查全部 PASS：`/tasks` 空搜索保留工具栏并可一键重置；`/extractions` 新建表单可见（模板默认选中）；`chat-start-task` 可见；owner 解散入口（无退出按钮）→ 二次确认 → 列表行消失且 `GET /workspaces/{id}` 404；962px 与 393px 会话列表完整在视口内、`overflowY=auto`、删除按钮 opacity=0.6 可见；跨路由后 `chat-shell` count=0；抽取表表头 `position=sticky`、393px 首列宽 160px
+- 临时工作区与演示会话已清理（`GET /workspaces` 无临时团队）；issue 已关闭
+
+**遗留**：无。
+
 
 
