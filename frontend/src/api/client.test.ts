@@ -1,7 +1,7 @@
 import axios, { AxiosError, AxiosHeaders, type AxiosResponse } from "axios";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { normalizeError } from "./client";
+import api, { normalizeError } from "./client";
 
 function makeAxiosError(
   status: number,
@@ -155,5 +155,66 @@ describe("api/client normalizeError 错误归一化", () => {
     const normalizedAxios = normalizeError(axiosCanceled);
     expect(normalizedAxios.code).toBe("ERR_CANCELED");
     expect(axios.isCancel(normalizedAxios)).toBe(true);
+  });
+});
+
+describe("api/client 401 拦截器：凭据类请求不触发令牌刷新", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+    localStorage.clear();
+  });
+
+  function install401Adapter(data: unknown): string[] {
+    const calls: string[] = [];
+    api.defaults.adapter = async (config) => {
+      calls.push(String(config.url ?? ""));
+      const response: AxiosResponse = {
+        data,
+        status: 401,
+        statusText: "Unauthorized",
+        headers: new AxiosHeaders(),
+        config,
+      };
+      throw new AxiosError(
+        "Request failed with status code 401",
+        undefined,
+        config,
+        undefined,
+        response,
+      );
+    };
+    return calls;
+  }
+
+  // 回归（2026-12-01）：登录页密码错误返回 401 时，旧拦截器会尝试刷新令牌，
+  // 本地没有 refresh_token 就抛「缺少 refresh_token，请重新登录」，
+  // 把真正的「账号或密码错误」覆盖掉。
+  it("登录 401 不走令牌刷新，保留后端「账号或密码错误」", async () => {
+    const calls = install401Adapter({ error_code: "UNAUTHORIZED", message: "账号或密码错误" });
+
+    await expect(
+      api.post("/auth/login", { account: "Lingrov", password: "wrong" }),
+    ).rejects.toMatchObject({ message: "账号或密码错误" });
+    expect(calls).toEqual(["/auth/login"]);
+  });
+
+  it("邮箱验证码校验 401 也保留原始错误，不被「缺少 refresh_token」覆盖", async () => {
+    install401Adapter({ message: "验证码无效或已过期" });
+
+    await expect(
+      api.post("/auth/email-otp/verify", { email: "a@b.c", code: "000000" }),
+    ).rejects.toMatchObject({ message: "验证码无效或已过期" });
+  });
+
+  it("登录请求失败前本地残留 refresh_token 时，也绝不触发 /auth/refresh", async () => {
+    localStorage.setItem("refresh_token", "stale-refresh");
+    const calls = install401Adapter({ message: "账号或密码错误" });
+
+    await expect(
+      api.post("/auth/login", { account: "x", password: "y" }),
+    ).rejects.toMatchObject({ message: "账号或密码错误" });
+    expect(calls).toEqual(["/auth/login"]);
   });
 });

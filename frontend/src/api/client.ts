@@ -46,6 +46,26 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 }
 
 /**
+ * 凭据类端点：401 表示「这次提交的账号/密码/验证码不对」，
+ * 不是「access_token 过期」，因此不能触发令牌刷新。
+ *
+ * 历史缺陷（2026-12-01）：登录页密码错误返回 401 时，拦截器仍会尝试
+ * rotateTokens()；本地没有 refresh_token 就抛「缺少 refresh_token，请重新登录」，
+ * 把真正的「账号或密码错误」覆盖掉，用户完全看不出是密码错了。
+ */
+const CREDENTIAL_ENDPOINTS = [
+  "/auth/login",
+  "/auth/register",
+  "/auth/email-otp/verify",
+  "/auth/oauth/exchange",
+] as const;
+
+function isCredentialCall(url?: string): boolean {
+  if (!url) return false;
+  return CREDENTIAL_ENDPOINTS.some((endpoint) => url.includes(endpoint));
+}
+
+/**
  * 归一化 API 错误：message 之外保留后端的 `error_code` 与 `details`。
  *
  * 登录页要据 `code === "EMAIL_NOT_VERIFIED"` 展示「查收验证邮件 + 重发」，
@@ -235,7 +255,13 @@ api.interceptors.response.use(
     const config = error.config as RetriableConfig | undefined;
     const isRefreshCall = Boolean(config?.url?.includes("/auth/refresh"));
 
-    if (error.response?.status === 401 && config && !config._retry && !isRefreshCall) {
+    if (
+      error.response?.status === 401 &&
+      config &&
+      !config._retry &&
+      !isRefreshCall &&
+      !isCredentialCall(config.url)
+    ) {
       config._retry = true;
       try {
         // 单飞：并发 401 只发起一次刷新，其余请求等待同一个 Promise
