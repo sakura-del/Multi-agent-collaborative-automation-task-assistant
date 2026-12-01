@@ -20,13 +20,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
+from app.api.v1.endpoints.tasks import get_plan_service
 from app.db.models.api_key import ApiKey
 from app.db.models.user import User
 from app.db.session import get_db
@@ -37,6 +38,7 @@ router = APIRouter(prefix="/api-keys", tags=["api-keys"])
 
 CurrentUserDep = Annotated[User, Depends(get_current_active_user)]
 DbDep = Annotated[AsyncSession, Depends(get_db)]
+PlanServiceDep = Annotated[Any, Depends(get_plan_service)]
 
 
 def _service(db: AsyncSession) -> ApiKeyService:
@@ -65,12 +67,22 @@ def _to_out(record: ApiKey) -> ApiKeyOut:
 
 @router.post("", response_model=ApiKeyCreated, status_code=201, summary="生成 API Key")
 async def create_api_key(
-    payload: ApiKeyCreate, current_user: CurrentUserDep, db: DbDep
+    payload: ApiKeyCreate,
+    current_user: CurrentUserDep,
+    db: DbDep,
+    plan_service: PlanServiceDep,
 ) -> ApiKeyCreated:
     """生成 Key。
 
     **响应里的 `key` 字段只出现这一次**，请立即保存。
+
+    **套餐门禁（issue #76）**：`allow_api_access=false` 的档位（免费/学生）
+    在这里就返回 403 `PLAN_FEATURE_UNAVAILABLE`，不生成 Key。原先只在
+    「用 Key 调业务接口」时拦截，用户能生成一把永远 403 的 Key，前端也无从
+    提示 —— 前置校验让用户当场看到升级入口。
     """
+    await plan_service.require_feature(current_user.id, "api")
+
     service = _service(db)
     try:
         record, plaintext = await service.create(

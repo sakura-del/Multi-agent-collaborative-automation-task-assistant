@@ -33,6 +33,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 import app.db.models  # noqa: F401
+from app.api.v1.endpoints import api_keys as api_keys_endpoint
 from app.api.v1.endpoints import tasks as tasks_endpoint
 from app.api.v1.endpoints import workspaces as workspaces_endpoint
 from app.billing.services.plan_service import PlanService
@@ -68,6 +69,7 @@ def env() -> Any:
     application = FastAPI()
     application.include_router(workspaces_endpoint.router, prefix="/api/v1")
     application.include_router(tasks_endpoint.router, prefix="/api/v1")
+    application.include_router(api_keys_endpoint.router, prefix="/api/v1")
 
     @application.exception_handler(AppException)
     async def _handle(_: Any, exc: AppException) -> Any:
@@ -267,3 +269,54 @@ class TestApiAccessGate:
         resp = env.state.client.get("/api/v1/tasks", headers=_headers(user))
 
         assert resp.status_code == 200, resp.text
+
+
+class TestApiKeyCreationGate:
+    """API Key **创建**必须先过套餐门禁（issue #76）。
+
+    原实现只在「用 Key 调业务接口」时拦截：免费/学生档照样能生成 Key，
+    用户以为能用，实际每个请求都 403。创建前置校验让不可用套餐
+    **根本生成不了 Key**，前端据 403 直接引导升级。
+    """
+
+    def test_free_cannot_create_key(self, env) -> None:
+        user = _user(env, "ak1")
+
+        resp = env.state.client.post(
+            "/api/v1/api-keys", headers=_headers(user), json={"name": "免费Key"}
+        )
+
+        assert resp.status_code == 403, resp.text
+        assert resp.json()["error_code"] == "PLAN_FEATURE_UNAVAILABLE"
+
+    def test_student_cannot_create_key(self, env) -> None:
+        user = _user(env, "ak2")
+        _subscribe(env, user, "student")
+
+        resp = env.state.client.post(
+            "/api/v1/api-keys", headers=_headers(user), json={"name": "学生Key"}
+        )
+
+        assert resp.status_code == 403, resp.text
+        assert resp.json()["error_code"] == "PLAN_FEATURE_UNAVAILABLE"
+
+    def test_pro_can_create_key(self, env) -> None:
+        user = _user(env, "ak3")
+        _subscribe(env, user, "pro")
+
+        resp = env.state.client.post(
+            "/api/v1/api-keys", headers=_headers(user), json={"name": "专业Key"}
+        )
+
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["key"].startswith("maa_")
+
+    def test_institution_can_create_key(self, env) -> None:
+        user = _user(env, "ak4")
+        _subscribe(env, user, "institution")
+
+        resp = env.state.client.post(
+            "/api/v1/api-keys", headers=_headers(user), json={"name": "机构Key"}
+        )
+
+        assert resp.status_code == 201, resp.text

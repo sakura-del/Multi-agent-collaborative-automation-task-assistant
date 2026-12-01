@@ -31,6 +31,19 @@ from app.db.session import get_db
 from app.security.api_key_service import ApiKeyService
 
 
+class _UnlimitedPlanService:
+    """测试替身：默认放行套餐功能门禁。
+
+    本文件只验 Key 管理端点自身的契约（明文只回一次、JWT-only、吊销等），
+    套餐门禁的 403 行为由 `test_plan_feature_gates.py::TestApiKeyCreationGate`
+    覆盖。若不注入，`get_plan_service` 会因缺少 runtime 直接抛
+    `RuntimeError("套餐服务未初始化…")`。
+    """
+
+    async def require_feature(self, user_id: Any, feature: str) -> None:
+        return None
+
+
 @pytest.fixture
 def key_app() -> Any:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -60,6 +73,7 @@ def key_app() -> Any:
 
     application.dependency_overrides[get_db] = _get_db
     application.state.factory = factory
+    application.state.plan_service = _UnlimitedPlanService()
     application.state.client = TestClient(application)
     return application
 
