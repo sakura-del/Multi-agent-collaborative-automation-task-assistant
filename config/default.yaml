@@ -210,7 +210,9 @@ rate_limit:
     auth_otp_request: { limit: 30, window_seconds: 3600 }
     task_create: { limit: 30, window_seconds: 3600 }
     task_control: { limit: 60, window_seconds: 3600 }   # 确认/控制/WS ticket
-    upload: { limit: 20, window_seconds: 3600 }
+    # 2026-11-30：整夹上传最多 50 个，20/小时会让重试全部 429；上传已改为后台索引，
+    # 单请求开销很小，这里放宽到 300/小时（同类桶也用于 DELETE 知识库文档）。
+    upload: { limit: 300, window_seconds: 3600 }
     search: { limit: 60, window_seconds: 60 }
     verify: { limit: 30, window_seconds: 60 }
     template_write: { limit: 20, window_seconds: 3600 }  # 上传/删除（解压校验）
