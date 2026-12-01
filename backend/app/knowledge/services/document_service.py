@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -180,6 +180,19 @@ class KnowledgeDocumentService:
         `doi` 写进 `meta_info`，Phase B 的全文补全据此把 OA 正文挂到引用库那一条
         文献上。匹配失败不影响上传，只是不写关联字段。
         """
+        # 0. 同名文档去重：上传响应在网络中断时会丢失，客户端自动重试可能让同一
+        #    份文件落库多次（2026-12-01 生产事故：6 篇文献被重试成 20+ 条重复）。
+        #    窗口内同名文档直接复用已有记录，不再重复存储/解析/embedding。
+        recent = await self._find_recent_duplicate(user_id, title)
+        if recent is not None:
+            logger.info(
+                "knowledge_doc_upload_reused",
+                doc_id=str(recent.id),
+                user_id=str(user_id),
+                title=title,
+            )
+            return recent
+
         # 1. 受控存储（路径穿越/签名/大小校验）
         stored = await self._storage.save(user_id, upload)
         doc_type = _EXT_TO_DOC_TYPE.get(stored.extension, "txt")
@@ -226,6 +239,27 @@ class KnowledgeDocumentService:
             file_size=stored.size,
         )
         return doc
+
+    async def _find_recent_duplicate(self, user_id: UUID, title: str) -> KnowledgeDoc | None:
+        """窗口内是否存在同一用户的同名上传文档（用于重试幂等）。"""
+        window = get_settings().knowledge.upload_dedupe_window_seconds
+        if window <= 0 or not title.strip():
+            return None
+        cutoff = datetime.now(UTC) - timedelta(seconds=window)
+        stmt = (
+            select(KnowledgeDoc)
+            .where(
+                KnowledgeDoc.user_id == user_id,
+                KnowledgeDoc.title == title,
+                KnowledgeDoc.source == "upload",
+                KnowledgeDoc.created_at >= cutoff,
+                KnowledgeDoc.index_status != "failed",
+            )
+            .order_by(KnowledgeDoc.created_at.desc())
+            .limit(1)
+        )
+        result = await self._db.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def process_document(
         self,

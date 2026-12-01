@@ -104,3 +104,31 @@ describe("knowledgeApi.upload 断网自动恢复", () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 });
+
+// 轮询契约（2026-12-01 生产事故修复）：后台解析期间瞬时断网不应把文档判失败。
+describe("knowledgeApi.waitForReady 轮询容错", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("轮询遇到瞬时断网会重试，不把已完成的文档判失败", async () => {
+    vi.mocked(api.get)
+      .mockRejectedValueOnce(networkError())
+      .mockRejectedValueOnce(networkError())
+      .mockResolvedValueOnce({ status: 200, data: doc({ index_status: "ready" }) });
+
+    const result = await knowledgeApi.waitForReady("doc-1", { intervalMs: 1 });
+
+    expect(result.index_status).toBe("ready");
+    expect(api.get).toHaveBeenCalledTimes(3);
+  });
+
+  it("连续断网超过阈值才抛错", async () => {
+    vi.mocked(api.get).mockRejectedValue(networkError());
+
+    await expect(
+      knowledgeApi.waitForReady("doc-1", { intervalMs: 1, timeoutMs: 500 }),
+    ).rejects.toBeTruthy();
+    expect(api.get).toHaveBeenCalledTimes(6);
+  });
+});

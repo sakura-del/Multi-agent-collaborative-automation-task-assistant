@@ -26,6 +26,29 @@ function isNetworkFailure(error: unknown): boolean {
   );
 }
 
+/**
+ * 在最近窗口内按标题查找已入库的上传文档。
+ *
+ * 用途：上传/轮询因网络中断失败时，服务端其实可能已经成功——先核对再报失败，
+ * 避免同一份文件被重复上传成多份。
+ */
+async function findRecentUpload(title: string): Promise<KnowledgeDocument | null> {
+  try {
+    const list = await knowledgeApi.list();
+    const cutoff = Date.now() - RECOVER_WINDOW_MS;
+    const matched = list.documents
+      .filter((doc) => doc.title === title && doc.source === "upload")
+      .filter((doc) => {
+        const created = Date.parse(doc.created_at);
+        return Number.isFinite(created) ? created >= cutoff : true;
+      })
+      .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+    return matched[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // 知识库 API：multipart 上传（边界由 Axios 生成，客户端不写 content-type）
 export const knowledgeApi = {
   upload: (
@@ -64,23 +87,6 @@ export const knowledgeApi = {
     //   3) 重传仍断，再查一次，仍没有才把错误抛给调用方。
     // 背景：2026-11-30 生产事故 —— 同步 ingest 撞 Cloudflare 100s 上限，客户端
     // 收到 ERR_NETWORK 但服务端随后仍落库，只报错会让用户重复上传。
-    const recoverUploaded = async (): Promise<KnowledgeDocument | null> => {
-      try {
-        const list = await knowledgeApi.list();
-        const cutoff = Date.now() - RECOVER_WINDOW_MS;
-        const matched = list.documents
-          .filter((doc) => doc.title === title && doc.source === "upload")
-          .filter((doc) => {
-            const created = Date.parse(doc.created_at);
-            return Number.isFinite(created) ? created >= cutoff : true;
-          })
-          .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
-        return matched[0] ?? null;
-      } catch {
-        return null;
-      }
-    };
-
     const run = async (): Promise<KnowledgeDocument> => {
       try {
         const response = await postOnce();
@@ -90,7 +96,7 @@ export const knowledgeApi = {
           throw error;
         }
         await sleep(1500);
-        const recovered = await recoverUploaded();
+        const recovered = await findRecentUpload(title);
         if (recovered) {
           return recovered;
         }
@@ -102,7 +108,7 @@ export const knowledgeApi = {
             throw retryError;
           }
           await sleep(2500);
-          const recoveredAfterRetry = await recoverUploaded();
+          const recoveredAfterRetry = await findRecentUpload(title);
           if (recoveredAfterRetry) {
             return recoveredAfterRetry;
           }
@@ -141,19 +147,35 @@ export const knowledgeApi = {
     const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000;
     const intervalMs = options.intervalMs ?? 2000;
     const deadline = Date.now() + timeoutMs;
+    let networkFailures = 0;
     while (Date.now() < deadline) {
-      const doc = await knowledgeApi.get(docId);
-      options.onTick?.(doc);
-      if (doc.index_status === "ready") {
-        return doc;
-      }
-      if (doc.index_status === "failed") {
-        throw new Error(doc.failure_reason || "文档解析失败，请检查文件格式后重试");
+      try {
+        const doc = await knowledgeApi.get(docId);
+        networkFailures = 0;
+        options.onTick?.(doc);
+        if (doc.index_status === "ready") {
+          return doc;
+        }
+        if (doc.index_status === "failed") {
+          throw new Error(doc.failure_reason || "文档解析失败，请检查文件格式后重试");
+        }
+      } catch (error) {
+        // 轮询期间的瞬时断网不应把「后台已成功解析」的文档判成失败（2026-12-01 事故）
+        if (!isNetworkFailure(error)) {
+          throw error;
+        }
+        networkFailures += 1;
+        if (networkFailures >= 6) {
+          throw error;
+        }
       }
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
     throw new Error("文档仍在后台解析中，稍后到「知识库」查看结果");
   },
+
+  /** 按标题查最近窗口内已入库的上传文档（上传/轮询断网后的核对）。 */
+  findRecentUpload: (title: string) => findRecentUpload(title),
 
   remove: (docId: string) =>
     api.delete<KnowledgeDocument>(`/knowledge/documents/${docId}`).then((response) => response.data),

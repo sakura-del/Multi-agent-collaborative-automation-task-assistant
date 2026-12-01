@@ -592,8 +592,17 @@ async function uploadFiles(rawFiles: File[]) {
         if (doc.indexStatus === "ready") {
           return { id: doc.id, title: doc.title };
         }
-        const ready = await knowledgeApi.waitForReady(doc.id);
-        return { id: ready.id, title: ready.title || doc.title };
+        try {
+          const ready = await knowledgeApi.waitForReady(doc.id);
+          return { id: ready.id, title: ready.title || doc.title };
+        } catch (error) {
+          // 轮询断网/超时后先核对：后台可能已成功入库，不能把已成功的文档报成失败
+          const recovered = await knowledgeApi.findRecentUpload(doc.title);
+          if (recovered && recovered.index_status === "ready") {
+            return { id: recovered.id, title: recovered.title || doc.title };
+          }
+          throw error;
+        }
       }),
     );
     settled.forEach((outcome, index) => {

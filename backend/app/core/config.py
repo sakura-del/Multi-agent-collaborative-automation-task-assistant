@@ -642,6 +642,10 @@ class KnowledgeConfig(BaseModel):
     """
 
     async_indexing: bool = True
+    # 同名文档在窗口内重复上传时复用已有记录而不是新建：
+    # 上传响应可能在网络中断时丢失，客户端自动重试会重复落库（2026-12-01 生产
+    # 事故：6 篇文献被重试成 20+ 条重复文档）。0 表示关闭该去重。
+    upload_dedupe_window_seconds: int = Field(default=900, ge=0, le=86400)
 
 
 class AdaptiveRetrievalConfig(BaseModel):

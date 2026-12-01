@@ -124,3 +124,17 @@ class TestAsyncUpload:
         listed = async_client.get("/api/v1/knowledge/documents", headers=_auth(token))
         assert listed.status_code == 200
         assert any(doc["id"] == doc_id for doc in listed.json()["documents"])
+
+    def test_same_title_upload_reuses_existing_document(self, async_client: TestClient) -> None:
+        """网络中断重试可能重复上传同一文件：窗口内同名文档应复用而不是重复落库。"""
+        token = _register_and_login(async_client, "dupeuploader")
+
+        first = _upload(async_client, token, _text_document(), "重复上传论文")
+        assert first.status_code == 201, first.text
+        second = _upload(async_client, token, _text_document(), "重复上传论文")
+        assert second.status_code == 201, second.text
+        assert second.json()["id"] == first.json()["id"]
+
+        listed = async_client.get("/api/v1/knowledge/documents", headers=_auth(token))
+        titles = [doc["title"] for doc in listed.json()["documents"]]
+        assert titles.count("重复上传论文") == 1

@@ -22,6 +22,7 @@ vi.mock("@/api/knowledge", () => ({
   knowledgeApi: {
     upload: vi.fn(),
     waitForReady: vi.fn(),
+    findRecentUpload: vi.fn(),
   },
 }));
 vi.mock("@/api/references", () => ({
@@ -132,6 +133,7 @@ beforeEach(() => {
   mockedKnowledge.waitForReady.mockImplementation(async (docId: string) =>
     knowledgeDoc({ id: docId }),
   );
+  mockedKnowledge.findRecentUpload.mockResolvedValue(null as never);
 });
 
 describe("TaskCorpusPanel 清单渲染与状态徽标", () => {
@@ -394,6 +396,26 @@ describe("TaskCorpusPanel 全文上传与自动配对", () => {
       "扫描件无文本层",
     );
     expect(mocked.matchTaskCorpusDocs).not.toHaveBeenCalled();
+  });
+
+  it("轮询断网后核对到已入库文档，不误报失败并正常配对", async () => {
+    mockedKnowledge.upload.mockResolvedValue(
+      knowledgeDoc({ id: "doc-net-lost", index_status: "indexing" }),
+    );
+    mockedKnowledge.waitForReady.mockRejectedValueOnce(new Error("Network Error"));
+    mockedKnowledge.findRecentUpload.mockResolvedValueOnce(
+      knowledgeDoc({ id: "doc-net-lost", index_status: "ready" }),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    await chooseFiles(wrapper, [pdfFile()]);
+    await flushPromises();
+
+    expect(mockedKnowledge.findRecentUpload).toHaveBeenCalledWith("paper");
+    expect(mocked.matchTaskCorpusDocs).toHaveBeenCalledWith("task-1", ["doc-net-lost"], {});
+    expect(wrapper.find('[data-test="corpus-upload-error"]').exists()).toBe(false);
   });
 
   it("整夹拖拽上传同样触发配对", async () => {
