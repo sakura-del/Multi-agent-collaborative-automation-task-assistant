@@ -58,6 +58,21 @@ describe("DemoReviewView（免登录只读示例综述页 · Issue #61 P0-2）",
     wrapper.unmount();
   });
 
+  it("正文段落里的数字角标可点击并联动右侧证据卡（issue #78 #8）", async () => {
+    const wrapper = await mountDemo();
+
+    const markers = wrapper.findAll('[data-test="demo-panel-report"] button[data-cite]');
+    expect(markers.length).toBeGreaterThan(0);
+
+    const marker2 = wrapper.get('[data-test="demo-panel-report"] button[data-cite="2"]');
+    await marker2.trigger("click");
+    expect(wrapper.get('[data-test="demo-page-verifier"]').text()).toContain(
+      "10.1016/j.jbi.2025.104612",
+    );
+
+    wrapper.unmount();
+  });
+
   it("index.html 包含首屏骨架壳与微信/QQ 分享 OG 标签，且 public/og-cover.png 存在（P0-1 & P2-9）", () => {
     const htmlPath = path.resolve(__dirname, "../../index.html");
     const html = fs.readFileSync(htmlPath, "utf-8");

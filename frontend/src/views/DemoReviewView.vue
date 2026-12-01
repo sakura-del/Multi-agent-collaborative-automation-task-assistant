@@ -43,9 +43,17 @@ const VERDICT_LABEL: Record<string, string> = {
 };
 
 // Issue #78 #8：正文段落里的 [1]/[2] 之前只是纯文本，和下方可点击的试听角标不一致。
-// 统一用与成稿相同的角标装饰器渲染，点击走事件委托联动右侧引用信息。
+// 这里先给数字角标挂上 data-cite（演示数据用的是成稿编号 [1]，不是内部 [E1]），
+// 再交给统一装饰器处理撤稿样式；点击走事件委托联动右侧引用信息。
+const REPORT_CITATION_RE = /(?<!E)\[(\d+)\]/g;
+
 function renderReportParagraph(paragraph: string): string {
-  return decorateCitationMarkers(paragraph);
+  const withMarkers = paragraph.replace(
+    REPORT_CITATION_RE,
+    (match, rawIndex) =>
+      `<button type="button" class="citation-marker inline cursor-pointer rounded-[2px] px-0.5 font-semibold text-primary transition-colors hover:bg-primary/10" data-cite="${rawIndex}">${match}</button>`,
+  );
+  return decorateCitationMarkers(withMarkers);
 }
 
 function onReportParagraphClick(event: MouseEvent): void {
