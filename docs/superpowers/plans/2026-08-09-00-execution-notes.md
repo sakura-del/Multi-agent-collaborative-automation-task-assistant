@@ -4911,4 +4911,27 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 - 免费档探针：`POST /api/v1/api-keys` → 403 `PLAN_FEATURE_UNAVAILABLE`，页面门禁卡可见且无创建入口；管理员（institution）创建 201、`X-API-Key` 调 `/tasks` 200、吊销 204
 - 临时探针账号与测试数据、服务器/测试机临时脚本、限流桶均已清理；issue 已关闭
 
+---
+
+## 登录失败提示被 refresh_token 错误覆盖（2026-12-01，无 GitHub issue，用户现场反馈）
+
+**现象**：深色登录页密码错误后，错误横幅显示「缺少 refresh_token，请重新登录」，用户无法判断是账号还是密码错误（场景：浏览器自动填充了旧密码，提交触发 401）。
+
+**根因**：`frontend/src/api/client.ts` 的响应拦截器对**所有** 401 触发令牌刷新；登录请求自身 401 也被拦截，`rotateTokens()` 因 localStorage 无 refresh_token 抛「缺少 refresh_token，请重新登录」，覆盖了后端真实文案「账号或密码错误」。
+
+**修复**：新增凭据类端点白名单（`/auth/login`、`/auth/register`、`/auth/email-otp/verify`、`/auth/oauth/exchange`），这些端点 401 不再触发刷新。补 3 条回归测试（无 refresh_token / 残留 refresh_token 两种情况都必须保留后端原文案）。
+
+**验证**
+
+- 测试机 vitest：`client.test.ts` 12 passed、`LoginView.test.ts` 10 passed、`stores/auth.test.ts` 8 passed（30/30）
+- 本机 `npm run build` 通过；前端 Pages 部署 `efd5480e…`，`https://veripaper.me` 引用 `assets/index-Rnu4Lfpr.js`
+- 生产实测：错误密码登录返回 401 `{"error_code":"UNAUTHORIZED","message":"账号或密码错误"}`，页面横幅显示「账号或密码错误」，localStorage 无 token
+- 提交 `3ba1588 fix(auth): 登录 401 不再触发令牌刷新，保留后端"账号或密码错误"提示`
+
+**边界说明**
+
+- 后端统一「账号或密码错误」是 2026-11-11 安全审计结论（登录端点统一提示，防账号枚举），因此不区分「用户名不存在」与「密码错误」
+- 浏览器自动填充：Chrome 密码下拉的**预览态**会临时绘制淡蓝底（浏览器 UI，页面 CSS 无法覆盖）；选中确认后按主题渲染（深色底 + 浅色字，已实测）；既有 `input:-webkit-autofill` 规则继续兜底
+
+
 
