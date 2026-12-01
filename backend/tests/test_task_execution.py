@@ -404,6 +404,68 @@ class TestApprovalAndExecution:
             await container.close()
             await engine.dispose()
 
+    async def test_review_payload_carries_locked_corpus_metadata(self, tmp_path: Path) -> None:
+        """生产复盘入口必须收到锁定语料的权威题录与引用样式。
+
+        回归（2026-12-01 生产反馈）：`_finish_reviewing` 直接调用 reviewer Agent，
+        曾经漏传 ``corpus_metadata`` / ``citation_style`` → 成稿书目出现
+        「题名-作者连写」且没有责任者。只修工作流 ``review()`` 时测试是绿的，
+        因为生产链路根本不走那个方法。
+        """
+        engine, factory = await _setup_engine(tmp_path)
+        reviewer_calls: list[dict[str, Any]] = []
+        execution, container = _make_execution(
+            factory, _DeterministicPlanner(), reviewer_calls=reviewer_calls
+        )
+        user_id = uuid.uuid4()
+        doc_id = "cd4aa9fb-b02b-4f2a-a04e-78bfde74976c"
+        try:
+            task_id = await execution.submit(user_id, _request())
+            waiting = await _wait_for_status(
+                execution, user_id, task_id, {TaskStatus.WAITING_APPROVAL.value}
+            )
+            async with factory() as session:
+                task = await session.get(Task, task_id)
+                assert task is not None
+                config = dict(task.config or {})
+                config["citation_style"] = "gbt7714-2025-numeric"
+                config["corpus_items"] = [
+                    {
+                        "doc_id": doc_id,
+                        "title": "基于STM32的居家老人智能检测手环设计",
+                        "doc_title": "基于STM32的居家老人智能检测手环设计-王茁轩申越",
+                        "authors": ["王茁轩", "申越"],
+                        "year": 2025,
+                        "journal": None,
+                        "doi": "10.16667/j.issn.2095-1302.2025.21.030",
+                        "url": "https://kns.cnki.net/example",
+                        "abstract": "大字段不进复盘 payload",
+                    }
+                ]
+                task.config = config
+                await session.commit()
+
+            await execution.approve_plan(user_id, task_id, waiting.revision)
+            await _wait_for_status(execution, user_id, task_id, {TaskStatus.COMPLETED.value})
+
+            assert len(reviewer_calls) == 1
+            payload = reviewer_calls[0]
+            assert payload["citation_style"] == "gbt7714-2025-numeric"
+            assert payload["corpus_metadata"] == [
+                {
+                    "doc_id": doc_id,
+                    "title": "基于STM32的居家老人智能检测手环设计",
+                    "authors": ["王茁轩", "申越"],
+                    "year": 2025,
+                    "journal": None,
+                    "doi": "10.16667/j.issn.2095-1302.2025.21.030",
+                    "url": "https://kns.cnki.net/example",
+                }
+            ]
+        finally:
+            await container.close()
+            await engine.dispose()
+
     async def test_approval_rejects_wrong_revision(self, tmp_path: Path) -> None:
         """规划版本不匹配时拒绝确认。"""
         engine, factory = await _setup_engine(tmp_path)

@@ -206,6 +206,40 @@ MIN_RESEARCH_QUESTIONS = 3
 MAX_RESEARCH_QUESTIONS = 10
 
 
+def review_corpus_metadata(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """复盘用任务语料元数据（doc_id → 题名/作者/年份/期刊/DOI）。
+
+    只取参考文献渲染需要的字段：摘要等大字段不进复盘 payload，避免无谓放大。
+    缺 doc_id 的条目录不进参考文献，直接跳过。
+
+    放在模块级是因为**两个调用点**都要用：工作流自身的 ``review()``，以及
+    ``TaskExecution._finish_reviewing``（生产执行链路的实际复盘入口，它直接调
+    reviewer Agent，不经过 ``review()`` —— 只改工作流会出现「测试绿、线上照旧」）。
+    """
+    items = config.get("corpus_items")
+    if not isinstance(items, list):
+        return []
+    picked: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        doc_id = str(item.get("doc_id") or "").strip()
+        if not doc_id:
+            continue
+        picked.append(
+            {
+                "doc_id": doc_id,
+                "title": item.get("title") or item.get("doc_title"),
+                "authors": item.get("authors") or [],
+                "year": item.get("year"),
+                "journal": item.get("journal"),
+                "doi": item.get("doi"),
+                "url": item.get("url"),
+            }
+        )
+    return picked
+
+
 class LiteraturePlanContractError(ValueError):
     """计划不满足文献综述契约（五类节点 / 终端 review / write 依赖 extract）。"""
 
@@ -1413,33 +1447,8 @@ class LiteratureReviewWorkflow:
 
     @staticmethod
     def _review_corpus_metadata(config: dict[str, Any]) -> list[dict[str, Any]]:
-        """复盘用任务语料元数据（doc_id → 题名/作者/年份/期刊/DOI）。
-
-        只取参考文献渲染需要的字段：摘要等大字段不进复盘 payload，避免无谓放大。
-        缺 doc_id 的条目录不进参考文献，直接跳过。
-        """
-        items = config.get("corpus_items")
-        if not isinstance(items, list):
-            return []
-        picked: list[dict[str, Any]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            doc_id = str(item.get("doc_id") or "").strip()
-            if not doc_id:
-                continue
-            picked.append(
-                {
-                    "doc_id": doc_id,
-                    "title": item.get("title") or item.get("doc_title"),
-                    "authors": item.get("authors") or [],
-                    "year": item.get("year"),
-                    "journal": item.get("journal"),
-                    "doi": item.get("doi"),
-                    "url": item.get("url"),
-                }
-            )
-        return picked
+        """兼容入口：实现见模块级 ``review_corpus_metadata``。"""
+        return review_corpus_metadata(config)
 
     @staticmethod
     def _as_node(node: PlanNode | dict[str, Any]) -> PlanNode:

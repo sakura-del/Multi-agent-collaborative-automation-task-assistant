@@ -71,6 +71,7 @@ from app.orchestration.workflows.literature_review import (
     LiteratureNodeExecutor,
     LiteratureNodeValidator,
     LiteratureReviewWorkflow,
+    review_corpus_metadata,
 )
 
 logger = get_logger(__name__)
@@ -2680,6 +2681,12 @@ class TaskExecution:
                 {
                     "trace_id": trace_id,
                     "topic": title,
+                    # 引用样式 / 语料题录必须随 payload 进复盘：这里是**生产执行链路**的
+                    # 复盘入口（直接调 reviewer Agent，不经过 `LiteratureReviewWorkflow.review()`），
+                    # 漏传会导致参考文献用默认样式渲染、锁定语料的作者/年份与干净题名丢失
+                    # （2026-12-01 用户反馈：成稿书目出现「题名-作者连写」且无责任者）。
+                    "citation_style": citation_style,
+                    "corpus_metadata": review_corpus_metadata(task_config),
                     "results": [item.model_dump(mode="json") for item in execution_results],
                     "validations": validations,
                     "event_stats": {"event_count": event_count, "task_id": str(task_id)},
