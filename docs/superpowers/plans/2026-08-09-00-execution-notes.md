@@ -4854,3 +4854,33 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 
 **证据**：`docs/evidence/2026-12-01-bibliography-format/`（01-result.png、02-references.png、result.json）
 
+## 参考文献题录回填与空局限性隐藏（2026-12-01 第二轮，用户反馈「作者/年份没补全」「局限性（无）应隐藏」）
+
+**现象**：任务 `8d5e5efe` 结果页参考文献 [2]–[5] 条仍是「干净题名-作者连写」（如「…设计-李佳阳李兴凯…」），无责任者与年份；[1] 因带 `source_url` 走 artifact 富化才完整。另「局限性」为空时仍渲染 `## 局限性` +「（无）」。
+
+**根因（两处，第二处首版部署后才暴露）**
+
+1. 锁定语料的 `corpus_items` 里有权威题录（title/authors/year/doi/url），但复盘只用 evidence/artifact 拼条目；`source_url` 为空的条目（写节点用 `doc:<doc_id>` 证据键）匹配不到 artifact，`_enrich_reference_entry` 只补缺键、也不会去掉标题里的「-作者」后缀。
+2. **生产复盘入口不经过工作流**：`TaskExecution._finish_reviewing`（backend/app/orchestration/services/task_execution.py）直接 `reviewer.execute(...)`，首版只给 `LiteratureReviewWorkflow.review()` 补了 `corpus_metadata` / `citation_style`，生产链路一个都没传 —— 单测全绿、线上无效（日志无 `reviewer_corpus_metadata_applied`）。
+
+**修复（`32f64ff` + `6ea6e31`）**
+
+- `backend/app/orchestration/agents/reviewer.py`：新增 `_normalize_corpus_metadata` / `_apply_corpus_metadata`（doc_id 命中后覆盖 title/authors/year/journal/doi，缺 language 时 `detect_language`）；`_non_empty_limitations` 复用 exporter 的空值集合；`_compose_review_markdown` 仅在 limitations 非空时输出 `## 局限性`，不再写「（无）」
+- `backend/app/tools/literature/locked_corpus_source.py`：`_infer_year` 公开为 `infer_year_from_identifiers`，语料缺 year 时按 DOI 年份兜底（王世豪 2023）
+- `backend/app/orchestration/workflows/literature_review.py`：抽出模块级 `review_corpus_metadata(config)`；`review()` 与 `TaskExecution._finish_reviewing` 两处 payload 都带 `corpus_metadata`（后者同时补 `citation_style`）
+- 回归：`tests/test_reviewer_bibliography_format.py` 新增语料回填/去后缀/空局限性用例；`tests/test_task_execution.py` 新增 `test_review_payload_carries_locked_corpus_metadata`，并做回退验证（去掉 payload 两键 → 该用例红）
+
+**门禁 / 部署**
+
+- 测试机 10.0.10.2 定向：`test_task_execution.py` + `test_reviewer_bibliography_format.py` **39 passed**；black / ruff / mypy 298 文件全绿
+- 服务器 HEAD `6ea6e3173f`，镜像 `sha256:4d57d72c8b96…`（旧回滚 `7d7a59f2b9ba`），`/api/v1/health/ready` 200
+
+**生产验证（任务 `832fcae3-6921-4f9f-94ae-e88a8231815f`，manual_collect 同 6 条语料重建）**
+
+- `completed`；参考文献 **5 条全部带 authors + year**、题名无「-作者连写」：`[2] 李佳阳等 2026`、`[3] 王世豪 2023`、`[4] 王茁轩等 2025`、`[5] 廖菲钰等 2024`；[3]–[5] 带 DOI；GB/T 7714 顺序编码渲染正常（`- [3] 王世豪. …[J/OL]. 2023. DOI:…`）
+- 本轮 limitations 产出 3 条真实内容 → `## 局限性` 正常显示、无「（无）」；纯空场景由单测覆盖（空局限性隐藏行为在上一轮生产任务已实证）
+- 证据：`docs/evidence/2026-12-01-bibliography-format/round2-verify.json`（脚本 stdout 全量结果）
+
+**遗留**：语料 `journal` 全为 null（CNKI 导入未抓期刊名），参考文献暂只到「年份 + DOI」，期刊名待数据侧补全；[1] 仍走 `source_url` artifact 富化，与本修复并存。
+
+
