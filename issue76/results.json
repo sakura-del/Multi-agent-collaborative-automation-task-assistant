@@ -1,0 +1,54 @@
+{
+  "base": "https://veripaper.me",
+  "checks": [
+    {
+      "name": "verify-email-dark-contrast",
+      "pass": true,
+      "detail": {
+        "text": "邮箱验证",
+        "fg": "oklch(0.945 0.002 260)",
+        "bg": "rgb(0,0,0)",
+        "ratio": 17.91,
+        "dark": true
+      }
+    },
+    {
+      "name": "invalid-token-exits",
+      "pass": true,
+      "detail": {
+        "errorVisible": true,
+        "resendVisible": true,
+        "backVisible": true
+      }
+    },
+    {
+      "name": "invalid-token-back-to-login",
+      "pass": true,
+      "detail": {
+        "url": "https://veripaper.me/login"
+      }
+    },
+    {
+      "name": "free-plan-gate-ui",
+      "pass": true,
+      "detail": {
+        "gateText": "当前套餐不含开放 API 免费版与学生版无法创建 API Key；升级到专业版或机构版后即可从脚本 / MCP 客户端调用。  查看套餐并升级",
+        "toggleCount": 0
+      }
+    },
+    {
+      "name": "admin-plan-no-gate",
+      "pass": true,
+      "detail": {
+        "adminGateCount": 0,
+        "adminToggleVisible": true
+      }
+    }
+  ],
+  "screenshots": [
+    "01-verify-email-dark.png",
+    "02-invalid-token-exits.png",
+    "03-free-plan-gate.png",
+    "04-admin-api-keys.png"
+  ]
+}
