@@ -826,12 +826,18 @@ class ReviewerAgent(BaseAgent):
         # 孤儿条目会让整个任务判 FAILED（reason「参考文献中的 [E6] 未被正文引用」）。
         # 这里按**最终正文**实际出现过的 [E#] 裁剪 bibliography，并把正文与
         # claim_checks 的编号按「去重映射 → 裁剪映射」组合重映射，保证双向一致。
+        # 仅在存在 write 节点（新编排）时启用：旧单节点/纯 artifacts 形态（单元测试
+        # 与历史任务）没有「正文引用集」概念，保持既有 bibliography 形状不变。
         assembled_body = _assemble_body(body_parts)
-        bibliography, prune_remap = _prune_orphan_bibliography(assembled_body, bibliography)
-        if prune_remap != {index: index for index in range(1, len(bibliography) + 1)}:
+        bibliography_before_prune = len(bibliography)
+        if has_write_nodes:
+            bibliography, prune_remap = _prune_orphan_bibliography(assembled_body, bibliography)
+        else:
+            prune_remap = {}
+        if len(bibliography) != bibliography_before_prune:
             logger.info(
                 "reviewer_bibliography_orphans_pruned",
-                before=len(prune_remap),
+                before=bibliography_before_prune,
                 after=len(bibliography),
             )
             body_parts = [_remap_citation_numbers(part, prune_remap) for part in body_parts]
