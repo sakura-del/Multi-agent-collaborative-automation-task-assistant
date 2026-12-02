@@ -9,7 +9,7 @@ provider: openai
 model: workbuddy-ai/deepseek-v4.1-flash
 temperature: 0.2
 max_output_tokens: 2048
-prompt_version: lit-v1
+prompt_version: lit-v2
 corpus_version: corpus-10-v1
 seed: 20261017
 runs_per_topic: 2

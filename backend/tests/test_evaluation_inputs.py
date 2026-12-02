@@ -13,6 +13,7 @@ import pytest
 
 from evaluation.models import (
     FROZEN_MODEL,
+    FROZEN_PROMPT_VERSION,
     FROZEN_SEED,
     FROZEN_TEMPERATURE,
     EvaluationTopic,
@@ -41,7 +42,7 @@ def _profile_payload(**overrides: object) -> dict[str, object]:
         "model": FROZEN_MODEL,
         "temperature": FROZEN_TEMPERATURE,
         "max_output_tokens": 2048,
-        "prompt_version": "lit-v1",
+        "prompt_version": FROZEN_PROMPT_VERSION,
         "corpus_version": "corpus-10-v1",
         "seed": FROZEN_SEED,
         "runs_per_topic": 2,
@@ -65,6 +66,7 @@ class TestExperimentProfiles:
         for profile in profiles:
             assert profile.model == FROZEN_MODEL
             assert profile.temperature == FROZEN_TEMPERATURE
+            assert profile.prompt_version == FROZEN_PROMPT_VERSION
             assert profile.seed == FROZEN_SEED
 
     def test_rejects_wrong_temperature(self) -> None:
