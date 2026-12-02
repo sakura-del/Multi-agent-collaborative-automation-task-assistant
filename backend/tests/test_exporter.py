@@ -585,3 +585,52 @@ class TestDocxHardAudit:
             cell.text for table in doc.tables for row in table.rows for cell in row.cells
         )
         assert "第 1-3 个月" in table_text or "需求分析与方案设计" in table_text
+
+    def test_thesis_narrative_sections_get_fallback_table_and_figure(self, tmp_path: Path) -> None:
+        """生产实测形态：技术路线用「首先/其次…」、进度安排用「第一阶段（第 1-3 月）为…」。
+
+        两者都不是 Markdown 富块，导出必须仍能落技术路线图与四列三线表。
+        """
+        thesis_md = """# 开题报告
+
+## 研究内容
+面向低功耗心率监测开展研究。
+
+## 技术路线
+
+本研究的技术路线遵循“硬件选型—信号采集—算法优化—系统验证”的逻辑闭环，具体实施步骤如下：
+
+首先，进行核心硬件选型与架构搭建。确定以 STM32F103 微控制器为核心。
+
+其次，设计并实现自适应采样策略。根据信号质量实时调整采样频率。
+
+再次，构建心率提取算法并进行嵌入式部署。在 STM32F103 平台上实现信号处理逻辑。
+
+最后，开展多受试者评估与性能验证。选取 120 名受试者进行测试。
+
+## 研究计划进度安排
+
+本研究计划分为两个阶段，总周期预计为 12 个月。
+
+第一阶段（第 1-3 月）为需求分析与硬件选型。重点验证该芯片在目标场景下的适用性。
+
+第二阶段（第 4-6 月）为信号采集架构设计与算法开发。设计自适应采样策略。
+"""
+        report = _report(
+            final_markdown=thesis_md,
+            stats={"title": "开题报告", "abstract": "摘要。"},
+            bibliography=[{"index": 1, "title": "测试文献", "authors": ["张三"], "year": 2025}],
+        )
+        exporter = LiteratureExporter(tmp_path / "artifacts")
+        artifact = exporter.export_docx(USER_A, TASK_ID, report, workflow_preset="thesis_proposal")
+        target = exporter.resolve_for_user(USER_A, TASK_ID, artifact.artifact_id)
+        doc = Document(str(target))
+        table_text = "\n".join(
+            cell.text for table in doc.tables for row in table.rows for cell in row.cells
+        )
+
+        assert len(doc.inline_shapes) >= 1
+        assert len(doc.tables) >= 1
+        assert "起止时间" in table_text
+        assert "第 1-3 月" in table_text
+        assert "需求分析与硬件选型" in table_text

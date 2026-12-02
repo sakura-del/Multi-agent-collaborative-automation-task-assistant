@@ -411,6 +411,9 @@ class LiteratureExporter:
                 extract_roadmap_steps,
             )
 
+            # 生产实测：模型常把「进度安排」写成「第一阶段（第 1-3 月）为……」的
+            # 叙述段落而不是 Markdown 三线表，这里确定性规整为四列三线表后再落版。
+            document = _ensure_progress_table(document)
             steps = extract_roadmap_steps(document)
             figure = build_tech_roadmap_figure(steps) if steps else None
             if figure is not None:
@@ -460,6 +463,13 @@ class LiteratureExporter:
 
 _BOLD_SEGMENT_RE = re.compile(r"(\*\*.+?\*\*)")
 _ROADMAP_HEADING_RE = re.compile(r"^#{1,6}\s")
+_PROGRESS_HEADING_RE = re.compile(r"^#{2,4}\s*.*进度安排")
+_PROGRESS_HEADING_LEVEL_RE = re.compile(r"^(#{1,6})\s")
+_PROGRESS_PHASE_RE = re.compile(
+    r"第(?P<ord>[一二三四五六七八九十\d]{1,3})阶段\s*"
+    r"(?:（(?P<time>[^）]{1,24})）)?\s*(?:为|是|：|:)\s*(?P<body>[^。；\n]+)"
+)
+_INLINE_CITATION_RE = re.compile(r"\[E\d+\]")
 
 
 def _split_bold_runs(text: str) -> list[tuple[str, bool]]:
@@ -532,6 +542,66 @@ def _inject_roadmap_figure_marker(document: str, figure: Any) -> str:
     if insert_at is None:
         insert_at = len(lines)
     return "\n".join([*lines[:insert_at], "", marker, "", *lines[insert_at:]])
+
+
+def _ensure_progress_table(document: str) -> str:
+    """开题报告「进度安排」缺 Markdown 三线表时，把叙述式阶段规整为四列表。
+
+    生产实测（2026-12-02）：模型常输出「第一阶段（第 1-3 月）为需求分析与
+    硬件选型。……」的叙述段落，rich_blocks 因而无法落三线表，Word 审计判定
+    「进度安排缺三线表」。这里从原文阶段句中确定性提取「起止时间 / 研究阶段 /
+    主要工作内容」，不新增、不编造任何阶段信息；「阶段性成果」无原文依据时留
+    「—」。已有 pipe 表格时原样返回。
+    """
+    lines = document.splitlines()
+    start: int | None = None
+    level = 2
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if _PROGRESS_HEADING_RE.match(stripped):
+            heading = _PROGRESS_HEADING_LEVEL_RE.match(stripped)
+            level = len(heading.group(1)) if heading else 2
+            start = index
+            break
+    if start is None:
+        return document
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        heading = _PROGRESS_HEADING_LEVEL_RE.match(lines[index].strip())
+        if heading and len(heading.group(1)) <= level:
+            end = index
+            break
+    section = lines[start + 1 : end]
+    if any("|" in line for line in section):
+        return document
+    rows: list[str] = []
+    for raw_line in section:
+        text = _INLINE_CITATION_RE.sub("", raw_line.strip().lstrip("-").strip()).strip()
+        text = text.replace("**", "").replace("*", "")
+        if not text:
+            continue
+        matches = list(_PROGRESS_PHASE_RE.finditer(text))
+        for position, match in enumerate(matches):
+            stage = re.split(r"[，,。]", match.group("body").strip(), maxsplit=1)[0].strip()
+            if not stage:
+                continue
+            if len(stage) > 24:
+                stage = f"{stage[:24]}…"
+            time_text = (match.group("time") or "").strip() or "—"
+            rest_end = matches[position + 1].start() if position + 1 < len(matches) else len(text)
+            rest = text[match.end() : rest_end].strip().lstrip("。；; ").strip()
+            detail = rest.split("。")[0].strip() if rest else ""
+            if len(detail) > 80:
+                detail = f"{detail[:80]}…"
+            rows.append(f"| {time_text} | {stage} | {detail or '—'} | — |")
+    if len(rows) < 2:
+        return document
+    table = [
+        "| 起止时间 | 研究阶段 | 主要工作内容 | 阶段性成果 |",
+        "| --- | --- | --- | --- |",
+        *rows,
+    ]
+    return "\n".join([*lines[: start + 1], "", *table, "", *lines[end:]])
 
 
 # ===== P0-2 / P0-3 / P0-4 / P0-5 / P1-2 / P1-4 导出归一化管道 =====

@@ -125,6 +125,35 @@ class TestExtractRoadmapSteps:
 
         assert [name for name, _detail in steps] == ["需求分析", "系统设计", "实验验证"]
 
+    def test_supports_prose_connectors_and_stage_time_parentheses(self) -> None:
+        """真实开题报告常用「首先/其次/再次/最后」并给阶段补括号时间（2026-12-02 生产实测）。"""
+        markdown = """## 技术路线
+
+本研究的技术路线遵循“硬件选型—信号采集—算法优化—系统验证”的逻辑闭环，具体实施步骤如下：
+
+首先，进行核心硬件选型与架构搭建。确定以 STM32F103 微控制器为核心，集成 PPG 传感器构建前端采集模块。
+
+其次，设计并实现自适应采样策略。根据 PPG 信号质量实时调整采样频率。
+
+再次，构建心率提取算法并进行嵌入式部署。在 STM32F103 平台上实现信号处理逻辑。
+
+最后，开展多受试者评估与性能验证。选取 120 名受试者进行实验室测试。
+
+## 研究计划进度安排
+
+第一阶段（第 1-3 月）为需求分析与硬件选型。重点验证芯片适用性。
+
+第二阶段（第 4-6 月）为信号采集架构设计与算法开发。设计自适应采样策略。
+"""
+        steps = extract_roadmap_steps(markdown)
+
+        assert [name for name, _detail in steps] == [
+            "进行核心硬件选型与架构搭建",
+            "设计并实现自适应采样策略",
+            "构建心率提取算法并进行嵌入式部署",
+            "开展多受试者评估与性能验证",
+        ]
+
 
 class TestWrapCjk:
     def test_wraps_long_cjk_detail_without_overflow(self) -> None:
