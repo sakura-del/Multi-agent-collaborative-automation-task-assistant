@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.db.base import Base
 from app.db.models.screening import DecisionStage, ScreeningVerdict
+from app.db.models.task import Task
 from app.knowledge.services.screening_service import ScreeningService
 from app.tools.literature.models import LiteratureRecord
 
@@ -577,3 +578,53 @@ class TestPrismaCounts:
         assert counts["included"] == 0
         assert counts["title_abstract"] == {"screened": 0, "excluded": 0}
         assert counts["exclusion_reasons"] == {}
+
+    async def test_manual_collect_corpus_is_marked_included(self, session: AsyncSession) -> None:
+        """自主锁定语料：已确认文献按「直接纳入」计入，并给出 corpus_locked 标记（P1-5）。"""
+        task = Task(
+            user_id=uuid.uuid4(),
+            title="锁定语料的文献综述",
+            description="测试任务",
+            task_type="literature_review",
+            status="planning",
+            config={
+                "corpus_mode": "manual_collect",
+                "strict_corpus": True,
+                "corpus_items": [
+                    {"item_id": "ci_1", "status": "fulltext_ready", "doc_id": str(uuid.uuid4())},
+                    {"item_id": "ci_2", "status": "abstract_only"},
+                    {"item_id": "ci_3", "status": "pending_pdf"},
+                ],
+            },
+        )
+        session.add(task)
+        await session.commit()
+
+        counts = await ScreeningService(session).prisma_counts(task.id)
+
+        assert counts["corpus_locked"] is True
+        assert counts["corpus_locked_total"] == 2
+        assert counts["included"] == 2
+        assert counts["identified_total"] == 2
+        assert counts["identified_by_source"] == {"manual_collect": 2}
+
+    async def test_auto_search_task_not_marked_as_corpus_locked(
+        self, session: AsyncSession
+    ) -> None:
+        """自动检索任务不触发锁定语料标记，PRISMA 计数保持原口径。"""
+        task = Task(
+            user_id=uuid.uuid4(),
+            title="自动检索任务",
+            description="测试任务",
+            task_type="literature_review",
+            status="planning",
+            config={"corpus_mode": "auto_search"},
+        )
+        session.add(task)
+        await session.commit()
+
+        counts = await ScreeningService(session).prisma_counts(task.id)
+
+        assert counts["corpus_locked"] is False
+        assert counts["corpus_locked_total"] == 0
+        assert counts["included"] == 0

@@ -818,6 +818,14 @@ async function submitDecision(
           :period-label="`共 ${prisma.identified_total} 条识别记录`"
         />
 
+        <p
+          v-if="prisma?.corpus_locked"
+          class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+          data-test="screening-corpus-locked-note"
+        >
+          本任务为自主锁定语料：{{ prisma.corpus_locked_total ?? 0 }} 篇文献已直接纳入，未经检索与 PRISMA 筛选流程。
+        </p>
+
         <div v-if="prisma.mermaid" class="rounded-lg border border-border bg-card p-3">
           <div class="mb-2 flex items-center justify-between gap-2">
             <h2 class="text-xs font-semibold tracking-tight text-foreground">PRISMA 流程图</h2>

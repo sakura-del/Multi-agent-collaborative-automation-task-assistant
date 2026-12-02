@@ -26,6 +26,7 @@ DOI（优先）/标题反查**当前用户** ready 的全文，输出带页码 l
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -326,9 +327,19 @@ class _StubContextBuilder:
     def __init__(self, evidence: list[Evidence]) -> None:
         self._evidence = evidence
         self.calls: list[tuple[UUID, str]] = []
+        # 锁定语料任务会带 doc_ids 限定知识库检索范围（Issue #. 发版体检 P1-4）
+        self.doc_ids_calls: list[tuple[UUID, ...] | None] = []
 
-    async def build(self, user_id: UUID, query: str, *, top_k: int = 8) -> EvidenceContext:
+    async def build(
+        self,
+        user_id: UUID,
+        query: str,
+        *,
+        top_k: int = 8,
+        doc_ids: Sequence[UUID] | None = None,
+    ) -> EvidenceContext:
         self.calls.append((user_id, query))
+        self.doc_ids_calls.append(tuple(doc_ids) if doc_ids is not None else None)
         text = "\n\n".join(
             f"[E{index}] {item.excerpt}" for index, item in enumerate(self._evidence, start=1)
         )
@@ -343,16 +354,32 @@ class _StubContextBuilder:
 class _StubFulltextService:
     """替代 `UserFulltextEvidenceService`：记录调用并返回固定证据 / 抛错。"""
 
-    def __init__(self, evidence: list[Evidence], *, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        evidence: list[Evidence],
+        *,
+        error: Exception | None = None,
+        locked_evidence: list[Evidence] | None = None,
+    ) -> None:
         self._evidence = evidence
         self._error = error
+        self._locked_evidence = list(locked_evidence or [])
         self.calls: list[tuple[UUID, list[LiteratureRecord]]] = []
+        self.locked_calls: list[tuple[UUID, list[UUID]]] = []
 
     async def evidence_for(self, user_id: UUID, records: list[LiteratureRecord]) -> list[Evidence]:
         self.calls.append((user_id, records))
         if self._error is not None:
             raise self._error
         return list(self._evidence)
+
+    async def evidence_for_documents(
+        self, user_id: UUID, document_ids: Sequence[UUID]
+    ) -> list[Evidence]:
+        self.locked_calls.append((user_id, list(document_ids)))
+        if self._error is not None:
+            raise self._error
+        return list(self._locked_evidence)
 
 
 class _FakeTask:
@@ -531,3 +558,91 @@ async def test_prepare_node_requires_user_id_before_fulltext_lookup() -> None:
         )
 
     assert fulltext.calls == []
+
+
+# ===== P1-4：锁定语料按 doc_id 直接注入全文证据 =====
+
+
+async def test_evidence_for_documents_uses_explicit_doc_ids(db_session: AsyncSession) -> None:
+    """锁定语料按 doc_id 直接取全文：标题/DOI 不一致也能拿到带页码的 excerpt。"""
+    doc, chunk_ids = await _seed_doc(
+        db_session,
+        doi=None,
+        title="检索题名与文档题名完全不一致",
+        chunks=[
+            _chunk(
+                "作者指出：混合检索在中文语料上更稳定。",
+                chunk_index=0,
+                page_start=5,
+                section_title="Results",
+                section_role="result",
+            )
+        ],
+    )
+
+    items = await UserFulltextEvidenceService(db_session).evidence_for_documents(USER_A, [doc.id])
+
+    assert len(items) == 1
+    assert items[0].kind == "excerpt"
+    assert items[0].doc_id == doc.id
+    assert items[0].chunk_id == chunk_ids[0]
+    assert items[0].locator is not None
+    assert items[0].locator.page_start == 5
+
+
+async def test_evidence_for_documents_is_owner_and_ready_scoped(
+    db_session: AsyncSession,
+) -> None:
+    """按 doc_id 取证据同样遵守跨用户隔离与 ready 门槛。"""
+    other, _ = await _seed_doc(
+        db_session, USER_B, title="B 的文档", chunks=[_chunk("B 的正文", chunk_index=0)]
+    )
+    pending, _ = await _seed_doc(
+        db_session,
+        USER_A,
+        index_status="indexing",
+        title="尚未就绪的文档",
+        chunks=[_chunk("未就绪正文", chunk_index=0)],
+    )
+
+    items = await UserFulltextEvidenceService(db_session).evidence_for_documents(
+        USER_A, [other.id, pending.id]
+    )
+
+    assert items == []
+
+
+async def test_prepare_node_injects_locked_corpus_fulltext_without_records() -> None:
+    """strict_corpus：按 locked_document_ids 注入 excerpt，不依赖检索记录/标题匹配。"""
+    user_id = uuid4()
+    doc_id, chunk_id = uuid4(), uuid4()
+    locked = Evidence(
+        doc_id=doc_id,
+        chunk_id=chunk_id,
+        doc_title="锁定语料文档",
+        excerpt="作者指出：混合检索与交叉重排显著提升相关性。",
+        locator=EvidenceLocator(page_start=7, page_end=7),
+    )
+    fulltext = _StubFulltextService([], locked_evidence=[locked])
+    context_builder = _StubContextBuilder([])
+    workflow = _workflow(context_builder, fulltext=fulltext)
+    task = _FakeTask(user_id)
+    task.config.update(
+        {
+            "strict_corpus": True,
+            "locked_document_ids": [str(doc_id)],
+            "corpus_items": [
+                {"item_id": "ci_1", "status": "fulltext_ready", "doc_id": str(doc_id)}
+            ],
+        }
+    )
+
+    prepared = await workflow.prepare_node(
+        task, {"id": "n1", "type": "extract", "title": "提取证据"}
+    )
+
+    assert [item["kind"] for item in prepared["evidence"]] == ["excerpt"]
+    assert prepared["evidence"][0]["locator"]["page_start"] == 7
+    assert fulltext.locked_calls == [(user_id, [doc_id])]
+    # 锁定语料任务的检索上下文也限定在这些 doc_id 内
+    assert context_builder.doc_ids_calls == [(doc_id,)]

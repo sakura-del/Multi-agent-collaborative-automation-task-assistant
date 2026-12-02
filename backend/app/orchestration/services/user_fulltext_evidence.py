@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -123,6 +124,40 @@ class UserFulltextEvidenceService:
             evidence.extend(await self._evidence_for_doc(matched_doc))
         return evidence
 
+    async def evidence_for_documents(
+        self,
+        user_id: UUID,
+        document_ids: Sequence[UUID],
+        *,
+        max_chunks_per_paper: int | None = None,
+    ) -> list[Evidence]:
+        """锁定语料专用：按用户确认的 ``document_ids`` 直接取 ready 全文分块。
+
+        与 :meth:`evidence_for` 的区别：不做 DOI/标题反查。``manual_collect`` 的
+        用户在 ``match-docs`` 里已显式配对语料条目与文档，直接用 ``doc_id`` 才能
+        保证「作者指出……」有原文可引（P1-4：否则摘要证据下永远没有页码定位）。
+        非当前用户 / 未 ready / 不存在的文档一律跳过，不编造证据。
+        """
+        if not document_ids:
+            return []
+        limit = (
+            self._max_chunks_per_paper
+            if max_chunks_per_paper is None
+            else max(0, int(max_chunks_per_paper))
+        )
+        if limit == 0:
+            return []
+        ready_docs = {doc.id: doc for doc in await self._ready_docs(user_id)}
+        evidence: list[Evidence] = []
+        seen_docs: set[UUID] = set()
+        for doc_id in document_ids:
+            doc = ready_docs.get(doc_id)
+            if doc is None or doc.id in seen_docs:
+                continue
+            seen_docs.add(doc.id)
+            evidence.extend(await self._evidence_for_doc(doc, max_chunks=limit))
+        return evidence
+
     # ===== 内部 =====
 
     async def _ready_docs(self, user_id: UUID) -> list[KnowledgeDoc]:
@@ -150,17 +185,20 @@ class UserFulltextEvidenceService:
                 return candidates[0]
         return None
 
-    async def _evidence_for_doc(self, doc: KnowledgeDoc) -> list[Evidence]:
+    async def _evidence_for_doc(
+        self, doc: KnowledgeDoc, *, max_chunks: int | None = None
+    ) -> list[Evidence]:
         """取文档分块 → 排序裁剪 → 组装 Evidence（locator 来自 position/chunk_meta）。"""
+        limit = self._max_chunks_per_paper if max_chunks is None else max_chunks
         result = await self._db.execute(
             select(DocChunk).where(DocChunk.doc_id == doc.id).order_by(DocChunk.chunk_index)
         )
         chunks = list(result.scalars().all())
-        if not chunks:
+        if not chunks or limit <= 0:
             return []
         preferred = [chunk for chunk in chunks if _section_role(chunk) in _PREFERRED_SECTION_ROLES]
         others = [chunk for chunk in chunks if _section_role(chunk) not in _PREFERRED_SECTION_ROLES]
-        selected = (preferred + others)[: self._max_chunks_per_paper]
+        selected = (preferred + others)[:limit]
 
         items: list[Evidence] = []
         for chunk in selected:

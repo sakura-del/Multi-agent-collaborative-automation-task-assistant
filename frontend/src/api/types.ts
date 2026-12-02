@@ -815,6 +815,9 @@ export interface PrismaCounts {
   fulltext: { assessed: number; excluded: number };
   included: number;
   exclusion_reasons: Record<string, number>;
+  /** 自主锁定语料任务：已确认文献直接纳入，未经检索/PRISMA 筛选流程（issue #78 P1-5）。 */
+  corpus_locked?: boolean;
+  corpus_locked_total?: number;
   markdown: string;
   mermaid: string;
 }

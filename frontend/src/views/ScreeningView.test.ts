@@ -92,6 +92,25 @@ describe("ScreeningView", () => {
     };
   }
 
+  it("自主锁定语料任务在 PRISMA 面板明确标注「直接纳入」而非误导性的纳入 0（issue #78 P1-5）", async () => {
+    vi.mocked(getPrismaCounts).mockResolvedValue({
+      ...PRISMA,
+      corpus_locked: true,
+      corpus_locked_total: 2,
+      included: 2,
+      identified_total: 2,
+      identified_by_source: { manual_collect: 2 },
+    });
+
+    const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+    await flushPromises();
+
+    const note = wrapper.find('[data-test="screening-corpus-locked-note"]');
+    expect(note.exists()).toBe(true);
+    expect(note.text()).toContain("2 篇文献已直接纳入");
+    expect(note.text()).toContain("未经检索与 PRISMA 筛选流程");
+  });
+
   it("展示候选记录与当前阶段", async () => {
     const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
     await flushPromises();

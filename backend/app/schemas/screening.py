@@ -168,5 +168,7 @@ class PrismaOut(BaseModel):
     fulltext: dict[str, int] = Field(default_factory=dict)
     included: int
     exclusion_reasons: dict[str, int] = Field(default_factory=dict)
+    corpus_locked: bool = False
+    corpus_locked_total: int = 0
     markdown: str
     mermaid: str

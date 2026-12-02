@@ -522,6 +522,13 @@ class LiteratureReviewWorkflow:
             if retrieval_disabled:
                 prepared["warnings"].append("retrieval_disabled")
             else:
+                # ②' 锁定语料：用户已配对全文的文档按 doc_id 直接注入 excerpt 证据
+                # （P1-4）。manual_collect 的标题/DOI 常与知识库文档不一致，只靠
+                # 标题反查会永远退回 abstract_only、没有页码定位。
+                if self._flag(task, "strict_corpus", default=False):
+                    locked_ids = self._locked_document_ids(task) or []
+                    for item in await self._locked_fulltext_evidence_for(task, locked_ids):
+                        self._append_evidence(prepared, item, seen_keys=seen_keys)
                 for item in await self._user_fulltext_evidence_for(task, records):
                     self._append_evidence(prepared, item, seen_keys=seen_keys)
 
@@ -701,6 +708,36 @@ class LiteratureReviewWorkflow:
             logger.warning(
                 "user_fulltext_evidence_failed",
                 node_id=str(getattr(task, "id", "")),
+                error=str(exc),
+            )
+            return []
+
+    async def _locked_fulltext_evidence_for(
+        self,
+        task: Any,
+        document_ids: list[UUID],
+    ) -> list[Evidence]:
+        """锁定语料已配对全文 → excerpt 证据；失败退化为「没有全文证据」。"""
+        user_id = self._user_id(task)
+        if user_id is None or not document_ids:
+            return []
+        try:
+            if self._user_fulltext_evidence is not None:
+                method = getattr(self._user_fulltext_evidence, "evidence_for_documents", None)
+                if method is None:
+                    return []
+                return list(await method(user_id, document_ids))
+            session_factory = self._knowledge_session_factory()
+            if session_factory is None:
+                return []
+            async with session_factory() as session:
+                service = UserFulltextEvidenceService(session)
+                return list(await service.evidence_for_documents(user_id, document_ids))
+        except Exception as exc:  # 增强项失败不得让证据节点失败
+            logger.warning(
+                "locked_fulltext_evidence_failed",
+                node_id=str(getattr(task, "id", "")),
+                documents=len(document_ids),
                 error=str(exc),
             )
             return []

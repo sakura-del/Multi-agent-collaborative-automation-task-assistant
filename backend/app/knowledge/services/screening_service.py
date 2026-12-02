@@ -33,6 +33,7 @@ from app.db.models.screening import (
     ScreeningVerdict,
     SearchLog,
 )
+from app.db.models.task import Task
 from app.db.repositories.screening import ScreeningRepository
 from app.db.repositories.task import TaskRepository
 from app.knowledge.services.screening_priority import (
@@ -420,7 +421,7 @@ class ScreeningService:
             if record.current_stage == DecisionStage.INCLUDED.value:
                 included += 1
 
-        return {
+        counts: dict[str, Any] = {
             "identified_by_source": identified_by_source,
             "identified_total": identified_total,
             "duplicates_removed": duplicates_removed,
@@ -429,7 +430,35 @@ class ScreeningService:
             "fulltext": {"assessed": fulltext_assessed, "excluded": fulltext_excluded},
             "included": included,
             "exclusion_reasons": exclusion_reasons,
+            "corpus_locked": False,
+            "corpus_locked_total": 0,
         }
+
+        # 自主锁定语料（manual_collect + strict_corpus）：这些文献没有检索记录，
+        # 也不会经过 PRISMA 筛选流程 —— 若不标注，面板会误导性地显示「纳入 0」。
+        # P1-5：把它们按「直接纳入」补进识别/纳入计数，并给出独立标记供前端提示。
+        task = await self._db.get(Task, task_id)
+        config = getattr(task, "config", None) if task is not None else None
+        if isinstance(config, dict) and (
+            config.get("corpus_mode") == "manual_collect" or config.get("strict_corpus")
+        ):
+            items = config.get("corpus_items") or []
+            locked_total = sum(
+                1
+                for item in items
+                if isinstance(item, dict)
+                and item.get("status") in {"fulltext_ready", "abstract_only"}
+            )
+            if locked_total > 0:
+                counts["identified_by_source"] = {
+                    **identified_by_source,
+                    "manual_collect": locked_total,
+                }
+                counts["identified_total"] = identified_total + locked_total
+                counts["included"] = included + locked_total
+                counts["corpus_locked"] = True
+                counts["corpus_locked_total"] = locked_total
+        return counts
 
 
 __all__ = [
