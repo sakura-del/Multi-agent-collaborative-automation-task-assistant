@@ -17,7 +17,7 @@ import pytest
 from docx import Document
 
 from app.core.exceptions import ValidationException
-from app.orchestration.agents.reviewer import _dedupe_bibliography
+from app.orchestration.agents.reviewer import _dedupe_bibliography, _prune_orphan_bibliography
 from app.tools.literature.exporter import (
     LiteratureExporter,
     _assert_numeric_reference_sequence,
@@ -292,3 +292,36 @@ class TestFix5HeadingNormalization:
         assert "## 1. 研究背景与问题演进" in normalized
         assert "## 2. 核心技术路线与方法对比" in normalized
         assert "## 摘要" in normalized
+
+
+class TestOrphanBibliographyPruning:
+    """任务级引用一致性审计要求「正文引用 ↔ 参考文献」双向一致（#48 冒烟）。"""
+
+    def test_unused_entries_are_pruned_and_remapped(self) -> None:
+        bibliography = [
+            {"index": 1, "title": "甲"},
+            {"index": 2, "title": "乙（未被正文引用）"},
+            {"index": 3, "title": "丙"},
+        ]
+
+        pruned, remap = _prune_orphan_bibliography("正文引用甲 [E1] 与丙 [E3]。", bibliography)
+
+        assert [entry["index"] for entry in pruned] == [1, 2]
+        assert [entry["title"] for entry in pruned] == ["甲", "丙"]
+        assert remap == {1: 1, 3: 2}
+
+    def test_no_citations_prunes_every_entry(self) -> None:
+        bibliography = [{"index": 1, "title": "甲"}, {"index": 2, "title": "乙"}]
+
+        pruned, remap = _prune_orphan_bibliography("正文没有任何引用标记。", bibliography)
+
+        assert pruned == []
+        assert remap == {}
+
+    def test_all_cited_keeps_identity_remap(self) -> None:
+        bibliography = [{"index": 1, "title": "甲"}, {"index": 2, "title": "乙"}]
+
+        pruned, remap = _prune_orphan_bibliography("甲 [E1]，乙 [E2]。", bibliography)
+
+        assert [entry["index"] for entry in pruned] == [1, 2]
+        assert remap == {1: 1, 2: 2}
