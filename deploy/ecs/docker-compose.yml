@@ -81,6 +81,11 @@ services:
       - uploads:/app/data/uploads
       - artifacts:/app/data/artifacts
       - model_cache:/app/.cache
+      # issue 体检 P0-1：离线演示语料的 10 份冻结 PDF 被 .gitignore 排除
+      # （backend/demo_data/literature_review/files/ 约 43MB），后端镜像里只有
+      # manifest.json 与 query.json；这里把部署机上的完整 demo_data 目录只读
+      # 挂载进容器，`run-literature-demo --offline` 才能通过清单哈希校验。
+      - ${VP_DEMO_DATA_DIR:-/opt/veripaper/backend/demo_data}:/app/demo_data:ro
     expose:
       - "8000"
     depends_on:

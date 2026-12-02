@@ -127,6 +127,23 @@ class TestManifestSchema:
             load_offline_corpus(path)
 
 
+class TestFrozenCorpusIntegrity:
+    def test_real_frozen_demo_files_pass_hash_verification(self) -> None:
+        """issue 体检 P0-1：本地冻结语料齐全时必须通过清单哈希校验。
+
+        ``backend/demo_data/literature_review/files/`` 被 .gitignore 排除（约 43MB），
+        生产环境靠 compose 只读挂载部署机上的同一目录；本用例在文件存在时锁定
+        「manifest ↔ PDF 哈希」一致性，防止语料被悄悄替换后离线演示才爆炸。
+        """
+        files_dir = DEMO_DIR / FILES_DIRNAME
+        if not files_dir.is_dir() or not any(files_dir.glob("*.pdf")):
+            pytest.skip("本地未准备 demo 语料文件（该目录被 .gitignore 排除）")
+        corpus = load_offline_corpus(DEMO_DIR / MANIFEST_FILENAME)
+
+        corpus.verify_hashes()
+        assert len(corpus.records) == 10
+
+
 class TestManifestSource:
     async def test_search_is_offline_and_returns_records(self, tmp_path: Path) -> None:
         manifest = _write_corpus(tmp_path)
