@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -65,6 +66,16 @@ _PROFILES: dict[str, ModelProfile] = {
         concurrency_friendly=False,
         recommended_max_concurrency=1,
     ),
+    # DeepSeek v4.1 flash（OpenCode Go 通道）：推理型模型，思考 token 计入
+    # max_tokens。实测 executor 2600 预算时正文为空（completion_tokens=2600,
+    # finish_reason=length，内容全在 reasoning）——先关思考，再谈抬预算（#48 Fix2）。
+    "deepseek-v4.1-flash": ModelProfile(
+        disable_thinking=True,
+        min_max_tokens_with_thinking=4500,
+        supports_prefix_cache=True,
+        concurrency_friendly=True,
+        recommended_max_concurrency=2,
+    ),
     # DeepSeek 官方 flash：支持前缀缓存，思考可控。
     "deepseek-flash": ModelProfile(
         supports_prefix_cache=True,
@@ -104,7 +115,16 @@ def apply_model_profile(payload: dict[str, Any], model: str) -> None:
     调用方已显式配置时用 `setdefault` 保留其意图。
     """
     profile = profile_for(model)
-    if not profile.disable_thinking:
+    disable = profile.disable_thinking
+    # 运维逃生口：模型画像表认不出、但通道提供 `chat_template_kwargs` 开关时，
+    # 可用 LLM__DISABLE_THINKING=1 强制关闭思考（冒烟实测 deepseek 推理通道
+    # 不关思考时 2600 预算被 reasoning 吃光、正文为空）。
+    override = os.getenv("LLM__DISABLE_THINKING", "").strip().lower()
+    if override in {"1", "true", "yes", "on"}:
+        disable = True
+    elif override in {"0", "false", "no", "off"}:
+        disable = False
+    if not disable:
         return
     extra_body = payload.get("extra_body")
     if not isinstance(extra_body, dict):

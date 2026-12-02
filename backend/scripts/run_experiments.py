@@ -263,6 +263,32 @@ async def _preflight(session_factory: Any, username: str) -> Any:
     except Exception as exc:
         problems.append(f"无法构建文档映射（{type(exc).__name__}: {exc}）")
 
+    # ⑦ 向量后端硬锁（Issue #48 Fix2）：评测必须使用持久化 pgvector。
+    # Chroma 进程内模式在「入库进程 → 运行进程」之间没有向量，且与 pgvector
+    # 的 id 空间不同；一旦误用，检索画像会把「索引缺失」伪装成「检索效果差」。
+    try:
+        from app.core.config import get_settings as _get_settings
+
+        rag = _get_settings().rag
+        vector_backend = str(getattr(rag, "vector_backend", "") or "").strip().lower()
+        if vector_backend != "pgvector":
+            problems.append(
+                f"评测要求 RAG__VECTOR_BACKEND=pgvector（当前 {vector_backend!r}）→ "
+                "Chroma 进程内索引会随进程丢失，检索指标不可复现"
+            )
+        else:
+            from app.knowledge.services.factory import get_vector_store
+
+            vector_size = int(get_vector_store().size)
+            if vector_size <= 0:
+                problems.append(
+                    "pgvector 向量索引为空 → 先加 --ensure-corpora 对语料入库并补写向量"
+                )
+            else:
+                print(f"向量索引：pgvector 共 {vector_size} 个分块")
+    except Exception as exc:
+        problems.append(f"无法核对向量后端（{type(exc).__name__}: {exc}）")
+
     if problems:
         raise SystemExit(
             "启动前检查未通过：\n"
@@ -339,6 +365,60 @@ async def _ingest_corpora(session_factory: Any, user_id: Any) -> int:
     return ingested
 
 
+async def _reconcile_vector_index(session_factory: Any, user_id: Any) -> int:
+    """补写「DB 有分块、向量库缺失」的差集（Issue #48 Fix2 pgvector 硬锁）。
+
+    ## 为什么必须对账
+
+    上一轮冒烟用进程内 Chroma：`--ensure-corpora` 入库进程写入了 `knowledge_doc`
+    并标 ``ready``，但向量只存在该进程内存；正式运行是新进程、新空索引 →
+    检索 0 命中，检索画像的 recall/mrr/nDCG 全为 0（看起来像「真消融差异」，
+    实际是索引漂移）。切 pgvector 后同样存在「历史文档只灌了 DB 没灌向量」的
+    迁移场景，所以这里按 `doc_chunk.id ↔ vector id` 差集补写，幂等。
+    """
+    from sqlalchemy import select
+
+    from app.db.models.knowledge import DocChunk, KnowledgeDoc
+    from app.knowledge.models.document import TextChunk
+    from app.knowledge.services.document_service import extract_locator_metadata
+    from app.knowledge.services.factory import get_vector_store
+
+    vector_store = get_vector_store()
+    existing_ids = set(vector_store.list_ids())
+    async with session_factory() as session:
+        rows = (
+            await session.execute(
+                select(DocChunk, KnowledgeDoc.user_id)
+                .join(KnowledgeDoc, KnowledgeDoc.id == DocChunk.doc_id)
+                .where(
+                    KnowledgeDoc.user_id == user_id,
+                    KnowledgeDoc.index_status == "ready",
+                )
+            )
+        ).all()
+
+    missing: list[TextChunk] = []
+    for chunk, owner_id in rows:
+        if str(chunk.id) in existing_ids:
+            continue
+        meta: dict[str, Any] = {"user_id": str(owner_id), "chunk_index": chunk.chunk_index}
+        meta.update(extract_locator_metadata(chunk.position, chunk.chunk_meta))
+        missing.append(
+            TextChunk(
+                chunk_id=str(chunk.id),
+                doc_id=str(chunk.doc_id),
+                text=chunk.content,
+                metadata=meta,
+            )
+        )
+    if not missing:
+        print("向量对账：无缺失")
+        return 0
+    added = await asyncio.to_thread(vector_store.add_chunks, missing)
+    print(f"向量对账：补写 {added} 个分块")
+    return int(added)
+
+
 async def _main() -> int:
     args = _parse_args()
 
@@ -372,6 +452,8 @@ async def _main() -> int:
             raise SystemExit(f"演示用户 {args.user!r} 不存在，无法入库语料")
         ingested = await _ingest_corpora(AsyncSessionLocal, ensure_user.id)
         print(f"语料入库：本次新增 {ingested} 篇")
+        # #48 Fix2：切换 pgvector / 历史文档只灌 DB 未灌向量时，按分块差集补写。
+        await _reconcile_vector_index(AsyncSessionLocal, ensure_user.id)
 
     from app.db.session import AsyncSessionLocal
     from app.knowledge.services.search_provider import KnowledgeSearchProvider

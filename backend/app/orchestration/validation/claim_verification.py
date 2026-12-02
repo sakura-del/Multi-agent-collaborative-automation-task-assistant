@@ -285,13 +285,18 @@ class ClaimVerifier:
         return self._parse_response(response, items)
 
     async def _chat(self, messages: list[Message]) -> str:
+        from app.core.config import get_settings
         from app.llm.router import node_type_scope
 
+        # #48 Fix2：推理模型的思考 token 计入 max_tokens，硬编码 1600 在
+        # deepseek-v4.1-flash 上会被 reasoning 吃光、JSON 输出为空/截断。
+        # 取配置 validator 预算与 2400 的较大值（配置仍可继续上调）。
+        max_tokens = max(int(get_settings().llm.max_tokens_validator), 2400)
         with node_type_scope(_claim_node_type()):
             response = await self._llm.chat(
                 messages,
                 temperature=0.1,
-                max_tokens=1600,
+                max_tokens=max_tokens,
                 timeout=getattr(self._llm, "call_timeout_validation", None),
             )
         return getattr(response, "content", None) or ""

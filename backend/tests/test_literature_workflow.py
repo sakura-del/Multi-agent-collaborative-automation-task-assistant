@@ -341,6 +341,81 @@ class TestEvidenceConstrainedExecution:
 
         assert len(builder.calls) == 1
 
+    async def test_write_prepare_inherits_upstream_chunk_evidence(self) -> None:
+        """#48 Fix2：write 只依赖 extract 时，必须继承 extract 已引用的分块证据。"""
+        inherited = [_evidence(1), _evidence(2)]
+        output = {
+            "result": "证据矩阵正文 [E1][E2]",
+            "execution_result": {"evidence": [item.model_dump(mode="json") for item in inherited]},
+        }
+        workflow = LiteratureReviewWorkflow(
+            planner=PlannerAgent(), context_builder=_FakeContextBuilder([])
+        )
+        task = _task()
+        plan = await workflow.plan(task)
+        write_node = next(node for node in plan.nodes if node.type == "write")
+
+        prepared = await workflow.prepare_node(
+            task, write_node, dependency_outputs={"n1": output}, plan=plan
+        )
+
+        chunk_keys = {
+            (str(item.get("doc_id")), str(item.get("chunk_id")))
+            for item in prepared["evidence"]
+            if item.get("chunk_id")
+        }
+        assert (str(inherited[0].doc_id), str(inherited[0].chunk_id)) in chunk_keys
+        assert (str(inherited[1].doc_id), str(inherited[1].chunk_id)) in chunk_keys
+
+    async def test_retrieval_none_reports_empty_retrieved_docs(self) -> None:
+        """#48 Fix2：no_rag 画像不能把「检索记录」冒充成「检索召回」。"""
+        record = _record("2401.12341v1")
+        output = {
+            "result": "检索结果",
+            "execution_result": {"artifacts": [record.model_dump(mode="json")]},
+        }
+        workflow = LiteratureReviewWorkflow(
+            planner=PlannerAgent(), context_builder=_FakeContextBuilder([])
+        )
+        task = _task()
+        task.config = {**task.config, "retrieval_mode": "none"}
+        plan = await workflow.plan(task)
+        extract_node = next(node for node in plan.nodes if node.type == "extract")
+
+        prepared = await workflow.prepare_node(
+            task, extract_node, dependency_outputs={"n0": output}, plan=plan
+        )
+
+        assert prepared["retrieved_doc_ids"] == []
+        # 元数据证据仍然存在（文献本身仍要写进综述）
+        assert any(item.get("kind") == "metadata" for item in prepared["evidence"])
+
+    async def test_extract_execute_node_passes_records_as_artifacts(self) -> None:
+        """#48 Fix2：extract 把检索记录写进 artifacts，供下游 write 继承。"""
+        record = _record("2401.12341v1")
+        output = {
+            "result": "检索结果",
+            "execution_result": {"artifacts": [record.model_dump(mode="json")]},
+        }
+        llm = MockLLM(responses=[make_text_response("证据矩阵正文。")])
+        workflow = LiteratureReviewWorkflow(
+            planner=PlannerAgent(),
+            executor=ExecutorAgent(llm=llm),
+            context_builder=_FakeContextBuilder([]),
+        )
+        task = _task()
+        plan = await workflow.plan(task)
+        extract_node = next(node for node in plan.nodes if node.type == "extract")
+
+        result = await workflow.execute_node(
+            task, extract_node, dependency_outputs={"n0": output}, plan=plan
+        )
+
+        source_ids = [
+            artifact.get("source_id") for artifact in result.artifacts if isinstance(artifact, dict)
+        ]
+        assert "2401.12341v1" in source_ids
+
     async def test_search_node_uses_arxiv_source(self) -> None:
         source = _FakeArxivSource([_record("2401.12341v1"), _record("2401.12342v1")])
         workflow = LiteratureReviewWorkflow(planner=PlannerAgent(), source=source)
@@ -529,3 +604,41 @@ class TestDependencyMarkerRebasing:
             {"n3": "正文 [E1] 结束"}, target_evidence=dep_evidence
         )
         assert "[E1]" in content2
+
+    def test_metadata_evidence_rebases_by_url_not_collapsed(self) -> None:
+        """#48 Fix2：必献式元数据证据不能全部撞到同一个 (None, None) 槽位。
+
+        旧实现只用 `(doc_id, chunk_id)` 做身份键，元数据证据两者都是 None →
+        上游正文的 [E1]…[E9] 全被改写成同一个编号，引用可追溯性被静默破坏。
+        """
+        from app.orchestration.contracts import Evidence
+        from app.orchestration.workflows.literature_review import LiteratureReviewWorkflow
+
+        metadata = [
+            Evidence(
+                source_url=f"https://arxiv.org/abs/2401.1234{index}",
+                doc_title=f"Paper {index}",
+                excerpt="abstract",
+                kind="metadata",
+            )
+            for index in range(1, 4)
+        ]
+        workflow = LiteratureReviewWorkflow()
+        workflow._prepared["extract"] = {
+            "evidence": [item.model_dump(mode="json") for item in metadata]
+        }
+
+        rebased = workflow._rebased_dependency_outputs(
+            {"extract": "文献 [E1]、[E2]、[E3] 的对比"}, metadata
+        )
+
+        assert "[E1]" in rebased["extract"]
+        assert "[E2]" in rebased["extract"]
+        assert "[E3]" in rebased["extract"]
+        assert rebased["extract"] != "文献 [E1]、[E1]、[E1] 的对比"
+        # 未提供的证据编号仍要剥掉，避免汇总文本出现无法解析的引用
+        index = {
+            LiteratureReviewWorkflow._evidence_identity_key(item): position
+            for position, item in enumerate(metadata, start=1)
+        }
+        assert "[E9]" not in workflow._rebase_markers("[E9]", "extract", index)

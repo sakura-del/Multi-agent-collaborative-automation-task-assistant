@@ -121,6 +121,31 @@ class TestInitKbCalled:
             )
 
 
+class TestVectorBackendLock:
+    """#48 Fix2：评测检索必须硬锁 pgvector，并对 DocChunk↔vector 做差集对账。
+
+    进程内 Chroma 会让「入库进程写了 DB、运行进程向量为空」伪装成
+    「检索效果差」（冒烟实测 recall=0）。脚本必须在 preflight 拒绝非 pgvector，
+    并提供可幂等补写的对账函数。
+    """
+
+    def test_preflight_rejects_non_pgvector_with_readable_hint(self) -> None:
+        source = _source()
+        assert "RAG__VECTOR_BACKEND=pgvector" in source, (
+            "preflight 必须给出可读的 RAG__VECTOR_BACKEND=pgvector 修正提示，"
+            "否则运维只会看到「检索指标全 0」"
+        )
+        assert "vector_backend" in source and '"pgvector"' in source
+
+    def test_vector_reconcile_helper_is_wired_into_ensure_corpora(self) -> None:
+        source = _source()
+        assert "async def _reconcile_vector_index" in source
+        assert "vector_store.add_chunks" in source or "add_chunks(missing" in source
+        assert (
+            "_reconcile_vector_index(AsyncSessionLocal" in source
+        ), "--ensure-corpora 后必须实际调用向量对账，否则切 pgvector 的历史文档永远不会补写"
+
+
 class TestModelDeviationOverride:
     """冻结模型网关闭时，允许显式声明原因的冒烟偏离，但必须留痕。
 
