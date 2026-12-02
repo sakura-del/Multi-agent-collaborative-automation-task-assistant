@@ -5050,5 +5050,46 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 
 **收尾**：issue #79 验收评论 `#issuecomment-7332923658`（3 图 + mp4，回读 `IMG=3 VIDEO=1`）；证据分支 `evidence` @ `a2a6129` 的 `issue79/`；issue 已关闭。仅测试/种子改动，未部署生产；测试机临时脚本与隔离栈已清理。
 
+## 毕设发版体检 P0/P1/P2 清零（2026-12-02）
+
+**背景**：2026-12-02 发版体检报告结论 NO-GO —— P0-1 生产离线演示兜底不可用、P0-2 Word 导出硬审计不达标；P1-1 pytest 4 条红灯、P1-2 tracked 文档真实个人邮箱、P1-3 工作区未收口、P1-4 manual_collect 论断缺页码（locator=null）、P1-5 PRISMA 展示「纳入 0」；P2 前端缺 `typecheck` 脚本。用户要求全部清零后切 `thesis/experiment-v1` 分支并打 `thesis-exp-v1.0`。
+
+**修复**
+
+- **P0-1 离线兜底**：`deploy/ecs/docker-compose.yml` backend 只读挂载 `${VP_DEMO_DATA_DIR:-/opt/veripaper/backend/demo_data}:/app/demo_data:ro`；生产服务器上传 10 份冻结 PDF（37.1MB）到 `/opt/veripaper/backend/demo_data/literature_review/files/`；`backend/app/cli.py` 新增 `demo_chroma_persist_dir(settings)`（pgvector→`None` 走 pgvector，其余→`""` 保持 Chroma 内存），修复生产镜像按安全审计不装 chromadb（1.5.9 有 4 个无修复 CVE）时离线 CLI 强制 Chroma 崩溃（`8a9f0e0`，新增 `tests/test_cli_demo_backend.py` 4 例）。生产实测：`docker exec vp-backend python3 -m app.cli run-literature-demo --offline --max-documents 3 --timeout 600 --data-root /tmp/qa-check2` → `vector_backend=pgvector`、3 篇入库、任务 `60a53a1c…` completed、57 事件、docx 40609B、`citation_traceability: 1.0`、RC=0。
+- **P0-2 Word 导出**：`exporter._build_docx_bytes` 重写，复用 `rich_blocks` + `charts` 渲染三线表/技术路线图/公式/行内加粗，thesis 注入 `fig://tech_roadmap` 技术路线图（`954810d`）；`_MODEL_INFER_RE` 覆盖引号/括号/裸词统一替换「推测」；`_clean_bibliography_section` 只在 docx 参考文献段剥离「（核验：…）」与题名-作者连写后缀（网页端展示保留）；`models.strip_title_author_suffix` 同规则覆盖自动检索/元数据路径。补充生产实测形态兜底：叙述式技术路线（首先/其次/再次/最后/最终）与叙述式进度（「第一阶段（第 1-3 月）为…」及加粗小标题式）自动落技术路线图与四列三线表（`31870b4`），进度表四列回填起止时间与阶段工作内容（`854d103`）。
+- **P1-4**：`user_fulltext_evidence.evidence_for_documents(document_ids)` 按锁定文档注入全文证据（doc_id/chunk_id/locator）；`literature_review.prepare_node` 的 strict_corpus 分支从 `config.locked_document_ids` 注入（`b495685`）。生产实测综述任务 `803e090a…`：`evidence_scope` 全部 `full_text`、108 处 `page_start`、0 abstract_only。
+- **P1-5**：`screening_service.prisma_counts` 对 `manual_collect`/`strict_corpus` 将已确认语料计入 included/identified_total，并返回 `corpus_locked`/`corpus_locked_total`；前端 ScreeningView 显示「本任务为自主锁定语料：N 篇文献已直接纳入，未经检索与 PRISMA 筛选流程」（`b495685`）。
+- **P1-1**：测试层红灯修复（FakeDb 补 `execute`、structlog `capture_logs`、异步上传轮询）；重复上传同名文档不再重复排队索引（`document_service.last_upload_reused` + 端点 `needs_processing`，`f93bead`）。
+- **P1-2/P1-3**：`AGENTS.md`、`docs/runbooks/2026-11-17-handoff.md`、`docs/runbooks/ecs-deployment.md` 真实邮箱脱敏为 `example.com`，`security.txt` 重写；`.gitignore` 忽略 `.agents/.codebuddy/.workbuddy/docs/evidence/docs/thesis`，`git rm --cached` 7 个 memory 文件（`7646f7e`）。
+- **P2**：`frontend/package.json` 增加 `"typecheck": "vue-tsc -b"`（`7646f7e`）。
+- E2E 稳定性：抽取表选「含已抽取单元格」的种子表、账号生命周期等待 `/password-reset` 挂载后操作。
+
+**门禁（全部实跑）**
+
+- 后端全量 pytest：**4152 passed, 22 skipped, 0 failed**（384.84s，RC=0）；`ruff check app tests` All checks passed；`mypy app` 0 error（298 files）；`black --check` 593 files unchanged。
+- 前端：`npm run typecheck` RC 0；全量 vitest **1127 passed / 6 skipped**；`npm run build` 通过。
+- E2E 隔离栈（10.0.10.2，chromium + mobile-chrome）：**159 passed / 7 skipped / 0 failed**（7.1m）；UX Matrix 对比度 3045/3045（minRatio 4.55）。
+- 生产 docx 硬审计（`qa_docx_audit2.py` run3 `review.docx` + `thesis.docx`）：均 `ok=true, problems=[]`；sentinel / `[E#]` / `**` / 「模型推断」/ 原始 HTML 全 0，参考文献标题各 1；thesis `tables=1`、`inline_shapes=1`（图题「图 2.1 本文研究技术路线图」），进度表四列均有值。
+- 敏感信息扫描（`qa_scan.py`）：tracked 无 `.env`/密钥/私钥/手机号/硬编码口令；8 处 gmail/163 命中全部为第三方 CSL 样式文件作者邮箱（`.csl` 与 ATTRIBUTION 的上游版权署名，非本项目个人邮箱）。
+- 部署：生产 HEAD `854d1032d3da2c31872cfa846bf0ef16fbfd374a`，镜像 `sha256:1a510d486b89…`，容器 demo files=10，`/api/v1/health/ready` = 200。
+
+**验收证据**
+
+- 离线 CLI 日志 `/tmp/qa-offline2.log`（PASS：completed / 57 events / docx 40609B / citation_traceability 1.0）。
+- 生产任务快照与 docx：`C:\Users\Lenovo\AppData\Local\Temp\qa-out\run3\prod-{review,thesis}-task.json`、`review.docx`、`thesis.docx`、审计 JSON 输出。
+- 清理：演示数据（demo 用户 / 3 文档 / 790 分块 / 790 向量 / task `60a53a1c…`）、6 个 QA 任务与 328 execution_log 等子表全部删除（`REMAIN_QA_TASKS=0`、`REMAIN_QA_DOCS=0`），Redis `ratelimit:*` 归零，容器 `/tmp` 临时目录移除。
+
+**结论：GO**。切分支与打 Tag 命令（main 干净并已推送后）：
+
+```bash
+git switch -c thesis/experiment-v1
+git push backup thesis/experiment-v1
+git tag -a thesis-exp-v1.0 -m "毕设实验基线：发版体检 P0/P1/P2 清零"
+git push backup thesis-exp-v1.0
+```
+
+**遗留**：① 8 处上游 CSL 样式作者邮箱按版权署名保留；② 检索指标 recall_at_5 / mrr / ndcg_at_5 仍依赖 qrels 人工标注（本次已归档 `backend/evaluation/datasets/qrels/` 与统计，尚未接入 metrics）。
+
 
 
