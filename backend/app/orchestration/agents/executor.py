@@ -114,11 +114,15 @@ class ExecutorAgent(BaseAgent):
         dependency_outputs: dict[str, Any] | None = None,
         validation_feedback: str = "",
         trace_id: str = "",
+        node_type: str = "write",
     ) -> ExecutionResult:
         """证据约束执行：返回类型化 `ExecutionResult`，引用越界直接拒绝。
 
         与 `_run` 的差异：本路径面向文献工作流，输出带 `[E{n}]` 标记的正文，
         并在持久化前校验标记是否落在传入证据范围内。
+
+        `node_type` 决定模板路由：`extract` 只产结构化证据矩阵，
+        `write`（默认，保持既有调用方语义）走主题综合写作模板。
         """
         evidence_list = list(evidence or [])
         start = time.perf_counter()
@@ -139,6 +143,7 @@ class ExecutorAgent(BaseAgent):
                 validation_feedback_section=(
                     f"\n修订要求：{validation_feedback}" if validation_feedback else ""
                 ),
+                node_type=node_type,
             )
             # 静态规则进 system：7 个节点共享同一缓存前缀（Issue #22，实测必需）
             system_text, user_text = split_prompt(prompt)

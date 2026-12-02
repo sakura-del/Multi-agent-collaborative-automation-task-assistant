@@ -12,6 +12,7 @@ from app.core.exceptions import NotFoundException
 from app.llm.prompts import TEMPLATE_DIR, get_prompt_manager
 
 PLANNER_TEMPLATE_NAME = "literature.planner"
+EXTRACT_TEMPLATE_NAME = "literature.extract"
 EXECUTOR_TEMPLATE_NAME = "literature.executor"
 REVIEWER_TEMPLATE_NAME = "literature.reviewer"
 
@@ -70,11 +71,16 @@ def render_executor_prompt(
     evidence_text: str,
     dependency_section: str = "",
     validation_feedback_section: str = "",
+    node_type: str = "write",
 ) -> str:
-    """证据约束执行 Prompt：检索文本不可信、形式化结论需引用标记。"""
+    """按节点类型路由 Prompt：extract 走结构化矩阵模板，write 走主题综合写作模板。
+
+    两类节点的静态规则各自固定（前缀缓存锚点），动态内容都在 `---` 之后。
+    """
+    is_extract = node_type == "extract"
     return _render(
-        EXECUTOR_TEMPLATE_NAME,
-        "literature_executor_system.j2",
+        EXTRACT_TEMPLATE_NAME if is_extract else EXECUTOR_TEMPLATE_NAME,
+        "literature_extract_system.j2" if is_extract else "literature_executor_system.j2",
         {
             "title": title,
             "description": description,

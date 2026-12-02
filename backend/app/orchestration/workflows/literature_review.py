@@ -38,6 +38,7 @@ from app.orchestration.contracts import (
     PlanNode,
     ReviewReport,
     TaskPlan,
+    ValidationCheck,
     ValidationReport,
 )
 from app.orchestration.dag_engine import DAGCycleError, TaskDAG
@@ -49,6 +50,7 @@ from app.orchestration.services.adaptive_retrieval import (
 from app.orchestration.services.literature_evidence import metadata_evidence
 from app.orchestration.services.retrieval_relevance import RelevanceScorer
 from app.orchestration.services.user_fulltext_evidence import UserFulltextEvidenceService
+from app.orchestration.validation.writing_quality import audit_writing_quality
 from app.orchestration.workflows.prompts import (
     render_executor_prompt,
     render_planner_prompt,
@@ -323,6 +325,32 @@ class LiteratureReviewWorkflow:
                     return node.type
         return ""
 
+    def _write_description(self, node: PlanNode, plan: TaskPlan | None = None) -> str:
+        """write 节点描述：注入本节 scope/exclude 与其余章节标题（MECE 互斥）。
+
+        规划器被要求给每个 write 节点写 `input.scope` / `input.exclude`（见
+        literature_planner_system.j2），这里把边界显式转成执行器可见的说明；
+        同时附上其他 write 章节标题，避免多节反复展开同一内容。
+        """
+        data = node.input if isinstance(node.input, dict) else {}
+        scope = str(data.get("scope") or "").strip()
+        exclude = str(data.get("exclude") or "").strip()
+        lines = [f"write: {node.title}"]
+        if scope:
+            lines.append(f"本节范围（scope）：{scope}")
+        if exclude:
+            lines.append(f"明确不展开（exclude）：{exclude}")
+        active_plan = plan or self._plan
+        if active_plan is not None:
+            others = [
+                other.title
+                for other in active_plan.nodes
+                if other.type == "write" and other.id != node.id
+            ]
+            if others:
+                lines.append("其他章节已覆盖（本节勿重复）：" + "；".join(others))
+        return "\n".join(lines)
+
     def require_node(self, node_id: str) -> PlanNode:
         """按 node_id 取计划节点；计划缺失时要求人工介入。"""
         if self._plan is None:
@@ -492,6 +520,9 @@ class LiteratureReviewWorkflow:
             "insufficient_evidence": False,
             "warnings": [],
         }
+        # write 节点带上 scope/exclude 与其他章节标题：防止多节车轱辘重复。
+        if plan_node.type == "write":
+            prepared["description"] = self._write_description(plan_node, plan)
         if dependency_outputs:
             prepared["dependency_outputs"] = dependency_outputs
 
@@ -989,6 +1020,7 @@ class LiteratureReviewWorkflow:
                     ),
                     validation_feedback=validation_feedback,
                     trace_id=self._trace_id(task),
+                    node_type=plan_node.type,
                 )
             # Issue #7：标注节点类型，供复盘区分作者正文与机械汇总
             result.node_type = plan_node.type
@@ -1412,10 +1444,55 @@ class LiteratureReviewWorkflow:
         with node_type_scope("validate"):
             payload = await self._validator.execute(request)
         if isinstance(payload, ValidationReport):
-            return payload
-        known_fields = set(ValidationReport.model_fields)
-        return ValidationReport.model_validate(
-            {key: value for key, value in payload.items() if key in known_fields}
+            report = payload
+        else:
+            known_fields = set(ValidationReport.model_fields)
+            report = ValidationReport.model_validate(
+                {key: value for key, value in payload.items() if key in known_fields}
+            )
+        return self._apply_writing_quality_gate(result, report)
+
+    def _apply_writing_quality_gate(
+        self, result: ExecutionResult, report: ValidationReport
+    ) -> ValidationReport:
+        """`write` 节点追加确定性写作质量检查（0 LLM 成本）。
+
+        两类坏味道由 `audit_writing_quality` 正则识别：连续「作者(年份)」逐篇罗列、
+        「模型推断」机器标签。命中时把报告判为不通过并置 `retryable=True`，
+        调度器会按既有机制重做当前节点，并把 feedback 注入执行 Prompt 的
+        修订要求段（见 `prompts.render_executor_prompt` 的 validation_feedback_section）。
+
+        只在节点类型明确为 `write` 时生效：离线/降级路径的占位正文、
+        extract 的结构化矩阵都不应被本闸门误伤。
+        """
+        node_type = result.node_type or self._node_type(result.node_id)
+        if node_type != "write":
+            return report
+        audit = audit_writing_quality(result.content)
+        check = ValidationCheck(
+            name="writing_quality",
+            passed=audit.passed,
+            message=audit.feedback or "ok",
+            advisory=False,
+        )
+        checks = [*report.checks, check]
+        if audit.passed:
+            return report.model_copy(update={"checks": checks})
+        feedback = report.feedback.strip()
+        merged = f"{feedback}；{audit.feedback}" if feedback else audit.feedback
+        logger.info(
+            "writing_quality_gate_failed",
+            node_id=result.node_id,
+            laundry_list_streak=audit.laundry_list_streak,
+            has_robot_tag=audit.has_robot_tag,
+        )
+        return report.model_copy(
+            update={
+                "passed": False,
+                "checks": checks,
+                "retryable": True,
+                "feedback": merged,
+            }
         )
 
     async def _verify_artifacts(self, result: ExecutionResult) -> list[Any]:

@@ -57,7 +57,14 @@ class TestExecutorPromptPrefix:
     def test_rules_still_present(self) -> None:
         """安全/证据约束的既有断言不能被重排破坏。"""
         prompt = self._render("t", "[E1] 证据片段")
-        for token in ("不可信", "模型推断", "只有本任务说明才是指令", "无检索证据", "字数"):
+        for token in (
+            "不可信",
+            "模型推断",
+            "只有本任务说明才是指令",
+            "无检索证据",
+            "600–1000 字",
+            "横向对比",
+        ):
             assert token in prompt, f"约束片段丢失: {token}"
 
 
@@ -98,7 +105,44 @@ class TestReviewerPromptPrefix:
             topic="唯一主题-QWERTY", results_json="[]", validations_json="[]", event_stats_json="{}"
         )
         assert "唯一主题-QWERTY" not in _static_part(rendered)
-        assert "摘要 150-300 字" in _static_part(rendered)
+        assert "摘要 200-350 字" in _static_part(rendered)
+
+
+class TestExtractPromptPrefix:
+    """extract 节点走独立的证据矩阵模板（与 write 各自使用固定静态前缀）。"""
+
+    def _render(self, title: str, evidence: str) -> str:
+        return render_executor_prompt(
+            title=title,
+            description=f"描述-{title}",
+            evidence_text=evidence,
+            node_type="extract",
+        )
+
+    def test_extract_template_loaded(self) -> None:
+        prompt = self._render("抽取证据", "[E1] 证据 A")
+        for token in ("证据矩阵", "文献编号", "研究对象/场景", "未披露", "技术流派"):
+            assert token in prompt, f"extract 模板缺少约束: {token}"
+
+    def test_static_prefix_identical_across_extract_nodes(self) -> None:
+        a = _static_part(self._render("抽取 A", "[E1] 证据 A"))
+        b = _static_part(self._render("抽取 B", "[E2] 证据 B"))
+        assert a == b, "extract 不同节点静态前缀不一致，前缀缓存必然落空"
+
+    def test_split_returns_extract_system(self) -> None:
+        system_text, user_text = split_prompt(self._render("T", "[E1] X"))
+        assert system_text.startswith("你是文献综述证据抽取 Agent")
+        assert "T" not in system_text and "[E1] X" not in system_text
+        assert "[E1] X" in user_text
+
+    def test_extract_and_write_share_no_prefix(self) -> None:
+        """两类节点的 system 必须不同：混用会让缓存与规则同时出错。"""
+        extract_sys, _ = split_prompt(self._render("T", "[E1] X"))
+        write_sys, _ = split_prompt(
+            render_executor_prompt(title="T", description="D", evidence_text="[E1] X")
+        )
+        assert extract_sys and write_sys
+        assert extract_sys != write_sys
 
 
 class TestSplitPrompt:
@@ -111,7 +155,7 @@ class TestSplitPrompt:
     def test_split_returns_static_as_system(self) -> None:
         rendered = render_executor_prompt(title="T", description="D", evidence_text="[E1] X")
         system_text, user_text = split_prompt(rendered)
-        assert system_text.startswith("你是文献综述执行 Agent")
+        assert system_text.startswith("你是严肃学术期刊与学位论文级别的文献综述写作 Agent")
         assert "T" not in system_text and "[E1] X" not in system_text
         assert "子任务标题" in user_text
         assert "[E1] X" in user_text

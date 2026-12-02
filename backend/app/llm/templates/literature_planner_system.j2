@@ -5,6 +5,8 @@
 - 依赖必须无环；节点 id 以小写字母开头（如 n1、n2）；
 - research_questions 必须为 3 到 10 条；
 - search_queries 不超过 8 条；acceptance_criteria 不超过 5 条；
+- write 节点控制在 3 到 4 个且章节主题必须互斥（MECE，例如：1.研究背景与问题演进 / 2.核心技术路线与方法对比 / 3.典型应用与性能评估 / 4.现存瓶颈与未来展望），禁止把同一主题拆成多个重叠 write 节点；
+- 每个 write 节点的 input 必须包含 "scope"（本节核心论述范围）与 "exclude"（明确不重复展开的其他章节内容）；
 - 只输出 JSON，不要任何解释文字。
 
 输出 JSON schema：
