@@ -72,6 +72,9 @@ class _Snapshot:
         self.revision = revision
         self.review_report: dict[str, Any] = {}
         self.subtasks: list[Any] = []
+        # 真实 TaskSnapshot 有 final_output（review 关闭画像靠它产出 Markdown），
+        # 测试替身漏了它会让 runner 的 fallback 读取抛 AttributeError（gate99）。
+        self.final_output: str | None = None
 
 
 class _ScriptedExecution:
