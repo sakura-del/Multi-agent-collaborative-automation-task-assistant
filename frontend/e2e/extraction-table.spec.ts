@@ -44,15 +44,28 @@ test("抽取表：新增列、可点单元格打开原文抽屉、导出 CSV（I
   expect(listResp.ok()).toBeTruthy();
   const list = (await listResp.json()) as { items: ExtractionSummary[] };
   expect(list.items.length).toBeGreaterThan(0);
-  const seeded = list.items.find((item) => item.title.includes("E2E")) ?? list.items[0]!;
 
-  const detailResp = await request.get(`${API}/extractions/${seeded.id}`, { headers });
-  expect(detailResp.ok()).toBeTruthy();
-  const seededDetail = (await detailResp.json()) as ExtractionDetail;
-  expect(
-    seededDetail.cells.some((cell) => cell.status === "extracted"),
-    "种子抽取表应含已抽取单元格",
-  ).toBeTruthy();
+  // 列表里可能残留其他用例创建的临时表（它们没有提取结果），逐个检查后
+  // 选第一张「含 extracted 单元格」的表（优先标题含 E2E 的种子表）。
+  const ordered = [
+    ...list.items.filter((item) => item.title.includes("E2E")),
+    ...list.items.filter((item) => !item.title.includes("E2E")),
+  ];
+  let seeded: (typeof ordered)[number] | undefined;
+  let seededDetail: ExtractionDetail | undefined;
+  for (const candidate of ordered) {
+    const detailResp = await request.get(`${API}/extractions/${candidate.id}`, { headers });
+    if (!detailResp.ok()) continue;
+    const detail = (await detailResp.json()) as ExtractionDetail;
+    if (detail.cells.some((cell) => cell.status === "extracted")) {
+      seeded = candidate;
+      seededDetail = detail;
+      break;
+    }
+  }
+  expect(seeded, "隔离栈应包含已抽取单元格的抽取表").toBeTruthy();
+  expect(seededDetail).toBeTruthy();
+  const seededId = seeded!.id;
 
   // ===== 临时表：仅用于 UI 新增列，测试结束删除 =====
   // 种子表的 sources 是 screening_record（source_id 为 arXiv ID，非 UUID），
@@ -92,7 +105,7 @@ test("抽取表：新增列、可点单元格打开原文抽屉、导出 CSV（I
 
   try {
     // ===== ① 种子表：已抽取单元格 → 原文抽屉（原句 + 定位） =====
-    await seedAuthByApi(page, request, demo.account, demo.password, `/extractions/${seeded.id}`);
+    await seedAuthByApi(page, request, demo.account, demo.password, `/extractions/${seededId}`);
     await expect(page.locator('[data-test="extraction-table"]')).toBeVisible({ timeout: 30_000 });
 
     const extractedCell = page.locator('[data-test^="cell-extracted-"]').first();
@@ -117,7 +130,7 @@ test("抽取表：新增列、可点单元格打开原文抽屉、导出 CSV（I
     const exportResponsePromise = page.waitForResponse(
       (response) =>
         response.request().method() === "GET" &&
-        response.url().includes(`/extractions/${seeded.id}/export`),
+        response.url().includes(`/extractions/${seededId}/export`),
       { timeout: 30_000 },
     );
     await page.locator('[data-test="extraction-export-csv"]').click();
@@ -130,7 +143,7 @@ test("抽取表：新增列、可点单元格打开原文抽屉、导出 CSV（I
     expect(disposition).toContain("attachment");
     // BOM 用 Node 侧原始响应校验：浏览器通道会把 text/csv 当文本解码并吞掉 UTF-8 BOM，
     // 在 Chromium 的 response.body() 上断言 BOM 会假红（服务端已由后端单测锁定）。
-    const direct = await request.get(`${API}/extractions/${seeded.id}/export`, { headers });
+    const direct = await request.get(`${API}/extractions/${seededId}/export`, { headers });
     expect(direct.status()).toBe(200);
     const directBytes = await direct.body();
     expect(directBytes.subarray(0, 3).toString("hex")).toBe("efbbbf"); // UTF-8 BOM 防 Excel 乱码
@@ -154,3 +167,4 @@ test("抽取表：新增列、可点单元格打开原文抽屉、导出 CSV（I
     await request.delete(`${API}/knowledge/documents/${doc.id}`, { headers });
   }
 });
+
