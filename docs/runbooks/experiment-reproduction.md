@@ -7,10 +7,11 @@
 
 | 项 | 要求 |
 | --- | --- |
-| Python | 3.11 |
+| Python | 3.11 / 3.12 |
 | 依赖 | `cd backend && pip install -e ".[dev,evaluation]"` |
 | 模型密钥 | `LLM__OPENAI_API_KEY`（写入 `.env`，**不要提交**） |
-| 模型 | 固定 `gpt-6-luna`（`config/default.yaml` 已锁定） |
+| 模型 | 固定 `workbuddy-ai/deepseek-v4.1-flash`（`config/default.yaml` 与 `evaluation/models.py` 一致性测试锁定） |
+| 向量后端 | PostgreSQL 17 + `pgvector`（HNSW，`RAG__VECTOR_BACKEND=pgvector`） |
 | 网络 | 只有"准备语料"一步需要；其余全部离线 |
 | 磁盘 | 语料 PDF 约 55 MB，runs 产物约 120 × 小文件 |
 
@@ -63,11 +64,11 @@ python -m evaluation.cli run --adapter fixed --profiles all --repetitions 1
 
 ```bash
 cd backend
-# 全量：4 组 × 15 课题 × 2 次
-python -m evaluation.cli run --profiles all --repetitions 2
+# 全量：4 组 × 15 课题 × 2 次（live 模式必须经 scripts.run_experiments 装配 DB/KB/BM25）
+python -u -m scripts.run_experiments --profiles all --repetitions 2
 
 # 或先跑单组冒烟，确认模型/语料就绪
-python -m evaluation.cli run --profiles full --topic ai-rag-eval --repetitions 1
+python -u -m scripts.run_experiments --profiles full --topic ai-rag-eval --repetitions 1
 ```
 
 **resume 语义**：直接重复执行同一条命令即可断点续跑——
