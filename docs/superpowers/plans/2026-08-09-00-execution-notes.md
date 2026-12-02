@@ -5024,5 +5024,31 @@ air tokens 只服务两页，不替换 success/warning/destructive。证据卡�
 
 **遗留**：`/knowledge` 生产 admin 账号暂无就绪文档（表格空态下验证，行内布局由 962px 页面级断言覆盖）。
 
+## Issue #79：E2E 种子/内置母版适配与补盲（2026-12-02）
+
+**背景**（issue #79；修复前基线 = 2026-12-01 测试机隔离栈全量 E2E `125 passed / 10 failed / 7 skipped`）
+
+- 种子漂移：免费版用尽账号写成 `reviews_used=1`，而 free 套餐 `monthly_reviews=3` → `plan-measure` / `reduced-motion` 双端失败。
+- 内置母版只读：`template` / `phase1-pages` 仍取列表首行删除，内置母版无 `template-delete-*` → 4 处 15s 超时。
+- `ux-matrix` 公开页缺 `/demo`、`/privacy`、`/terms`；对比度首个失败即中断整轮。
+- 缺万方 BYOK、抽取表、工作流预设、API Key 权限、知识库重传等常驻回归。
+
+**修复（`278134d test(e2e): 修复种子配额与内置母版只读适配，补全五组回归用例（issue #79）`，11 文件 +534/−18）**
+
+- `backend/scripts/seed_e2e_data.py`：写用量前 `db.get(Plan, "free")` 读 `monthly_reviews` 作为 `exhausted_usage`（≤0 时回落 1），消除种子与套餐漂移。
+- `frontend/e2e/template.spec.ts`：新增 `isBuiltinTemplate`（`source === "builtin"` 或 `template_id` 以 `builtin:` 开头）；先断言内置母版可见、有 `template-builtin-badge`、无删除按钮，再用临时自定义模板做校验/下载/删除。
+- `frontend/e2e/phase1-pages.spec.ts`：上传行定位改为 `filter({ hasText: templateName })`；补内置母版无删除按钮断言。
+- `frontend/e2e/ux-matrix.spec.ts`：公开页补 `/demo`、`/privacy`、`/terms`（27→30 具名路由）；对比度失败收集到 `contrastFailures` 后统一断言，摘要输出 `failedChecks`。
+- 新增 `frontend/e2e/extraction-table.spec.ts`（原文抽屉/页码、CSV UTF-8 BOM、新增自定义列）、`workflow-presets.spec.ts`（5 类预设切换与开题报告创建链路）、`auth-permissions.spec.ts`（Key 作用域读 200/写 403、管理接口拒绝、吊销 401、免费版配额 429、免费用户管理页重定向）、`knowledge-dedupe.spec.ts`（同名上传复用同一 id）；`model-settings.spec.ts` 追加万方 BYOK（掩码回显/删除复位）；`api-key-plan-gate.spec.ts` / `literature-review.spec.ts` 断言随 #78 改为 `vp_` 前缀 / 数字角标。
+
+**门禁 / 结果**
+
+- 本机 `npx vue-tsc -b` PASS。
+- 测试机 `10.0.10.2` 隔离栈（`scripts/e2e-isolated.sh`，chromium + mobile-chrome）：修复后全量 **`159 passed / 7 skipped / 0 failed`**（7.3m，无 429）；UX Matrix **3045/3045** 项对比度检查通过（minRatio 4.55）。
+- 隔离栈探针确认契约：万方凭据 PUT/GET 掩码 `/DELETE`；知识库重复上传返回同一 id；`knowledge_doc` 来源可建抽取表/加列/导出 CSV（BOM `efbbbf`）；e2efull `POST /tasks` → 429 `PLAN_QUOTA_EXCEEDED`。
+- 教训：① Chromium `response.body()` 会把 `text/csv` 当文本解码并吞掉 UTF-8 BOM，BOM 断言应走 `APIRequestContext` 原始字节；② 种子抽取表 `screening_record.source_id` 是 arXiv ID 非 UUID，抽取表来源需用 `knowledge_doc`（UUID）；③ 测试机代码同步必须全量覆盖后再跑，旧 spec 会造成假红。
+
+**收尾**：issue #79 验收评论 `#issuecomment-7332923658`（3 图 + mp4，回读 `IMG=3 VIDEO=1`）；证据分支 `evidence` @ `a2a6129` 的 `issue79/`；issue 已关闭。仅测试/种子改动，未部署生产；测试机临时脚本与隔离栈已清理。
+
 
 
