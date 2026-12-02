@@ -161,7 +161,10 @@ class DocumentChunker:
                 TextChunk(
                     chunk_id=chunk_id,
                     doc_id=document.doc_id,
-                    text=text,
+                    # NUL 字节无法写入 PostgreSQL text 列（#48 冒烟入库实测
+                    # `invalid byte sequence for encoding "UTF8": 0x00`），
+                    # 在写入 doc_chunk.content 前统一剥离；偏移仍是原文偏移。
+                    text=_strip_nul_bytes(text),
                     metadata={
                         "doc_source": document.source,
                         "doc_type": document.doc_type.value,
@@ -371,3 +374,16 @@ def _resolve_chunk_locator(
     if table_ref:
         meta["table_ref"] = table_ref
     return meta
+
+
+def _strip_nul_bytes(text: str) -> str:
+    """剥离 PostgreSQL text 列无法存储的 NUL 字节（``\\x00``）。
+
+    Issue #48 Phase 2A 冒烟实测：部分 PDF 抽取文本夹带 NUL，``--ensure-corpora``
+    入库时 asyncpg 报 ``invalid byte sequence for encoding "UTF8": 0x00``，整篇
+    文档回滚。分块内容是 `doc_chunk.content` 的直接来源，因此在组装 TextChunk
+    时统一清洗；偏移量仍按原文计算，少量 NUL 移除不影响页码/章节定位。
+    """
+    if "\x00" not in text:
+        return text
+    return text.replace("\x00", "")
