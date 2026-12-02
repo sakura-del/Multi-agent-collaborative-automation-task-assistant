@@ -497,3 +497,91 @@ class TestIssue72ExportPolish:
         assert "局限性" not in normalized
         assert "（无）" not in normalized
         assert "## 7. 预期目标" in normalized or "预期目标" in normalized
+
+
+class TestDocxHardAudit:
+    """issue 体检 P0-2：Word 硬审计（模型推断 / 题录后缀 / 审计备注 / 技术路线图 / 三线表）。"""
+
+    def test_quoted_model_inference_is_replaced_in_docx(self, tmp_path: Path) -> None:
+        dirty_md = """# 边缘计算综述
+
+## 摘要
+摘要正文。
+
+## 正文
+具体算法路径为「模型推断」：系统可能采用数字带通滤波器，部分技术细节依赖模型推断，详见正文。
+"""
+        report = _report(
+            final_markdown=dirty_md,
+            stats={"title": "边缘计算综述", "abstract": "摘要正文。"},
+            bibliography=[{"index": 1, "title": "Edge Survey", "authors": ["Alice"], "year": 2024}],
+        )
+        exporter = LiteratureExporter(tmp_path / "artifacts")
+        artifact = exporter.export_docx(USER_A, TASK_ID, report)
+        target = exporter.resolve_for_user(USER_A, TASK_ID, artifact.artifact_id)
+        doc = Document(str(target))
+        joined = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+
+        assert "模型推断" not in joined
+        assert "推测" in joined
+        assert "数字带通滤波器" in joined
+
+    def test_clean_bibliography_section_strips_audit_notes_and_title_suffix(self) -> None:
+        from app.tools.literature.exporter import _clean_bibliography_section
+
+        dirty = (
+            "## 参考文献\n"
+            "- [1] 基于STM32的居家老人智能检测手环设计-王茁轩申越[J]."
+            "（核验：中文源·未核验；撤稿状态未知）\n"
+            "- [2] Wearable HR Survey[J].（核验：英文源·已验证）\n"
+            "\n## 引用核验\n- 全部通过。\n"
+        )
+        cleaned = _clean_bibliography_section(dirty)
+
+        assert "-王茁轩申越" not in cleaned
+        assert "基于STM32的居家老人智能检测手环设计" in cleaned
+        assert "（核验" not in cleaned and "核验：" not in cleaned
+        # 只清洗参考文献段：引用核验章节原样保留
+        assert "## 引用核验" in cleaned
+
+    def test_thesis_docx_renders_roadmap_figure_and_schedule_table(self, tmp_path: Path) -> None:
+        thesis_md = """# 开题报告
+
+## 研究内容
+面向低功耗心率监测开展研究。
+
+## 技术路线
+1. 需求分析与方案设计
+2. 系统实现与联调
+3. 实验验证与论文撰写
+
+## 进度安排
+**第一阶段：需求分析与方案设计（第 1-3 个月）**
+完成文献调研与需求分析。
+**第二阶段：系统实现与联调（第 4-8 个月）**
+完成算法与系统实现。
+**第三阶段：实验验证与论文撰写（第 9-12 个月）**
+完成实验与论文定稿。
+"""
+        report = _report(
+            final_markdown=thesis_md,
+            stats={"title": "开题报告", "abstract": "摘要。"},
+            bibliography=[{"index": 1, "title": "测试文献", "authors": ["张三"], "year": 2025}],
+        )
+        exporter = LiteratureExporter(tmp_path / "artifacts")
+        artifact = exporter.export_docx(USER_A, TASK_ID, report, workflow_preset="thesis_proposal")
+        target = exporter.resolve_for_user(USER_A, TASK_ID, artifact.artifact_id)
+        doc = Document(str(target))
+        joined = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+        xml = doc.element.xml
+
+        # 0 处 ** 原始 Markdown 泄漏（标题与正文都需要）
+        assert "**" not in joined
+        assert "**" not in xml
+        # 技术路线图（drawing）与进度三线表（table）均落版
+        assert len(doc.inline_shapes) >= 1
+        assert len(doc.tables) >= 1
+        table_text = "\n".join(
+            cell.text for table in doc.tables for row in table.rows for cell in row.cells
+        )
+        assert "第 1-3 个月" in table_text or "需求分析与方案设计" in table_text

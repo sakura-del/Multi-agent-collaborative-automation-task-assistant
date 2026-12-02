@@ -40,13 +40,18 @@ _SINGLE_E_RE = re.compile(r"\[E(\d+)\]")
 _ABSTRACT_CITE_RE = re.compile(
     r"\s*(?:\[\[cite:[^\]]+\]\]|\[E\d+\]|\[\d+(?:(?:\s*,\s*|\s*[-–]\s*)\d+)*\])"
 )
-#: 「模型推断」痕迹：行内/行首标记（`模型推断：xxx`）与括号变体（`（模型推断）` /
-#: `（模型推断：…）` / `[模型推断]` / `【模型推断】`）。Issue #78 #1：原来只认全角
-#: 括号的两种写法，`（模型推断：…）`、方括号、行内「模型推断：」等变体漏网，正文残留字样。
+#: 「模型推断」痕迹：行内/行首标记（`模型推断：xxx`）、引号标签（`「模型推断」` /
+#: `“模型推断”` / `"模型推断"`）、括号变体（`（模型推断）` / `（模型推断：…）` /
+#: `[模型推断]` / `【模型推断】`）。issue 体检 P0-2：docx 硬审计要求 0 残留，
+#: 因此统一替换为「推测」而不是直接删除（删除会让原句读不通）。
 _MODEL_INFER_RE = re.compile(
-    r"[（(\[【]\s*模型推断[^）)\]】]*[）)\]】]|模型推断[：:]\s*",
+    r"[（(\[【]\s*模型推断[^）)\]】]*[）)\]】]" r"|[「“\"]\s*模型推断\s*[」”\"]" r"|模型推断",
     re.MULTILINE,
 )
+#: 正式 Word 导出的参考文献审计备注（`（核验：中文源·未核验；撤稿状态未知）`）。
+_REFERENCE_AUDIT_NOTE_RE = re.compile(r"[（(]\s*核验[：:][^）)]*[）)]")
+#: 参考文献行的「题名-作者连写」后缀（`-王茁轩申越` 紧跟 `[J]`/`[EB/OL]`）。
+_REFERENCE_TITLE_SUFFIX_RE = re.compile(r"[-–—][\u4e00-\u9fff·]{4,40}(?=\[)")
 _EXTRACT_NOISE_HEADING_RE = re.compile(r"^#{1,3}\s+.*(?:证据提取|证据局限性说明)\s*$")
 _EXISTING_HEADING_PREFIX_RE = re.compile(
     r"^(?:\d+(?:\.\d+)*\.?\s+|[一二三四五六七八九十]+[、.．]\s*|（[一二三四五六七八九十]+）\s*)"
@@ -151,11 +156,15 @@ class LiteratureExporter:
         report: ReviewReport,
         *,
         citation_style: str | None = None,
+        workflow_preset: str | None = None,
     ) -> Artifact:
-        """按同一标题层级写出 DOCX（python-docx）；出口自动清洗内部标记与重复章节。"""
+        """按同一标题层级写出 DOCX（python-docx）；出口自动清洗内部标记与重复章节。
+
+        ``workflow_preset="thesis_proposal"`` 时额外生成技术路线图并落版（issue 体检 P0-2）。
+        """
         raw = self._compose_document(report, citation_style=citation_style)
         cleaned = _clean_docx_export_document(raw, report=report)
-        payload = self._build_docx_bytes(cleaned)
+        payload = self._build_docx_bytes(cleaned, workflow_preset=workflow_preset)
         return self._write(user_id, task_id, kind="docx", suffix=".docx", payload=payload)
 
     # ===== 查找 =====
@@ -375,26 +384,154 @@ class LiteratureExporter:
         return escaped
 
     @staticmethod
-    def _build_docx_bytes(document: str) -> bytes:
+    def _build_docx_bytes(document: str, *, workflow_preset: str | None = None) -> bytes:
+        """Markdown → DOCX：复用富内容块渲染（三线表 / 插图 / 公式 / 行内加粗）。
+
+        issue 体检 P0-2：旧实现只按行输出纯文本段落，导致开题报告的
+        ``**第一阶段：…**`` 原样泄漏、进度三线表与技术路线图无法落版。
+        ``workflow_preset="thesis_proposal"`` 时按「技术路线」章节自动生成
+        技术路线图并在章节末尾落版；无章节/阶段不足则不插图。
+        """
+        from app.tools.templates.rich_blocks import (
+            FigureBlock,
+            FormulaBlock,
+            LineBlock,
+            TableBlock,
+            insert_figure_block,
+            insert_formula_block,
+            insert_three_line_table,
+            parse_rich_blocks,
+        )
+
+        chapter_no = 2 if workflow_preset == "thesis_proposal" else 1
+        figures: dict[str, Any] = {}
+        if workflow_preset == "thesis_proposal":
+            from app.tools.templates.charts import (
+                build_tech_roadmap_figure,
+                extract_roadmap_steps,
+            )
+
+            steps = extract_roadmap_steps(document)
+            figure = build_tech_roadmap_figure(steps) if steps else None
+            if figure is not None:
+                figures[figure.asset_id] = figure
+                document = _inject_roadmap_figure_marker(document, figure)
+
         docx = DocxDocument()
-        for raw_line in document.splitlines():
-            line = raw_line.rstrip()
-            stripped = line.strip()
-            if not stripped:
-                continue
-            if stripped.startswith("### "):
-                docx.add_heading(stripped[4:], level=3)
-            elif stripped.startswith("## "):
-                docx.add_heading(stripped[3:], level=2)
-            elif stripped.startswith("# "):
-                docx.add_heading(stripped[2:], level=1)
-            elif stripped.startswith("- "):
-                docx.add_paragraph(stripped[2:], style="List Bullet")
-            else:
-                docx.add_paragraph(stripped)
+        table_no = figure_no = formula_no = 0
+        for block in parse_rich_blocks(document):
+            if isinstance(block, TableBlock):
+                table_no += 1
+                anchor = docx.add_paragraph()
+                insert_three_line_table(
+                    docx, anchor._p, block, chapter_no=chapter_no, table_no=table_no
+                )
+                _drop_empty_paragraph(anchor)
+            elif isinstance(block, FigureBlock):
+                asset = figures.get(block.asset_id)
+                if asset is None:
+                    continue
+                figure_no += 1
+                anchor = docx.add_paragraph()
+                insert_figure_block(
+                    docx,
+                    anchor._p,
+                    asset,
+                    chapter_no=chapter_no,
+                    figure_no=figure_no,
+                    caption_override=block.caption,
+                )
+                _drop_empty_paragraph(anchor)
+            elif isinstance(block, FormulaBlock):
+                formula_no += 1
+                anchor = docx.add_paragraph()
+                insert_formula_block(
+                    docx, anchor._p, block, chapter_no=chapter_no, formula_no=formula_no
+                )
+                _drop_empty_paragraph(anchor)
+            elif isinstance(block, LineBlock):
+                _append_docx_line(docx, block.line)
         buffer = BytesIO()
         docx.save(buffer)
         return buffer.getvalue()
+
+
+# ===== DOCX 富内容渲染辅助（issue 体检 P0-2） =====
+
+_BOLD_SEGMENT_RE = re.compile(r"(\*\*.+?\*\*)")
+_ROADMAP_HEADING_RE = re.compile(r"^#{1,6}\s")
+
+
+def _split_bold_runs(text: str) -> list[tuple[str, bool]]:
+    """把 ``**加粗**`` 文本拆成 (片段, 是否加粗) 序列；空片段丢弃。"""
+    runs: list[tuple[str, bool]] = []
+    for segment in _BOLD_SEGMENT_RE.split(text):
+        if not segment:
+            continue
+        if segment.startswith("**") and segment.endswith("**") and len(segment) > 4:
+            runs.append((segment[2:-2], True))
+        else:
+            runs.append((segment, False))
+    return runs
+
+
+def _add_bold_paragraph(docx: Any, text: str, *, style: str | None = None) -> Any:
+    """按行内加粗片段写入段落（旧实现会把 ``**`` 原样漏进 DOCX）。"""
+    paragraph = docx.add_paragraph(style=style) if style else docx.add_paragraph()
+    for segment, bold in _split_bold_runs(text):
+        run = paragraph.add_run(segment)
+        run.bold = bold
+    return paragraph
+
+
+def _append_docx_line(docx: Any, raw_line: str) -> None:
+    line = raw_line.rstrip()
+    stripped = line.strip()
+    if not stripped:
+        return
+    # 标题不支持行内加粗：去掉标记后按标题层级落版
+    heading_text = stripped.replace("**", "")
+    if stripped.startswith("### "):
+        docx.add_heading(heading_text[4:], level=3)
+    elif stripped.startswith("## "):
+        docx.add_heading(heading_text[3:], level=2)
+    elif stripped.startswith("# "):
+        docx.add_heading(heading_text[2:], level=1)
+    elif stripped.startswith("- "):
+        _add_bold_paragraph(docx, stripped[2:], style="List Bullet")
+    else:
+        _add_bold_paragraph(docx, stripped)
+
+
+def _drop_empty_paragraph(paragraph: Any) -> None:
+    """删除富内容块的插入锚点空段落（真实内容已插到它后面）。"""
+    element = paragraph._element
+    parent = element.getparent()
+    if parent is not None:
+        parent.remove(element)
+
+
+def _inject_roadmap_figure_marker(document: str, figure: Any) -> str:
+    """在「技术路线」章节末尾注入 ``![图题](fig://asset)`` 占位，供 DOCX 渲染落图。"""
+    caption = figure.caption_zh or "技术路线图"
+    marker = f"![{caption}](fig://{figure.asset_id})"
+    lines = document.splitlines()
+    in_section = False
+    insert_at: int | None = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if _ROADMAP_HEADING_RE.match(stripped):
+            if in_section:
+                insert_at = index
+                break
+            in_section = "技术路线" in stripped
+        elif in_section and stripped:
+            insert_at = index + 1
+    if not in_section:
+        return document
+    if insert_at is None:
+        insert_at = len(lines)
+    return "\n".join([*lines[:insert_at], "", marker, "", *lines[insert_at:]])
 
 
 # ===== P0-2 / P0-3 / P0-4 / P0-5 / P1-2 / P1-4 导出归一化管道 =====
@@ -793,7 +930,7 @@ def _cleanup_export_body(body: str) -> str:
     「模型推断」分支原本只在文字导出路径剥离，模板/DOCX 导出经此函数时漏网
     （Issue #78 #1）。统一在入口剥离，所有导出格式共用一套清洗规则。
     """
-    return _dedupe_adjacent_paragraphs(_strip_empty_limitations(_MODEL_INFER_RE.sub("", body)))
+    return _dedupe_adjacent_paragraphs(_strip_empty_limitations(_MODEL_INFER_RE.sub("推测", body)))
 
 
 def _has_numeric_citations(document: str) -> bool:
@@ -857,14 +994,42 @@ def prepare_template_export(
     return normalized_body, rendered_bib, cleaned_entries
 
 
+def _clean_bibliography_section(document: str) -> str:
+    """正式 Word 导出专用：剥离参考文献行的「（核验：…）」审计备注与「题名-作者连写」后缀。
+
+    网页端/骨架页仍展示核验备注（可追溯），只有交付的 Word 成稿要求干净；
+    因此清洗放在 docx 出口，而不是 `_compose_document` 共享路径。
+    """
+    lines = document.splitlines()
+    in_references = False
+    output: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s*参考文献\s*$", stripped):
+            in_references = True
+            output.append(line)
+            continue
+        if in_references and re.match(r"^#{1,6}\s", stripped):
+            in_references = False
+        if in_references and stripped:
+            cleaned = _REFERENCE_AUDIT_NOTE_RE.sub("", line)
+            cleaned = _REFERENCE_TITLE_SUFFIX_RE.sub("", cleaned)
+            output.append(cleaned.rstrip())
+        else:
+            output.append(line)
+    return "\n".join(output)
+
+
 def _clean_docx_export_document(document: str, *, report: ReviewReport) -> str:
-    """用于 `LiteratureExporter.export_docx` 的最终出口清洗：零 `[E#]` / `模型推断：` / 重复章 / HTML。"""
+    """用于 `LiteratureExporter.export_docx` 的最终出口清洗：零 `[E#]` / 模型推断 / 重复章 / HTML。"""
     cleaned_entries, index_remap = normalize_bibliography_entries(report.bibliography)
     marker_map = {
         int(e.get("index", i)): f"[{int(e.get('index', i))}]"
         for i, e in enumerate(cleaned_entries, start=1)
     }
-    text = _MODEL_INFER_RE.sub("", document)
+    text = _MODEL_INFER_RE.sub("推测", document)
+    # issue 体检 P0-2：Word 成稿的参考文献不允许残留审计备注与文件名式题名后缀
+    text = _clean_bibliography_section(text)
     text = _HTML_SUP_BLOCK_RE.sub("", text)
     text = _RESIDUAL_HTML_TAG_RE.sub("", text)
     # 摘要去角标 & [E#] -> [n]

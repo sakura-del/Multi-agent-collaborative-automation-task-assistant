@@ -2704,7 +2704,11 @@ class TaskExecution:
                 message="引用一致性校验通过，正在导出 Markdown 与 DOCX 产物...",
             )
             artifacts = self._export_literature_artifacts(
-                user_id, task_id, review_report, citation_style=citation_style
+                user_id,
+                task_id,
+                review_report,
+                citation_style=citation_style,
+                workflow_preset=str(task_config.get("workflow_preset") or "").strip() or None,
             )
         else:
             review_report = await reviewer.execute(
@@ -2809,11 +2813,16 @@ class TaskExecution:
         review_report: dict[str, Any],
         *,
         citation_style: str | None = None,
+        workflow_preset: str | None = None,
     ) -> list[dict[str, Any]]:
         """导出 Markdown/DOCX；复盘输出不符合 ReviewReport 时退化为摘要产物。"""
         try:
             return self._export_artifacts(
-                user_id, task_id, review_report, citation_style=citation_style
+                user_id,
+                task_id,
+                review_report,
+                citation_style=citation_style,
+                workflow_preset=workflow_preset,
             )
         except PydanticValidationError:
             logger.warning("literature_review_report_invalid", task_id=str(task_id))
@@ -2831,6 +2840,7 @@ class TaskExecution:
         review_report: dict[str, Any],
         *,
         citation_style: str | None = None,
+        workflow_preset: str | None = None,
     ) -> list[dict[str, Any]]:
         """把 ReviewReport 导出为 Markdown/DOCX，返回可持久化的 artifact 元数据。"""
         from app.orchestration.contracts import ReviewReport
@@ -2850,7 +2860,11 @@ class TaskExecution:
                 user_id, task_id, report, citation_style=citation_style
             ).model_dump(mode="json"),
             exporter.export_docx(
-                user_id, task_id, report, citation_style=citation_style
+                user_id,
+                task_id,
+                report,
+                citation_style=citation_style,
+                workflow_preset=workflow_preset,
             ).model_dump(mode="json"),
         ]
 

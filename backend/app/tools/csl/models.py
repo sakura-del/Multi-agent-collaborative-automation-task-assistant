@@ -541,7 +541,10 @@ def csl_item_from_bibliography_entry(entry: Mapping[str, Any]) -> CslItem | None
     if isinstance(csl_json, Mapping) and csl_json:
         payload = dict(csl_json)
         # csl_json 是唯一真源：它自己的 title 优先，条目扁平 title 只在 csl_json 缺失时兜底
-        payload_title = clean_csl_title(_text(payload.get("title"))) or title
+        payload_title = strip_title_author_suffix(
+            clean_csl_title(_text(payload.get("title"))) or title,
+            _csl_author_texts(payload),
+        )
         if not payload_title:
             return None
         payload["title"] = payload_title
@@ -572,6 +575,7 @@ def csl_item_from_bibliography_entry(entry: Mapping[str, Any]) -> CslItem | None
     authors = [_name_from_any(item) for item in _expand_authors(entry.get("authors"))]
     authors = [name for name in authors if name.family or name.given or name.literal]
     author_texts = [author_sort_text(name) for name in authors]
+    title = strip_title_author_suffix(title, author_texts)
 
     return CslItem(
         id=explicit_id or build_ref_id(doi=doi, source_id=source_id, title=title),
@@ -616,6 +620,58 @@ def clean_csl_title(value: Any) -> str:
     """清洗文献题名：剥离 HTML 标签并去除末尾多余句点（防止 ``.. 2025.`` 双句号，P1-4）。"""
     cleaned = strip_html_tags(value)
     return re.sub(r"[.。]+$", "", cleaned).strip()
+
+
+# 题名尾部「-作者连写」后缀（CNKI/万方等中文库常见：`题名-张三李四`）
+_TITLE_AUTHOR_SUFFIX_RE = re.compile(r"[-–—_][\u4e00-\u9fff·]{4,40}$")
+_AUTHOR_SEPARATOR_RE = re.compile(r"[\s·,;，；、]+")
+
+
+def _normalize_author_text(value: str) -> str:
+    """作者文本归一化：去掉空白/标点分隔符，便于与「-作者连写」后缀精确匹配。"""
+    return _AUTHOR_SEPARATOR_RE.sub("", value or "")
+
+
+def strip_title_author_suffix(title: str, authors: Sequence[str] = ()) -> str:
+    """剥离题名尾部由作者连写造成的后缀（Issue #78 遗留：自动检索/元数据路径）。
+
+    优先按已知作者做精确剥离（``-``/``_`` + 作者连写，可多作者拼接）；作者未知时
+    退回启发式：末尾 ``-`` 后跟 4~40 个汉字/间隔号，视为后缀。没有后缀时原样返回。
+    """
+    text = title.strip()
+    if not text:
+        return text
+    ordered = [_normalize_author_text(author) for author in authors]
+    ordered = [name for name in ordered if name]
+    candidates: set[str] = set(ordered)
+    for index in range(2, len(ordered) + 1):
+        # 作者顺序与后缀顺序一致；同时兼容倒序拼接
+        candidates.add("".join(ordered[:index]))
+        candidates.add("".join(reversed(ordered[-index:])))
+    compact = _normalize_author_text(text)
+    for author in sorted(candidates, key=len, reverse=True):
+        if compact.endswith(author):
+            # 反向定位：从原文尾部剥掉对应字符数（含可能的分隔符）
+            stripped = text[: len(text) - len(author)].rstrip(" -–—_·")
+            if stripped:
+                return stripped
+    return _TITLE_AUTHOR_SUFFIX_RE.sub("", text).strip()
+
+
+def _csl_author_texts(payload: Mapping[str, Any]) -> list[str]:
+    """从 CSL-JSON payload 的 ``author`` 列表取可比较的作者文本。"""
+    texts: list[str] = []
+    for entry in _as_sequence(payload.get("author") or payload.get("authors")):
+        if isinstance(entry, Mapping):
+            literal = _text(entry.get("literal"))
+            family = _text(entry.get("family"))
+            given = _text(entry.get("given"))
+            value = literal or f"{family}{given}".strip() or family or given
+        else:
+            value = _text(entry)
+        if value:
+            texts.append(value)
+    return texts
 
 
 def _expand_authors(value: Any) -> list[Any]:

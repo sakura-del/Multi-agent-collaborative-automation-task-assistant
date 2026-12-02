@@ -390,6 +390,26 @@ def _apply_corpus_metadata(
     return applied
 
 
+def _strip_bibliography_author_suffixes(bibliography: list[dict[str, Any]]) -> int:
+    """剥离参考文献题名尾部的「-作者连写」后缀（issue 体检 P0-2），返回改写条数。
+
+    锁定语料路径在 ``_apply_corpus_metadata`` 后通常已拿到权威题名；自动检索 /
+    元数据路径仍可能带「题名-王茁轩申越」式后缀——有了作者后按作者精确比对兜底，
+    没有作者的条目退化为「短横线 + 4~40 个汉字」的保守启发式。
+    """
+    from app.tools.csl.models import strip_title_author_suffix
+
+    changed = 0
+    for entry in bibliography:
+        title = str(entry.get("title") or "")
+        authors = [str(item) for item in (entry.get("authors") or []) if str(item).strip()]
+        cleaned = strip_title_author_suffix(title, authors)
+        if cleaned != title:
+            entry["title"] = cleaned
+            changed += 1
+    return changed
+
+
 def _non_empty_limitations(items: Any) -> list[str]:
     """过滤「（无）」之类的空占位局限性（口径与导出侧同一实现，避免成稿/导出不一致）。"""
     from app.tools.literature.exporter import _is_empty_limitation_item
@@ -654,6 +674,10 @@ class ReviewerAgent(BaseAgent):
         enriched = _apply_corpus_metadata(bibliography, corpus_metadata)
         if enriched:
             logger.info("reviewer_corpus_metadata_applied", entries=enriched)
+        # issue 体检 P0-2：自动检索/元数据路径仍可能带「题名-作者连写」后缀
+        stripped = _strip_bibliography_author_suffixes(bibliography)
+        if stripped:
+            logger.info("reviewer_bibliography_title_suffix_stripped", entries=stripped)
         # Issue #3：核验最终 bibliography（导出报告展示的就是这份列表）
         bibliography, verification_summary = await self._verify_bibliography(bibliography)
         allowed_citations = {
