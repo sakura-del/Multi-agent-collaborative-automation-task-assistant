@@ -31,10 +31,13 @@ _CITATION_MARKER = re.compile(r"\[E(\d+)\]")
 
 # 盲审 Fix 2（2026-12-02）：write 节点输出预算下限。
 # 单节要求 600-1000 汉字 + 一张 4-5 列横向对比表，纯正文约需 1400-2000 tokens；
-# 融合/推理模型的思考 token 也会计入 max_tokens，生产按 2600 仍出现 4.3 节在
-# 「……可被分别度量」处断尾。这里对 write 节点显式兜底到 3200，extract 保持配置值
-# （证据矩阵输出短，不受影响）。
-_WRITE_MAX_TOKENS = 3200
+# 推理模型的思考 token 也会计入 max_tokens。生产按 2600 仍出现 4.3 节在
+# 「……可被分别度量」处断尾，deepseek-v4.1-flash 冒烟更出现
+# `completion_tokens=2600 / finish_reason=length / 正文为空`（#48 Fix2）。
+# 这里对 write 节点显式兜底到 4800，extract 至少 3600（证据矩阵 5 列 + 表后
+# 归类也需要较宽输出），其余节点保持配置值。
+_WRITE_MAX_TOKENS = 4800
+_EXTRACT_MIN_TOKENS = 3600
 
 # 执行推理 Prompt：约束 LLM 按子任务描述产出结果
 _EXECUTE_PROMPT = """请执行以下子任务并输出结果。
@@ -155,13 +158,15 @@ class ExecutorAgent(BaseAgent):
             # 静态规则进 system：7 个节点共享同一缓存前缀（Issue #22，实测必需）
             system_text, user_text = split_prompt(prompt)
             # 输出上限（Issue #22）：模板已限字数，这里做硬兜底；
-            # 盲审 Fix 2：write 节点额外保证 3200（含表格与推理模型思考 token）。
-            configured_max_tokens = get_settings().llm.max_tokens_executor
-            max_tokens = (
-                max(int(configured_max_tokens), _WRITE_MAX_TOKENS)
-                if node_type == "write"
-                else configured_max_tokens
-            )
+            # #48 Fix2：write 兜底 4800、extract 至少 3600（推理模型的思考 token
+            # 计入 max_tokens；冒烟实测 2600 预算时正文为空 / 中途断尾）。
+            configured_max_tokens = int(get_settings().llm.max_tokens_executor)
+            if node_type == "write":
+                max_tokens = max(configured_max_tokens, _WRITE_MAX_TOKENS)
+            elif node_type == "extract":
+                max_tokens = max(configured_max_tokens, _EXTRACT_MIN_TOKENS)
+            else:
+                max_tokens = configured_max_tokens
             response = await self.llm.chat(
                 [
                     Message(

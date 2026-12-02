@@ -555,8 +555,15 @@ class LiteratureReviewWorkflow:
                         seen_sources.add(record.source_id)
                         records.append(record)
 
+            # #48 Fix2：检索记录（LiteratureRecord JSON）随 prepare 结果留存。
+            # extract 节点执行完把这份 records 写进 ExecutionResult.artifacts，
+            # 下游 write 节点经 `_literature_records_from` 继承同一批元数据证据
+            # ——否则 write 只依赖 extract 时证据池为空，正文里上游的 [E#]
+            # 无法在新证据池中解析，引用一致性校验会把任务打成 waiting_human。
+            prepared["records_dump"] = [record.model_dump(mode="json") for record in records]
+
             retrieval_disabled = self._retrieval_mode(task) == "none"
-            seen_keys: set[tuple[str, str]] = set()
+            seen_keys: set[tuple[str, str, str]] = set()
 
             # ② 用户已关联全文 → 带页码 locator 的 excerpt 证据（全文获取 Phase B ·
             # Task B2）。排在元数据之前：有原文时它比书目信息更能支撑「作者指出……」。
@@ -564,6 +571,9 @@ class LiteratureReviewWorkflow:
             # 全文证据与检索证据来自同一个 DB，开关语义必须一致。
             if retrieval_disabled:
                 prepared["warnings"].append("retrieval_disabled")
+                # 显式空召回：no_rag 画像没有做任何知识库检索，不能把检索记录
+                # 的 source_id 冒充成「检索到了」（#48 Fix2 的假召回）。
+                prepared["retrieved_doc_ids"] = []
             else:
                 # ②' 锁定语料：用户已配对全文的文档按 doc_id 直接注入 excerpt 证据
                 # （P1-4）。manual_collect 的标题/DOI 常与知识库文档不一致，只靠
@@ -574,6 +584,26 @@ class LiteratureReviewWorkflow:
                         self._append_evidence(prepared, item, seen_keys=seen_keys)
                 for item in await self._user_fulltext_evidence_for(task, records):
                     self._append_evidence(prepared, item, seen_keys=seen_keys)
+
+            # ②'' #48 Fix2：write 节点继承上游节点实际引用的分块证据。
+            # 多智能体计划里 write 只依赖 extract，而 extract 的产物是 Markdown
+            # 正文（不是检索 artifacts），于是 write 证据池只剩「检索记录」或
+            # 为空；上游 extract 正文里的 [E#] 在 write 证据池里找不到同身份
+            # 证据，`citation_markers_resolve` 必然失败（冒烟 3/4 画像
+            # waiting_human 的主因）。这里把直接依赖 execution_result.evidence
+            # 中的分块证据按身份键并入 write 证据池，让上游引用可重定位。
+            if plan_node.type == "write" and not retrieval_disabled:
+                for upstream_output in (dependency_outputs or {}).values():
+                    for raw in self._execution_evidence_of(upstream_output):
+                        if not isinstance(raw, dict):
+                            continue
+                        if raw.get("doc_id") is None or raw.get("chunk_id") is None:
+                            continue
+                        try:
+                            inherited = Evidence.model_validate(raw)
+                        except PydanticValidationError:
+                            continue
+                        self._append_evidence(prepared, inherited, seen_keys=seen_keys)
 
             # ③ 文献元数据证据（用户显式选择的文献，写作必须覆盖它们）
             for record in records:
@@ -603,8 +633,11 @@ class LiteratureReviewWorkflow:
                         str(item.doc_id) for item in context.evidence if item.doc_id is not None
                     )
                 )
-                if ranked_doc_ids:
-                    prepared["retrieved_doc_ids"] = ranked_doc_ids
+                # 文档级检索排名必须如实反映本次检索结果（即使为空）。
+                # 旧实现「非空才写 + 末尾用 records.source_id 兜底」会让检索 0
+                # 命中的画像看起来召回 10 篇（#48 Fix2 的假召回，vector 画像
+                # recall 假高）。
+                prepared["retrieved_doc_ids"] = ranked_doc_ids
                 prepared["insufficient_evidence"] = context.insufficient
                 if context.insufficient:
                     prepared["warnings"].append("insufficient_evidence")
@@ -639,12 +672,8 @@ class LiteratureReviewWorkflow:
 
             # Issue #48 Phase 2A：把「检索/证据池」事实留给节点执行层写进
             # ExecutionResult.stats，供 evaluation.runner 计算 recall/mrr/引用覆盖率。
-            # - retrieved_doc_ids：检索记录 source_id（与 qrels 同一键空间）
+            # - retrieved_doc_ids：本次知识库检索的文档级排名（no_rag 画像为 []）
             # - allowed_chunk_ids：实际进入证据池的知识库分块（error_citation_rate 分母）
-            if "retrieved_doc_ids" not in prepared:
-                prepared["retrieved_doc_ids"] = list(
-                    dict.fromkeys(record.source_id for record in records)
-                )
             prepared["allowed_chunk_ids"] = [
                 str(item["chunk_id"])
                 for item in prepared["evidence"]
@@ -654,6 +683,23 @@ class LiteratureReviewWorkflow:
         return prepared
 
     # ===== 证据构造（2026-10-26 引用库遗留计划 §3.3）=====
+
+    @staticmethod
+    def _execution_evidence_of(output: Any) -> list[Any]:
+        """从节点输出里取 `execution_result.evidence`（兼容扁平形态）。
+
+        生产形状：`{"result": ..., "execution_result": {"evidence": [...]}}`；
+        测试/部分调用方直接传 `ExecutionResult.model_dump()`（evidence 在顶层）。
+        """
+        if not isinstance(output, dict):
+            return []
+        execution_result = output.get("execution_result")
+        if isinstance(execution_result, dict):
+            evidence = execution_result.get("evidence")
+            if isinstance(evidence, list):
+                return evidence
+        evidence = output.get("evidence")
+        return evidence if isinstance(evidence, list) else []
 
     @staticmethod
     def _artifacts_of(output: Any) -> list[Any] | None:
@@ -738,21 +784,50 @@ class LiteratureReviewWorkflow:
         return records, bad
 
     @staticmethod
+    def _evidence_identity_key(item: Evidence | dict[str, Any]) -> tuple[str, str, str]:
+        """证据身份键：分块证据用 (doc_id, chunk_id)，元数据证据用 (url, 题名)。
+
+        ## 为什么不能只用 (doc_id, chunk_id)（#48 Fix2 冒烟缺陷）
+
+        `execution_results` 里的元数据证据没有 doc_id/chunk_id，旧索引把所有
+        metadata 都映射到 `("None", "None")` 同一个槽位 → 上游正文的 `[E1]..[E9]`
+        全部被改写成同一个编号，引用可追溯性直接坏掉。身份键必须区分两类证据；
+        元数据证据以来源 URL + 题名为身份（同一篇文献重复登记时按同一篇处理）。
+        """
+        if isinstance(item, Evidence):
+            doc_id = str(item.doc_id) if item.doc_id is not None else ""
+            chunk_id = str(item.chunk_id) if item.chunk_id is not None else ""
+            source_url = str(item.source_url or "")
+            doc_title = str(item.doc_title or "")
+            excerpt = str(item.excerpt or "")
+        else:
+            raw_doc = item.get("doc_id")
+            raw_chunk = item.get("chunk_id")
+            doc_id = str(raw_doc) if raw_doc is not None else ""
+            chunk_id = str(raw_chunk) if raw_chunk is not None else ""
+            source_url = str(item.get("source_url") or "")
+            doc_title = str(item.get("doc_title") or "")
+            excerpt = str(item.get("excerpt") or "")
+        if doc_id or chunk_id:
+            return ("chunk", doc_id, chunk_id)
+        return ("meta", source_url, doc_title or excerpt[:80])
+
+    @staticmethod
     def _append_evidence(
         prepared: dict[str, Any],
         item: Evidence,
         *,
-        seen_keys: set[tuple[str, str]] | None = None,
+        seen_keys: set[tuple[str, str, str]] | None = None,
     ) -> None:
-        """追加证据（JSON 形态），并按 `(doc_id, chunk_id)` 去重。
+        """追加证据（JSON 形态），并按 `_evidence_identity_key` 去重。
 
         全文证据与知识库检索证据可能命中同一分块（同一篇 PDF 既可能来自用户
         已关联全文、也可能被检索命中），重复进证据池既浪费 token 又让 `[E{n}]`
-        编号虚高。元数据证据没有 doc/chunk 标识，不做去重（同一篇文献出现两次
-        说明调用方传了两条记录，保持原行为）。
+        编号虚高。元数据证据同样可能重复（检索节点产出记录 → extract 与 write
+        各自派生一次），统一按身份键去重，保证 `[E{n}]` 编号稳定可回溯。
         """
-        if seen_keys is not None and (item.doc_id is not None or item.chunk_id is not None):
-            key = (str(item.doc_id), str(item.chunk_id))
+        if seen_keys is not None:
+            key = LiteratureReviewWorkflow._evidence_identity_key(item)
             if key in seen_keys:
                 return
             seen_keys.add(key)
@@ -1133,6 +1208,13 @@ class LiteratureReviewWorkflow:
                 "cited_chunk_ids",
                 [str(item.chunk_id) for item in result.evidence if item.chunk_id is not None],
             )
+            # #48 Fix2：extract 输出「检索记录」证据，供下游 write 继承。
+            # extract 的正文是 Markdown 证据矩阵，本身不带检索 artifacts；
+            # 不显式透传时 write 的 `_literature_records_from` 永远为空。
+            if plan_node.type == "extract":
+                records_dump = prepared_node.get("records_dump")
+                if isinstance(records_dump, list) and records_dump:
+                    result.artifacts = [*result.artifacts, *records_dump]
             return result
 
         # validate / review：不调用任何工具，只汇总依赖输出
@@ -1700,7 +1782,7 @@ class LiteratureReviewWorkflow:
     ) -> dict[str, str]:
         """把依赖输出中的 `[E{n}]` 重定位到当前节点证据池（保持本地编号可解析）。"""
         index = {
-            (str(item.doc_id), str(item.chunk_id)): position
+            self._evidence_identity_key(item): position
             for position, item in enumerate(target_evidence, start=1)
         }
         rebased: dict[str, str] = {}
@@ -1724,7 +1806,7 @@ class LiteratureReviewWorkflow:
         """
         target = target_evidence or []
         index = {
-            (str(item.doc_id), str(item.chunk_id)): position
+            self._evidence_identity_key(item): position
             for position, item in enumerate(target, start=1)
         }
         lines = []
@@ -1740,9 +1822,15 @@ class LiteratureReviewWorkflow:
         self,
         text: str,
         source_node_id: str,
-        index: dict[tuple[str, str], int],
+        index: dict[tuple[str, str, str], int],
     ) -> str:
-        """按来源节点的证据清单重写 `[E{n}]`。"""
+        """按来源节点的证据清单重写 `[E{n}]`。
+
+        证据身份用 `_evidence_identity_key`：元数据证据（无 doc/chunk）按
+        「来源 URL + 题名」匹配。旧实现只认 `(doc_id, chunk_id)`，所有 metadata
+        都落到 `("None", "None")` 同一个槽位 —— 来源正文的 9 条元数据引用会被
+        改写成同一个编号，引用可追溯性被静默破坏（#48 Fix2 冒烟缺陷）。
+        """
         prepared = self.prepared_for(source_node_id) or {}
         source = [Evidence.model_validate(item) for item in prepared.get("evidence", [])]
 
@@ -1751,7 +1839,7 @@ class LiteratureReviewWorkflow:
             if number < 1 or number > len(source):
                 return ""
             evidence = source[number - 1]
-            local = index.get((str(evidence.doc_id), str(evidence.chunk_id)))
+            local = index.get(self._evidence_identity_key(evidence))
             return f"[E{local}]" if local else ""
 
         rebased = re.sub(r"\[E(\d+)\]", replace, text)
