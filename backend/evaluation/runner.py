@@ -450,7 +450,10 @@ class TaskExecutionExecutor:
 
         events = await self.execution.events_after(self.user_id, task_id, 0)
         review = snapshot.review_report or {}
-        markdown = str(review.get("final_markdown") or "")
+        # `review_enabled=False` 的画像（如 baseline_a）没有复盘节点，任务仍以
+        # 写节点正文收尾并写入 `final_output`；此前只读 review_report → markdown
+        # 为空，引用可解析率/证据覆盖率等指标被错误记为 null。
+        markdown = str(review.get("final_markdown") or snapshot.final_output or "")
         evidence_count = 0
         attempts = 0
 
