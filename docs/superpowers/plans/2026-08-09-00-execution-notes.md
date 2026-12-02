@@ -5115,5 +5115,43 @@ git push backup thesis-exp-v1.0
 
 **下一步（未执行）**：v1 vs v2 同题同语料盲测对照——需真实模型，建议 v2 部署后在隔离/生产栈各跑 1 篇综述导出 Word，对照章节互斥、横向对比段落、对比三线表、摘要无 `[1]` 四要素完整（方案 §4.2）。
 
+## 论文生成质量 v2：v1/v2 同题对照与盲审 5 项收口（2026-12-02）
 
+**v1 vs v2 生产对照（同一批 4 篇全文 PDF、同主题、manual_collect 锁定语料）**
 
+- v1（`thesis-exp-v1.0` / 回滚镜像 `1a510d48`）：2 个 write 节点、总 1768s、21158 tokens、docx 40893B；摘要仅 60 字（实为一句引言）、「模型推断」9 处、对比表 1 张（3 列）。
+- v2（`main` c174e07 / 镜像 `3c0a20f2fc77`）：4 个 MECE write 节点、总 2055s、37136 tokens、docx 45160B；摘要 269 字四要素、0 处「模型推断」、4 张 4–5 列横向对比表；节间最高 3-gram 相似度 0.22→0.14、跨节重复段落 0。
+- 运行期主模型 `qwen3.8-27b` 上游多次 502，两轮均触发降级到 `deepseek-v4.1-flash`（v2 窗口 21 次重试），耗时/token 不是干净对照；方向性结论（v2 结构更完整）成立。
+- 对照产物（本机临时）：`%TEMP%\qa-out\qa-v2-compare\{v1-review.docx,v2-review.docx,compare-report.md}`。
+
+**盲审发现的 5 项问题与修复（commit `0c078f2`，13 文件 +748/−42）**
+
+- Fix 1 参考文献错号：`ReviewerAgent` 汇总 bibliography 时按「归一化题名 + DOI/第一作者」合并重复条目并重映射正文 `[E#]`/`claim_checks`；导出层 `_render_bibliography` 对顺序编码制按最终位置强制 `1..N`；docx 出口新增编号连续性硬断言。根因：同一文献以 `doc:` 与 URL 两个 key 各登记一次，CSL 渲染按去重前位置编号 → 缺 `[4]`、两条 `[5]`。
+- Fix 2 摘要腰斩/末节断尾：reviewer 删除「正文首段前 300 字冒充摘要」回退（无 LLM 摘要时不伪造）；摘要按句末标点收口并限 200–350 字；write 节点显式 token 预算（生产 `LLM__MAX_TOKENS_EXECUTOR=2600` 已是当前上限，截断主因是思考模型 reasoning 计入预算）；reviewer polish 预算下限 1000。
+- Fix 3 重复表/默认表题：planner 仅允许 1–2 个 write 节点 `include_table=true`；executor 仅在该标记下输出 1 张 4–5 列对比表并要求表格上方独立表题行；`rich_blocks` 表题识别兼容 `表格：` 前缀，`insert_three_line_table` 支持 `default_caption`（当前章节标题 + 核心对比），不再写死「文献方法与核心结果对比」。
+- Fix 4 指标全「未披露」：extract 节点在主检索外补发量化指标检索（experiments/dataset/metrics/results/evaluation/accuracy/latency + 中文同义词），Top 4 分块去重后并入证据池。
+- Fix 5 标题格式不统一：导出前统一章节编号，且以「文档最浅非特殊标题层级」为章级——模型全用 `###` 时也会提升为 `## 1.`/`## 2.`（Word 二级标题），下一层为 `1.1`。
+
+**复验发现的两处残留（commit `44271fa`，3 文件 +99/−34）**
+
+- 摘要 473 字超规格 → `_finalize_abstract` 与 `_trim_to_last_sentence` 增加 350 字上限（按句末标点截断，截断后 <180 字保留原文）。
+- 章节标题落在 Heading 3「1.1…4」→ `_normalize_export_headings` 以最浅层级为基准重排（本次模型正文为 `###`，修正后 Word 中为 `1. 研究背景…` / `2. 核心技术路线…`）。
+- 测试新增：`test_overlong_abstract_is_trimmed_to_350_at_sentence_boundary`、`test_h3_only_sections_are_promoted_to_chapter_level`；全量 pytest 期间更新 3 条旧契约断言（Markdown 保留 `[E#]`、无 LLM 摘要时为空、extract 两次检索）。
+
+**门禁（测试机 10.0.10.2）**
+
+- 全量 pytest（最终代码）：**4184 passed / 22 skipped / 0 failed**（386.66s，`FULL_PYTEST_RC=0`）。
+- 定向（盲审相关 10 文件）：145 passed；复验追加用例后 117 passed。
+- 本机静态：`black --check app tests` 596 files unchanged、`ruff check` All checks passed、`mypy app` Success（299 files）。
+
+**生产复验（HEAD `44271fa`，镜像 `sha256:eaa7b6aa…`，`/health/ready`=200）**
+
+- 同批 4 篇 PDF（Ragas / Automated LR / FAIR-RAG / MultiAgent）manual_collect 任务 `56817848-69a9-4498-88ef-1cef47e7e2fe` completed：docx **42385B**、tokens **20547**、documents=4、write 节点 4。
+- `qa_docx_audit2.py`：`ok=true, problems=[]`（sentinel/`[E#]`/`**`/模型推断/原始 HTML 全 0）。
+- 结构验收：参考文献 `[1][2][3][4]` 连续；摘要 **312 字**、句末完整、无引用编号；章节 `1./2./3./4.`（Word Heading 2，与摘要/参考文献同级）；全篇 1 张对比表、表题唯一「表 1.1　主流 RAG 技术路线核心特征对比」、单元格「未披露/—」比例 **0.0**；4.3 末节以完整句收尾、无截断；无重复表。
+- 产物：`%TEMP%\qa-out\qa-v2-compare\v2fixed-review.docx`（`v2fixed-review.md`/`v2fixed-task.json`/`v2fixed-summary.json` 同目录）。
+- 清理：QA 任务 2 个（execution_log 58+53、subtask 9+8、screening_record 3+4、search_log 1+1、task_dag 1+1 等子表）与 QA 文档 5 篇（含 FAIR-RAG 重复上传残留 2 篇）全部删除，`REMAIN_QA_TASKS=0`、`REMAIN_QA_DOCS=0`；Redis `ratelimit:*` 已清；容器内临时清理脚本已移除。
+
+**分支与基线**：`thesis/experiment-v2` 分支与 `thesis-exp-v2.0` tag 自 `44271fa` 切出并推送 `backup`。
+
+**遗留**：① 首次 v2fixed 复跑时 FAIR-RAG 上传两次命中 Cloudflare 524（3/4 文档），第二次复跑文档已就绪、4/4 通过；② 综述导出仍无插图（`inline_shapes=0`，年份图能力不在本次范围）；③ 正式 v1 vs v2 对照实验建议等上游模型稳定后重跑以避免降级污染耗时/token 指标。
