@@ -399,3 +399,16 @@ class TestChunkLocatorMetadata:
         assert chunks
         assert chunks[0].metadata.get("section_title") == "实验设计与消融"
         assert chunks[0].metadata.get("table_ref") == "表 1"
+
+
+class TestNulByteSanitization:
+    """分块文本必须剥离 NUL 字节（Issue #48 冒烟：PostgreSQL 拒绝 0x00）。"""
+
+    def test_nul_bytes_are_stripped_from_chunk_text(self) -> None:
+        """PDF 抽取文本夹带的 `\\x00` 不得进入 TextChunk.text。"""
+        doc = _make_doc("第一段\x00内容。\n\n第二段\x00内容。")
+        chunks = _make_chunker().chunk(doc, strategy=ChunkStrategy.RECURSIVE)
+
+        assert chunks
+        assert all("\x00" not in chunk.text for chunk in chunks)
+        assert "第一段内容。" in "".join(chunk.text for chunk in chunks)
