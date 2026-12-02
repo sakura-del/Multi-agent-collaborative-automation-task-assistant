@@ -1,0 +1,111 @@
+{
+  "qrels_version": "qrels-corpus-10-v1.0",
+  "created_at": "2026-10-29",
+  "scope": "full_15_topics_150_pairs",
+  "corpus_version": "corpus-10-v1",
+  "topics_version": 1,
+  "guideline_versions": [
+    "guide-v0.1-pilot",
+    "guide-v1.0-full"
+  ],
+  "document_key": "source_id",
+  "annotation_method": "single_AI_preannotation_followed_by_user_full_review",
+  "preannotator_id": "AI-preannotator-1",
+  "review": {
+    "pilot_30_status": "user_reported_reviewed",
+    "full_150_status": "user_reported_reviewed",
+    "reviewer_id": "user",
+    "changes": "none_reported",
+    "log": "evaluation/datasets/qrels/full_review_log.md"
+  },
+  "inter_annotator_reliability": {
+    "cohens_kappa": null,
+    "reason": "Single AI preannotator followed by non-independent user review; no two independent annotators."
+  },
+  "counts": {
+    "topics": 15,
+    "pairs": 150,
+    "grade_0": 123,
+    "grade_1": 11,
+    "grade_2": 16,
+    "positive_pairs": 27,
+    "positive_topics": 12,
+    "zero_positive_topics": 3
+  },
+  "positive_counts_by_topic": {
+    "ai-rag-eval": 3,
+    "ai-multi-agent-coord": 2,
+    "ai-llm-hallucination": 2,
+    "ai-prompt-eng": 3,
+    "ai-kg-qa": 1,
+    "se-code-review": 2,
+    "se-test-gen": 2,
+    "se-defect-pred": 1,
+    "se-ci-opt": 0,
+    "se-req-trace": 0,
+    "edu-adaptive": 2,
+    "edu-learning-analytics": 5,
+    "edu-ai-tutor": 2,
+    "edu-auto-feedback": 2,
+    "edu-integrity": 0
+  },
+  "by_domain": {
+    "ai": {
+      "pairs": 50,
+      "grade_0": 39,
+      "grade_1": 6,
+      "grade_2": 5,
+      "positive_topics": 5,
+      "positive_mean_per_topic": 2.2,
+      "positive_range_per_topic": [1, 3]
+    },
+    "software_engineering": {
+      "pairs": 50,
+      "grade_0": 45,
+      "grade_1": 1,
+      "grade_2": 4,
+      "positive_topics": 3,
+      "positive_mean_per_topic": 1.0,
+      "positive_range_per_topic": [0, 2]
+    },
+    "education_technology": {
+      "pairs": 50,
+      "grade_0": 39,
+      "grade_1": 4,
+      "grade_2": 7,
+      "positive_topics": 4,
+      "positive_mean_per_topic": 2.2,
+      "positive_range_per_topic": [0, 5]
+    }
+  },
+  "relevant_ids_rule": "grade >= 1",
+  "zero_positive_topics": [
+    "se-ci-opt",
+    "se-req-trace",
+    "edu-integrity"
+  ],
+  "undefined_metric_topics": [
+    "se-ci-opt",
+    "se-req-trace",
+    "edu-integrity"
+  ],
+  "usage": {
+    "retrieval_metric_eligible_topics": 12,
+    "undefined_metrics": "Recall@5, MRR and nDCG@5 are N/A for zero-positive topics, never zero.",
+    "no_rag_profiles": "Not applicable, not zero.",
+    "document_id_mapping": "Map runtime doc_id values to stable source_id values before scoring; unmapped or ambiguous IDs are data errors."
+  },
+  "sha256": {
+    "evaluation/datasets/topics.json": "5a44660eb5732ca911eb8730afae7658ba0a13fe773b5a508cb63c0ea0c4e0d8",
+    "evaluation/datasets/corpora/ai.json": "1c04fe773db7003c39866c77911033911ee7c9125ad495b098aa2c3b92a445c1",
+    "evaluation/datasets/corpora/software_engineering.json": "2013f5c3e6dffe0e04970d034183d5b6980c2ef589c5454ead9d9c638776ecfa",
+    "evaluation/datasets/corpora/education_technology.json": "aaee73e00ce327cb9ed792f4425a1fce5d6f3c649ae90ca993d93d22ac7d7e23",
+    "evaluation/datasets/qrels/annotation_guide.md": "6e139fbb31b6233c5c9284362d6cd38a47a2ef23250388c0fa0ecdb8605f0b28",
+    "evaluation/datasets/qrels/annotation_guide_v1.md": "d501f98b3d0d44973ad810e9b9039097ee511bceac7b9865d8713c3c1a749090",
+    "evaluation/datasets/qrels/pilot_ai_preannotation.csv": "26fd8f38db56e8fb9d56a1f35701d91cbb7ff2c0762eabb85c7354a2ea590afa",
+    "evaluation/datasets/qrels/remaining_ai_preannotation.csv": "6f00682a42d061620262aa19a769ea7d8632b4f0961e168f57843a8139142971",
+    "evaluation/datasets/qrels/full_ai_preannotation.csv": "96844076c9b4b9755e996c9647bd71e10226afb0b2ba7d909d80b432369e2f97",
+    "evaluation/datasets/qrels/qrels.tsv": "2845f320995d48373c182e4493b16b73aa8da7dc6d134352d8194b1731955aa3",
+    "evaluation/datasets/qrels/full_review_log.md": "b91359a34cb7df6c057913d5ac6acb648b5409a69974562f09c18ec4264a354c"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "qrels_version": "qrels-pilot-v1.0",
+  "created_at": "2026-10-29",
+  "scope": "pilot_only_30_of_150_pairs",
+  "corpus_version": "corpus-10-v1",
+  "topics_version": 1,
+  "guideline_version": "guide-v0.1-pilot",
+  "annotation_method": "single_AI_preannotation_followed_by_user_review",
+  "preannotator_id": "AI-preannotator-1",
+  "review": {
+    "status": "user_reported_reviewed",
+    "reviewer_id": "user",
+    "changes": "none_reported",
+    "log": "evaluation/datasets/qrels/pilot_review_log.md"
+  },
+  "inter_annotator_reliability": {
+    "cohens_kappa": null,
+    "reason": "Only one AI preannotator and subsequent user review; no two independent annotators."
+  },
+  "counts": {
+    "pairs": 30,
+    "grade_0": 22,
+    "grade_1": 3,
+    "grade_2": 5,
+    "positive_pairs": 8
+  },
+  "positive_counts_by_topic": {
+    "ai-rag-eval": 3,
+    "se-ci-opt": 0,
+    "edu-learning-analytics": 5
+  },
+  "zero_positive_topics": [
+    "se-ci-opt"
+  ],
+  "usage_limit": "Pilot calibration data only; the remaining 120 pairs are not annotated and full retrieval metrics are not yet available.",
+  "sha256": {
+    "evaluation/datasets/topics.json": "5a44660eb5732ca911eb8730afae7658ba0a13fe773b5a508cb63c0ea0c4e0d8",
+    "evaluation/datasets/corpora/ai.json": "1c04fe773db7003c39866c77911033911ee7c9125ad495b098aa2c3b92a445c1",
+    "evaluation/datasets/corpora/software_engineering.json": "2013f5c3e6dffe0e04970d034183d5b6980c2ef589c5454ead9d9c638776ecfa",
+    "evaluation/datasets/corpora/education_technology.json": "aaee73e00ce327cb9ed792f4425a1fce5d6f3c649ae90ca993d93d22ac7d7e23",
+    "evaluation/datasets/qrels/annotation_guide.md": "6e139fbb31b6233c5c9284362d6cd38a47a2ef23250388c0fa0ecdb8605f0b28",
+    "evaluation/datasets/qrels/pilot_ai_preannotation.csv": "26fd8f38db56e8fb9d56a1f35701d91cbb7ff2c0762eabb85c7354a2ea590afa",
+    "evaluation/datasets/qrels/pilot_qrels.tsv": "27f741f611cfacecb8e7b876cb4e3b62dfded2c2ccaf40585beab8bcea322b99"
+  }
+}
