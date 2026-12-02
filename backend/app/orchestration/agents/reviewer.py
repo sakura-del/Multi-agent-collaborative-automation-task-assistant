@@ -479,6 +479,30 @@ def _dedupe_bibliography(
     return merged, remap
 
 
+def _prune_orphan_bibliography(
+    assembled_body: str, entries: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], dict[int, int]]:
+    """删除「正文从未引用」的孤儿参考文献并重建连续编号。
+
+    任务级 `citation_consistency_audit` 要求「正文引用 ↔ 参考文献」双向一致；
+    `search` 侧登记但最终正文未使用的条目（或只在被 `_assemble_body` 去重掉的
+    重复段落里出现的引用）会成为孤儿，导致整个任务被判引用校验失败
+    （2026-12-02 冒烟实测 orphan_entries=[6]）。返回（裁剪后条目, 旧 index → 新 index）。
+    """
+    cited = {int(number) for number in re.findall(r"\[E(\d+)\]", assembled_body or "")}
+    kept: list[dict[str, Any]] = []
+    remap: dict[int, int] = {}
+    for entry in entries:
+        raw_index = entry.get("index")
+        old_index = int(raw_index) if isinstance(raw_index, int) else 0
+        if old_index and old_index not in cited:
+            continue
+        if old_index:
+            remap[old_index] = len(kept) + 1
+        kept.append({**entry, "index": len(kept) + 1})
+    return kept, remap
+
+
 def _remap_citation_numbers(text: str, remap: Mapping[int, int]) -> str:
     """正文 [E#] 同步去重后的全局编号；缺映射保留原编号（诚实优于篡改）。"""
     if not remap:
@@ -796,6 +820,26 @@ class ReviewerAgent(BaseAgent):
                 after=len(bibliography),
             )
             body_parts = [_remap_citation_numbers(part, bibliography_remap) for part in body_parts]
+        # 冒烟实测（#48）：正文按「忽略 [E#] 差异的指纹」跨节点去重后，某些引用只
+        # 出现在被丢弃的重复段落里；search 侧登记但正文未使用的条目也会留下孤儿。
+        # 任务级 `citation_consistency_audit` 对「正文引用 ↔ 参考文献」做双向校验，
+        # 孤儿条目会让整个任务判 FAILED（reason「参考文献中的 [E6] 未被正文引用」）。
+        # 这里按**最终正文**实际出现过的 [E#] 裁剪 bibliography，并把正文与
+        # claim_checks 的编号按「去重映射 → 裁剪映射」组合重映射，保证双向一致。
+        assembled_body = _assemble_body(body_parts)
+        bibliography, prune_remap = _prune_orphan_bibliography(assembled_body, bibliography)
+        if prune_remap != {index: index for index in range(1, len(bibliography) + 1)}:
+            logger.info(
+                "reviewer_bibliography_orphans_pruned",
+                before=len(prune_remap),
+                after=len(bibliography),
+            )
+            body_parts = [_remap_citation_numbers(part, prune_remap) for part in body_parts]
+            bibliography_remap = {
+                old: prune_remap[deduped]
+                for old, deduped in bibliography_remap.items()
+                if deduped in prune_remap
+            }
         # Issue #3：核验最终 bibliography（导出报告展示的就是这份列表）
         bibliography, verification_summary = await self._verify_bibliography(bibliography)
         allowed_citations = {
