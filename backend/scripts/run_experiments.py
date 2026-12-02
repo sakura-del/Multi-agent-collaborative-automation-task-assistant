@@ -185,20 +185,25 @@ async def _preflight(session_factory: Any, username: str) -> Any:
 
         problems.extend(verify_corpora())
 
-        # 数据库侧：至少 30 篇 ready 文档（3 领域 × 10 篇）才可能覆盖 15 个课题。
+        # 数据库侧：语料清单去重后的篇数必须全部 ready。
+        # 三份清单各 10 条，但同一篇论文可能同时属于两个领域（如 RAG 评测
+        # 既在 ai 也在 software_engineering），去重后为 28 条；写死 30 会把
+        # 合法全集误判为缺失（2026-12-02 测试机冒烟实测）。
         from sqlalchemy import func, select
 
         from app.db.models.knowledge import KnowledgeDoc
+        from evaluation.qrels import load_corpus_records
 
+        expected_docs = len(load_corpus_records())
         async with session_factory() as session:
             ready_count = await session.scalar(
                 select(func.count())
                 .select_from(KnowledgeDoc)
                 .where(KnowledgeDoc.index_status == "ready")
             )
-        if int(ready_count or 0) < 30:
+        if int(ready_count or 0) < expected_docs:
             problems.append(
-                f"知识库 ready 文档仅 {ready_count} 篇（需 ≥30 = 3 领域 × 10 篇）→ "
+                f"知识库 ready 文档仅 {ready_count} 篇（语料清单去重后需 ≥{expected_docs} 篇）→ "
                 "先用网页导入或 prepare_corpora 产物入库"
             )
     except Exception as exc:
