@@ -21,6 +21,8 @@ import os
 from abc import ABC, abstractmethod
 from typing import Any
 
+import httpx
+
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.knowledge.models.document import RetrievalResult
@@ -146,8 +148,113 @@ class BGEReranker(BaseReranker):
         ]
 
 
-def create_reranker(force_mock: bool | None = None) -> BaseReranker:
-    """工厂函数：按环境自动选择真实或 Mock 重排器。"""
+class SiliconFlowReranker(BaseReranker):
+    """SiliconFlow 托管重排器（Rerank API，OpenAI 兼容）。
+
+    生产镜像按安全审计不安装 FlagEmbedding（重包 + 模型下载），BGE 本机重排
+    实际不可用；此前异常被 `create_reranker` 的 try 吞掉后会**静默降级成 Mock**，
+    而 Mock 用 Jaccard 词面重合：中文 query 对英文摘要几乎恒为 0 分，等于把
+    RRF 结果随机重排。这里改为显式走托管 API，调用失败时退回 RRF 原序并告警，
+    绝不假装重排成功。
+    """
+
+    def __init__(
+        self,
+        *,
+        model: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+    ) -> None:
+        rag = get_settings().rag
+        self._model = model or rag.siliconflow_rerank_model
+        self._api_key = api_key or rag.siliconflow_api_key
+        self._base_url = (base_url or rag.siliconflow_base_url).rstrip("/")
+        self._timeout = timeout or rag.reranker_timeout_seconds
+        if not self._api_key:
+            raise RuntimeError("SiliconFlow Rerank 缺少 RAG__SILICONFLOW_API_KEY")
+
+    @property
+    def available(self) -> bool:
+        return bool(self._api_key)
+
+    def rerank(
+        self,
+        query: str,
+        results: list[RetrievalResult],
+        top_k: int = 5,
+    ) -> list[RetrievalResult]:
+        if not results:
+            return []
+        try:
+            response = httpx.post(
+                f"{self._base_url}/rerank",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json={
+                    "model": self._model,
+                    "query": query,
+                    "documents": [r.text for r in results],
+                    "top_n": min(top_k, len(results)),
+                    "return_documents": False,
+                },
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            items = payload.get("results") or []
+            if not isinstance(items, list) or not items:
+                raise ValueError("SiliconFlow Rerank 返回空结果")
+            scored: list[tuple[RetrievalResult, float]] = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                index = item.get("index")
+                score = item.get("relevance_score")
+                if not isinstance(index, int) or not isinstance(score, int | float):
+                    continue
+                if not 0 <= index < len(results):
+                    continue
+                scored.append((results[index], float(score)))
+            if not scored:
+                raise ValueError("SiliconFlow Rerank 结果字段不合法")
+            scored.sort(key=lambda pair: pair[1], reverse=True)
+            return [
+                RetrievalResult(
+                    chunk_id=r.chunk_id,
+                    doc_id=r.doc_id,
+                    text=r.text,
+                    score=s,
+                    metadata={**r.metadata, "reranked": True, "reranker": "siliconflow"},
+                    source=r.source,
+                )
+                for r, s in scored[:top_k]
+            ]
+        except Exception as exc:  # 网络/配额/格式异常都不能让检索节点崩
+            logger.warning(
+                "siliconflow_rerank_failed_fallback_rrf", error=str(exc), documents=len(results)
+            )
+            return results[:top_k]
+
+
+def _bge_available() -> tuple[bool, str]:
+    """检查本机 BGE 重排依赖是否可用（不加载模型，避免 probe 时下载权重）。"""
+    try:
+        import FlagEmbedding  # noqa: F401  # type: ignore[import-not-found]
+    except Exception as exc:  # pragma: no cover - 依赖缺失环境
+        return False, str(exc)
+    return True, ""
+
+
+def create_reranker(force_mock: bool | None = None) -> BaseReranker | None:
+    """工厂函数：按环境/配置选择重排器；不可用时返回 None（RRF 兜底）。
+
+    选择顺序：
+    1. ``force_mock`` / ``RAG_RERANKER_MOCK=1`` → MockReranker（仅测试）；
+    2. ``RAG__RERANKER_PROVIDER=siliconflow`` → SiliconFlowReranker；
+    3. ``RAG__RERANKER_PROVIDER=bge`` → 先检查 FlagEmbedding 依赖，缺失则告警
+       并返回 None（知识库直接用 RRF 融合序，不再静默换 Mock）；
+    4. ``none`` → None。
+    """
     if force_mock is None:
         force_mock = os.getenv("RAG_RERANKER_MOCK", "0") == "1"
 
@@ -155,8 +262,26 @@ def create_reranker(force_mock: bool | None = None) -> BaseReranker:
         logger.info("using_mock_reranker")
         return MockReranker()
 
-    try:
-        return BGEReranker()
-    except Exception as exc:
-        logger.warning("reranker_model_unavailable_fallback_mock", error=str(exc))
-        return MockReranker()
+    rag = get_settings().rag
+    provider = (rag.reranker_provider or "bge").strip().lower()
+    if provider in {"none", "off", "disabled"}:
+        logger.info("reranker_disabled_by_config")
+        return None
+    if provider in {"siliconflow", "sf"}:
+        try:
+            reranker = SiliconFlowReranker()
+        except Exception as exc:
+            logger.warning("siliconflow_reranker_unavailable", error=str(exc))
+            return None
+        logger.info("using_siliconflow_reranker", model=reranker._model)
+        return reranker
+
+    available, reason = _bge_available()
+    if not available:
+        logger.warning(
+            "bge_reranker_dependency_missing_fallback_rrf",
+            error=reason,
+            hint="安装 FlagEmbedding 或设置 RAG__RERANKER_PROVIDER=siliconflow",
+        )
+        return None
+    return BGEReranker()

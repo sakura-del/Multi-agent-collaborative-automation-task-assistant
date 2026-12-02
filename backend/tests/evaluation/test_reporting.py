@@ -82,6 +82,7 @@ def run_set(tmp_path: Path) -> Path:
                     "error_citation_rate": 0.2 - offset,
                     "duplicate_paragraph_ratio": 0.1 - offset / 2,
                     "recall_at_5": 0.5 + offset,
+                    "mrr": 0.3 + offset,
                     "ndcg_at_5": 0.4 + offset,
                     "success": 1.0,
                     "duration_ms": 1000.0 + 100 * repetition + offset * 1000,
@@ -194,12 +195,16 @@ class TestSignificance:
         records = collect_run_records(run_set)
         rows = build_significance_table(records, baseline=PROFILE_ORDER[0])
 
-        # 3 个非基线组 × 6 指标
-        assert len(rows) == 3 * len(METRIC_KEYS)
-        assert {row["baseline"] for row in rows} == {PROFILE_ORDER[0]}
+        # Phase 2A：除「各非基线组 vs baseline A」外，还必须有
+        # hybrid_rerank vs vector_rag 的消融对比行。
+        baseline_rows = [row for row in rows if row["baseline"] == PROFILE_ORDER[0]]
+        vector_row = next(row for row in rows if row["baseline"] == PROFILE_ORDER[2])
+        assert len(baseline_rows) == 3 * len(METRIC_KEYS)
+        assert vector_row["profile"] == PROFILE_ORDER[3]
+        assert len(rows) == 4 * len(METRIC_KEYS)
         target = next(
             row
-            for row in rows
+            for row in baseline_rows
             if row["metric"] == "citation_resolvability" and row["profile"] == PROFILE_ORDER[3]
         )
         assert set(target) >= {"profile", "baseline", "metric", "n_pairs", "statistic", "p_value"}

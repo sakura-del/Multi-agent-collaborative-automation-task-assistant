@@ -282,6 +282,16 @@ class RAGConfig(BaseModel):
     embedding_tpm: int = Field(default=400000, gt=0)
     embedding_batch_size: int = Field(default=64, gt=0)
     reranker_model: str = "BAAI/bge-reranker-large"
+    # 重排后端：bge = 本机 FlagEmbedding；siliconflow = 托管 Rerank API；
+    # none = 不重排（RRF 融合序直接截断）。Issue #48 Phase 2A 新增：生产镜像
+    # 不装 FlagEmbedding 时 bge 不可用，必须能切到托管重排，而不是静默降级成
+    # Mock（Mock 对中文 query + 英文摘要会给 0 分，等于把证据全打乱）。
+    reranker_provider: str = "bge"
+    # SiliconFlow Rerank 模型（/rerank 接口，OpenAI 兼容鉴权）
+    siliconflow_rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    reranker_rpm: int = Field(default=1200, gt=0)
+    reranker_tpm: int = Field(default=200000, gt=0)
+    reranker_timeout_seconds: float = Field(default=30.0, gt=0)
     chunk_size: int = 512
     chunk_overlap: int = 64
     retrieval_top_k: int = 10

@@ -24,10 +24,12 @@ from app.tools.literature.models import LiteratureRecord, LiteratureSearch
 logger = get_logger(__name__)
 
 __all__ = [
+    "EVAL_CORPORA_DIR",
     "ArxivLiteratureSource",
     "ReferenceLibraryUnavailableError",
     "is_offline_literature_task",
     "resolve_literature_source",
+    "resolve_offline_manifest_path",
 ]
 
 #: 中文任务 + 用户已配置万方 Key 时的默认源组合（中文文献优先）
@@ -50,6 +52,52 @@ class ReferenceLibraryUnavailableError(RuntimeError):
 MANIFEST_PATH = (
     Path(__file__).resolve().parents[3] / "demo_data" / "literature_review" / "manifest.json"
 )
+
+#: 评测语料白名单根目录：`offline_manifest` 只允许指向这里（Issue #48 Phase 2A）。
+#: 该字段来自任务请求体，绝不能当成任意文件读取入口 —— 任务配置会落库并显示在
+#: 前端快照里，没有白名单就等于给用户一个「读服务器任意 JSON」的原语。
+EVAL_CORPORA_DIR = Path(__file__).resolve().parents[3] / "evaluation" / "datasets" / "corpora"
+
+
+def resolve_offline_manifest_path(task: Any) -> Path | None:
+    """解析任务配置里的 `offline_manifest`，并做白名单校验。
+
+    - 未配置 → ``None``（沿用内置演示清单）；
+    - 相对路径按 ``backend/`` 根解析（与 `corpus_manifest` 字段写法一致）；
+    - 必须落在 ``EVAL_CORPORA_DIR`` 内、``.json``、且文件存在，否则**告警并回退
+      内置演示清单**（不对越界路径做任何读取）。
+
+    兼容口径（Issue #48 Phase 2A）：越界/非法配置回退默认清单，保证存量任务与
+    测试替身不会因为一个可选字段而整体失败；合法路径则严格生效。
+    """
+    config = getattr(task, "config", None)
+    if not isinstance(config, dict):
+        return None
+    raw = config.get("offline_manifest")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    backend_root = Path(__file__).resolve().parents[3]
+    candidate = Path(raw.strip())
+    if not candidate.is_absolute():
+        candidate = backend_root / candidate
+    resolved = candidate.resolve()
+    root = EVAL_CORPORA_DIR.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError:
+        logger.warning(
+            "offline_manifest_outside_whitelist",
+            manifest=raw,
+            whitelist=str(root),
+        )
+        return None
+    if resolved.suffix.lower() != ".json":
+        logger.warning("offline_manifest_not_json", manifest=raw)
+        return None
+    if not resolved.is_file():
+        logger.warning("offline_manifest_missing", manifest=str(resolved))
+        return None
+    return resolved
 
 
 class ArxivLiteratureSource:
@@ -123,8 +171,8 @@ def resolve_literature_source(
         logger.info("literature_source_reference_library", user_id=str(user_id))
         return LibraryLiteratureSource(user_id, session)
 
-    # ===== 2. 离线冻结清单 =====
-    path = manifest_path or MANIFEST_PATH
+    # ===== 2. 离线冻结清单（可被任务级 offline_manifest 覆盖）=====
+    path = manifest_path or resolve_offline_manifest_path(task) or MANIFEST_PATH
     if config.get("offline_dataset") and path.is_file():
         from app.tools.literature.offline import ManifestLiteratureSource
 
@@ -215,5 +263,5 @@ def is_offline_literature_task(task: Any, *, manifest_path: Path | None = None) 
         return True
     if not config.get("offline_dataset"):
         return False
-    path = manifest_path or MANIFEST_PATH
+    path = manifest_path or resolve_offline_manifest_path(task) or MANIFEST_PATH
     return path.is_file()

@@ -74,6 +74,9 @@ class TaskCreate(BaseModel):
     citation_style: str = Field(default="gbt7714", min_length=1, max_length=64)
     document_ids: list[UUID] = Field(default_factory=list, max_length=50)
     offline_dataset: bool = False
+    offline_manifest: str | None = Field(default=None, max_length=300)
+    """离线语料清单路径（Issue #48 Phase 2A）。仅 offline_dataset=True 时生效；
+    服务端只接受 backend/evaluation/datasets/corpora/ 内的 .json（白名单校验）。"""
     reference_library: bool = False
     """是否用用户自己的引用库作为文献源（2026-10-26 引用库计划 §3.3）。
 
@@ -128,6 +131,8 @@ class TaskCreate(BaseModel):
 
     @model_validator(mode="after")
     def _validate_preset_inputs(self) -> TaskCreate:
+        if self.offline_manifest and not self.offline_dataset:
+            raise ValueError("offline_manifest 仅在 offline_dataset=true 时可用")
         if self.is_demo:
             if not self.offline_dataset:
                 raise ValueError("示例演示任务必须使用离线演示语料（offline_dataset=true）")

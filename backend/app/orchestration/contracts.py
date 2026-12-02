@@ -369,6 +369,14 @@ class LiteratureReviewRequest(BaseModel):
     citation_style: str = Field(default="gbt7714", min_length=1, max_length=64)
     document_ids: list[UUID] = Field(default_factory=list, max_length=50)
     offline_dataset: bool = False
+    offline_manifest: str | None = Field(default=None, max_length=300)
+    """离线语料清单路径（Issue #48 Phase 2A）。
+
+    仅当 ``offline_dataset=True`` 时生效。允许值必须在
+    ``backend/evaluation/datasets/corpora/`` 目录内（服务端白名单校验），用于
+    消融实验的跨领域语料（ai / software_engineering / education_technology）。
+    为 ``None`` 时沿用产品内置演示语料（``demo_data/literature_review/manifest.json``）。
+    """
     reference_library: bool = False
     """是否用**用户自己的引用库**作为文献源（2026-10-26 引用库计划 §3.3）。
 
@@ -455,6 +463,8 @@ class LiteratureReviewRequest(BaseModel):
     @model_validator(mode="after")
     def _validate_preset_inputs(self) -> LiteratureReviewRequest:
         """按预设校验必填输入：verify_citations 需草稿或知识库文档，其余模式需至少 1 个关键词。"""
+        if self.offline_manifest and not self.offline_dataset:
+            raise ValueError("offline_manifest 仅在 offline_dataset=true 时可用")
         if self.workflow_preset == "verify_citations":
             has_draft = bool((self.draft_text or "").strip())
             if not has_draft and not self.document_ids:

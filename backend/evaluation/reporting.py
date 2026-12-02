@@ -53,9 +53,16 @@ PRIMARY_METRICS = [
     "error_citation_rate",
     "duplicate_paragraph_ratio",
     "recall_at_5",
+    "mrr",
     "ndcg_at_5",
     "success",
 ]
+# 检索类指标（Issue #48 Phase 2A）：只有在「检索确实发生过」的运行里才有意义。
+# 检索失败的运行（waiting_human）在本指标上是真实的 negative evidence ——
+# 它们进 0 会让画像看起来更差，**排除**则等于把失败藏起来；因此口径是：
+# 检索指标把 completed 与 waiting_human 都纳入，任务失败但检索确实返回过
+# 结果的运行仍要记 0。`incomplete`（根本没跑）永远不纳入。
+RETRIEVAL_METRICS = {"recall_at_5", "mrr", "ndcg_at_5"}
 EXECUTION_METRICS = ["duration_ms", "total_tokens", "retries", "recovery_success"]
 ALL_METRICS = PRIMARY_METRICS + EXECUTION_METRICS
 
@@ -66,6 +73,7 @@ HIGHER_IS_BETTER = {
     "error_citation_rate": False,
     "duplicate_paragraph_ratio": False,
     "recall_at_5": True,
+    "mrr": True,
     "ndcg_at_5": True,
     "success": True,
     "duration_ms": False,
@@ -189,6 +197,16 @@ def _completed(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [record for record in records if record["status"] == "completed"]
 
 
+def _executed(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """所有真正执行过的运行（排除 `incomplete`：目录缺失/未跑）。"""
+    return [record for record in records if record["status"] != "incomplete"]
+
+
+def _retrieval_sample(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """检索指标的统计样本：completed + waiting_human（见 RETRIEVAL_METRICS 注释）。"""
+    return [record for record in records if record["status"] in {"completed", "waiting_human"}]
+
+
 def _values_for(records: list[dict[str, Any]], metric: str) -> list[float]:
     values: list[float] = []
     for record in records:
@@ -203,15 +221,35 @@ def build_aggregate_table(
     *,
     seed: int = DEFAULT_SEED,
 ) -> list[dict[str, Any]]:
-    """每组每指标一行：n / mean / median / 95% CI（只用 completed 运行）。"""
+    """每组每指标一行：n / mean / median / 95% CI。
+
+    样本口径（Issue #48 Phase 2A）：
+    - 生成质量类指标（citation/coverage/重复率等）：只用 `completed`；
+    - 检索类指标（recall_at_5 / mrr / ndcg_at_5）：`completed + waiting_human`；
+    - `success`：分母 = 所有已执行运行（`completed / waiting_human / failed`），
+      否则「只统计成功的运行」得到恒为 1 的成功率，等于没测。
+    """
     completed = _completed(records)
+    executed = _executed(records)
+    retrieval = _retrieval_sample(records)
     rows: list[dict[str, Any]] = []
-    profiles = [name for name in PROFILE_ORDER if any(r["profile"] == name for r in completed)]
-    profiles += sorted({r["profile"] for r in completed} - set(PROFILE_ORDER))
+    profiles = [name for name in PROFILE_ORDER if any(r["profile"] == name for r in executed)]
+    profiles += sorted({r["profile"] for r in executed} - set(PROFILE_ORDER))
     for profile in profiles:
-        subset = [record for record in completed if record["profile"] == profile]
         for metric in ALL_METRICS:
-            values = _values_for(subset, metric)
+            if metric == "success":
+                subset = [record for record in executed if record["profile"] == profile]
+                values = [
+                    1.0 if record["status"] == "completed" else 0.0
+                    for record in subset
+                    if record["status"] in {"completed", "waiting_human", "failed", "cancelled"}
+                ]
+            elif metric in RETRIEVAL_METRICS:
+                subset = [record for record in retrieval if record["profile"] == profile]
+                values = _values_for(subset, metric)
+            else:
+                subset = [record for record in completed if record["profile"] == profile]
+                values = _values_for(subset, metric)
             low, high = bootstrap_ci(values, seed=seed)
             rows.append(
                 {
@@ -232,16 +270,35 @@ def build_significance_table(
     *,
     baseline: str = BASELINE_PROFILE,
 ) -> list[dict[str, Any]]:
-    """各非基线组 vs baseline 的配对 Wilcoxon 秩和检验（配对键 = (topic, repetition)）。"""
+    """配对 Wilcoxon 检验（配对键 = (topic, repetition)）。
+
+    对照组（Issue #48 Phase 2A）：
+    1. 各非基线组 vs `single_agent_no_rag`（主对照）；
+    2. `multi_agent_hybrid_rerank` vs `multi_agent_vector_rag`（消融核心对比）——
+       此前只跟 baseline A 比，即使 hybrid 和 vector 结果完全一样也看不出来。
+    """
     completed = _completed(records)
     by_profile: dict[str, dict[tuple[str, int], dict[str, Any]]] = {}
     for record in completed:
         key = (record["topic_id"], record["repetition"])
         by_profile.setdefault(record["profile"], {})[key] = record
 
-    baseline_map = by_profile.get(baseline, {})
+    comparisons: list[tuple[str, str]] = [
+        (profile, "vs-baseline")
+        for profile in PROFILE_ORDER
+        if profile in by_profile and profile != baseline
+    ] + [("multi_agent_hybrid_rerank", "hybrid-vs-vector")]
     rows: list[dict[str, Any]] = []
-    for profile in [name for name in PROFILE_ORDER if name in by_profile and name != baseline]:
+    for profile, comparison in comparisons:
+        if profile not in by_profile:
+            continue
+        if comparison == "hybrid-vs-vector":
+            if "multi_agent_vector_rag" not in by_profile:
+                continue
+            compare_against = "multi_agent_vector_rag"
+        else:
+            compare_against = baseline
+        baseline_map = by_profile.get(compare_against, {})
         for metric in ALL_METRICS:
             pairs: list[tuple[float, float]] = []
             for key, record in by_profile[profile].items():
@@ -257,7 +314,7 @@ def build_significance_table(
             rows.append(
                 {
                     "profile": profile,
-                    "baseline": baseline,
+                    "baseline": compare_against,
                     "metric": metric,
                     "n_pairs": len(pairs),
                     "statistic": statistic,
@@ -295,9 +352,9 @@ FIGURE_SPECS: list[tuple[str, str, str, list[str]]] = [
     # (文件名, 图中标题（英文，避免 CJK 字体缺失）, y 轴标签, 指标列表)
     (
         "retrieval.png",
-        "Retrieval quality (Recall@5 / nDCG@5)",
+        "Retrieval quality (Recall@5 / MRR / nDCG@5)",
         "score (0-1)",
-        ["recall_at_5", "ndcg_at_5"],
+        ["recall_at_5", "mrr", "ndcg_at_5"],
     ),
     (
         "content_quality.png",
@@ -326,7 +383,7 @@ FIGURE_SPECS: list[tuple[str, str, str, list[str]]] = [
 ]
 # report.md 里用的中文图表标题
 FIGURE_TITLES_ZH = {
-    "retrieval.png": "检索质量（Recall@5 / nDCG@5）",
+    "retrieval.png": "检索质量（Recall@5 / MRR / nDCG@5）",
     "content_quality.png": "内容质量（证据覆盖 / 重复段落比）",
     "citations.png": "引用可靠性（可解析率 / 错误引用率）",
     "latency_tokens.png": "执行成本（平均耗时 / 总 token）",

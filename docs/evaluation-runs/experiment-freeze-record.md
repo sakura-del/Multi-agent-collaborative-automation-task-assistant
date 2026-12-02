@@ -166,10 +166,16 @@ uvicorn==0.54.0
 | 日期 | 拣选提交 SHA | 变更文件 | 原因说明 | 对系统生成行为影响 |
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-02 | 本提交（待回填 `<S1_SHA>`） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `tests/test_evaluation_inputs.py`, `docs/runbooks/experiment-reproduction.md`, `docs/evaluation-runs/experiment-freeze-record.md` | 阶段一（#47）对齐 `FROZEN_PROMPT_VERSION="lit-v2"` 常量、修正复现手册模型/向量后端与 live 命令，并归档冻结快照 | **零影响**（仅更新评测记录标签与文档，未改任何智能体/检索/导出逻辑） |
+| 2026-12-02 | 本提交（待回填 `<S2_SHA>`，cherry-pick 后 tag `thesis-exp-v2.1`） | `evaluation/{qrels,runner,reporting,prepare_corpora}.py`, `scripts/run_experiments.py`, `app/{core/config,knowledge/services,orchestration}/*`, `tests/test_evaluation_stage2_wiring.py` | 阶段二 A（#48 Task 1）：修复真消融（`retrieval_mode` 透传、vector 跳 BM25/重排）、重排器可插拔（SiliconFlow）+ BGE 预检、多领域离线清单白名单与离线中英检索词、preflight 语料/模型/重排/映射校验 + `--ensure-corpora` 下载入库、qrels 加载与 `doc_id→source_id` 映射 + `retrieved/cited` 指标采集、报告补 `mrr`/`waiting_human` 检索/`hybrid-vs-vector` 配对检验 | **仅评估链路**：不改生成正文的 Prompt 模板；会改变检索召回窗口（主检索 `rank_k=max(top_k*2,16)`，注入 LLM 仍截断 top_k）与检索画像结果，因此 `multi_agent_vector_rag` 与 `multi_agent_hybrid_rerank` 指标预期出现真实差异（此前两组同结果属假消融） |
 
 ## 7. 移交阶段二（Issue #48 Task 1）的前置必改阻塞项
 
 静态代码审计（`backend/evaluation/runner.py:449-499`）确认以下 2 项采集断路，必须在 `#48` 单题冒烟前修复并按第 6 节流程 cherry-pick 入 `thesis/experiment-v2`：
+
+> 状态（2026-12-02，Phase 2A）：上述两项已在 `#48` Task 1 修复——新增
+> `evaluation/qrels.py::CorpusDocMapper`（`doc_id→source_id`，支持 `meta_info`、
+> arXiv 版本号与标题三路匹配）与 `TaskExecutionExecutor` 的 qrels/relevant/cited
+> 采集，详见第 6 节 S2 修订行。
 
 1. **`TaskExecutionExecutor` 未接入 `qrels.tsv`**：`execute()` 返回的 `record` 未按 `spec.topic.topic_id` 注入 `relevant_ids`（`grade >= 1`）与 `qrels` 分级字典，直接运行会导致 120 个真实 run 的 `recall_at_5`、`mrr`、`ndcg_at_5` 全部为 `null`（当前 `backend/evaluation` 内无任何 qrels 加载器，仅在 `runner.py` 测试夹具中出现示例字段）。
 2. **`retrieved_ids` 与 `qrels.tsv` 键空间失配**：`qrels.tsv` 键为语料 `source_id`（如 `2309.15217v2`），而 `runner.py` 当前从 `search` 节点 `evidence` 收集的是 `doc_id`（知识库文档 UUID）；需在 `evidence` 之外读取 `execution_payload["artifacts"]` 的 `source_id`（或在入库时建立 `doc_id → corpus source_id` 映射）后写入 `retrieved_ids`。

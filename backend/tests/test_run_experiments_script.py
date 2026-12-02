@@ -86,16 +86,36 @@ class TestInitKbCalled:
             f"（第 {provider_line} 行）之前调用"
         )
 
-    def test_dry_run_does_not_init(self) -> None:
-        """`--dry-run` 不该初始化知识库（否则会加载 28344 个分块，很慢）。"""
+    def test_dry_run_does_not_init_unless_ensure_corpora(self) -> None:
+        """`--dry-run` 不该初始化知识库，**除非显式 `--ensure-corpora`**。
+
+        Issue #48 Phase 2A 起，`--ensure-corpora --dry-run` 必须在 dry-run 退出前
+        完成「下载 + 入库」（否则永远无法用它补齐语料），因此 init_kb 允许出现在
+        `if args.ensure_corpora:` 分支内；无该开关时仍必须晚于 dry-run 分支。
+        静态契约：ensure 分支行 < init_kb 行 < dry-run 分支行。
+        """
         calls = _call_line_numbers()
         assert calls, "init_kb() 未被调用"
         source_lines = _source().splitlines()
         dry_line = next(
             index for index, line in enumerate(source_lines, start=1) if "if args.dry_run:" in line
         )
-
-        assert dry_line < calls[0], (
-            f"dry-run 分支（第 {dry_line} 行）应在 init_kb()（第 {calls[0]} 行）之前"
-            " —— 否则 dry-run 也会加载全部分块"
+        ensure_line = next(
+            (
+                index
+                for index, line in enumerate(source_lines, start=1)
+                if "if args.ensure_corpora:" in line
+            ),
+            None,
         )
+
+        if ensure_line is not None:
+            assert ensure_line < calls[0] < dry_line, (
+                f"init_kb()（第 {calls[0]} 行）必须位于 ensure-corpora 分支"
+                f"（第 {ensure_line} 行）之后、dry-run 分支（第 {dry_line} 行）之前"
+            )
+        else:  # 兼容未来若移除 --ensure-corpora 内联分支的旧口径
+            assert dry_line < calls[0], (
+                f"dry-run 分支（第 {dry_line} 行）应在 init_kb()（第 {calls[0]} 行）之前"
+                " —— 否则 dry-run 也会加载全部分块"
+            )

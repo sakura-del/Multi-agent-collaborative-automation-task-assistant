@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import inspect
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -583,12 +584,27 @@ class LiteratureReviewWorkflow:
                 # 锁定语料多为中文文献，而规划期 search_queries 可能是英文
                 # （生产事故 bd3303f4：英文查询只召回一篇论文的英文参考文献段）。
                 # 有中文主题/检索词时优先用它做上下文检索，保证中文正文能被命中。
+                #
+                # Issue #48 Phase 2A：文档级 Recall@5 / MRR / nDCG@5 需要至少 5 篇
+                # 文档进入排名；单篇长文档可能占满前 8 个 chunk，因此主检索召回取
+                # `rank_k = max(top_k*2, 16)`。**注入给 LLM 的分块仍截断为前
+                # `self._top_k` 条**，不增加 Prompt Token 消耗；完整文档级原始排名
+                # 只写进 stats，供评测计算检索指标。
+                rank_k = max(self._top_k * 2, 16)
                 context = await self._build_context(
                     task,
                     self._context_query(task, plan, prepared["query"]),
+                    top_k=rank_k,
                 )
-                for item in context.evidence:
+                for item in context.evidence[: self._top_k]:
                     self._append_evidence(prepared, item, seen_keys=seen_keys)
+                ranked_doc_ids = list(
+                    dict.fromkeys(
+                        str(item.doc_id) for item in context.evidence if item.doc_id is not None
+                    )
+                )
+                if ranked_doc_ids:
+                    prepared["retrieved_doc_ids"] = ranked_doc_ids
                 prepared["insufficient_evidence"] = context.insufficient
                 if context.insufficient:
                     prepared["warnings"].append("insufficient_evidence")
@@ -603,7 +619,7 @@ class LiteratureReviewWorkflow:
                         "experiments dataset metrics results evaluation accuracy "
                         "latency 实验 数据集 指标 结果"
                     )
-                    metrics_context = await self._build_context(task, metrics_query)
+                    metrics_context = await self._build_context(task, metrics_query, top_k=4)
                     added = 0
                     for item in metrics_context.evidence:
                         if added >= 4:
@@ -620,6 +636,20 @@ class LiteratureReviewWorkflow:
                     prepared["warnings"].remove("insufficient_evidence")
 
             prepared["evidence_context"] = self._evidence_text(prepared["evidence"])
+
+            # Issue #48 Phase 2A：把「检索/证据池」事实留给节点执行层写进
+            # ExecutionResult.stats，供 evaluation.runner 计算 recall/mrr/引用覆盖率。
+            # - retrieved_doc_ids：检索记录 source_id（与 qrels 同一键空间）
+            # - allowed_chunk_ids：实际进入证据池的知识库分块（error_citation_rate 分母）
+            if "retrieved_doc_ids" not in prepared:
+                prepared["retrieved_doc_ids"] = list(
+                    dict.fromkeys(record.source_id for record in records)
+                )
+            prepared["allowed_chunk_ids"] = [
+                str(item["chunk_id"])
+                for item in prepared["evidence"]
+                if isinstance(item, dict) and item.get("chunk_id")
+            ]
         self._prepared[plan_node.id] = prepared
         return prepared
 
@@ -916,22 +946,31 @@ class LiteratureReviewWorkflow:
         """返回节点上次准备的上下文（重生成时复用同一证据集）。"""
         return self._prepared.get(node_id)
 
-    async def _build_context(self, task: Any, query: str) -> Any:
+    async def _build_context(
+        self,
+        task: Any,
+        query: str,
+        *,
+        top_k: int | None = None,
+    ) -> Any:
         if self._context_builder is None:
             raise HumanActionRequiredError("缺少证据上下文构建器")
         user_id = getattr(task, "user_id", None)
         if not isinstance(user_id, UUID):
             raise HumanActionRequiredError("任务缺少 user_id，无法检索证据")
         locked_ids = self._locked_document_ids(task)
-        if locked_ids is None:
-            # 非锁定任务不传 doc_ids：不影响既有构建器实现（含测试替身）的签名
-            return await self._context_builder.build(user_id, query, top_k=self._top_k)
-        return await self._context_builder.build(
-            user_id,
-            query,
-            top_k=self._top_k,
-            doc_ids=locked_ids,
-        )
+        kwargs: dict[str, Any] = {"top_k": top_k or self._top_k}
+        if locked_ids is not None:
+            kwargs["doc_ids"] = locked_ids
+        # Issue #48 Phase 2A：把画像检索模式透传到知识库（vector 画像必须真的
+        # 不跑 BM25/重排，否则消融实验两画像同源）。构建器实现可能是旧签名
+        # 的测试替身，因此按 signature 过滤，只传它认识的参数。
+        retrieval_mode = self._retrieval_mode(task)
+        if retrieval_mode in {"vector", "hybrid_rerank"}:
+            kwargs["retrieval_mode"] = retrieval_mode
+        accepted = inspect.signature(self._context_builder.build).parameters
+        filtered = {key: value for key, value in kwargs.items() if key in accepted}
+        return await self._context_builder.build(user_id, query, **filtered)
 
     @staticmethod
     def _config_value(task: Any, name: str) -> Any:
@@ -949,7 +988,21 @@ class LiteratureReviewWorkflow:
         优先含中文的候选（任务主题 → 规划检索式），否则退回节点查询。锁定语料以
         中文文献为主时，规划期生成的英文检索式会把中文正文全部漏掉，只命中个别
         文档里的英文参考文献段（生产事故 bd3303f4）。
+
+        离线评测（Issue #48 Phase 2A）：topic 是中文、语料全英文，只拿中文主题去
+        检索会命中率很低（BGE-M3 虽多语，但英文 PDF 的标题/摘要词面与中文主题重合
+        有限）。这里拼上画像的英文 `keywords`（= query_en），保证中英双通道。
         """
+        if self._flag(task, "offline_dataset", default=False):
+            topic = str(self._config_value(task, "topic") or "").strip()
+            raw_keywords = self._config_value(task, "keywords") or []
+            keywords = [
+                str(item).strip()
+                for item in raw_keywords
+                if isinstance(item, str | int | float) and str(item).strip()
+            ]
+            if topic and keywords:
+                return " ".join([topic, *keywords])
         candidates: list[str] = [str(self._config_value(task, "topic") or "")]
         if plan is not None:
             candidates.extend(str(query) for query in getattr(plan, "search_queries", []) or [])
@@ -1025,7 +1078,19 @@ class LiteratureReviewWorkflow:
         plan_node = self._as_node(node)
 
         if plan_node.type == "search":
-            return await self._execute_search(task, plan_node, plan)
+            search_result = await self._execute_search(task, plan_node, plan)
+            # Issue #48 Phase 2A：检索节点把命中文献的 source_id 写进 stats，
+            # runner 以此计算 recall@5 / mrr（qrels 的键空间就是 source_id）。
+            if isinstance(search_result.artifacts, list):
+                search_result.stats.setdefault(
+                    "retrieved_doc_ids",
+                    [
+                        str(artifact.get("source_id"))
+                        for artifact in search_result.artifacts
+                        if isinstance(artifact, dict) and artifact.get("source_id")
+                    ],
+                )
+            return search_result
 
         if plan_node.type in EVIDENCE_NODE_TYPES:
             prepared_node = (
@@ -1055,6 +1120,19 @@ class LiteratureReviewWorkflow:
                 )
             # Issue #7：标注节点类型，供复盘区分作者正文与机械汇总
             result.node_type = plan_node.type
+            # Issue #48 Phase 2A：检索证据事实落 stats（见 prepare_node ⑤ 注）。
+            # cited_chunk_ids 只统计**最终被节点引用**的证据分块，用来衡量
+            # citation 是否落在证据池内。
+            result.stats.setdefault(
+                "retrieved_doc_ids", list(prepared_node.get("retrieved_doc_ids") or [])
+            )
+            result.stats.setdefault(
+                "allowed_chunk_ids", list(prepared_node.get("allowed_chunk_ids") or [])
+            )
+            result.stats.setdefault(
+                "cited_chunk_ids",
+                [str(item.chunk_id) for item in result.evidence if item.chunk_id is not None],
+            )
             return result
 
         # validate / review：不调用任何工具，只汇总依赖输出

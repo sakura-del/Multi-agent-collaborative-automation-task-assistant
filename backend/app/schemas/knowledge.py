@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,6 +69,9 @@ class KnowledgeSearchIn(BaseModel):
     top_k: int = Field(5, ge=1, le=50, description="返回结果数")
     skip_cache: bool = False
     skip_rerank: bool = False
+    #: 画像检索模式（Issue #48 Phase 2A）：vector = 纯向量且不重排；
+    #: hybrid_rerank = 向量 + BM25 RRF 后重排。None 保持既有 hybrid_rerank 行为。
+    retrieval_mode: Literal["vector", "hybrid_rerank"] | None = None
 
 
 class KnowledgeSearchItem(BaseModel):

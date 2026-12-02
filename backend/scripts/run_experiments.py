@@ -77,6 +77,11 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="只装配依赖并打印将要跑的数量，不真正执行",
     )
+    parser.add_argument(
+        "--ensure-corpora",
+        action="store_true",
+        help="启动前核对并补齐评测语料（缺失时自动下载 arXiv PDF 并写 sha256 清单）",
+    )
     return parser.parse_args()
 
 
@@ -141,8 +146,102 @@ async def _preflight(session_factory: Any, username: str) -> Any:
                 "LLM 密钥全部缺失 → 在 .env 配置 LLM__OPENAI_API_KEY"
                 "（或 LLM__DEEPSEEK_API_KEY 作为保底）"
             )
+
+        # ③' 模型红线（Issue #48 Phase 2A）：评测必须固定冻结模型。
+        # 生产默认模型是 qwen3.8-27b（网关频繁 502），一旦混入，同一组画像
+        # 会在不同 run 上经历不同降级路径，指标不可复现。
+        from evaluation.models import FROZEN_MODEL
+
+        configured_model = str(getattr(llm, "default_model", "") or "")
+        if configured_model != FROZEN_MODEL:
+            problems.append(
+                f"默认模型 {configured_model!r} 与冻结模型 {FROZEN_MODEL!r} 不一致 → "
+                "实验环境必须显式设置 LLM__DEFAULT_MODEL 为冻结模型"
+            )
+
+        # ③'' 重排器可用性（BGE 依赖缺失 / SiliconFlow 缺 key 都会在检索时静默退化）
+        from app.core.config import get_settings as _get_settings
+        from app.knowledge.services.reranker import create_reranker
+
+        rag = _get_settings().rag
+        provider = str(getattr(rag, "reranker_provider", "bge") or "bge").lower()
+        if provider == "siliconflow" and not getattr(rag, "siliconflow_api_key", None):
+            problems.append(
+                "重排器 provider=siliconflow 但 RAG__SILICONFLOW_API_KEY 缺失 → "
+                "在 .env 配置密钥或改用 RAG__RERANKER_PROVIDER=bge"
+            )
+        elif provider == "bge" and create_reranker() is None:
+            problems.append(
+                "重排器 provider=bge 但 FlagEmbedding/模型不可用 → "
+                "安装 sentence-transformers extras、改用 RAG__RERANKER_PROVIDER=siliconflow，"
+                "或显式设置 RAG__RERANKER_MOCK=1 做离线锚定（会显著改变指标）"
+            )
     except Exception as exc:
         problems.append(f"无法读取配置（{type(exc).__name__}: {exc}）")
+
+    # ④ 评测语料完整性（Issue #48 Phase 2A）
+    try:
+        from evaluation.prepare_corpora import verify_corpora
+
+        problems.extend(verify_corpora())
+
+        # 数据库侧：至少 30 篇 ready 文档（3 领域 × 10 篇）才可能覆盖 15 个课题。
+        from sqlalchemy import func, select
+
+        from app.db.models.knowledge import KnowledgeDoc
+
+        async with session_factory() as session:
+            ready_count = await session.scalar(
+                select(func.count())
+                .select_from(KnowledgeDoc)
+                .where(KnowledgeDoc.index_status == "ready")
+            )
+        if int(ready_count or 0) < 30:
+            problems.append(
+                f"知识库 ready 文档仅 {ready_count} 篇（需 ≥30 = 3 领域 × 10 篇）→ "
+                "先用网页导入或 prepare_corpora 产物入库"
+            )
+    except Exception as exc:
+        problems.append(f"无法核对评测语料（{type(exc).__name__}: {exc}）")
+
+    # ⑤ qrels 标注（Issue #48 Phase 2A）：检索指标的唯一依据
+    try:
+        from evaluation.qrels import load_qrels_by_topic
+
+        qrels = load_qrels_by_topic()
+        pair_count = sum(len(mapping) for mapping in qrels.values())
+        positive_count = sum(
+            1 for mapping in qrels.values() for grade in mapping.values() if grade > 0
+        )
+        if not qrels:
+            problems.append(
+                "qrels 缺失（evaluation/datasets/qrels/qrels.tsv）→ recall_at_5/mrr/ndcg_at_5 将全为 null"
+            )
+        elif positive_count == 0:
+            problems.append("qrels 无正例 → 检索指标无法计算")
+        print(f"qrels：{len(qrels)} 个课题 / {pair_count} 对标注 / {positive_count} 条正例")
+    except Exception as exc:
+        problems.append(f"无法加载 qrels（{type(exc).__name__}: {exc}）")
+
+    # ⑥ 文档映射（Issue #48 Phase 2A）：检索结果里是知识库 doc_id，
+    #    而 qrels 的键空间是语料 source_id。映射不上 → recall/mrr/nDCG 全 null。
+    try:
+        from evaluation.qrels import CorpusDocMapper
+
+        async with session_factory() as session:
+            mapper = await CorpusDocMapper.from_session(session, user.id)
+        if mapper.missing_source_ids:
+            preview = "、".join(mapper.missing_source_ids[:3])
+            problems.append(
+                f"知识库缺少 {len(mapper.missing_source_ids)} 篇评测语料（如 {preview}）→ "
+                "先运行本脚本加 --ensure-corpora，或手工导入 evaluation/datasets/corpora"
+            )
+        print(
+            f"文档映射：已入库 {len(mapper.doc_to_source)} 篇"
+            f"（缺失 {len(mapper.missing_source_ids)}）"
+        )
+    except Exception as exc:
+        problems.append(f"无法构建文档映射（{type(exc).__name__}: {exc}）")
 
     if problems:
         raise SystemExit(
@@ -153,8 +252,106 @@ async def _preflight(session_factory: Any, username: str) -> Any:
     return user
 
 
+async def _ingest_corpora(session_factory: Any, user_id: Any) -> int:
+    """把评测语料 PDF 逐篇入库并回写 ``meta_info.source_id``（Issue #48 Phase 2A）。
+
+    `--ensure-corpora` 只保证 ``evaluation/datasets/corpora/*.json`` 与 PDF 齐全；
+    实验还需要知识库里有对应文档（检索画像依赖向量库 + BM25）。清单里的
+    ``source_id`` 是 qrels 的键空间，因此入库后必须写回 ``meta_info``，供
+    ``CorpusDocMapper`` 把知识库 ``doc_id`` 映射回 ``source_id``。
+
+    幂等：``meta_info.source_id`` 已存在的文档跳过；重复标题由
+    ``submit_upload`` 的同名去重兜底（但不同领域可能同名，仍以 source_id 为准）。
+    """
+    from io import BytesIO
+
+    from starlette.datastructures import UploadFile
+
+    from app.knowledge.models.document import ChunkStrategy
+    from app.knowledge.services.document_service import KnowledgeDocumentService
+    from app.knowledge.services.factory import get_index_manager, get_kb, get_storage
+    from evaluation.prepare_corpora import CORPORA_DIR
+    from evaluation.qrels import load_corpus_records
+
+    records = load_corpus_records()
+    if not records:
+        return 0
+    ingested = 0
+    async with session_factory() as session:
+        service = KnowledgeDocumentService(
+            session,
+            storage=get_storage(),
+            index_manager=get_index_manager(),
+            kb=get_kb(),
+        )
+        existing = {
+            str((doc.meta_info or {}).get("source_id"))
+            for doc in await service.list_documents(user_id)
+        }
+        for source_id, record in records.items():
+            if source_id in existing:
+                continue
+            raw_path = str(record.get("local_path") or "")
+            path = (CORPORA_DIR / raw_path).resolve()
+            if not path.is_file():
+                print(f"  跳过 {source_id}：PDF 不存在 {path}")
+                continue
+            upload = UploadFile(file=BytesIO(path.read_bytes()), filename=path.name)
+            title = str(record.get("title") or source_id)
+            doc = await service.ingest(
+                user_id,
+                upload,
+                title=title,
+                strategy=ChunkStrategy.RECURSIVE,
+            )
+            meta = dict(doc.meta_info or {})
+            meta.update(
+                {
+                    "source_id": source_id,
+                    "source_url": record.get("source_url"),
+                    "doc_title": title,
+                }
+            )
+            doc.meta_info = meta
+            await session.commit()
+            ingested += 1
+            print(f"  入库 {source_id}（chunks={doc.chunk_count}）")
+    return ingested
+
+
 async def _main() -> int:
     args = _parse_args()
+
+    # Issue #48 Phase 2A：语料缺失时显式补齐（--ensure-corpora），而不是跑到一半炸。
+    # 1) 下载缺失 PDF 并写 sha256 清单；2) 逐篇入库并回写 meta_info.source_id。
+    if args.ensure_corpora:
+        from evaluation.prepare_corpora import DOMAIN_QUERIES, prepare, verify_corpora
+
+        pending = verify_corpora()
+        if pending:
+            print(f"语料不完整（{len(pending)} 项），开始续补：")
+            for item in pending:
+                print(f"  - {item}")
+            await prepare(list(DOMAIN_QUERIES))
+            remaining = verify_corpora()
+            if remaining:
+                raise SystemExit(
+                    "语料补齐失败（可能 arXiv 不可达）：\n"
+                    + "\n".join(f"  - {item}" for item in remaining)
+                )
+            print("语料补齐完成。")
+        else:
+            print("语料核验通过。")
+        # 入库依赖知识库单例（知识库未初始化时 ingest 无法写索引）
+        from app.db.session import AsyncSessionLocal
+        from app.knowledge.services.factory import init_kb
+
+        init_kb()
+        ensure_user = await _lookup_user(AsyncSessionLocal, args.user)
+        if ensure_user is None:
+            raise SystemExit(f"演示用户 {args.user!r} 不存在，无法入库语料")
+        ingested = await _ingest_corpora(AsyncSessionLocal, ensure_user.id)
+        print(f"语料入库：本次新增 {ingested} 篇")
 
     from app.db.session import AsyncSessionLocal
     from app.knowledge.services.search_provider import KnowledgeSearchProvider
@@ -223,11 +420,18 @@ async def _main() -> int:
     await container.start()
     try:
         execution = TaskExecution(container)
+        # Issue #48 Phase 2A：doc_id → source_id 映射注入 runner，检索指标
+        # (recall@5/mrr/nDCG@5) 才能与 qrels 的 source_id 键空间对齐。
+        from evaluation.qrels import CorpusDocMapper
+
+        async with AsyncSessionLocal() as session:
+            corpus_mapper = await CorpusDocMapper.from_session(session, user.id)
         executor = build_live_executor(
             execution=execution,
             user_id=user.id,
             poll_interval=args.poll_interval,
             timeout=args.timeout,
+            doc_to_source_id=corpus_mapper.doc_to_source,
         )
 
         output_root = (
