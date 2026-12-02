@@ -574,32 +574,50 @@ def _ensure_progress_table(document: str) -> str:
     section = lines[start + 1 : end]
     if any("|" in line for line in section):
         return document
-    rows: list[str] = []
+    rows: list[list[str]] = []
+    pending_detail: int | None = None
     for raw_line in section:
         text = _INLINE_CITATION_RE.sub("", raw_line.strip().lstrip("-").strip()).strip()
         text = text.replace("**", "").replace("*", "")
         if not text:
             continue
         matches = list(_PROGRESS_PHASE_RE.finditer(text))
+        if not matches:
+            # 加粗小标题式写法：阶段名在上一行，工作内容在下一段，回填到上一行。
+            if pending_detail is not None and rows[pending_detail][2] == "—":
+                detail = text.split("。")[0].strip()
+                if len(detail) > 80:
+                    detail = f"{detail[:80]}…"
+                if detail:
+                    rows[pending_detail][2] = detail
+                pending_detail = None
+            continue
         for position, match in enumerate(matches):
-            stage = re.split(r"[，,。]", match.group("body").strip(), maxsplit=1)[0].strip()
+            body_text = match.group("body").strip()
+            time_text = (match.group("time") or "").strip()
+            if not time_text:
+                time_match = re.search(r"[（(]\s*([^（）()]*月[^（）()]*)\s*[）)]", body_text)
+                if time_match is not None:
+                    time_text = time_match.group(1).strip()
+                    body_text = body_text.replace(time_match.group(0), "").strip()
+            stage = re.split(r"[，,。]", body_text, maxsplit=1)[0].strip()
             if not stage:
                 continue
             if len(stage) > 24:
                 stage = f"{stage[:24]}…"
-            time_text = (match.group("time") or "").strip() or "—"
             rest_end = matches[position + 1].start() if position + 1 < len(matches) else len(text)
-            rest = text[match.end() : rest_end].strip().lstrip("。；; ").strip()
+            rest = text[match.end() : rest_end].strip().lstrip("。；;，,：: ").strip()
             detail = rest.split("。")[0].strip() if rest else ""
             if len(detail) > 80:
                 detail = f"{detail[:80]}…"
-            rows.append(f"| {time_text} | {stage} | {detail or '—'} | — |")
+            rows.append([time_text or "—", stage, detail or "—", "—"])
+            pending_detail = len(rows) - 1
     if len(rows) < 2:
         return document
     table = [
         "| 起止时间 | 研究阶段 | 主要工作内容 | 阶段性成果 |",
         "| --- | --- | --- | --- |",
-        *rows,
+        *[f"| {' | '.join(cells)} |" for cells in rows],
     ]
     return "\n".join([*lines[: start + 1], "", *table, "", *lines[end:]])
 

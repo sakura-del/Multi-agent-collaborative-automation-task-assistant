@@ -634,3 +634,29 @@ class TestDocxHardAudit:
         assert "起止时间" in table_text
         assert "第 1-3 月" in table_text
         assert "需求分析与硬件选型" in table_text
+        assert "重点验证该芯片在目标场景下的适用性" in table_text
+
+    def test_progress_table_backfills_bold_headers_time_and_detail(self) -> None:
+        """生产第二轮模型产出形态：加粗小标题阶段名，时间在括号内、工作内容在下一段。"""
+        from app.tools.literature.exporter import _ensure_progress_table
+
+        markdown = """## 研究计划进度安排
+
+**第一阶段：需求分析与硬件选型（第 1-3 个月）**
+完成文献调研、需求分析与硬件选型。
+
+**第二阶段：软件算法开发与硬件集成（第 4-7 个月）**
+完成核心算法开发与软硬件集成。
+"""
+        converted = _ensure_progress_table(markdown)
+
+        assert "| 起止时间 | 研究阶段 | 主要工作内容 | 阶段性成果 |" in converted
+        assert (
+            "| 第 1-3 个月 | 需求分析与硬件选型 | 完成文献调研、需求分析与硬件选型 | — |"
+            in converted
+        )
+        assert (
+            "| 第 4-7 个月 | 软件算法开发与硬件集成 | 完成核心算法开发与软硬件集成 | — |"
+            in converted
+        )
+        assert "**" not in converted
