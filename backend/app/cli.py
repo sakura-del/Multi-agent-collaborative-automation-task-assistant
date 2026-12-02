@@ -18,12 +18,28 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from typing import Any
 
 DEMO_DIR = Path(__file__).resolve().parents[1] / "demo_data" / "literature_review"
 MANIFEST_PATH = DEMO_DIR / "manifest.json"
 QUERY_PATH = DEMO_DIR / "query.json"
 DEFAULT_USERNAME = "literature-demo"
 TERMINAL_STATUSES = {"completed", "waiting_human", "failed", "cancelled"}
+
+
+def demo_chroma_persist_dir(settings: Any) -> str | None:
+    """离线演示使用的向量后端选择（Issue #78 发版体检 P0-1 补强）。
+
+    生产镜像按安全审计**不安装 chromadb**（`[chroma]` 为可选依赖），因此
+    `RAG__VECTOR_BACKEND=pgvector` 的环境里不能强制 Chroma 内存模式，否则
+    文档入库阶段会抛 `ModuleNotFoundError: chromadb`，离线兜底直接失败。
+
+    - 配置后端为 `pgvector` → 返回 None，让 VectorStore 按配置走 pgvector；
+    - 其它（本地/SQLite/chroma 开发环境）→ 返回 ""，保持 Chroma 内存模式。
+    """
+    rag = getattr(settings, "rag", None)
+    backend = (getattr(rag, "vector_backend", "") or "chroma").strip().lower()
+    return None if backend == "pgvector" else ""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -86,7 +102,7 @@ async def run_literature_demo(args: argparse.Namespace) -> int:
     init_kb(
         force_mock_embedding=args.mock_embedding,
         force_mock_reranker=True,
-        chroma_persist_dir="",
+        chroma_persist_dir=demo_chroma_persist_dir(settings),
     )
 
     if args.check:
