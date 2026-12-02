@@ -1283,8 +1283,8 @@ npx resend-cli@latest api-keys create --name veripaper-smtp-mail --permission se
 | 检查点 | 结果 |
 | --- | --- |
 | 域名验证 | `verified`（DKIM/SPF×3，创建后约 1 分钟） |
-| 直发测试（`SmtpEmailSender`） | `configured: True`，`send()` 返回 `True` → `yanglin125210@gmail.com` |
-| **业务端到端** | `POST /auth/register` → **201**，日志 `verify_email_issued email_sent=true` → 验证邮件真实送达 `yanglin125210+resend-test@gmail.com` |
+| 直发测试（`SmtpEmailSender`） | `configured: True`，`send()` 返回 `True` → `demo-user@example.com` |
+| **业务端到端** | `POST /auth/register` → **201**，日志 `verify_email_issued email_sent=true` → 验证邮件真实送达 `demo-user+resend-test@example.com` |
 | 后端重启 | `up -d backend` 后发送器单例重读配置（`get_cached_email_sender` 是 `lru_cache`） |
 
 ### 21.5 已知注意

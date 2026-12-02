@@ -149,3 +149,12 @@ backend/evaluation/reports/
 # wrangler 的本地状态目录（含账号/项目缓存），不入库
 .wrangler/
 
+# ===== 本地 AI 工具状态与私有材料（2026-12-02 发版体检）=====
+# 个人 AI 助手工作目录（本地工具缓存/历史会话），不入库
+.agents/
+.codebuddy/
+.workbuddy/
+# 本地验收证据与个人论文草稿（体积大或含个人信息），不入库
+docs/evidence/
+docs/thesis/
+

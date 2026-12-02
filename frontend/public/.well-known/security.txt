@@ -1,4 +1,4 @@
-Contact: mailto:yanglin125210@gmail.com
-Expires: 2027-05-09T00:00:00.000Z
-Preferred-Languages: zh, en
+Contact: mailto:security@veripaper.me
+Expires: 2027-12-31T00:00:00Z
+Preferred-Languages: zh-CN, en
 Canonical: https://veripaper.me/.well-known/security.txt
