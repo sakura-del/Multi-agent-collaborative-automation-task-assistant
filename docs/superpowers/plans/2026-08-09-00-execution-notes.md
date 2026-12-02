@@ -5091,5 +5091,29 @@ git push backup thesis-exp-v1.0
 
 **遗留**：① 8 处上游 CSL 样式作者邮箱按版权署名保留；② 检索指标 recall_at_5 / mrr / ndcg_at_5 仍依赖 qrels 人工标注（本次已归档 `backend/evaluation/datasets/qrels/` 与统计，尚未接入 metrics）。
 
+## 论文生成质量 v2：extract/write 模板拆分 + 写作质量闸门（2026-12-02）
+
+**基线**：`thesis/experiment-v1` 分支与 `thesis-exp-v1.0` tag 已从 `e5aea9c` 切出并推送 `backup`。
+
+**实施（commit `d8f5079`，10 文件 +426/−17）**
+
+- Planner：约束 write 节点 3–4 个且 MECE 互斥，每个 write 的 `input` 必须写 `scope` / `exclude`。
+- 新增 `backend/app/llm/templates/literature_extract_system.j2`：extract 只输出 5 列结构化证据矩阵 + 表后 3–5 条归类（技术流派/共识/分歧与空白）。
+- 重写 `backend/app/llm/templates/literature_executor_system.j2`：write 按流派/演进/权衡横向综合；禁逐篇「作者(年份)」罗列、禁「模型推断」机器标签、≥3 篇可比文献必产 4–5 列对比表、单节 600–1000 字、严守 scope/exclude。
+- Reviewer：摘要 200–350 字四要素（背景→进展对比→瓶颈→展望），严禁引用编号。
+- 路由：`prompts.render_executor_prompt(..., node_type=)` 按 `extract`/`write` 分模板；`executor.execute_result(..., node_type=)` 透传；workflow `execute_node` 传 `plan_node.type`。
+- 互斥注入：`literature_review._write_description()` 把 scope/exclude 与其他 write 章节标题写入节点描述（`prepare_node` 对 write 节点覆盖 description）。
+- 新增 `backend/app/orchestration/validation/writing_quality.py`：确定性正则闸门；`validate_node` 仅对 write 节点追加 `writing_quality` 检查，连续 ≥4 句句首「作者(年份)」或出现「模型推断/AI 推测」判不通过并置 `retryable=True`，feedback 进入下一轮修订要求。
+- 测试：新增 `backend/tests/orchestration/test_writing_quality.py`（8 例）；扩展 `backend/tests/test_prompt_prefix_stability.py`（extract 模板加载/静态前缀跨节点一致/extract 与 write system 不同/摘要与字数断言）。
+
+**门禁（测试机 10.0.10.2）**
+
+- 定向子集（`-k "prompt or writing_quality or executor or reviewer or literature_review"`）：**201 passed / 0 failed**。
+- 全量 pytest：**4167 passed / 22 skipped / 0 failed**（381.66s）。
+- 本机静态：`black --check app tests`（595 files unchanged）、`ruff check app tests` All checks passed、`mypy app` Success（299 files）。
+- 推送：`backup/main` = `d8f5079`。
+
+**下一步（未执行）**：v1 vs v2 同题同语料盲测对照——需真实模型，建议 v2 部署后在隔离/生产栈各跑 1 篇综述导出 Word，对照章节互斥、横向对比段落、对比三线表、摘要无 `[1]` 四要素完整（方案 §4.2）。
+
 
 
