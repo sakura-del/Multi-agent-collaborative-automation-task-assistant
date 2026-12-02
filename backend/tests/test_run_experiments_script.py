@@ -145,6 +145,18 @@ class TestVectorBackendLock:
             "_reconcile_vector_index(AsyncSessionLocal" in source
         ), "--ensure-corpora 后必须实际调用向量对账，否则切 pgvector 的历史文档永远不会补写"
 
+    def test_kb_is_initialized_before_preflight(self) -> None:
+        """pgvector 硬锁在 preflight 里读向量索引，必须先 init_kb()。
+
+        2026-12-02 实测：`smoke-live-v22` 首跑在 preflight 直接报
+        「无法核对向量后端（KnowledgeBaseNotInitializedError）」并中止；
+        原因是 `_preflight()` 早于 `init_kb()`。init_kb() 幂等，提前调用无副作用。
+        """
+        source = _source()
+        init_pos = source.index("_ensure_kb_for_preflight()")
+        preflight_pos = source.index("user = await _preflight(")
+        assert init_pos < preflight_pos, "preflight 之前必须先初始化知识库单例"
+
 
 class TestModelDeviationOverride:
     """冻结模型网关闭时，允许显式声明原因的冒烟偏离，但必须留痕。
