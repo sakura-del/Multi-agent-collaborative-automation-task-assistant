@@ -456,6 +456,7 @@ async def _main() -> int:
         await _reconcile_vector_index(AsyncSessionLocal, ensure_user.id)
 
     from app.db.session import AsyncSessionLocal
+    from app.knowledge.services.factory import init_kb as _ensure_kb_for_preflight
     from app.knowledge.services.search_provider import KnowledgeSearchProvider
     from app.orchestration.runtime import RuntimeContainer
     from app.orchestration.services.task_execution import TaskExecution
@@ -466,6 +467,10 @@ async def _main() -> int:
     )
     from evaluation.runner import ExperimentRunner, build_matrix
 
+    # Issue #48 Fix2：preflight 的 pgvector 硬锁会读 `get_vector_store().size`，
+    # 必须先初始化知识库单例，否则会误报「知识库未初始化」而拦住整个 run-set
+    # （首跑 smoke-live-v22 即因此中止）。init_kb() 幂等，后面的正式初始化可复用。
+    _ensure_kb_for_preflight()
     user = await _preflight(AsyncSessionLocal, args.user)
     profiles = _load_selected_profiles(args.profiles)
     topics = _load_selected_topics(args.topic)
