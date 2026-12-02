@@ -177,6 +177,10 @@ jobs:
               raise SystemExit("检索返回 0 条")
           PY
 
+          echo "== 清理本次构建残留悬空镜像与超限构建缓存 =="
+          docker image prune -f || true
+          docker builder prune -af --max-used-space 1500MB || true
+
           echo "部署完成: $(git -C /opt/veripaper log --oneline -1)"
           REMOTE
 
