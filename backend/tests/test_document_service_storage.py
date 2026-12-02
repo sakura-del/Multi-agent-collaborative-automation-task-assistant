@@ -79,6 +79,15 @@ class _FakeDb:
     async def rollback(self) -> None:
         return None
 
+    async def execute(self, statement: Any) -> Any:
+        """`_find_recent_duplicate` 需要 execute().scalar_one_or_none()（issue 体检 P1-1）。"""
+
+        class _Result:
+            def scalar_one_or_none(self) -> None:
+                return None
+
+        return _Result()
+
 
 class _FakeKb:
     def invalidate_cache(self, key: str) -> None:

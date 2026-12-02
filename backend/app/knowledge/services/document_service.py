@@ -239,6 +239,10 @@ class KnowledgeDocumentService:
         self._storage = storage
         self._mgr = index_manager
         self._kb = kb
+        # 本次 submit_upload 是否复用了窗口内的同名文档（2026-12-02 发版体检 P1-1）：
+        # 复用文档已经索引过/正在索引，HTTP 端点不应再排队一次后台索引，
+        # 否则同一批分块会被重复写入 vector_index（chroma_id 唯一约束报错）。
+        self.last_upload_reused = False
         settings = get_settings()
         self._embedding_model = settings.rag.embedding_model
 
@@ -290,6 +294,7 @@ class KnowledgeDocumentService:
         #    窗口内同名文档直接复用已有记录，不再重复存储/解析/embedding。
         recent = await self._find_recent_duplicate(user_id, title)
         if recent is not None:
+            self.last_upload_reused = True
             logger.info(
                 "knowledge_doc_upload_reused",
                 doc_id=str(recent.id),

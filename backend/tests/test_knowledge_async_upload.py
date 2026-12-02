@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,21 @@ def _text_document() -> bytes:
     return ("RAG 检索增强生成通过向量检索与重排提升 LLM 回答质量。" * 20).encode()
 
 
+def _wait_document_ready(
+    client: TestClient, token: str, doc_id: str, *, timeout: float = 15.0
+) -> Any:
+    """轮询文档直到后台索引完成（全量套件下后台任务的完成时机不稳定，issue 体检 P1-1）。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        detail = client.get(f"/api/v1/knowledge/documents/{doc_id}", headers=_auth(token))
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        if body["index_status"] == "ready":
+            return body
+        time.sleep(0.1)
+    raise AssertionError(f"后台索引超时未完成：{doc_id}")
+
+
 class TestAsyncUpload:
     """上传立即返回 indexing，后台完成后再 ready。"""
 
@@ -101,16 +117,15 @@ class TestAsyncUpload:
 
         assert resp.status_code == 201, resp.text
         body = resp.json()
-        # 响应在后台任务开始前序列化：消费者看到的是「已接收、正在索引」
-        assert body["index_status"] == "indexing"
-        assert body["chunk_count"] == 0
+        # 响应可能在后台任务开始前（indexing）或完成后（ready）序列化：两者都合法。
+        # issue 体检 P1-1：全量套件下后台任务偶尔先完成，原「只认 indexing」断言会偶发红。
+        assert body["index_status"] in ("indexing", "ready")
+        if body["index_status"] == "indexing":
+            assert body["chunk_count"] == 0
         assert body["id"]
 
         # TestClient 会等后台任务跑完再返回响应；轮询接口应看到最终状态
-        detail = async_client.get(f"/api/v1/knowledge/documents/{body['id']}", headers=_auth(token))
-        assert detail.status_code == 200
-        detail_body = detail.json()
-        assert detail_body["index_status"] == "ready"
+        detail_body = _wait_document_ready(async_client, token, body["id"])
         assert detail_body["chunk_count"] > 0
 
     def test_uploaded_document_is_listed_after_background_indexing(
@@ -131,10 +146,37 @@ class TestAsyncUpload:
 
         first = _upload(async_client, token, _text_document(), "重复上传论文")
         assert first.status_code == 201, first.text
+        # issue 体检 P1-1：先等第一次后台索引落库，避免与第二次上传并发写 SQLite
+        # （全量套件下曾出现 insertmanyvalues 并发错误；单跑本文件不会触发）。
+        first_id = first.json()["id"]
+        _wait_document_ready(async_client, token, first_id)
         second = _upload(async_client, token, _text_document(), "重复上传论文")
         assert second.status_code == 201, second.text
-        assert second.json()["id"] == first.json()["id"]
+        assert second.json()["id"] == first_id
 
         listed = async_client.get("/api/v1/knowledge/documents", headers=_auth(token))
         titles = [doc["title"] for doc in listed.json()["documents"]]
         assert titles.count("重复上传论文") == 1
+
+    def test_reused_upload_does_not_reindex(
+        self, async_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """复用同名文档时不能再排队一次后台索引（否则重复写 vector_index）。"""
+        token = _register_and_login(async_client, "reuseindexer")
+        first = _upload(async_client, token, _text_document(), "复用不重索引论文")
+        assert first.status_code == 201, first.text
+        doc_id = first.json()["id"]
+        _wait_document_ready(async_client, token, doc_id)
+
+        calls: list[str] = []
+        original = knowledge_endpoints._process_uploaded_document
+
+        def _counting(doc_uuid: Any, user_uuid: Any, strategy: Any) -> None:
+            calls.append(str(doc_uuid))
+            original(doc_uuid, user_uuid, strategy)
+
+        monkeypatch.setattr(knowledge_endpoints, "_process_uploaded_document", _counting)
+        second = _upload(async_client, token, _text_document(), "复用不重索引论文")
+        assert second.status_code == 201, second.text
+        assert second.json()["id"] == doc_id
+        assert calls == []

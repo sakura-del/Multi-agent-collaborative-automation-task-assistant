@@ -185,17 +185,23 @@ async def upload_document(
         strategy=strategy,
         ref_id=ref_id,
     )
-    if get_settings().knowledge.async_indexing:
-        background_tasks.add_task(
-            _process_uploaded_document,
-            background_session_factory,
-            doc.id,
-            current_user.id,
-            strategy,
-        )
-    else:
-        # 同步模式（测试/降级）：请求内完成解析，响应即为最终状态
-        doc = await service.process_document(doc.id, current_user.id, strategy=strategy)
+    # 复用窗口内的同名文档不重复排队索引（2026-12-02 发版体检 P1-1）：
+    # 重复上传同一文件时，再跑一次后台索引会重复写 vector_index（chroma_id 唯一约束
+    # 报错）。只有「新文档」或「上次索引失败」才需要处理。
+    reused = bool(getattr(service, "last_upload_reused", False))
+    needs_processing = (not reused) or doc.index_status == "failed"
+    if needs_processing:
+        if get_settings().knowledge.async_indexing:
+            background_tasks.add_task(
+                _process_uploaded_document,
+                background_session_factory,
+                doc.id,
+                current_user.id,
+                strategy,
+            )
+        else:
+            # 同步模式（测试/降级）：请求内完成解析，响应即为最终状态
+            doc = await service.process_document(doc.id, current_user.id, strategy=strategy)
     return _to_out(doc)
 
 

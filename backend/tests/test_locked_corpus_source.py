@@ -133,8 +133,15 @@ class TestLockedCorpusSearch:
         assert len(records) == 3
         assert [record.source_id for record in records] == ["ci_a", "ci_b", "ci_c"]
 
-    async def test_skips_invalid_items_and_warns(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """非法条目跳过 + warning；合法条目照常返回（不整批失败）。"""
+    async def test_skips_invalid_items_and_warns(self) -> None:
+        """非法条目跳过 + warning；合法条目照常返回（不整批失败）。
+
+        issue 体检 P1-1：`capsys` 在与其他测试同跑时捕不到日志——前序测试初始化
+        app logging 后 structlog 的 writer 绑定了旧的捕获流；改用 structlog 官方
+        的 `capture_logs()`，与全量执行顺序无关。
+        """
+        from structlog.testing import capture_logs
+
         source = LockedCorpusSource(
             [
                 _item(item_id="ci_ok"),
@@ -142,10 +149,10 @@ class TestLockedCorpusSearch:
                 _item(item_id="ci_no_url", url=None, doi=None),
             ]
         )
-        records = await source.search(LiteratureSearch(query="RAG", max_results=10))
+        with capture_logs() as logs:
+            records = await source.search(LiteratureSearch(query="RAG", max_results=10))
         assert [record.source_id for record in records] == ["ci_ok"]
-        # 日志走 structlog 的 stdout 渲染（不是 stdlib logging），用 capsys 断言
-        assert "locked_corpus_source_skipped_invalid" in capsys.readouterr().out
+        assert any(event.get("event") == "locked_corpus_source_skipped_invalid" for event in logs)
 
     async def test_empty_items_returns_empty(self) -> None:
         source = LockedCorpusSource([])

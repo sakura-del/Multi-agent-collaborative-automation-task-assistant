@@ -214,9 +214,10 @@ class TestDocxVerificationSection:
         assert "未核验 0 条" in joined
         assert "已拦截 1 条" in joined
         assert "拦截开关：开启" in joined
-        # 参考文献行的核验标记同样进入 DOCX
+        # 正式 Word 导出的参考文献行剥离内部审计备注（2026-12-02 发版体检 P0-2），
+        # 核验统计仍保留在独立的「引用核验」章节（上方断言），网页端 Markdown 不变。
         assert "RAG Evaluation Survey" in joined
-        assert "（核验：已验证；撤稿状态未知）" in joined
+        assert "（核验：" not in joined
 
     def test_docx_legacy_report_unchanged(self, tmp_path: Path) -> None:
         exporter = LiteratureExporter(tmp_path / "artifacts")
