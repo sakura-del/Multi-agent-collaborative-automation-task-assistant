@@ -986,6 +986,12 @@ async def seed_all() -> dict[str, str]:
     async with AsyncSessionLocal() as db:
         await _upsert_plans(db)
 
+        # Issue #79：免费版「额度用尽」账号的用量必须跟随套餐配额（free.monthly_reviews），
+        # 否则套餐配额调整后种子会漂移（曾是硬编码 reviews_used=1 vs 配额 3）。
+        free_plan = await db.get(Plan, "free")
+        free_quota = int(getattr(free_plan, "monthly_reviews", 0) or 0)
+        exhausted_usage = free_quota if free_quota > 0 else 1
+
         demo = await _upsert_user(
             db,
             username=demo_account,
@@ -1006,7 +1012,7 @@ async def seed_all() -> dict[str, str]:
             now=now,
         )
         await _set_subscription(db, user_id=e2efull.id, plan_id=None, now=now)
-        await _set_usage_counter(db, user_id=e2efull.id, reviews_used=1, now=now)
+        await _set_usage_counter(db, user_id=e2efull.id, reviews_used=exhausted_usage, now=now)
 
         e2ereview = await _upsert_user(
             db,

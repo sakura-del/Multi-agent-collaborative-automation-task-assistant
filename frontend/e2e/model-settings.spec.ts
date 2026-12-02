@@ -113,3 +113,82 @@ test("侧栏：折叠成图标轨，图标可切页", async ({ page, request }) 
   await page.keyboard.press("Control+b");
   await expect(page.locator('[data-test="nav-collapse"]')).toBeVisible({ timeout: 5_000 });
 });
+
+// 万方中文文献源 BYOK（Issue #79 补盲）。
+//
+// 只验证「保存 → 脱敏回显 → 删除恢复未配置」这条管理链路：
+// 不创建任务、不触发任何真实万方外呼（隔离栈里 save 只落库加密，不联网校验）。
+// 登录预算：seedAuthByApi 内 fetchAuthToken 在 worker 级缓存，本 test 不额外请求 /auth/login。
+const WANFANG_KEY = "38704_e2e-only-0123456789abcdef";
+
+test("万方 BYOK：保存后只回显脱敏掩码，删除恢复未配置（Issue #79）", async ({ page, request }) => {
+  const { account, password } = demoCreds();
+  await seedAuthByApi(page, request, account, password, "/settings/models");
+
+  const token = await page.evaluate(
+    () => localStorage.getItem("access_token") ?? "",
+  );
+  const headers = { Authorization: `Bearer ${token}` };
+
+  async function resetWanfang() {
+    await request.delete(`${API}/data-source-credentials/wanfang`, { headers });
+  }
+  async function getWanfang() {
+    const resp = await request.get(`${API}/data-source-credentials`, { headers });
+    expect(resp.ok()).toBeTruthy();
+    const text = await resp.text();
+    const list = JSON.parse(text) as {
+      provider: string;
+      configured: boolean;
+      key_mask?: string | null;
+    }[];
+    return {
+      text,
+      item: list.find((entry) => entry.provider === "wanfang"),
+    };
+  }
+
+  await resetWanfang();
+  try {
+    const card = page.locator('[data-test="wanfang-byok-card"]');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card).toContainText("未配置");
+
+    // ① 保存：只显示脱敏掩码，明文既不在响应体也不在页面 DOM
+    await page.locator('[data-test="wanfang-key"]').fill(WANFANG_KEY);
+    await page.locator('[data-test="wanfang-save"]').click();
+    await expect(page.locator('[data-test="wanfang-message"]')).toContainText("已保存", {
+      timeout: 30_000,
+    });
+    await expect(card).toContainText("已配置");
+
+    const saved = await getWanfang();
+    expect(saved.item?.configured).toBe(true);
+    expect(saved.item?.key_mask).toBeTruthy();
+    expect(saved.text).not.toContain(WANFANG_KEY);
+    await expect(page.locator("body")).not.toContainText(WANFANG_KEY);
+
+    // ② 刷新后回显：仍是已配置 + 掩码，明文不出现
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator('[data-test="wanfang-byok-card"]')).toContainText("已配置", {
+      timeout: 30_000,
+    });
+    await expect(page.locator('[data-test="wanfang-byok-card"]')).toContainText(
+      saved.item!.key_mask!,
+    );
+    await expect(page.locator("body")).not.toContainText(WANFANG_KEY);
+
+    // ③ 删除需二次确认，确认后恢复未配置
+    await page.locator('[data-test="wanfang-delete"]').click();
+    await expect(page.locator('[data-test="wanfang-confirm-delete-confirm"]')).toBeVisible();
+    await page.locator('[data-test="wanfang-confirm-delete-confirm"]').click();
+    await expect(page.locator('[data-test="wanfang-message"]')).toContainText("已删除", {
+      timeout: 30_000,
+    });
+    await expect(page.locator('[data-test="wanfang-byok-card"]')).toContainText("未配置");
+    const removed = await getWanfang();
+    expect(removed.item?.configured).toBe(false);
+  } finally {
+    await resetWanfang();
+  }
+});

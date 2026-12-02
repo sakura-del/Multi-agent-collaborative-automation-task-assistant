@@ -14,6 +14,21 @@ const SHOTS = "e2e/screenshots";
  */
 const TEMPLATE_FIXTURE = "../backend/tests/fixtures/templates/school_template.docx";
 
+interface TemplateItem {
+  template_id: string;
+  name: string;
+  source: "builtin" | "user";
+}
+
+/**
+ * 内置母版是只读的（`builtin:` 前缀）：页面不提供删除按钮，接口也拒绝删除。
+ * E2E 必须区分 builtin / custom 两类模板，否则会误选内置行去点不存在的删除按钮
+ * （Issue #79：跨端 4 处 15s 超时失败的根因）。
+ */
+function isBuiltinTemplate(item: TemplateItem): boolean {
+  return item.source === "builtin" || item.template_id.startsWith("builtin:");
+}
+
 /**
  * 从 zip（docx）里取出指定条目的内容。
  *
@@ -52,11 +67,14 @@ test("模板页：校验语义如实、占位符可读、删除需确认、移�
   const accessToken = (await fetchAuthToken(request, demo.account, demo.password)).access_token;
   const auth = { Authorization: `Bearer ${accessToken}` };
 
-  const listTemplates = async () =>
+  const listTemplates = async (): Promise<{ items: TemplateItem[] }> =>
     (await request.get(`${API}/templates`, { headers: auth })).json();
 
+  // 内置母版恒存在（template_service.BUILTIN_TEMPLATES），用户模板按需上传。
   let existing = await listTemplates();
-  if (existing.items.length === 0) {
+  const builtinTemplate = existing.items.find(isBuiltinTemplate);
+  let customTemplate = existing.items.find((item) => !isBuiltinTemplate(item));
+  if (!customTemplate) {
     const upload = await request.post(`${API}/templates`, {
       headers: auth,
       multipart: {
@@ -70,15 +88,27 @@ test("模板页：校验语义如实、占位符可读、删除需确认、移�
     });
     expect(upload.ok()).toBeTruthy();
     existing = await listTemplates();
+    customTemplate = existing.items.find((item) => !isBuiltinTemplate(item));
   }
-  const templateId = existing.items[0].template_id as string;
+  expect(customTemplate, "应存在可写自定义模板（必要时由用例上传）").toBeTruthy();
+  const templateId = customTemplate!.template_id;
   console.log("TEMPLATE_ID=" + templateId);
+  console.log("BUILTIN_TEMPLATE_ID=" + (builtinTemplate?.template_id ?? "none"));
 
   // ===== 进入模板页 =====
   await seedAuthByApi(page, request, demo.account, demo.password, "/templates");
   await expect(page.locator(`[data-test="template-row-${templateId}"]`)).toBeVisible({
     timeout: 30_000,
   });
+
+  // ---------- ⓪ 内置母版只读（Issue #79） ----------
+  expect(builtinTemplate, "隔离栈应内置只读母版").toBeTruthy();
+  const builtinRow = page.locator(`[data-test="template-row-${builtinTemplate!.template_id}"]`);
+  await expect(builtinRow).toBeVisible();
+  await expect(builtinRow.locator('[data-test="template-builtin-badge"]')).toBeVisible();
+  await expect(
+    page.locator(`[data-test="template-delete-${builtinTemplate!.template_id}"]`)
+  ).toHaveCount(0);
 
   // ---------- ① 按钮与说明不得暗示产出真实成稿 ----------
   const button = page.locator(`[data-test="template-render-${templateId}"]`);

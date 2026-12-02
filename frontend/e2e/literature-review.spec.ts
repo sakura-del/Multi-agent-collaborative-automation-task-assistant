@@ -149,7 +149,8 @@ test.describe("文献综述工作台全流程", () => {
     await page.locator('[data-test="tab-result"]').click();
     const markdown = page.locator('[data-test="result-markdown"]');
     await expect(markdown).toBeVisible();
-    await expect(markdown).toContainText(/\[E\d+\]/);
+    // Issue #79 / #78：正文角标已从内部编号 [E1] 渲染为用户可见的数字 [1]。
+    await expect(markdown).toContainText(/\[\d+\]/);
     await capture(page, "5-final-result", project);
     await expectNoHorizontalOverflow(page);
 

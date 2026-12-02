@@ -50,7 +50,8 @@ test.describe("API Key 套餐门禁（issue #76）", () => {
     });
     expect(created.status()).toBe(201);
     const createdBody = (await created.json()) as { key_id: string; key: string };
-    expect(createdBody.key.startsWith("maa_")).toBe(true);
+    // Issue #79：新签发的 Key 统一使用 vp_ 前缀（历史 maa_ Key 仍继续有效）。
+    expect(createdBody.key.startsWith("vp_")).toBe(true);
 
     // 创建出来的 Key 必须真能用（X-API-Key 双通道鉴权）
     const openApi = await request.get(`${API}/tasks?limit=5`, {

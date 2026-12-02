@@ -200,7 +200,7 @@ const COMMON_CONTRAST_TARGETS: ContrastTarget[] = [
 test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
   test.setTimeout(360_000);
 
-  test("公开页与工作台/后台全站 27 具名路由在 3 视口 × 2 主题下零溢出/零遮挡/对比度达标", async ({
+  test("公开页与工作台/后台全站 30 具名路由在 3 视口 × 2 主题下零溢出/零遮挡/对比度达标", async ({
     page,
     request,
   }) => {
@@ -217,6 +217,10 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
       { path: "/verify-email?token=probe", label: "verify-email", ready: "h1" },
       { path: "/password-reset", label: "password-reset", ready: "h1" },
       { path: "/auth/callback", label: "oauth-callback", ready: '[role="alert"]' },
+      // Issue #79：公开页矩阵曾漏掉三个常驻公开页，深色/窄屏回归没有覆盖。
+      { path: "/demo", label: "demo", ready: '[data-test="demo-report-title"]' },
+      { path: "/privacy", label: "privacy", ready: '[data-test="privacy-title"]' },
+      { path: "/terms", label: "terms", ready: '[data-test="terms-title"]' },
     ];
 
     const workspaceRoutes = [
@@ -279,6 +283,9 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     ];
 
     const allContrastRecords: Array<ContrastMeasurement & { route: string; theme: string; viewport: string }> = [];
+    // Issue #79：对比度失败改为「收集后统一断言」，避免首个失败就中断整轮矩阵，
+    // 一次跑完能拿到全部不达标项（否则修一项要重跑一遍 3 视口 × 2 主题）。
+    const contrastFailures: string[] = [];
 
     // 先检查公开页与落地页真实主题按钮切换（三态 + system）
     await clearAuthSession(page);
@@ -346,10 +353,11 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           for (const m of measurements) {
             if (m.found && m.visible) {
               allContrastRecords.push({ ...m, route: r.label, theme, viewport: vp.name });
-              expect(
-                m.passed,
-                `${vp.name}/${theme}/${r.label} [${m.label}] 对比度 ${m.ratio} < ${m.threshold} (fg=${m.resolvedFgHex}, bg=${m.resolvedBgHex}, text="${m.textSample}")`,
-              ).toBe(true);
+              if (!m.passed) {
+                contrastFailures.push(
+                  `${vp.name}/${theme}/${r.label} [${m.label}] 对比度 ${m.ratio} < ${m.threshold} (fg=${m.resolvedFgHex}, bg=${m.resolvedBgHex}, text="${m.textSample}")`,
+                );
+              }
             }
           }
         }
@@ -515,10 +523,11 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           for (const m of measurements) {
             if (m.found && m.visible) {
               allContrastRecords.push({ ...m, route: r.label, theme, viewport: vp.name });
-              expect(
-                m.passed,
-                `${vp.name}/${theme}/${r.label} [${m.label}] 对比度 ${m.ratio} < ${m.threshold} (fg=${m.resolvedFgHex}, bg=${m.resolvedBgHex}, text="${m.textSample}")`,
-              ).toBe(true);
+              if (!m.passed) {
+                contrastFailures.push(
+                  `${vp.name}/${theme}/${r.label} [${m.label}] 对比度 ${m.ratio} < ${m.threshold} (fg=${m.resolvedFgHex}, bg=${m.resolvedBgHex}, text="${m.textSample}")`,
+                );
+              }
             }
           }
         }
@@ -526,15 +535,24 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     }
 
     const minRatio = allContrastRecords.reduce((min, r) => Math.min(min, r.ratio), 99);
+    const passedChecks = allContrastRecords.filter((r) => r.passed).length;
     console.log(
       "UX_MATRIX_CONTRAST_SUMMARY=" +
         JSON.stringify({
           totalChecks: allContrastRecords.length,
-          passedChecks: allContrastRecords.filter((r) => r.passed).length,
+          passedChecks,
+          failedChecks: contrastFailures.length,
           minRatio,
           minSample: allContrastRecords.find((r) => r.ratio === minRatio),
         }),
     );
+
+    // 统一断言：一次列出全部不达标项（Issue #79）。
+    expect(
+      contrastFailures,
+      `对比度不达标 ${contrastFailures.length} 项（共 ${allContrastRecords.length} 项检查）：\n` +
+        contrastFailures.slice(0, 20).join("\n"),
+    ).toEqual([]);
   });
 
   test("双主题下 ChatShell 几何、触控热区与 ChatMessageItem 代码块/表格非透明验证", async ({

@@ -177,7 +177,8 @@ test.describe("Phase 1 页面", () => {
       mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       buffer: buildMinimalDocx(["title", "body", "references"]),
     });
-    await page.locator('[data-test="template-name"]').fill(`E2E 模板 ${Date.now()}`);
+    const templateName = `E2E 模板 ${Date.now()}`;
+    await page.locator('[data-test="template-name"]').fill(templateName);
     await page.locator('[data-test="template-upload-submit"]').click();
 
     // 上传成功 → 展示识别到的占位符；
@@ -197,9 +198,23 @@ test.describe("Phase 1 页面", () => {
     }
     await expect(page.locator('[data-test="template-upload-success"]')).toBeVisible();
 
-    const row = page.locator('[data-test^="template-row-"]').first();
+    // 取本次上传的自定义模板行：列表首行可能是只读内置母版，不能点到
+    // 不存在的删除按钮（Issue #79）。
+    const row = page
+      .locator('[data-test^="template-row-"]')
+      .filter({ hasText: templateName })
+      .first();
     await expect(row).toContainText("title");
     await expect(row).toContainText("references");
+
+    // 内置母版必须只读：有只读徽标、不得出现删除按钮。
+    if ((await page.locator('[data-test="template-builtin-badge"]').count()) > 0) {
+      const builtinRow = page
+        .locator('[data-test^="template-row-"]')
+        .filter({ has: page.locator('[data-test="template-builtin-badge"]') })
+        .first();
+      await expect(builtinRow.locator('[data-test^="template-delete-"]')).toHaveCount(0);
+    }
 
     // 渲染并下载（窄屏下按钮在行末，先滚动到可见再点）
     const renderButton = row.locator('[data-test^="template-render-"]');
