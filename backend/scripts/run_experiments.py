@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -154,10 +155,24 @@ async def _preflight(session_factory: Any, username: str) -> Any:
 
         configured_model = str(getattr(llm, "default_model", "") or "")
         if configured_model != FROZEN_MODEL:
-            problems.append(
-                f"默认模型 {configured_model!r} 与冻结模型 {FROZEN_MODEL!r} 不一致 → "
-                "实验环境必须显式设置 LLM__DEFAULT_MODEL 为冻结模型"
-            )
+            # 冻结模型网关不可用时的**显式偏离通道**（2026-12-02 冒烟实测：
+            # model.rhzy.ai 返回 403 SUBSCRIPTION_NOT_FOUND）。默认严格失败；
+            # 仅在调用方显式声明原因时继续，并由 _main 在 run-set 目录写
+            # ``MODEL_DEVIATION.md`` 留痕，防止「声明值 ≠ 实际值」进入论文数据。
+            deviation_reason = os.environ.get("EVALUATION_MODEL_DEVIATION_REASON", "").strip()
+            if deviation_reason:
+                print(
+                    f"[模型偏离] 实际模型 {configured_model!r} ≠ 冻结模型 "
+                    f"{FROZEN_MODEL!r}；原因：{deviation_reason}",
+                    file=sys.stderr,
+                )
+            else:
+                problems.append(
+                    f"默认模型 {configured_model!r} 与冻结模型 {FROZEN_MODEL!r} 不一致 → "
+                    "实验环境必须显式设置 LLM__DEFAULT_MODEL 为冻结模型；"
+                    "若端点不可用，需设置 EVALUATION_MODEL_DEVIATION_REASON 说明原因"
+                    "（偏离 run 仅用于冒烟，不得作为论文数据）"
+                )
 
         # ③'' 重排器可用性（BGE 依赖缺失 / SiliconFlow 缺 key 都会在检索时静默退化）
         from app.core.config import get_settings as _get_settings
@@ -451,6 +466,28 @@ async def _main() -> int:
             logger=lambda message: print(f"  {message}", flush=True),
         )
         print(f"run-set {runner.run_set_id}")
+
+        # 显式模型偏离留痕：冻结端点在冒烟环境不可用时，run 目录必须能看出
+        # 「实际用了什么模型」，避免把冒烟产物误当论文数据（#47 §7 双轨口径）。
+        deviation_reason = os.environ.get("EVALUATION_MODEL_DEVIATION_REASON", "").strip()
+        if deviation_reason:
+            from app.core.config import get_settings as _settings
+            from evaluation.models import FROZEN_MODEL as _FROZEN_MODEL
+
+            llm_now = _settings().llm
+            run_dir = output_root / runner.run_set_id
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "MODEL_DEVIATION.md").write_text(
+                "# 模型偏离记录（冒烟用，非最终论文数据）\n\n"
+                f"- 冻结模型：`{_FROZEN_MODEL}`\n"
+                f"- 实际模型：`{llm_now.default_model}`（provider=`{llm_now.default_provider}`）\n"
+                f"- 实际 base_url：`{getattr(llm_now, 'deepseek_base_url', '')}"
+                f"{getattr(llm_now, 'openai_base_url', '')}`\n"
+                f"- 生成时间：{__import__('datetime').datetime.now().isoformat(timespec='seconds')}\n\n"
+                f"{deviation_reason}\n",
+                encoding="utf-8",
+            )
+            print(f"⚠️ 模型偏离已记录：{run_dir / 'MODEL_DEVIATION.md'}", flush=True)
 
         def _progress(index: int, total: int, result: str) -> None:
             print(f"[{index}/{total}] {result}", flush=True)

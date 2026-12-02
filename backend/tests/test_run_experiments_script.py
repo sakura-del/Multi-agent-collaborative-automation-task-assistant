@@ -119,3 +119,21 @@ class TestInitKbCalled:
                 f"dry-run 分支（第 {dry_line} 行）应在 init_kb()（第 {calls[0]} 行）之前"
                 " —— 否则 dry-run 也会加载全部分块"
             )
+
+
+class TestModelDeviationOverride:
+    """冻结模型网关闭时，允许显式声明原因的冒烟偏离，但必须留痕。
+
+    2026-12-02 实测：`model.rhzy.ai` 对冻结模型返回
+    `403 SUBSCRIPTION_NOT_FOUND`。严格红线不变（未声明原因仍失败），
+    声明原因后继续并在 run-set 目录写 `MODEL_DEVIATION.md`。
+    """
+
+    def test_deviation_env_is_documented_and_written(self) -> None:
+        source = _source()
+        assert (
+            "EVALUATION_MODEL_DEVIATION_REASON" in source
+        ), "模型偏离通道必须由 EVALUATION_MODEL_DEVIATION_REASON 显式开启"
+        assert "MODEL_DEVIATION.md" in source, (
+            "偏离运行必须在 run-set 目录写 MODEL_DEVIATION.md 留痕，" "否则冒烟产物会被误当论文数据"
+        )
