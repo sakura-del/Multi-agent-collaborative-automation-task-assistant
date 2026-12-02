@@ -467,7 +467,29 @@ def test_task_executor_uses_first_node_ranking_and_write_citations() -> None:
     assert record["allowed_chunk_ids"] == ["chunk-1", "chunk-2"]
 
 
-def test_task_executor_none_profile_has_no_retrieval_metrics() -> None:
+def test_task_executor_uses_final_output_when_review_disabled() -> None:
+    """`review_enabled=False` 画像没有 review_report，正文要从 final_output 取。"""
+    from evaluation.runner import TaskExecutionExecutor
+
+    snapshot = SimpleNamespace(
+        status="completed",
+        revision=1,
+        review_report=None,
+        final_output="# 综述标题\n\n本文对比了三种方法 [E1]。",
+        subtasks=[SimpleNamespace(retry_count=0, output={})],
+    )
+    executor = TaskExecutionExecutor(
+        _FakeExecution(snapshot),
+        user_id=uuid.uuid4(),
+        timeout=5.0,
+        doc_to_source_id={},
+        qrels_by_topic={},
+    )
+    outcome = asyncio.run(executor.execute(_run_spec("none")))
+    assert outcome.status == "completed"
+    assert outcome.record["markdown"] == "# 综述标题\n\n本文对比了三种方法 [E1]。"
+    assert outcome.record["review"] == {}
+
     from evaluation.runner import TaskExecutionExecutor
 
     executor = TaskExecutionExecutor(
