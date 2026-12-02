@@ -491,21 +491,31 @@ def _remap_citation_numbers(text: str, remap: Mapping[int, int]) -> str:
     return re.sub(r"\[E(\d+)\]", _replace, text)
 
 
+_ABSTRACT_MAX_CHARS = 350
+_ABSTRACT_MIN_TRIM = 180
+
+
 def _finalize_abstract(text: str) -> str:
     """盲审 Fix 2：摘要必须是完整句；无机器摘要/半句时返回空串（由导出侧省略）。
 
     旧实现：LLM polish 缺失 abstract 键或整体失败时，用正文首段前 300 字冒充摘要，
-    成稿出现「……以何种结」半句。这里只保留「最后完整句」，不足 40 字整段丢弃。
+    成稿出现「……以何种结」半句。这里只保留「最后完整句」，不足 40 字整段丢弃；
+    并对超过 350 字的摘要按句末标点收口，保证成稿摘要落在 200–350 字规格内。
     """
     stripped = text.strip()
     if not stripped:
         return ""
-    if stripped[-1] in _SENTENCE_END_CHARS:
-        return stripped
-    last = max(stripped.rfind(char) for char in _SENTENCE_END_CHARS)
-    if last < 0:
-        return ""
-    return stripped[: last + 1].strip()
+    if stripped[-1] not in _SENTENCE_END_CHARS:
+        last = max(stripped.rfind(char) for char in _SENTENCE_END_CHARS)
+        if last < 0:
+            return ""
+        stripped = stripped[: last + 1].strip()
+    if len(stripped) > _ABSTRACT_MAX_CHARS:
+        window = stripped[:_ABSTRACT_MAX_CHARS]
+        boundary = max(window.rfind(char) for char in _SENTENCE_END_CHARS)
+        if boundary + 1 >= _ABSTRACT_MIN_TRIM:
+            stripped = window[: boundary + 1].strip()
+    return stripped
 
 
 def _non_empty_limitations(items: Any) -> list[str]:

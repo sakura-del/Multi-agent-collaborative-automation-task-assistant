@@ -1088,17 +1088,29 @@ _REFERENCE_NUMBER_LINE_RE = re.compile(r"^\s*(?:-\s*)?\[(\d+)\]\s*")
 _ABSTRACT_HEADING_RE = re.compile(r"^## 摘要[ \t]*$", re.MULTILINE)
 
 
+_ABSTRACT_MAX_CHARS = 350
+_ABSTRACT_MIN_TRIM = 180
+
+
 def _trim_to_last_sentence(text: str) -> str:
-    """截到最后一个完整句末；没有完整句（<40 字）返回空串，绝不输出半句。"""
+    """截到最后一个完整句末；没有完整句（<40 字）返回空串，绝不输出半句。
+
+    另按 200–350 字摘要规格收口：超过 350 字时只在句末标点处截断（避免腰斩）。
+    """
     stripped = text.strip()
     if not stripped:
         return ""
-    if stripped[-1] in _SENTENCE_END_CHARS:
-        return stripped
-    last = max(stripped.rfind(char) for char in _SENTENCE_END_CHARS)
-    if last < 0:
-        return ""
-    return stripped[: last + 1].strip()
+    if stripped[-1] not in _SENTENCE_END_CHARS:
+        last = max(stripped.rfind(char) for char in _SENTENCE_END_CHARS)
+        if last < 0:
+            return ""
+        stripped = stripped[: last + 1].strip()
+    if len(stripped) > _ABSTRACT_MAX_CHARS:
+        window = stripped[:_ABSTRACT_MAX_CHARS]
+        boundary = max(window.rfind(char) for char in _SENTENCE_END_CHARS)
+        if boundary + 1 >= _ABSTRACT_MIN_TRIM:
+            stripped = window[: boundary + 1].strip()
+    return stripped
 
 
 def _finalize_abstract_section(document: str) -> str:
@@ -1125,11 +1137,24 @@ def _finalize_abstract_section(document: str) -> str:
 
 
 def _normalize_export_headings(document: str) -> str:
-    """盲审 Fix 5：Word 成稿的一/二级标题统一为 `1.` / `1.1` 编号形式。"""
-    h1 = h2 = h3 = 0
+    """盲审 Fix 5：Word 成稿的章节标题统一为 `1.` / `1.1` 编号形式。
+
+    模型输出的正文章节标题层级并不稳定（有时 `##`、有时 `###`），因此以文档中
+    **最浅的非特殊标题层级**作为章级：章级 → `## 1. 标题`（Word 二级标题，与
+    「摘要」「参考文献」同级），其下一层 → `### 1.1 标题`，再下一层 → `#### 1.1.1`。
+    """
     skip_titles = {"摘要", "参考文献", "引用核验", "局限性"}
+    lines = document.splitlines()
+    levels: list[int] = []
+    for line in lines:
+        match = re.match(r"^(#{2,4})\s+(.+?)\s*$", line.strip())
+        if match is None or match.group(2).strip() in skip_titles:
+            continue
+        levels.append(len(match.group(1)))
+    base = min(levels) if levels else 2
+    chapter = section = sub = 0
     out: list[str] = []
-    for line in document.splitlines():
+    for line in lines:
         stripped = line.strip()
         match = re.match(r"^(#{2,4})\s+(.+?)\s*$", stripped)
         if match is None:
@@ -1142,24 +1167,24 @@ def _normalize_export_headings(document: str) -> str:
         # 剥掉「第 1 节 …」「2 …」等不统一前缀，编号统一由本函数重排
         title = re.sub(r"^第\s*\d+\s*[章节]\s*", "", title)
         title = re.sub(r"^\d+(?:\.\d+)*[.、]?\s*", "", title).strip() or title
-        level = len(hashes)
-        if level == 2:
-            h1 += 1
-            h2 = h3 = 0
-            out.append(f"## {h1}. {title}")
-        elif level == 3:
-            if h1 == 0:
-                h1 = 1
-            h2 += 1
-            h3 = 0
-            out.append(f"### {h1}.{h2} {title}")
+        depth = len(hashes) - base
+        if depth <= 0:
+            chapter += 1
+            section = sub = 0
+            out.append(f"## {chapter}. {title}")
+        elif depth == 1:
+            if chapter == 0:
+                chapter = 1
+            section += 1
+            sub = 0
+            out.append(f"### {chapter}.{section} {title}")
         else:
-            if h1 == 0:
-                h1 = 1
-            if h2 == 0:
-                h2 = 1
-            h3 += 1
-            out.append(f"#### {h1}.{h2}.{h3} {title}")
+            if chapter == 0:
+                chapter = 1
+            if section == 0:
+                section = 1
+            sub += 1
+            out.append(f"#### {chapter}.{section}.{sub} {title}")
     return "\n".join(out)
 
 

@@ -171,6 +171,21 @@ class TestFix2Abstract:
 
         assert "## 摘要\n本文系统综述了 RAG 评估方法。" in finalized
 
+    def test_overlong_abstract_is_trimmed_to_350_at_sentence_boundary(self) -> None:
+        sentences = [
+            f"第{index}项评估结论的描述较为完整，覆盖了方法与指标层面的差异，并给出了可复现的实验设置。"
+            for index in range(1, 13)
+        ]
+        abstract = "".join(sentences)
+        assert len(abstract) > 350
+        document = f"## 摘要\n{abstract}\n\n## 一、研究背景\n正文。"
+
+        finalized = _finalize_abstract_section(document)
+
+        body = finalized.split("## 摘要\n", 1)[1].split("\n\n", 1)[0]
+        assert 180 <= len(body) <= 350
+        assert body[-1] in "。！？.!?"
+
 
 class TestFix3TableCaption:
     def test_parse_rich_blocks_absorbs_biao_caption(self) -> None:
@@ -262,3 +277,18 @@ class TestFix5HeadingNormalization:
         # 摘要/参考文献不编号
         assert "## 摘要" in normalized
         assert "## 参考文献" in normalized
+
+    def test_h3_only_sections_are_promoted_to_chapter_level(self) -> None:
+        """模型全用 `###` 输出章节时，章节应仍按 1./2. 章级编号（Word 二级标题）。"""
+        document = (
+            "### 研究背景与问题演进\n正文。\n"
+            "### 核心技术路线与方法对比\n正文。\n"
+            "## 摘要\n摘要正文。\n"
+            "## 参考文献\n- [1] 甲"
+        )
+
+        normalized = _normalize_export_headings(document)
+
+        assert "## 1. 研究背景与问题演进" in normalized
+        assert "## 2. 核心技术路线与方法对比" in normalized
+        assert "## 摘要" in normalized
