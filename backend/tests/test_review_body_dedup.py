@@ -224,7 +224,7 @@ class TestAuthorNodesOnly:
         )
 
     async def test_abstract_comes_from_author_body(self) -> None:
-        """摘要不得取自汇总节点的拼接文本。"""
+        """盲审 Fix 2：无 LLM 摘要时不伪造，绝不能用汇总节点拼接文本冒充摘要。"""
         prose = "现有证据显示 RAG 评估可分为检索质量与生成质量两个维度 [E1]。"
         report = await ReviewerAgent().execute(
             _input(
@@ -236,8 +236,9 @@ class TestAuthorNodesOnly:
         )
 
         abstract = report["stats"]["abstract"]
-        assert abstract.startswith("现有证据显示")
-        assert not abstract.startswith("[n")
+        # 本用例没有可用 LLM polish → 摘要保持为空（导出侧省略摘要章节）
+        assert abstract == ""
+        assert "## 摘要" not in report["final_markdown"]
 
 
 class TestBackwardCompatibility:

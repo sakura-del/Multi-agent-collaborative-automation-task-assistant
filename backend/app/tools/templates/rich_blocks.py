@@ -144,10 +144,12 @@ def parse_rich_blocks(text: str) -> list[RichBlock]:
         # 3. Markdown 管道表
         if "|" in stripped and i + 1 < n and _TABLE_SEP_RE.match(lines[i + 1].strip()):
             caption = ""
-            # 若上一块是「表 X.Y ...」提示行，吸收为表题
+            # 若上一块是「表 X.Y ...」提示行（或「表格：…」），吸收为表题
             if blocks:
                 last_block = blocks[-1]
-                if isinstance(last_block, LineBlock) and re.match(r"^表\s*\d", last_block.line):
+                if isinstance(last_block, LineBlock) and re.match(
+                    r"^(?:\*\*)?\s*(?:表\s*\d|表格\s*[：:])", last_block.line
+                ):
                     caption = last_block.line
                     blocks.pop()
             headers = _split_md_row(stripped)
@@ -303,8 +305,13 @@ def insert_three_line_table(
     *,
     chapter_no: int,
     table_no: int,
+    default_caption: str = "",
 ) -> list[object]:
-    """在 anchor 之后插入「表题（居上、防拆页）+ 学术三线表」，返回新插入的 XML 节点。"""
+    """在 anchor 之后插入「表题（居上、防拆页）+ 学术三线表」，返回新插入的 XML 节点。
+
+    `default_caption`（盲审 Fix 3）：未显式给表题时，用「当前所在节标题 + 核心对比」
+    兜底，避免全篇 4 张表共用同一默认标题。
+    """
     # 1. 表题（五号居中，段前 6 磅段后 6 磅，表序加粗空一字，keep_with_next=True）
     cap_p = document.add_paragraph()  # type: ignore[attr-defined]
     cap_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -313,10 +320,15 @@ def insert_three_line_table(
     cap_p.paragraph_format.space_before = Pt(6)
     cap_p.paragraph_format.space_after = Pt(6)
     cap_p.paragraph_format.keep_with_next = True
-    clean_cap = re.sub(r"^表\s*\d+(?:\.\d+)?[.\s]*", "", block.caption).strip()
+    clean_cap = re.sub(
+        r"^(?:\*\*)?\s*(?:表\s*\d+(?:\.\d+)?[.\s]*|表格\s*[：:]\s*)",
+        "",
+        block.caption,
+    ).strip()
+    clean_cap = clean_cap.strip("*").strip()
     r_num = cap_p.add_run(f"表 {chapter_no}.{table_no}　")
     _set_run_fonts(r_num, size_pt=10.5, bold=True)
-    r_title = cap_p.add_run(clean_cap or "文献方法与核心结果对比")
+    r_title = cap_p.add_run(clean_cap or default_caption or "文献方法与核心结果对比")
     _set_run_fonts(r_title, size_pt=10.5, bold=False)
 
     # 2. 表格主体

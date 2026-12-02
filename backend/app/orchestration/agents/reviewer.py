@@ -410,6 +410,104 @@ def _strip_bibliography_author_suffixes(bibliography: list[dict[str, Any]]) -> i
     return changed
 
 
+#: 摘要句末标点（盲审 Fix 2）：缺失时截到最后一个完整句，绝不输出半句。
+_SENTENCE_END_CHARS = "。！？.!?"
+
+
+def _bibliography_dedupe_key(entry: Mapping[str, Any]) -> str:
+    """盲审 Fix 1：同一篇文献的「归一化题名 + 第一作者（或 DOI）」去重键。"""
+    from app.tools.csl.models import strip_html_tags
+
+    title = re.sub(
+        r"[^0-9a-z\u4e00-\u9fff]+",
+        "",
+        strip_html_tags(str(entry.get("title") or "")).casefold(),
+    )
+    doi = re.sub(r"[^0-9a-z./-]+", "", str(entry.get("doi") or "").strip().casefold())
+    if not title:
+        return f"doi:{doi}" if doi else f"row:{entry.get('index')}"
+    if doi:
+        return f"{title}|{doi}"
+    authors = entry.get("authors")
+    first = ""
+    if isinstance(authors, str):
+        first = authors.split(";")[0]
+    elif isinstance(authors, (list, tuple)) and authors:
+        first = str(authors[0])
+    elif isinstance(authors, Mapping):
+        first = str(authors.get("literal") or authors.get("family") or "")
+    first = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", first.casefold())
+    return f"{title}|{first}" if first else title
+
+
+def _dedupe_bibliography(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[int, int]]:
+    """按题名+第一作者/DOI 合并重复条目，返回（去重后条目, 旧 index → 新 index）。
+
+    生产 v2 事故：同一篇文献从 `doc:` 与 URL 两条路径各登记一次 → 文末出现
+    缺 [4]、两条 [5]，正文与之错位。保留首条并用后续条目非空字段补齐；
+    题名取更完整的一条；重建 1..N 连续 index。
+    """
+    merged: list[dict[str, Any]] = []
+    positions: dict[str, int] = {}
+    remap: dict[int, int] = {}
+    for entry in entries:
+        old_index = entry.get("index")
+        key = _bibliography_dedupe_key(entry)
+        position = positions.get(key)
+        if position is None:
+            positions[key] = len(merged) + 1
+            merged.append(dict(entry))
+            new_index = len(merged)
+        else:
+            new_index = position
+            target = merged[position - 1]
+            for field, value in entry.items():
+                if field == "index":
+                    continue
+                current = target.get(field)
+                if field == "title" and isinstance(value, str):
+                    if len(value.strip()) > len(str(current or "").strip()):
+                        target[field] = value
+                elif current in (None, "", [], ()):
+                    target[field] = value
+        if isinstance(old_index, int):
+            remap[old_index] = new_index
+    for position, entry in enumerate(merged, start=1):
+        entry["index"] = position
+    return merged, remap
+
+
+def _remap_citation_numbers(text: str, remap: Mapping[int, int]) -> str:
+    """正文 [E#] 同步去重后的全局编号；缺映射保留原编号（诚实优于篡改）。"""
+    if not remap:
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        number = int(match.group(1))
+        return f"[E{remap.get(number, number)}]"
+
+    return re.sub(r"\[E(\d+)\]", _replace, text)
+
+
+def _finalize_abstract(text: str) -> str:
+    """盲审 Fix 2：摘要必须是完整句；无机器摘要/半句时返回空串（由导出侧省略）。
+
+    旧实现：LLM polish 缺失 abstract 键或整体失败时，用正文首段前 300 字冒充摘要，
+    成稿出现「……以何种结」半句。这里只保留「最后完整句」，不足 40 字整段丢弃。
+    """
+    stripped = text.strip()
+    if not stripped:
+        return ""
+    if stripped[-1] in _SENTENCE_END_CHARS:
+        return stripped
+    last = max(stripped.rfind(char) for char in _SENTENCE_END_CHARS)
+    if last < 0:
+        return ""
+    return stripped[: last + 1].strip()
+
+
 def _non_empty_limitations(items: Any) -> list[str]:
     """过滤「（无）」之类的空占位局限性（口径与导出侧同一实现，避免成稿/导出不一致）。"""
     from app.tools.literature.exporter import _is_empty_limitation_item
@@ -678,6 +776,16 @@ class ReviewerAgent(BaseAgent):
         stripped = _strip_bibliography_author_suffixes(bibliography)
         if stripped:
             logger.info("reviewer_bibliography_title_suffix_stripped", entries=stripped)
+        # 盲审 Fix 1：同一篇文献可能从 doc:/url 两条路径各登记一次 → 去重并重建连续编号;
+        # 正文与 claim_checks 的 [E#] 一并重映射，否则正文标记与文末条目错位。
+        bibliography, bibliography_remap = _dedupe_bibliography(bibliography)
+        if len(bibliography) != len(citations):
+            logger.info(
+                "reviewer_bibliography_deduplicated",
+                before=len(citations),
+                after=len(bibliography),
+            )
+            body_parts = [_remap_citation_numbers(part, bibliography_remap) for part in body_parts]
         # Issue #3：核验最终 bibliography（导出报告展示的就是这份列表）
         bibliography, verification_summary = await self._verify_bibliography(bibliography)
         allowed_citations = {
@@ -693,7 +801,9 @@ class ReviewerAgent(BaseAgent):
             if not check.passed
         ] + [validation.feedback for validation in validations if validation.feedback]
 
-        abstract = self._first_paragraph(body_parts[0] if body_parts else "")
+        # 盲审 Fix 2：不再用正文首段前 300 字冒充摘要；LLM polish 缺失 abstract
+        # 时保持为空（导出侧省略摘要章节），避免成稿出现半句。
+        abstract = ""
         limitations: list[str] = [
             validation.feedback for validation in validations if validation.feedback
         ]
@@ -701,7 +811,7 @@ class ReviewerAgent(BaseAgent):
         # Issue #31 Phase 2：论断核验的引用编号是**节点局部**编号，
         # 必须按 local_to_global 重写成与最终正文一致的全局 [E#]，
         # 否则前端点 [E3] 会打开另一篇文献的证据（引用错配比没有更糟）。
-        claim_checks = self._globalize_claims(validations, local_to_global)
+        claim_checks = self._globalize_claims(validations, local_to_global, bibliography_remap)
         from app.orchestration.validation.claim_verification import summarize_claim_checks
 
         claim_stats = summarize_claim_checks(claim_checks)
@@ -724,14 +834,14 @@ class ReviewerAgent(BaseAgent):
             polished = await self._polish_literature_review(
                 topic, polish_results, validations, event_stats
             )
-            abstract = str(polished.get("abstract") or abstract)
+            abstract = str(polished.get("abstract") or "")
             refined = polished.get("limitations")
             if isinstance(refined, list) and refined:
                 limitations = [str(item) for item in refined]
 
         # Issue #25：摘要/局限性的引用编号以最终 bibliography 为准兜底过滤，
         # 合法编号保留、悬空编号剔除（确定性 limitations 也一并过滤）。
-        abstract = _strip_unknown_citations(abstract, allowed_citations)
+        abstract = _finalize_abstract(_strip_unknown_citations(abstract, allowed_citations))
         limitations = [_strip_unknown_citations(item, allowed_citations) for item in limitations]
         # 用户反馈 2026-12-01：局限性全是「（无）」空占位时不该在成稿里输出整节
         limitations = _non_empty_limitations(limitations)
@@ -751,7 +861,7 @@ class ReviewerAgent(BaseAgent):
             "total_tokens": sum(
                 result.prompt_tokens + result.completion_tokens for result in results
             ),
-            "documents": len(citations),
+            "documents": len(bibliography),
             "validations": len(validations),
             "title": topic,
             "abstract": abstract,
@@ -807,11 +917,14 @@ class ReviewerAgent(BaseAgent):
     def _globalize_claims(
         validations: list[Any],
         local_to_global: dict[tuple[str, int], int],
+        bibliography_remap: Mapping[int, int] | None = None,
     ) -> list[Any]:
         """把各节点的论断核验结论重写成最终正文的全局引用编号。
 
         映射缺失时**保留原编号**并把 `cited_ref_ids` 置空：宁可少一条对应，
         也不能把局部编号直接当全局编号喂给前端（会打开错误的文献）。
+        盲审 Fix 1：bibliography 去重后编号会整体前移，这里再走一次
+        `bibliography_remap`，否则 claim_checks 仍指向旧编号（错误文献）。
         """
         globalized: list[Any] = []
         for validation in validations:
@@ -824,7 +937,8 @@ class ReviewerAgent(BaseAgent):
                         continue
                     mapped = local_to_global.get((node_id, number))
                     if mapped is not None:
-                        refs.append(f"E{mapped}")
+                        final = (bibliography_remap or {}).get(mapped, mapped)
+                        refs.append(f"E{final}")
                 if refs or not check.cited_ref_ids:
                     globalized.append(check.model_copy(update={"cited_ref_ids": refs}))
         return globalized
@@ -1002,8 +1116,10 @@ class ReviewerAgent(BaseAgent):
                         Message(role=MessageRole.USER, content=user_text or prompt),
                     ],
                     temperature=0.2,
-                    # 输出上限（Issue #22）：摘要+局限性 JSON，防止长篇复述
-                    max_tokens=get_settings().llm.max_tokens_reviewer,
+                    # 输出上限（Issue #22）：摘要+局限性 JSON，防止长篇复述。
+                    # 盲审 Fix 2：摘要要求 200-350 字，JSON 一旦被截断会解析失败并
+                    # 退化（旧逻辑用首段冒充摘要），这里给足下限 1000 tokens。
+                    max_tokens=max(int(get_settings().llm.max_tokens_reviewer), 1000),
                     # 复盘同样是长输入 + JSON 输出，走专用超时（Issue #18）
                     timeout=get_settings().llm.call_timeout_validation or None,
                 )

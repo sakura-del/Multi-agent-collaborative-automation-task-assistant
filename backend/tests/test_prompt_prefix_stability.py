@@ -64,6 +64,9 @@ class TestExecutorPromptPrefix:
             "无检索证据",
             "600–1000 字",
             "横向对比",
+            # 盲审 Fix 3：对比表按 include_table 开关输出，禁止每节重复画表
+            "include_table",
+            "本表专属表题",
         ):
             assert token in prompt, f"约束片段丢失: {token}"
 
@@ -82,7 +85,15 @@ class TestPlannerPromptPrefix:
 
     def test_schema_and_constraints_kept(self) -> None:
         prompt = render_planner_prompt("x")
-        for token in ("search", "review", "JSON", "research_questions", "write 节点的依赖"):
+        for token in (
+            "search",
+            "review",
+            "JSON",
+            "research_questions",
+            "write 节点的依赖",
+            "include_table",
+            "MECE",
+        ):
             assert token in prompt
 
 

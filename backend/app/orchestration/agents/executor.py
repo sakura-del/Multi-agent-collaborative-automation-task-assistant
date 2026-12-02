@@ -29,6 +29,13 @@ logger = get_logger(__name__)
 # 证据引用标记：[E1]、[E12]
 _CITATION_MARKER = re.compile(r"\[E(\d+)\]")
 
+# 盲审 Fix 2（2026-12-02）：write 节点输出预算下限。
+# 单节要求 600-1000 汉字 + 一张 4-5 列横向对比表，纯正文约需 1400-2000 tokens；
+# 融合/推理模型的思考 token 也会计入 max_tokens，生产按 2600 仍出现 4.3 节在
+# 「……可被分别度量」处断尾。这里对 write 节点显式兜底到 3200，extract 保持配置值
+# （证据矩阵输出短，不受影响）。
+_WRITE_MAX_TOKENS = 3200
+
 # 执行推理 Prompt：约束 LLM 按子任务描述产出结果
 _EXECUTE_PROMPT = """请执行以下子任务并输出结果。
 
@@ -147,6 +154,14 @@ class ExecutorAgent(BaseAgent):
             )
             # 静态规则进 system：7 个节点共享同一缓存前缀（Issue #22，实测必需）
             system_text, user_text = split_prompt(prompt)
+            # 输出上限（Issue #22）：模板已限字数，这里做硬兜底；
+            # 盲审 Fix 2：write 节点额外保证 3200（含表格与推理模型思考 token）。
+            configured_max_tokens = get_settings().llm.max_tokens_executor
+            max_tokens = (
+                max(int(configured_max_tokens), _WRITE_MAX_TOKENS)
+                if node_type == "write"
+                else configured_max_tokens
+            )
             response = await self.llm.chat(
                 [
                     Message(
@@ -156,8 +171,7 @@ class ExecutorAgent(BaseAgent):
                     Message(role=MessageRole.USER, content=user_text or prompt),
                 ],
                 temperature=0.2,
-                # 输出上限（Issue #22）：模板已限字数，这里做硬兜底
-                max_tokens=get_settings().llm.max_tokens_executor,
+                max_tokens=max_tokens,
             )
             content = response.content or ""
             if not content.strip():

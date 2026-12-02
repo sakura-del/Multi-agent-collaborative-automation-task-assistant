@@ -644,5 +644,5 @@ async def test_prepare_node_injects_locked_corpus_fulltext_without_records() -> 
     assert [item["kind"] for item in prepared["evidence"]] == ["excerpt"]
     assert prepared["evidence"][0]["locator"]["page_start"] == 7
     assert fulltext.locked_calls == [(user_id, [doc_id])]
-    # 锁定语料任务的检索上下文也限定在这些 doc_id 内
-    assert context_builder.doc_ids_calls == [(doc_id,)]
+    # 锁定语料任务的检索上下文也限定在这些 doc_id 内（主检索 + extract 量化补充检索各一次）
+    assert context_builder.doc_ids_calls == [(doc_id,), (doc_id,)]

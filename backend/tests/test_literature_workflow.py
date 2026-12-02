@@ -313,6 +313,34 @@ class TestEvidenceConstrainedExecution:
         assert prepared["node_type"] == "write"
         assert "[E1]" in prepared["evidence_context"]
 
+    async def test_extract_prepare_node_adds_metrics_retrieval(self) -> None:
+        """盲审 Fix 4：extract 在主检索之外补一次量化实验检索，撑起指标列。"""
+        builder = _FakeContextBuilder([_evidence(1)])
+        workflow = LiteratureReviewWorkflow(planner=PlannerAgent(), context_builder=builder)
+        task = _task()
+        plan = await workflow.plan(task)
+        extract_node = next(node for node in plan.nodes if node.type == "extract")
+
+        await workflow.prepare_node(task, extract_node)
+
+        assert len(builder.calls) == 2
+        first_query = builder.calls[0]["query"]
+        second_query = builder.calls[1]["query"]
+        assert second_query != first_query
+        assert "experiments" in second_query or "实验" in second_query
+        assert "accuracy" in second_query
+
+    async def test_write_prepare_node_does_not_add_metrics_retrieval(self) -> None:
+        builder = _FakeContextBuilder([_evidence(1)])
+        workflow = LiteratureReviewWorkflow(planner=PlannerAgent(), context_builder=builder)
+        task = _task()
+        plan = await workflow.plan(task)
+        write_node = next(node for node in plan.nodes if node.type == "write")
+
+        await workflow.prepare_node(task, write_node)
+
+        assert len(builder.calls) == 1
+
     async def test_search_node_uses_arxiv_source(self) -> None:
         source = _FakeArxivSource([_record("2401.12341v1"), _record("2401.12342v1")])
         workflow = LiteratureReviewWorkflow(planner=PlannerAgent(), source=source)

@@ -335,11 +335,22 @@ class LiteratureReviewWorkflow:
         data = node.input if isinstance(node.input, dict) else {}
         scope = str(data.get("scope") or "").strip()
         exclude = str(data.get("exclude") or "").strip()
+        include_table = bool(data.get("include_table"))
         lines = [f"write: {node.title}"]
         if scope:
             lines.append(f"本节范围（scope）：{scope}")
         if exclude:
             lines.append(f"明确不展开（exclude）：{exclude}")
+        # 盲审 Fix 3：全篇只让 1-2 个章节输出横向对比表，执行器按此开关执行
+        lines.append(
+            "本节是否输出横向对比表（include_table）："
+            + (
+                "是。输出 1 张 4–5 列 Markdown 对比表，表格正上方单独一行写"
+                "本表专属表题「表 X.Y <本表主题名称>」。"
+                if include_table
+                else "否。禁止输出横向对比表，避免与其他章节重复同一批文献。"
+            )
+        )
         active_plan = plan or self._plan
         if active_plan is not None:
             others = [
@@ -581,6 +592,26 @@ class LiteratureReviewWorkflow:
                 prepared["insufficient_evidence"] = context.insufficient
                 if context.insufficient:
                     prepared["warnings"].append("insufficient_evidence")
+
+                # ④' 盲审 Fix 4：extract 的「关键量化指标」列需要 PDF 的
+                # Experiments/Results 段落，而主检索词多是主题词，召回偏向引言与
+                # 相关工作。这里补发一次轻量量化检索，只并入前 4 条新证据
+                # （去重后计数），让真实指标进入证据矩阵而不是整列「未披露」。
+                if plan_node.type == "extract":
+                    metrics_query = (
+                        f"{self._context_query(task, plan, prepared['query'])} "
+                        "experiments dataset metrics results evaluation accuracy "
+                        "latency 实验 数据集 指标 结果"
+                    )
+                    metrics_context = await self._build_context(task, metrics_query)
+                    added = 0
+                    for item in metrics_context.evidence:
+                        if added >= 4:
+                            break
+                        before_count = len(prepared["evidence"])
+                        self._append_evidence(prepared, item, seen_keys=seen_keys)
+                        if len(prepared["evidence"]) > before_count:
+                            added += 1
 
             # ⑤ 证据足够就不再报「不足」：有 ≥2 条（含元数据）即视为够用
             if len(prepared["evidence"]) >= 2:

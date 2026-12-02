@@ -172,7 +172,9 @@ class TestRetrievalSwitch:
 
         await workflow.prepare_node(task, _node("extract"))
 
-        assert builder.calls == 1, "vector 模式应调用证据上下文构建器"
+        assert (
+            builder.calls == 2
+        ), "vector 模式应调用证据上下文构建器；extract 节点含一次量化指标补充检索（盲审 Fix 4）"
 
     @pytest.mark.asyncio
     async def test_retrieval_none_does_not_call_context_builder(self) -> None:

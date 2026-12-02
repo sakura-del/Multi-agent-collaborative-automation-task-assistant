@@ -233,7 +233,20 @@ class LiteratureExporter:
 
         rendered_lines: list[str] | None = None
         if citation_style and report.bibliography:
-            rendered_lines = self._render_bibliography(report, citation_style)
+            # 盲审 Fix 1：同一篇文献可能以 doc:/url 两个来源各登记一次（生产 v2 出现
+            # 缺 [4]、两条 [5]），导出前按「归一化题名 + 第一作者（或 DOI）」合并，
+            # 再按最终位置强制连续编号；正文 [E#] 同步重映射，保证正文↔文末一一对应。
+            deduped, bibliography_remap = _dedupe_report_bibliography(report.bibliography)
+            if len(deduped) != len(report.bibliography):
+                logger.info(
+                    "export_bibliography_deduplicated",
+                    before=len(report.bibliography),
+                    after=len(deduped),
+                )
+                body = _remap_citation_numbers(body, bibliography_remap)
+            # Markdown 出口保留正文 [E#] 证据溯源标记（Issue #4 既有契约，与 Word 不同）；
+            # 文末 CSL 行本身已按去重后的最终顺序连续编号。
+            rendered_lines = self._render_bibliography(deduped, citation_style)[0]
             body = self._substitute_inline_citations(body, report, citation_style)
 
         parts = [f"# {title}"]
@@ -260,6 +273,8 @@ class LiteratureExporter:
 
         # Fix 3/6：相邻重复段落去重、空「局限性（无）」整节剔除
         document = _cleanup_export_body(document)
+        # 盲审 Fix 2：摘要必须是完整句；半句/空段整节剔除（无机器摘要时不伪造）
+        document = _finalize_abstract_section(document)
         # Fix 1：正文有 [n] 引用却没有任何参考文献条目时，用 report.bibliography 兜底补齐
         if _has_numeric_citations(document) and not _has_bibliography_entries(document):
             if report.bibliography:
@@ -282,33 +297,52 @@ class LiteratureExporter:
 
     # ===== Issue #4：CSL 渲染（懒导入，避免 tools 包之间的循环依赖）=====
 
-    def _render_bibliography(self, report: ReviewReport, citation_style: str) -> list[str]:
-        """用 CSL 渲染器产出参考文献行；未知样式由渲染器抛 ValidationException。"""
+    def _render_bibliography(
+        self,
+        entries: Sequence[Mapping[str, Any]],
+        citation_style: str,
+    ) -> tuple[list[str], dict[int, str], bool]:
+        """用 CSL 渲染器产出参考文献行与「旧 index → 正文标记」映射。
+
+        盲审 Fix 1：调用方已按题名+作者去重；这里按渲染后的最终顺序强制
+        ``[1]..[N]`` 连续编号（顺序编码制），并把旧 index 映射到新标记，
+        供正文 ``[E#]`` 同步重写。未知样式由渲染器抛 ValidationException。
+        """
         from app.tools.csl.models import csl_item_from_bibliography_entry
         from app.tools.csl.renderer import CitationRenderer
 
         items = []
-        entry_by_id: dict[str, dict] = {}
-        for entry in report.bibliography:
+        entry_by_id: dict[str, dict[str, Any]] = {}
+        for entry in entries:
             item = csl_item_from_bibliography_entry(entry)
             if item is not None:
                 items.append(item)
-                entry_by_id[item.id] = entry
+                entry_by_id[item.id] = dict(entry)
         renderer = CitationRenderer(resolver=self._style_resolver)
         rendered = renderer.render(items, style_id=citation_style)
-        lines = list(rendered.entries)
-        # CSL 渲染会替换整段参考文献：逐条把核验/撤稿标记补回同一行，
-        # 否则默认样式导出会丢失刚加入的撤稿状态。
-        for index, ref_id in enumerate(rendered.item_order):
-            if index >= len(lines):
-                break
+        resolved = renderer.resolver.resolve(citation_style)
+        meta = renderer.resolver.meta(resolved)
+        is_numeric = meta.numbering == "citation-number"
+        lines: list[str] = []
+        marker_map: dict[int, str] = {}
+        for position, ref_id in enumerate(rendered.item_order, start=1):
+            line = rendered.entries[position - 1]
             matched_entry = entry_by_id.get(ref_id)
-            if matched_entry is None:
-                continue
-            lines[index] += _verification_mark(
-                matched_entry.get("verification_status"), matched_entry.get("is_retracted")
-            )
-        return lines
+            marker = rendered.marker_by_item_id.get(ref_id) or f"[{position}]"
+            if is_numeric:
+                body = re.sub(r"^\[\d+\]\s*", "", line)
+                line = f"[{position}] {body}" if body else f"[{position}]"
+                marker = f"[{position}]"
+            if matched_entry is not None:
+                line += _verification_mark(
+                    matched_entry.get("verification_status"),
+                    matched_entry.get("is_retracted"),
+                )
+                old_index = matched_entry.get("index")
+                if isinstance(old_index, int):
+                    marker_map[old_index] = marker
+            lines.append(line)
+        return lines, marker_map, is_numeric
 
     def _substitute_inline_citations(
         self, body: str, report: ReviewReport, citation_style: str
@@ -422,12 +456,20 @@ class LiteratureExporter:
 
         docx = DocxDocument()
         table_no = figure_no = formula_no = 0
+        current_heading = ""
         for block in parse_rich_blocks(document):
             if isinstance(block, TableBlock):
                 table_no += 1
                 anchor = docx.add_paragraph()
                 insert_three_line_table(
-                    docx, anchor._p, block, chapter_no=chapter_no, table_no=table_no
+                    docx,
+                    anchor._p,
+                    block,
+                    chapter_no=chapter_no,
+                    table_no=table_no,
+                    # 盲审 Fix 3：无「表 X.Y …」提示行时用当前节标题作专属表题，
+                    # 不再让整篇 4 张表共用「文献方法与核心结果对比」。
+                    default_caption=(f"{current_heading}核心对比" if current_heading else ""),
                 )
                 _drop_empty_paragraph(anchor)
             elif isinstance(block, FigureBlock):
@@ -453,6 +495,10 @@ class LiteratureExporter:
                 )
                 _drop_empty_paragraph(anchor)
             elif isinstance(block, LineBlock):
+                if block.line.startswith("#"):
+                    heading_text = re.sub(r"^#{1,6}\s*", "", block.line)
+                    heading_text = re.sub(r"^\d+(?:\.\d+)*\.?\s*", "", heading_text).strip()
+                    current_heading = heading_text
                 _append_docx_line(docx, block.line)
         buffer = BytesIO()
         docx.save(buffer)
@@ -1035,6 +1081,182 @@ def _has_bibliography_entries(document: str) -> bool:
     return bool(_NUMERIC_CITATION_RE.search(section))
 
 
+# ===== 盲审 5 项修复（2026-12-02，v2 交付前收口）=====
+
+_SENTENCE_END_CHARS = "。！？.!?"
+_REFERENCE_NUMBER_LINE_RE = re.compile(r"^\s*(?:-\s*)?\[(\d+)\]\s*")
+_ABSTRACT_HEADING_RE = re.compile(r"^## 摘要[ \t]*$", re.MULTILINE)
+
+
+def _trim_to_last_sentence(text: str) -> str:
+    """截到最后一个完整句末；没有完整句（<40 字）返回空串，绝不输出半句。"""
+    stripped = text.strip()
+    if not stripped:
+        return ""
+    if stripped[-1] in _SENTENCE_END_CHARS:
+        return stripped
+    last = max(stripped.rfind(char) for char in _SENTENCE_END_CHARS)
+    if last < 0:
+        return ""
+    return stripped[: last + 1].strip()
+
+
+def _finalize_abstract_section(document: str) -> str:
+    """盲审 Fix 2：摘要只保留完整句子；空摘要/半句整段剔除（无机器摘要不伪造）。
+
+    只处理「## 摘要」后的**第一段**：不能把摘要段之后的内容一起截掉，
+    否则正文里的非法链接等安全校验对象会被静默吞掉（回归：unsafe links 用例）。
+    """
+    match = _ABSTRACT_HEADING_RE.search(document)
+    if match is None:
+        return document
+    rest = document[match.end() :]
+    following = re.search(r"^## ", rest, re.MULTILINE)
+    end = match.end() + following.start() if following else len(document)
+    span = document[match.end() : end].strip("\n")
+    first_paragraph, _, remainder = span.partition("\n\n")
+    finalized = _trim_to_last_sentence(first_paragraph)
+    before = document[: match.start()].rstrip()
+    after = document[end:].strip()
+    pieces = [part for part in (before, remainder.strip(), after) if part]
+    if finalized:
+        pieces.insert(1 if before else 0, f"## 摘要\n{finalized}")
+    return "\n\n".join(pieces)
+
+
+def _normalize_export_headings(document: str) -> str:
+    """盲审 Fix 5：Word 成稿的一/二级标题统一为 `1.` / `1.1` 编号形式。"""
+    h1 = h2 = h3 = 0
+    skip_titles = {"摘要", "参考文献", "引用核验", "局限性"}
+    out: list[str] = []
+    for line in document.splitlines():
+        stripped = line.strip()
+        match = re.match(r"^(#{2,4})\s+(.+?)\s*$", stripped)
+        if match is None:
+            out.append(line)
+            continue
+        hashes, title = match.group(1), match.group(2).strip()
+        if title in skip_titles:
+            out.append(line)
+            continue
+        # 剥掉「第 1 节 …」「2 …」等不统一前缀，编号统一由本函数重排
+        title = re.sub(r"^第\s*\d+\s*[章节]\s*", "", title)
+        title = re.sub(r"^\d+(?:\.\d+)*[.、]?\s*", "", title).strip() or title
+        level = len(hashes)
+        if level == 2:
+            h1 += 1
+            h2 = h3 = 0
+            out.append(f"## {h1}. {title}")
+        elif level == 3:
+            if h1 == 0:
+                h1 = 1
+            h2 += 1
+            h3 = 0
+            out.append(f"### {h1}.{h2} {title}")
+        else:
+            if h1 == 0:
+                h1 = 1
+            if h2 == 0:
+                h2 = 1
+            h3 += 1
+            out.append(f"#### {h1}.{h2}.{h3} {title}")
+    return "\n".join(out)
+
+
+def _assert_numeric_reference_sequence(document: str) -> None:
+    """盲审 Fix 1 出口硬断言：参考文献行首编号必须是 1..N 连续（负例可测）。"""
+    match = re.search(r"^## 参考文献[ \t]*$", document, re.MULTILINE)
+    if match is None:
+        return
+    rest = document[match.end() :]
+    following = re.search(r"^## ", rest, re.MULTILINE)
+    section = rest[: following.start()] if following else rest
+    numbers = [
+        int(number_match.group(1))
+        for line in section.splitlines()
+        if (number_match := _REFERENCE_NUMBER_LINE_RE.match(line)) is not None
+    ]
+    if numbers and numbers != list(range(1, len(numbers) + 1)):
+        raise ValidationException(f"参考文献编号不连续：{numbers}")
+
+
+def _bibliography_author_key(authors: Any) -> str:
+    """取第一作者（authors 可能是字符串列表 / 单个字符串 / CSL 作者 dict 列表）。"""
+    first: Any = ""
+    if isinstance(authors, str):
+        first = authors.split(";")[0]
+    elif isinstance(authors, (list, tuple)) and authors:
+        first = authors[0]
+    if isinstance(first, Mapping):
+        first = first.get("literal") or first.get("family") or first.get("name") or ""
+    return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(first).casefold())
+
+
+def _bibliography_dedupe_key(entry: Mapping[str, Any]) -> str:
+    """盲审 Fix 1：同一篇文献的「归一化题名 + 第一作者（或 DOI）」去重键。"""
+    title = re.sub(
+        r"[^0-9a-z\u4e00-\u9fff]+",
+        "",
+        strip_html_tags(str(entry.get("title") or "")).casefold(),
+    )
+    doi = re.sub(r"[^0-9a-z./-]+", "", str(entry.get("doi") or "").strip().casefold())
+    if not title:
+        return f"doi:{doi}" if doi else f"row:{entry.get('index')}"
+    if doi:
+        return f"{title}|{doi}"
+    author = _bibliography_author_key(entry.get("authors"))
+    return f"{title}|{author}" if author else title
+
+
+def _dedupe_report_bibliography(
+    entries: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[int, int]]:
+    """按题名+第一作者/DOI 合并重复条目，返回（去重后条目, 旧 index → 新 index）。
+
+    保留首条，并用后续条目的非空字段补齐（题名取更完整的一条）；重建 1..N 连续 index。
+    """
+    merged: list[dict[str, Any]] = []
+    positions: dict[str, int] = {}
+    remap: dict[int, int] = {}
+    for entry in entries:
+        old_index = entry.get("index")
+        key = _bibliography_dedupe_key(entry)
+        position = positions.get(key)
+        if position is None:
+            positions[key] = len(merged) + 1
+            merged.append(dict(entry))
+            new_index = len(merged)
+        else:
+            new_index = position
+            target = merged[position - 1]
+            for field, value in entry.items():
+                if field == "index":
+                    continue
+                current = target.get(field)
+                if field == "title" and isinstance(value, str):
+                    if len(value.strip()) > len(str(current or "").strip()):
+                        target[field] = value
+                elif current in (None, "", [], ()):
+                    target[field] = value
+        if isinstance(old_index, int):
+            remap[old_index] = new_index
+    for position, entry in enumerate(merged, start=1):
+        entry["index"] = position
+    return merged, remap
+
+
+def _remap_citation_numbers(text: str, remap: Mapping[int, int]) -> str:
+    """正文 [E#] 同步去重后的全局编号；缺映射保留原编号（诚实优于篡改）。"""
+    if not remap:
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        number = int(match.group(1))
+        return f"[E{remap.get(number, number)}]"
+
+    return re.sub(r"\[E(\d+)\]", _replace, text)
+
+
 def prepare_template_export(
     body: str,
     bibliography_entries: Sequence[Mapping[str, Any]] | None,
@@ -1138,4 +1360,8 @@ def _clean_docx_export_document(document: str, *, report: ReviewReport) -> str:
             text = text[:start].rstrip() + (
                 "\n\n" + text[end:].lstrip() if text[end:].strip() else ""
             )
+    # 盲审 Fix 5：一级/二级标题统一为 `1.` / `1.1` 编号（摘要/参考文献/局限性不编号）
+    text = _normalize_export_headings(text)
+    # 盲审 Fix 1：参考文献编号必须 1..N 连续，不连续直接拒绝导出（防回归）
+    _assert_numeric_reference_sequence(text)
     return text
