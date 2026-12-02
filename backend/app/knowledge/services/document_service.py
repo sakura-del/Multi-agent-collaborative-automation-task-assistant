@@ -18,7 +18,7 @@ import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import UploadFile
@@ -612,6 +612,7 @@ class KnowledgeDocumentService:
             namespace=str(user_id),
             skip_cache=request.skip_cache,
             skip_rerank=request.skip_rerank,
+            retrieval_mode=request.retrieval_mode,
         )
 
     async def search_for_context(
@@ -621,6 +622,7 @@ class KnowledgeDocumentService:
         *,
         top_k: int = 8,
         doc_ids: list[UUID] | None = None,
+        retrieval_mode: Literal["vector", "hybrid_rerank"] | None = None,
     ) -> list[RetrievalResult]:
         """证据上下文检索入口（Plan 3 Task 2）：与 search 同一 owner 隔离语义。
 
@@ -636,7 +638,7 @@ class KnowledgeDocumentService:
         if doc_ids is None:
             results = await self.search(
                 user_id,
-                KnowledgeSearchIn(query=query, top_k=top_k),
+                KnowledgeSearchIn(query=query, top_k=top_k, retrieval_mode=retrieval_mode),
             )
             resolved = await self._attach_storage_ids(results)
             return await self._backfill_locator_metadata(resolved)
@@ -651,7 +653,7 @@ class KnowledgeDocumentService:
         expanded_top_k = min(max(top_k * 10, 50), 50)
         results = await self.search(
             user_id,
-            KnowledgeSearchIn(query=query, top_k=expanded_top_k),
+            KnowledgeSearchIn(query=query, top_k=expanded_top_k, retrieval_mode=retrieval_mode),
         )
         resolved = await self._attach_storage_ids(results)
         matched = [item for item in resolved if str(item.doc_id) in allowed]

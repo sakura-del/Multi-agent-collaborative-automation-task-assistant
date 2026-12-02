@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import ValidationError as PydanticValidationError
@@ -66,19 +66,26 @@ class LiteratureContextBuilder:
         *,
         top_k: int = 8,
         doc_ids: list[UUID] | None = None,
+        retrieval_mode: Literal["vector", "hybrid_rerank"] | None = None,
     ) -> EvidenceContext:
         """检索当前用户的知识库并构建证据上下文。
 
         ``doc_ids`` 透传给检索层做**严格限定**（语料锁定任务：证据只能来自
         用户确认过的文档）；``None`` 表示不限制（原行为，且不改变既有检索器
         实现的调用签名）。
+
+        ``retrieval_mode`` 透传给知识库（Issue #48 Phase 2A）：``vector`` 画像
+        必须真正走「纯向量、不重排」，否则 vector 与 hybrid 两画像结果同源，
+        消融实验等于没做。None 表示沿用既有 hybrid_rerank 行为。
         """
-        if doc_ids is None:
-            results = await self.knowledge.search_for_context(user_id, query, top_k=top_k)
-        else:
-            results = await self.knowledge.search_for_context(
-                user_id, query, top_k=top_k, doc_ids=doc_ids
-            )
+        kwargs: dict[str, Any] = {"top_k": top_k}
+        if doc_ids is not None:
+            kwargs["doc_ids"] = doc_ids
+        # 只有显式指定检索模式时才向下透传：None 表示沿用既有实现签名，
+        # 这样历史测试替身（未实现该参数）不会被无意打断。
+        if retrieval_mode is not None:
+            kwargs["retrieval_mode"] = retrieval_mode
+        results = await self.knowledge.search_for_context(user_id, query, **kwargs)
 
         evidence: list[Evidence] = []
         for item in results:

@@ -114,13 +114,18 @@ class TestCreateReranker:
         reranker = create_reranker()
         assert isinstance(reranker, MockReranker)
 
-    def test_env_var_0_returns_real_or_fallback(self, monkeypatch) -> None:
-        """环境变量 RAG_RERANKER_MOCK=0 尝试真实模型，失败降级 Mock。"""
+    def test_env_var_0_returns_real_or_none(self, monkeypatch) -> None:
+        """RAG_RERANKER_MOCK=0 时尝试真实模型；依赖缺失应返回 None（走 RRF），绝不静默换 Mock。
+
+        Issue #48 Phase 2A 变更：旧实现 try/except 把 `BGEReranker()` 构造异常吞掉后
+        降级成 MockReranker —— 但 Mock 用 Jaccard 词面重合，中文 query 对英文语料
+        几乎恒为 0 分，等于把 RRF 融合序随机打乱。现在缺依赖时显式告警并返回 None，
+        知识库直接使用 RRF 序（可解释、可复现）。
+        """
         monkeypatch.setenv("RAG_RERANKER_MOCK", "0")
-        # CI 环境无模型时降级为 Mock，不抛异常
         reranker = create_reranker()
-        # 可能是 BGEReranker 或 MockReranker（取决于是否已下载模型）
-        assert reranker is not None
+        # 装没装 FlagEmbedding 都可能：装了 → BGEReranker；没装 → None（不再是 Mock）。
+        assert reranker is None or isinstance(reranker, BGEReranker)
 
 
 class TestBGERerankerInit:

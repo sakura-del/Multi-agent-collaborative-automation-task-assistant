@@ -121,6 +121,66 @@ def _parse_date(value: str):
     return date.fromisoformat(value)
 
 
+def verify_corpora(
+    *,
+    out_dir: Path = CORPORA_DIR,
+    domains: list[str] | None = None,
+) -> list[str]:
+    """核对语料清单与 PDF 文件（Issue #48 Phase 2A）。
+
+    返回**问题列表**（空列表 = 通过）。检查项：
+    1. `<domain>.json` 存在且可解析，`record_count == 10` 且 `records` 长度一致；
+    2. 每条记录的 `local_path` 文件存在、`size` 一致、`sha256` 一致。
+
+    为什么不能只查「文件数 > 0」：旧 preflight 只数 KnowledgeDoc 行数，于是
+    「三个领域只导了 ai、或某篇 PDF 被换掉/截断」都会在跑到一半才暴露，
+    白白烧一小时模型额度。
+    """
+    problems: list[str] = []
+    selected = list(domains) if domains else list(DOMAIN_QUERIES)
+    for domain in selected:
+        manifest_path = out_dir / f"{domain}.json"
+        if not manifest_path.is_file():
+            problems.append(
+                f"语料清单缺失：{manifest_path.name} → 运行 python -m evaluation.prepare_corpora --domain {domain}"
+            )
+            continue
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"语料清单无法解析：{manifest_path.name}（{exc}）")
+            continue
+        records = manifest.get("records") or []
+        if manifest.get("record_count") != DOCS_PER_DOMAIN or len(records) != DOCS_PER_DOMAIN:
+            problems.append(
+                f"语料清单条目数异常：{manifest_path.name} 标记 {manifest.get('record_count')}、"
+                f"实际 {len(records)}（应为 {DOCS_PER_DOMAIN}）"
+            )
+        for record in records:
+            local_path = str(record.get("local_path") or "")
+            if not local_path:
+                problems.append(
+                    f"{manifest_path.name}: 记录 {record.get('source_id')} 缺 local_path"
+                )
+                continue
+            file_path = out_dir / local_path
+            if not file_path.is_file():
+                problems.append(f"语料 PDF 缺失：{local_path}")
+                continue
+            expected_size = record.get("size")
+            if isinstance(expected_size, int) and file_path.stat().st_size != expected_size:
+                problems.append(
+                    f"语料 PDF 大小不一致：{local_path}（清单 {expected_size}，实际 {file_path.stat().st_size}）"
+                )
+                continue
+            expected_sha = str(record.get("sha256") or "")
+            if expected_sha:
+                actual_sha = hashlib.sha256(file_path.read_bytes()).hexdigest()
+                if actual_sha != expected_sha:
+                    problems.append(f"语料 PDF SHA-256 不一致：{local_path}")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="准备各领域离线实验语料（需网络）")
     parser.add_argument(

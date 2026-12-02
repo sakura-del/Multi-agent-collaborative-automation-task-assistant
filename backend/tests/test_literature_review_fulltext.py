@@ -141,7 +141,10 @@ class TestSearchFulltextEnrichment:
                 "fallback_metadata": 0,
                 "scanned_skipped": 0,
                 "failed": 0,
-            }
+            },
+            # Issue #48 Phase 2A：检索节点同时回填可映射的 source_id，供评测按
+            # qrels 键空间计算 recall/mrr/ndcg（与全文抓取开关无关）。
+            "retrieved_doc_ids": ["2401.12341v1", "2401.12342v1"],
         }
         assert result.warnings == []
         # 全文抓取是增量增强：检索结果本身不回退
@@ -247,14 +250,16 @@ class TestFulltextZeroExternalCalls:
         ).execute_node(_task(config), _node(SEARCH_NODE_ID))
 
         assert fulltext.calls == []
-        assert result.stats == {}
+        # 全文抓取零外呼 → 没有 fulltext_summary；但检索本身仍产出可映射文档，
+        # 评测侧需要 retrieved_doc_ids（Issue #48 Phase 2A）。
+        assert result.stats == {"retrieved_doc_ids": ["2401.12341v1"]}
 
     async def test_missing_service_never_calls_anything(self) -> None:
         result = await _workflow(source=_FakeSource([_record("2401.12341v1")])).execute_node(
             _task(), _node(SEARCH_NODE_ID)
         )
 
-        assert result.stats == {}
+        assert result.stats == {"retrieved_doc_ids": ["2401.12341v1"]}
 
 
 # ===== 4. 装配层：任务级开关与全局开关（零外呼） =====

@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +69,7 @@ def build_live_executor(
     user_id: uuid.UUID | None = None,
     poll_interval: float = 5.0,
     timeout: float = 1800.0,
+    doc_to_source_id: Mapping[str, str] | None = None,
 ) -> Any:
     """装配真实执行器（`--adapter live`）。
 
@@ -99,6 +101,8 @@ def build_live_executor(
         user_id=user_id,
         poll_interval=poll_interval,
         timeout=timeout,
+        # Issue #48 Phase 2A：知识库 UUID → 评测 source_id 映射（qrels 键空间）。
+        doc_to_source_id=doc_to_source_id,
     )
 
 

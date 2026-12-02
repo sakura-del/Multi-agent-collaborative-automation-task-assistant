@@ -17,7 +17,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +25,7 @@ from typing import Any, Protocol
 
 from evaluation.metrics import summarize_run
 from evaluation.models import EvaluationTopic, ExperimentConfig
+from evaluation.qrels import load_qrels_by_topic, relevant_and_graded_for_topic
 
 # 一次运行必须落齐的文件（判定"完成"的依据）
 REQUIRED_ARTIFACTS = (
@@ -388,11 +389,23 @@ class TaskExecutionExecutor:
         user_id: uuid.UUID,
         poll_interval: float = 1.0,
         timeout: float = 1800.0,
+        qrels_path: str | Path | None = None,
+        doc_to_source_id: Mapping[str, str] | None = None,
+        qrels_by_topic: Mapping[str, Mapping[str, float]] | None = None,
     ) -> None:
         self.execution = execution
         self.user_id = user_id
         self.poll_interval = poll_interval
         self.timeout = timeout
+        # Issue #48 Phase 2A：`doc_to_source_id` 把知识库 UUID 映射到评测键空间
+        # （qrels / 语料 source_id）。缺省空表时原样保留 doc_id，兼容既有单测。
+        self.doc_to_source_id: dict[str, str] = dict(doc_to_source_id or {})
+        # qrels 可注入（单测用合成标注）；缺省从冻结标注文件加载。
+        self.qrels_by_topic: dict[str, dict[str, float]] = (
+            {key: dict(value) for key, value in qrels_by_topic.items()}
+            if qrels_by_topic is not None
+            else load_qrels_by_topic(qrels_path)
+        )
 
     async def execute(self, spec: RunSpec) -> RunOutcome:
         import asyncio
@@ -406,6 +419,10 @@ class TaskExecutionExecutor:
             keywords=[spec.topic.query_en],
             max_documents=10,
             offline_dataset=True,
+            # Issue #48 Phase 2A：`corpus_manifest` 指向评测语料（ai / se / edu），
+            # 不再让所有课题共用产品内置的 AI 演示清单 —— 否则 se/edu 课题
+            # 会在 ai.json 里检索，跨领域串台，指标没有意义。
+            offline_manifest=spec.topic.corpus_manifest,
             retrieval_mode=spec.profile.retrieval_mode.value,
             validation_enabled=spec.profile.validation_enabled,
             review_enabled=spec.profile.review_enabled,
@@ -446,10 +463,16 @@ class TaskExecutionExecutor:
         prompt_tokens_total = 0
         completion_tokens_total = 0
         saw_token_usage = False
-        retrieved_doc_ids: list[str] = []
         allowed_chunk_ids: list[str] = []
-        seen_doc_ids: set[str] = set()
+        cited_chunk_ids: list[str] = []
         seen_chunk_ids: set[str] = set()
+        seen_cited_chunk_ids: set[str] = set()
+        raw_retrieved_doc_ids: list[str] = []
+        evidence_retrieved_doc_ids: list[str] = []
+        seen_evidence_doc_ids: set[str] = set()
+        retrieval_mode = str(
+            getattr(spec.profile.retrieval_mode, "value", spec.profile.retrieval_mode)
+        )
 
         for subtask in snapshot.subtasks:
             output = subtask.output or {}
@@ -457,26 +480,79 @@ class TaskExecutionExecutor:
             evidence = execution_payload.get("evidence") or []
             evidence_count = max(evidence_count, len(evidence))
             attempts = max(attempts, int(subtask.retry_count or 0) + 1)
+            node_type = str(execution_payload.get("node_type") or "")
 
             if "prompt_tokens" in execution_payload or "completion_tokens" in execution_payload:
                 saw_token_usage = True
                 prompt_tokens_total += int(execution_payload.get("prompt_tokens") or 0)
                 completion_tokens_total += int(execution_payload.get("completion_tokens") or 0)
 
-            is_search_node = execution_payload.get("node_type") == "search"
-            for item in evidence:
-                if not isinstance(item, dict):
-                    continue
-                chunk_id = item.get("chunk_id")
-                if chunk_id and str(chunk_id) not in seen_chunk_ids:
-                    seen_chunk_ids.add(str(chunk_id))
-                    allowed_chunk_ids.append(str(chunk_id))
-                # 「检索到的文档」只认搜索节点的证据：其他节点复用同一 doc_id
-                # 不代表又检索了一次（去重后也不该重复计数）。
-                doc_id = item.get("doc_id")
-                if is_search_node and doc_id and str(doc_id) not in seen_doc_ids:
-                    seen_doc_ids.add(str(doc_id))
-                    retrieved_doc_ids.append(str(doc_id))
+            # Issue #48 Phase 2A：检索事实由工作流写入 `execution_result.stats`。
+            stats = execution_payload.get("stats") or {}
+
+            # 检索排名：取**首个**含非空 retrieved_doc_ids 的节点（通常是 extract
+            # 主检索）。即使后续节点失败或任务停在 waiting_human，只要主检索完成，
+            # 原始文档级排名就完整保留。
+            if not raw_retrieved_doc_ids:
+                raw_retrieved_doc_ids = [
+                    str(item) for item in (stats.get("retrieved_doc_ids") or []) if item
+                ]
+
+            stats_allowed = [str(item) for item in (stats.get("allowed_chunk_ids") or []) if item]
+            if stats_allowed:
+                for chunk_id in stats_allowed:
+                    if chunk_id not in seen_chunk_ids:
+                        seen_chunk_ids.add(chunk_id)
+                        allowed_chunk_ids.append(chunk_id)
+            else:
+                # 旧记录没有 stats：回退到证据池分块（兼容既有 run-set 目录）。
+                for item in evidence:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_chunk_id = item.get("chunk_id")
+                    if raw_chunk_id and str(raw_chunk_id) not in seen_chunk_ids:
+                        seen_chunk_ids.add(str(raw_chunk_id))
+                        allowed_chunk_ids.append(str(raw_chunk_id))
+
+            # 引用分块只认写节点的 evidence：`executor.result.evidence` 恰为
+            # 被正文引用的分块，`error_citation_rate` 依赖这一口径。
+            if node_type == "write":
+                for item in evidence:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_cited_id = item.get("chunk_id")
+                    if raw_cited_id and str(raw_cited_id) not in seen_cited_chunk_ids:
+                        seen_cited_chunk_ids.add(str(raw_cited_id))
+                        cited_chunk_ids.append(str(raw_cited_id))
+
+            # 兼容回退：旧记录没有 stats 时，仅搜索节点的 evidence.doc_id 视为检索结果。
+            if node_type == "search":
+                for item in evidence:
+                    if not isinstance(item, dict):
+                        continue
+                    doc_id = item.get("doc_id")
+                    if doc_id and str(doc_id) not in seen_evidence_doc_ids:
+                        seen_evidence_doc_ids.add(str(doc_id))
+                        evidence_retrieved_doc_ids.append(str(doc_id))
+
+        # 把知识库 UUID 映射到评测键空间（qrels / corpora 的 source_id）。
+        raw_ranked = raw_retrieved_doc_ids or evidence_retrieved_doc_ids
+        if retrieval_mode == "none":
+            # 无 RAG 画像没有检索：检索指标必须是「不适用」（None），绝不记 0。
+            retrieved_doc_ids: list[str] = []
+            relevant_ids: list[str] = []
+            qrels: dict[str, float] = {}
+        else:
+            retrieved_doc_ids = []
+            seen_sources: set[str] = set()
+            for doc_id in raw_ranked:
+                source_id = self.doc_to_source_id.get(doc_id, doc_id)
+                if source_id and source_id not in seen_sources:
+                    seen_sources.add(source_id)
+                    retrieved_doc_ids.append(source_id)
+            relevant_ids, qrels = relevant_and_graded_for_topic(
+                self.qrels_by_topic, spec.topic.topic_id
+            )
 
         return RunOutcome(
             status=snapshot.status,
@@ -495,6 +571,9 @@ class TaskExecutionExecutor:
                 "prompt_tokens": prompt_tokens_total if saw_token_usage else None,
                 "completion_tokens": completion_tokens_total if saw_token_usage else None,
                 "retrieved_ids": retrieved_doc_ids,
+                "cited_chunk_ids": cited_chunk_ids,
+                "relevant_ids": relevant_ids,
+                "qrels": qrels,
                 "allowed_chunk_ids": allowed_chunk_ids,
             },
             error=None if snapshot.status == "completed" else f"最终状态 {snapshot.status}",

@@ -65,21 +65,24 @@ class HybridRetriever:
         """混合检索：并行执行向量与 BM25 检索，RRF 融合后返回 top_k。
 
         vector_top_k / bm25_top_k 控制各路召回数量，默认为 top_k * 2 以提高融合质量。
+        ``0`` 显式表示**关闭该路召回**（纯向量画像：``bm25_top_k=0``），不能用
+        ``or`` 判断 —— 否则 0 会被当成「未传」而打开 BM25，让 vector 画像悄悄退化成
+        混合检索，消融实验的差异被抹平（Issue #48 P0）。
         where 为元数据过滤条件（如 {"user_id": "u1"}），两路检索均生效。
         """
-        # 召回数量：各路取更多候选，融合后截断到 top_k
-        v_k = vector_top_k or max(top_k * 2, top_k)
-        b_k = bm25_top_k or max(top_k * 2, top_k)
+        # 召回数量：各路取更多候选，融合后截断到 top_k；0 = 显式关闭该路
+        v_k = vector_top_k if vector_top_k is not None else max(top_k * 2, top_k)
+        b_k = bm25_top_k if bm25_top_k is not None else max(top_k * 2, top_k)
 
         # 双路检索（均按 where 过滤，保证融合前候选已隔离）
         vector_results = (
             self._vector_store.search(query, top_k=v_k, where=where)
-            if self._vector_store.is_ready
+            if v_k > 0 and self._vector_store.is_ready
             else []
         )
         bm25_results = (
             self._bm25_index.search(query, top_k=b_k, where=where)
-            if self._bm25_index.is_ready
+            if b_k > 0 and self._bm25_index.is_ready
             else []
         )
 
