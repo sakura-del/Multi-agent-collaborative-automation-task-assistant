@@ -174,3 +174,76 @@ class TestModelDeviationOverride:
         assert "MODEL_DEVIATION.md" in source, (
             "偏离运行必须在 run-set 目录写 MODEL_DEVIATION.md 留痕，" "否则冒烟产物会被误当论文数据"
         )
+
+    def test_preflight_checks_provider_too(self) -> None:
+        """2026-12-03：冻结配置同时包含 provider 与 model，只查 model 会漏。"""
+        source = _source()
+        assert "FROZEN_PROVIDER" in source
+        assert "default_provider" in source
+        assert "configured_provider" in source
+
+
+class TestVectorReconcilePlan:
+    """`_plan_vector_reconcile`：按 chroma_id 判重并识别重复 UUID 副本。
+
+    2026-12-03 实测：28 篇 7,930 分块的库里有 15,860 条向量（2 倍）。原因是
+    入库用 `VectorIndex.chroma_id`（16 位 hex）作 pgvector 主键，而对账用
+    `DocChunk.id`（36 位 UUID）比对，交集恒为 0 → 全量重复插一遍。重复副本
+    会占满 rank_k=16 的召回窗口，把检索指标人为压低。
+    """
+
+    @staticmethod
+    def _chunk(chunk_id: str, *, chroma_id: str | None, owner: str = "u1") -> object:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            id=chunk_id,
+            doc_id="doc-1",
+            content="测试分块内容",
+            chunk_index=0,
+            position={"page": 1},
+            chunk_meta=None,
+            owner=owner,
+            chroma_id=chroma_id,
+        )
+
+    def _rows(self, *chunks: object) -> list[tuple[object, str, str | None]]:
+        return [(c, "u1", c.chroma_id) for c in chunks]
+
+    def test_chroma_id_present_does_not_duplicate(self) -> None:
+        from scripts.run_experiments import _plan_vector_reconcile
+
+        chunk = self._chunk("uuid-1", chroma_id="hex-1")
+        duplicates, missing = _plan_vector_reconcile(self._rows(chunk), {"hex-1"})
+        assert duplicates == []
+        assert missing == []
+
+    def test_duplicate_uuid_copy_is_flagged_when_chroma_id_present(self) -> None:
+        from scripts.run_experiments import _plan_vector_reconcile
+
+        chunk = self._chunk("uuid-1", chroma_id="hex-1")
+        duplicates, missing = _plan_vector_reconcile(self._rows(chunk), {"hex-1", "uuid-1"})
+        assert duplicates == ["uuid-1"], "同时存在 chroma_id 与 UUID 副本时必须清理 UUID 副本"
+        assert missing == []
+
+    def test_missing_chunk_is_planned_with_canonical_id(self) -> None:
+        from scripts.run_experiments import _plan_vector_reconcile
+
+        chunk = self._chunk("uuid-1", chroma_id="hex-1")
+        duplicates, missing = _plan_vector_reconcile(self._rows(chunk), set())
+        assert duplicates == []
+        assert [item.chunk_id for item in missing] == [
+            "hex-1"
+        ], "补写必须沿用入库时的规范主键 chroma_id，否则会再次制造双主键"
+
+    def test_chunk_without_vector_index_row_falls_back_to_uuid(self) -> None:
+        from scripts.run_experiments import _plan_vector_reconcile
+
+        chunk = self._chunk("uuid-2", chroma_id=None)
+        _, missing = _plan_vector_reconcile(self._rows(chunk), set())
+        assert [item.chunk_id for item in missing] == ["uuid-2"]
+
+    def test_remove_chunks_is_wired(self) -> None:
+        source = _source()
+        assert "VectorIndex.chroma_id" in source
+        assert "remove_chunks" in source

@@ -42,6 +42,7 @@ import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -151,10 +152,11 @@ async def _preflight(session_factory: Any, username: str) -> Any:
         # ③' 模型红线（Issue #48 Phase 2A）：评测必须固定冻结模型。
         # 生产默认模型是 qwen3.8-27b（网关频繁 502），一旦混入，同一组画像
         # 会在不同 run 上经历不同降级路径，指标不可复现。
-        from evaluation.models import FROZEN_MODEL
+        from evaluation.models import FROZEN_MODEL, FROZEN_PROVIDER
 
         configured_model = str(getattr(llm, "default_model", "") or "")
-        if configured_model != FROZEN_MODEL:
+        configured_provider = str(getattr(llm, "default_provider", "") or "").lower()
+        if (configured_provider, configured_model) != (FROZEN_PROVIDER, FROZEN_MODEL):
             # 冻结模型网关不可用时的**显式偏离通道**（2026-12-02 冒烟实测：
             # model.rhzy.ai 返回 403 SUBSCRIPTION_NOT_FOUND）。默认严格失败；
             # 仅在调用方显式声明原因时继续，并由 _main 在 run-set 目录写
@@ -162,16 +164,21 @@ async def _preflight(session_factory: Any, username: str) -> Any:
             deviation_reason = os.environ.get("EVALUATION_MODEL_DEVIATION_REASON", "").strip()
             if deviation_reason:
                 print(
-                    f"[模型偏离] 实际模型 {configured_model!r} ≠ 冻结模型 "
-                    f"{FROZEN_MODEL!r}；原因：{deviation_reason}",
+                    f"[模型偏离] 实际模型 {configured_provider}/{configured_model!r} ≠ "
+                    f"冻结模型 {FROZEN_PROVIDER}/{FROZEN_MODEL!r}；原因：{deviation_reason}",
                     file=sys.stderr,
                 )
             else:
+                mismatches: list[str] = []
+                if configured_provider != FROZEN_PROVIDER:
+                    mismatches.append(f"provider {configured_provider!r} ≠ {FROZEN_PROVIDER!r}")
+                if configured_model != FROZEN_MODEL:
+                    mismatches.append(f"model {configured_model!r} ≠ {FROZEN_MODEL!r}")
                 problems.append(
-                    f"默认模型 {configured_model!r} 与冻结模型 {FROZEN_MODEL!r} 不一致 → "
-                    "实验环境必须显式设置 LLM__DEFAULT_MODEL 为冻结模型；"
-                    "若端点不可用，需设置 EVALUATION_MODEL_DEVIATION_REASON 说明原因"
-                    "（偏离 run 仅用于冒烟，不得作为论文数据）"
+                    f"实际模型与冻结模型不一致（{'；'.join(mismatches)}）→ "
+                    "实验环境必须显式设置 LLM__DEFAULT_PROVIDER / LLM__DEFAULT_MODEL "
+                    "为冻结模型；若端点不可用，需设置 EVALUATION_MODEL_DEVIATION_REASON "
+                    "说明原因（偏离 run 仅用于冒烟，不得作为论文数据）"
                 )
 
         # ③'' 重排器可用性（BGE 依赖缺失 / SiliconFlow 缺 key 都会在检索时静默退化）
@@ -365,8 +372,53 @@ async def _ingest_corpora(session_factory: Any, user_id: Any) -> int:
     return ingested
 
 
+def _plan_vector_reconcile(
+    rows: Sequence[tuple[Any, Any, str | None]],
+    existing_ids: set[str],
+) -> tuple[list[str], list[Any]]:
+    """计算向量对账计划：返回（需清理的重复 UUID id，需补写的 TextChunk）。
+
+    ## 为什么按 `VectorIndex.chroma_id` 判重（2026-12-03）
+
+    `document_service.ingest()` 写入 pgvector 的向量主键是
+    `VectorIndex.chroma_id`（16 位 hex），而早期对账用 36 位 UUID
+    `DocChunk.id` 与 `existing_ids` 比对——两者交集恒为 0，于是把全部分块
+    用 UUID 又插了一遍：28 篇 × 7,930 分块变成 **15,860 条向量**，检索
+    `rank_k=16` 时一半槽位被同文副本占满，有效文档召回被人为腰斩。
+
+    这里以 `chroma_id` 为规范主键；若同一分块同时存在 `chroma_id` 与
+    `str(chunk.id)` 两条向量，则把 UUID 副本列入待清理列表（幂等自愈）。
+    """
+    from app.knowledge.models.document import TextChunk
+    from app.knowledge.services.document_service import extract_locator_metadata
+
+    duplicate_uuid_ids: list[str] = []
+    missing: list[TextChunk] = []
+    for chunk, owner_id, chroma_id in rows:
+        chunk_uuid = str(chunk.id)
+        canonical_id = str(chroma_id) if chroma_id else chunk_uuid
+        has_canonical = canonical_id in existing_ids
+        has_uuid = chunk_uuid in existing_ids
+        if canonical_id != chunk_uuid and has_canonical and has_uuid:
+            duplicate_uuid_ids.append(chunk_uuid)
+            continue
+        if has_canonical or has_uuid:
+            continue
+        meta: dict[str, Any] = {"user_id": str(owner_id), "chunk_index": chunk.chunk_index}
+        meta.update(extract_locator_metadata(chunk.position, chunk.chunk_meta))
+        missing.append(
+            TextChunk(
+                chunk_id=canonical_id,
+                doc_id=str(chunk.doc_id),
+                text=chunk.content,
+                metadata=meta,
+            )
+        )
+    return duplicate_uuid_ids, missing
+
+
 async def _reconcile_vector_index(session_factory: Any, user_id: Any) -> int:
-    """补写「DB 有分块、向量库缺失」的差集（Issue #48 Fix2 pgvector 硬锁）。
+    """按 VectorIndex.chroma_id（回退 DocChunk.id）对账补写，并清理重复 UUID 副本。
 
     ## 为什么必须对账
 
@@ -374,13 +426,12 @@ async def _reconcile_vector_index(session_factory: Any, user_id: Any) -> int:
     并标 ``ready``，但向量只存在该进程内存；正式运行是新进程、新空索引 →
     检索 0 命中，检索画像的 recall/mrr/nDCG 全为 0（看起来像「真消融差异」，
     实际是索引漂移）。切 pgvector 后同样存在「历史文档只灌了 DB 没灌向量」的
-    迁移场景，所以这里按 `doc_chunk.id ↔ vector id` 差集补写，幂等。
+    迁移场景；另有 2026-12-03 发现的「chroma_id / UUID 双主键」双倍向量问题。
+    因此这里按规范主键对账，既补缺失，也清理重复 UUID 副本。
     """
     from sqlalchemy import select
 
-    from app.db.models.knowledge import DocChunk, KnowledgeDoc
-    from app.knowledge.models.document import TextChunk
-    from app.knowledge.services.document_service import extract_locator_metadata
+    from app.db.models.knowledge import DocChunk, KnowledgeDoc, VectorIndex
     from app.knowledge.services.factory import get_vector_store
 
     vector_store = get_vector_store()
@@ -388,8 +439,9 @@ async def _reconcile_vector_index(session_factory: Any, user_id: Any) -> int:
     async with session_factory() as session:
         rows = (
             await session.execute(
-                select(DocChunk, KnowledgeDoc.user_id)
+                select(DocChunk, KnowledgeDoc.user_id, VectorIndex.chroma_id)
                 .join(KnowledgeDoc, KnowledgeDoc.id == DocChunk.doc_id)
+                .outerjoin(VectorIndex, VectorIndex.chunk_id == DocChunk.id)
                 .where(
                     KnowledgeDoc.user_id == user_id,
                     KnowledgeDoc.index_status == "ready",
@@ -397,25 +449,15 @@ async def _reconcile_vector_index(session_factory: Any, user_id: Any) -> int:
             )
         ).all()
 
-    missing: list[TextChunk] = []
-    for chunk, owner_id in rows:
-        if str(chunk.id) in existing_ids:
-            continue
-        meta: dict[str, Any] = {"user_id": str(owner_id), "chunk_index": chunk.chunk_index}
-        meta.update(extract_locator_metadata(chunk.position, chunk.chunk_meta))
-        missing.append(
-            TextChunk(
-                chunk_id=str(chunk.id),
-                doc_id=str(chunk.doc_id),
-                text=chunk.content,
-                metadata=meta,
-            )
-        )
+    duplicate_uuid_ids, missing = _plan_vector_reconcile(rows, existing_ids)
+    if duplicate_uuid_ids:
+        removed = await asyncio.to_thread(vector_store.remove_chunks, duplicate_uuid_ids)
+        print(f"向量对账：已清理历史重复 UUID 向量 {removed} 条")
     if not missing:
-        print("向量对账：无缺失")
+        print(f"向量对账：无缺失（当前向量总数 {vector_store.size}）")
         return 0
     added = await asyncio.to_thread(vector_store.add_chunks, missing)
-    print(f"向量对账：补写 {added} 个分块")
+    print(f"向量对账：补写 {added} 个分块（当前向量总数 {vector_store.size}）")
     return int(added)
 
 

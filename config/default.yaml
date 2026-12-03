@@ -45,16 +45,13 @@ redis:
   default_ttl: 3600
 
 llm:
-  # 默认模型（2026-10-27 切换，实测依据见 execution-notes）：
-  #   model.rhzy.ai/v1 上共 21 个模型，只有 3 个真正可用：
-  #     workbuddy-ai/deepseek-v4.1-flash    1.5s  ✅ 首选
-  #     workbuddy-ai/deepseek-v4.1-flash-sg 1.6s  ✅ 备选
-  #     workbuddy-ai/hy3                    2.0s  ⚠️ 内容在 reasoning_content 里，不适配
-  #   qoder/qfmodel 与 qoder/dfmodel 请求超时（180s 无响应）；
-  #   opencode-zen-free/* 全部 502 upstream_error。
-  # 旧值 gpt-6-luna 在该端点已不可用。
-  default_provider: "openai"
-  default_model: "workbuddy-ai/deepseek-v4.1-flash"
+  # 默认模型（2026-12-03 正式切换）：旧中转站 model.rhzy.ai 对
+  # workbuddy-ai/deepseek-v4.1-flash 返回 403 SUBSCRIPTION_NOT_FOUND（订阅失效），
+  # 改为 OpenCode Go 通道（https://opencode.ai/inference/go/openai/v1）承载的
+  # deepseek-v4.1-flash，与 #48 冒烟 6/6 全绿使用同一模型。
+  # 注意：网关会忽略 enable_thinking 之外的多数推理参数（见 model_profiles）。
+  default_provider: "deepseek"
+  default_model: "deepseek-v4.1-flash"
   request_timeout: 30
   # 校验/复盘专用调用超时（秒，0=跟随 request_timeout）
   call_timeout_validation: 180

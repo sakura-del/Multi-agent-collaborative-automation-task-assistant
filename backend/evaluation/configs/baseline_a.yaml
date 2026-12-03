@@ -9,9 +9,10 @@ review_enabled: false
 # model 必须等于 config/default.yaml 的 llm.default_model（测试锁住）：
 # 画像里的 model 会写进每个 run 的 config.json（论文记录实验条件），
 # 而实际执行走 settings.llm —— 两者不一致等于记录假的实验条件。
-# 2026-10-27：gpt-6-luna 被端点下架，改用 workbuddy-ai/deepseek-v4.1-flash。
-provider: openai
-model: workbuddy-ai/deepseek-v4.1-flash
+# 2026-12-03：旧中转站 model.rhzy.ai 返回 403 SUBSCRIPTION_NOT_FOUND，
+# 正式切换 OpenCode Go 通道（provider=deepseek）。
+provider: deepseek
+model: deepseek-v4.1-flash
 temperature: 0.2
 max_output_tokens: 2048
 prompt_version: lit-v2
