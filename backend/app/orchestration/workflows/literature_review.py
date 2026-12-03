@@ -585,25 +585,21 @@ class LiteratureReviewWorkflow:
                 for item in await self._user_fulltext_evidence_for(task, records):
                     self._append_evidence(prepared, item, seen_keys=seen_keys)
 
-            # ②'' #48 Fix2：write 节点继承上游节点实际引用的分块证据。
-            # 多智能体计划里 write 只依赖 extract，而 extract 的产物是 Markdown
-            # 正文（不是检索 artifacts），于是 write 证据池只剩「检索记录」或
-            # 为空；上游 extract 正文里的 [E#] 在 write 证据池里找不到同身份
-            # 证据，`citation_markers_resolve` 必然失败（冒烟 3/4 画像
-            # waiting_human 的主因）。这里把直接依赖 execution_result.evidence
-            # 中的分块证据按身份键并入 write 证据池，让上游引用可重定位。
-            if plan_node.type == "write" and not retrieval_disabled:
-                for upstream_output in (dependency_outputs or {}).values():
-                    for raw in self._execution_evidence_of(upstream_output):
-                        if not isinstance(raw, dict):
-                            continue
-                        if raw.get("doc_id") is None or raw.get("chunk_id") is None:
-                            continue
-                        try:
-                            inherited = Evidence.model_validate(raw)
-                        except PydanticValidationError:
-                            continue
-                        self._append_evidence(prepared, inherited, seen_keys=seen_keys)
+            # ②'' #48 Fix2 / 120-run：write 节点继承上游节点实际引用的证据。
+            # 多智能体计划里 write 常依赖 **validate 聚合节点** 而不是 extract
+            # 本身；validate 的内容是上游拼接，改造前既不带 `execution_result.
+            # evidence`，`_summarize_dependencies` 也会把 [E#] 全部剥掉。于是
+            # write 证据池为空、模型却仍按上游正文习惯写出 `[E#]`，
+            # `citation_markers_resolve` 必然失败（120-run Wave1 的 4 例主因）。
+            # 这里沿 plan 依赖**递归穿透 validate/review 等聚合节点**，从证据型
+            # 祖先（extract/search）的已准备证据与执行输出里收集证据，按身份键
+            # 去重后并入 write 证据池；与是否启用检索无关（no_rag 画像的
+            # extract 仍有元数据证据，同样需要继承）。
+            if plan_node.type == "write":
+                for inherited in self._write_inherited_evidence(
+                    plan_node, plan, dependency_outputs
+                ):
+                    self._append_evidence(prepared, inherited, seen_keys=seen_keys)
 
             # ③ 文献元数据证据（用户显式选择的文献，写作必须覆盖它们）
             for record in records:
@@ -700,6 +696,70 @@ class LiteratureReviewWorkflow:
                 return evidence
         evidence = output.get("evidence")
         return evidence if isinstance(evidence, list) else []
+
+    def _write_inherited_evidence(
+        self,
+        plan_node: PlanNode,
+        plan: TaskPlan | None,
+        dependency_outputs: dict[str, Any] | None,
+    ) -> list[Evidence]:
+        """收集 write 节点可继承的上游证据（沿依赖递归穿透聚合节点）。
+
+        ## 为什么必须递归（#48 120-run Wave1，2026-12-03）
+
+        生产计划里 write 的依赖常常是 `validate`（“文献筛选与证据质量校验”）
+        而不是 `extract`：validate 的输出是上游内容的机械汇总，
+        `_summarize_dependencies` 会剥掉其中的 `[E#]`，节点本身也不产生
+        `execution_result.evidence`。只看直接依赖时 write 证据池为空，
+        而模型仍会按上游正文习惯输出 `[E#]`，`citation_markers_resolve`
+        必然失败并重试到 waiting_human（Wave1 共 4 例）。
+
+        这里从 write 的直接依赖出发，向外遍历 plan 的祖先节点：
+        - 依赖节点的执行输出（`execution_result.evidence`）；
+        - 依赖节点 `prepare_node` 阶段已准备并去重的证据
+          （`self.prepared_for(node_id)`），包含 extract 的元数据证据；
+        再按 `_evidence_identity_key` 去重返回，顺序保持从近到远。
+
+        `dependency_outputs` 缺失（独立调用 prepare_node）时只查已准备证据，
+        不吞异常；坏数据跳过即可（证据池是增强项，不能阻塞节点）。
+        """
+        nodes = {}
+        if plan is not None:
+            nodes = {node.id: node for node in plan.nodes}
+        outputs = dependency_outputs or {}
+
+        inherited: list[Evidence] = []
+        seen: set[tuple[str, str, str]] = set()
+        queue: list[str] = list(getattr(plan_node, "dependencies", None) or [])
+        visited: set[str] = set()
+        while queue:
+            node_id = queue.pop(0)
+            if node_id in visited:
+                continue
+            visited.add(node_id)
+
+            raw_items: list[Any] = list(self._execution_evidence_of(outputs.get(node_id)))
+            prepared = self.prepared_for(node_id)
+            if prepared is not None:
+                raw_items.extend(prepared.get("evidence") or [])
+
+            for raw in raw_items:
+                if not isinstance(raw, dict):
+                    continue
+                try:
+                    item = Evidence.model_validate(raw)
+                except PydanticValidationError:
+                    continue
+                key = self._evidence_identity_key(item)
+                if key in seen:
+                    continue
+                seen.add(key)
+                inherited.append(item)
+
+            parent = nodes.get(node_id)
+            if parent is not None:
+                queue.extend(getattr(parent, "dependencies", None) or [])
+        return inherited
 
     @staticmethod
     def _artifacts_of(output: Any) -> list[Any] | None:

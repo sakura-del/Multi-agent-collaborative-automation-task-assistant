@@ -120,6 +120,21 @@ class ValidatorAgent(BaseAgent):
         )
         if integrity_failed:
             semantic_report = None
+        elif content_role == "aggregated":
+            # Issue #6 同源原则（#48 120-run Wave1 暴露）：validate/review 节点的
+            # 产出是上游内容的机械汇总，对其做「作者级」语义一致性判定会把拼接
+            # 造成的重复/编号差异当成可修复缺陷；重试无法改变汇总形态，只会把
+            # 任务拖到 waiting_human（Wave1 共 11 例）。这类内容语义判定不适用，
+            # 记为 advisory 通过（不参与硬失败），作者正文仍照常判定。
+            semantic_report = {
+                "score": 100,
+                "issues": [],
+                "suggestions": [],
+                "logic_consistent": True,
+                "factual_accurate": True,
+                "not_applicable": True,
+                "reason": "机器汇总内容不做语义一致性判定（Issue #6 原则）",
+            }
         elif self._is_search_node(input_data):
             semantic_report = {
                 "score": 100,
@@ -287,9 +302,20 @@ class ValidatorAgent(BaseAgent):
 
     @staticmethod
     def _content_role(input_data: dict[str, Any]) -> ContentRole:
-        """解析内容角色（Issue #6）；缺失或非法一律回落到 `authored`（从严，不放宽检查）。"""
+        """解析内容角色（Issue #6）；缺失或非法一律回落到 `authored`（从严，不放宽检查）。
+
+        兼容两种承载位置：工作流顶层 `content_role`，以及
+        `execution_result.content_role`（节点执行结果自带的内容角色）。
+        validate/review 的产出是上游内容的机械汇总，必须按 `aggregated` 处理，
+        否则会被施加作者级语义一致性判定（120-run Wave1 的 waiting_human 主因）。
+        """
         value = input_data.get("content_role")
-        return "aggregated" if value == "aggregated" else "authored"
+        if value == "aggregated":
+            return "aggregated"
+        payload = input_data.get("execution_result")
+        if isinstance(payload, dict) and str(payload.get("content_role") or "") == "aggregated":
+            return "aggregated"
+        return "authored"
 
     @staticmethod
     def _reference_verifications(input_data: dict[str, Any]) -> list[ReferenceVerification] | None:
@@ -365,6 +391,18 @@ class ValidatorAgent(BaseAgent):
         if semantic_report is None:
             passed = False
             score = round(citation_report.score * 0.6 + rule_report["score"] * 0.4, 2)
+        elif semantic_report.get("not_applicable"):
+            # 机器汇总内容：语义一致性不适用，按 advisory 通过记录，不参与硬失败。
+            checks.append(
+                ValidationCheck(
+                    name="semantic_consistency",
+                    passed=True,
+                    message=str(semantic_report.get("reason") or "语义一致性不适用"),
+                    advisory=True,
+                )
+            )
+            passed = citation_report.passed and rule_report["passed"]
+            score = round(citation_report.score * 0.75 + rule_report["score"] * 0.25, 2)
         else:
             semantic_passed = semantic_report["score"] >= 60
             semantic_failed = not semantic_passed
