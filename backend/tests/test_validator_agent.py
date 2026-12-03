@@ -252,3 +252,54 @@ class TestValidatorCitationMode:
         names = {check["name"] for check in report["checks"]}
         assert {"citation_markers_resolve", "evidence_is_cited"} <= names
         assert "semantic_consistency" in names
+
+
+@pytest.mark.asyncio
+class TestValidatorAggregatedContent:
+    """机器汇总内容（validate/review）不做语义一致性硬判定（Issue #6 原则）。
+
+    #48 120-run Wave1：11 例 waiting_human 由 semantic_consistency 对 validate/
+    review 的机械汇总内容判 0 分造成；重试无法改变汇总形态。
+    """
+
+    async def test_aggregated_content_skips_semantic_hard_fail(self) -> None:
+        from uuid import uuid4
+
+        from app.knowledge.services.citation_validator import CitationValidator
+
+        llm = MockLLM(responses=[])
+        agent = ValidatorAgent(
+            rules={"min_length": 1, "required_keywords": []},
+            citation_validator=CitationValidator(),
+            llm=llm,
+        )
+        evidence = [
+            {"doc_id": str(uuid4()), "chunk_id": str(uuid4()), "excerpt": "证据一"},
+            {"doc_id": str(uuid4()), "chunk_id": str(uuid4()), "excerpt": "证据二"},
+        ]
+        content = "汇总正文 [E1][E2]。"
+        payload = {
+            "node_id": "n9",
+            "title": "全稿校验汇总",
+            "result": content,
+            "content_role": "aggregated",
+            "execution_result": {
+                "node_id": "n9",
+                "content": content,
+                "evidence": evidence,
+                "content_role": "aggregated",
+                "node_type": "validate",
+                "duration_ms": 1,
+            },
+            "evidence_pool": evidence,
+            "trace_id": "t1",
+        }
+
+        report = await agent.execute(payload)
+
+        checks = {check["name"]: check for check in report["checks"]}
+        assert report["passed"] is True
+        assert checks["semantic_consistency"]["passed"] is True
+        assert checks["semantic_consistency"]["advisory"] is True
+        # 机器汇总内容不再调用 LLM 做语义判定（省一次无效调用与重试）
+        assert llm.call_count == 0

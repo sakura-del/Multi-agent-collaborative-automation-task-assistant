@@ -25,7 +25,9 @@ from app.orchestration.contracts import (
     Evidence,
     EvidenceContext,
     ExecutionResult,
+    PlanNode,
     ReviewReport,
+    TaskPlan,
     ValidationCheck,
     ValidationReport,
 )
@@ -357,6 +359,55 @@ class TestEvidenceConstrainedExecution:
 
         prepared = await workflow.prepare_node(
             task, write_node, dependency_outputs={"n1": output}, plan=plan
+        )
+
+        chunk_keys = {
+            (str(item.get("doc_id")), str(item.get("chunk_id")))
+            for item in prepared["evidence"]
+            if item.get("chunk_id")
+        }
+        assert (str(inherited[0].doc_id), str(inherited[0].chunk_id)) in chunk_keys
+        assert (str(inherited[1].doc_id), str(inherited[1].chunk_id)) in chunk_keys
+
+    async def test_write_prepare_inherits_evidence_through_validate_node(self) -> None:
+        """#48 120-run Wave1：write 依赖 validate 聚合节点时，必须递归继承证据。
+
+        生产计划里 write 常依赖「文献筛选与证据质量校验」（validate）而不是
+        extract：validate 输出是无标记的机械汇总、本身不产生 evidence。12-03
+        Wave1 的 4 例 `citation_markers_resolve` 失败正是这条链路。
+        """
+        inherited = [_evidence(1), _evidence(2)]
+        plan = TaskPlan(
+            version=1,
+            topic="多智能体协作机制与协调策略",
+            research_questions=["协作机制如何影响质量？"],
+            search_queries=["multi-agent coordination"],
+            acceptance_criteria=["引用可回溯"],
+            nodes=[
+                PlanNode(id="n1", type="search", title="检索文献"),
+                PlanNode(id="n2", type="extract", title="提取证据", dependencies=["n1"]),
+                PlanNode(id="n3", type="validate", title="筛选校验", dependencies=["n2"]),
+                PlanNode(id="n4", type="write", title="撰写综述", dependencies=["n3"]),
+            ],
+        )
+        workflow = LiteratureReviewWorkflow(
+            planner=PlannerAgent(), context_builder=_FakeContextBuilder([])
+        )
+        # extract 节点在执行期已准备证据，validate 只汇总文本（不带 evidence）。
+        workflow._prepared["n2"] = {
+            "evidence": [item.model_dump(mode="json") for item in inherited],
+            "node_type": "extract",
+        }
+        summary_output = {
+            "result": "筛选后文献 10 篇（汇总文本，无引用标记）",
+            "execution_result": {"node_id": "n3", "content": "汇总", "evidence": []},
+        }
+
+        prepared = await workflow.prepare_node(
+            _task(),
+            plan.nodes[-1],
+            dependency_outputs={"n3": summary_output},
+            plan=plan,
         )
 
         chunk_keys = {
