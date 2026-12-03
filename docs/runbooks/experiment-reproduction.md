@@ -10,7 +10,7 @@
 | Python | 3.11 / 3.12 |
 | 依赖 | `cd backend && pip install -e ".[dev,evaluation]"` |
 | 模型密钥 | `LLM__OPENAI_API_KEY`（写入 `.env`，**不要提交**） |
-| 模型 | 固定 `workbuddy-ai/deepseek-v4.1-flash`（`config/default.yaml` 与 `evaluation/models.py` 一致性测试锁定） |
+| 模型 | 固定 `deepseek-v4.1-flash`（provider `deepseek`，OpenCode Go 通道；`config/default.yaml` 与 `evaluation/models.py` 一致性测试锁定） |
 | 向量后端 | PostgreSQL 17 + `pgvector`（HNSW，`RAG__VECTOR_BACKEND=pgvector`） |
 | 网络 | 只有"准备语料"一步需要；其余全部离线 |
 | 磁盘 | 语料 PDF 约 55 MB，runs 产物约 120 × 小文件 |

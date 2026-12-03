@@ -14,6 +14,7 @@ import pytest
 from evaluation.models import (
     FROZEN_MODEL,
     FROZEN_PROMPT_VERSION,
+    FROZEN_PROVIDER,
     FROZEN_SEED,
     FROZEN_TEMPERATURE,
     EvaluationTopic,
@@ -38,7 +39,7 @@ def _profile_payload(**overrides: object) -> dict[str, object]:
         "retrieval_mode": "none",
         "validation_enabled": True,
         "review_enabled": True,
-        "provider": "openai",
+        "provider": FROZEN_PROVIDER,
         "model": FROZEN_MODEL,
         "temperature": FROZEN_TEMPERATURE,
         "max_output_tokens": 2048,
@@ -65,6 +66,7 @@ class TestExperimentProfiles:
         # 四组除画像开关外必须完全一致（可复现性前提）
         for profile in profiles:
             assert profile.model == FROZEN_MODEL
+            assert profile.provider == FROZEN_PROVIDER
             assert profile.temperature == FROZEN_TEMPERATURE
             assert profile.prompt_version == FROZEN_PROMPT_VERSION
             assert profile.seed == FROZEN_SEED

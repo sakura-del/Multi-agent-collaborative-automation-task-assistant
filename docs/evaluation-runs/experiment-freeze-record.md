@@ -36,7 +36,7 @@
 
 | 参数项 | 评测契约声明值（`ExperimentConfig`） | 运行时实际生效值（`config/default.yaml` + 实验 `.env`，脱敏） | 实验执行与论文第 5 章强制规范 |
 | :--- | :--- | :--- | :--- |
-| 主模型与防降级红线 | `openai` / `workbuddy-ai/deepseek-v4.1-flash` | `llm.default_provider=openai`、`llm.default_model=workbuddy-ai/deepseek-v4.1-flash`；降级链 `deepseek/deepseek-v4.1-flash` | **运行 #48 实验时，实验机 `.env` 的 `LLM__DEFAULT_MODEL` 必须显式固定为 `workbuddy-ai/deepseek-v4.1-flash`**，禁止沿用线上 `qwen3.8-27b-uncensored-fp8`（上游曾返回 502，触发自动降级并污染耗时/成功率） |
+| 主模型与防降级红线 | `deepseek` / `deepseek-v4.1-flash` | `llm.default_provider=deepseek`、`llm.default_model=deepseek-v4.1-flash`（OpenCode Go 通道 `https://opencode.ai/inference/go/openai/v1`）；旧中转站 `model.rhzy.ai` 因 `403 SUBSCRIPTION_NOT_FOUND` 于 2026-12-03 正式下架切换 | **运行 #48 实验时，实验机 `.env` 必须显式固定 `LLM__DEFAULT_PROVIDER=deepseek` + `LLM__DEFAULT_MODEL=deepseek-v4.1-flash`**，禁止沿用线上 `qwen3.8-27b-uncensored-fp8`（上游曾返回 502，触发自动降级并污染耗时/成功率）；正式 120-run 严禁设置 `EVALUATION_MODEL_DEVIATION_REASON`（不得产生 `MODEL_DEVIATION.md`） |
 | 温度与随机种子 | `temperature=0.2`，`seed=20261017` | 解码 `temperature=0.2`；报告聚合与 Bootstrap CI 固定 `seed=20261017` | 论文明确区分生成采样温度与统计检验随机种子 |
 | 输出 Token 上限 | `max_output_tokens=2048`（画像一致性校验常量） | 按智能体角色分级生效：`planner=3600`、`executor=2600`、`validator=1200`、`reviewer=1800`（`review` polish 预算保底 `1000`）；`TaskExecutionExecutor` **未透传** `max_output_tokens` | **禁止在论文中写统一 2048**，必须按四角色分级 Token 预算列表披露；画像里的 2048 仅作为契约记录字段 |
 | Prompt 版本 | `lit-v2` | `extract` 五列结构化证据矩阵 + 量化指标补检；`write` MECE `scope/exclude` 注入 + `include_table` 按需制表 + `writing_quality` 流水账正则闸门；`reviewer` 去重重映射与 200–350 字摘要收口 | 对应论文第 4.3 节「抽取—综合解耦与写作质量闸门」 |
@@ -48,8 +48,8 @@
 
 ```bash
 cd backend
-LLM__DEFAULT_PROVIDER=openai \
-LLM__DEFAULT_MODEL=workbuddy-ai/deepseek-v4.1-flash \
+LLM__DEFAULT_PROVIDER=deepseek \
+LLM__DEFAULT_MODEL=deepseek-v4.1-flash \
 RAG__VECTOR_BACKEND=pgvector \
 RAG__EMBEDDING_PROVIDER=siliconflow \
 RAG__EMBEDDING_MODEL=BAAI/bge-m3 \
@@ -167,6 +167,7 @@ uvicorn==0.54.0
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-02 | 本提交（待回填 `<S1_SHA>`） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `tests/test_evaluation_inputs.py`, `docs/runbooks/experiment-reproduction.md`, `docs/evaluation-runs/experiment-freeze-record.md` | 阶段一（#47）对齐 `FROZEN_PROMPT_VERSION="lit-v2"` 常量、修正复现手册模型/向量后端与 live 命令，并归档冻结快照 | **零影响**（仅更新评测记录标签与文档，未改任何智能体/检索/导出逻辑） |
 | 2026-12-02 | `c36b7907c261ec2791f73e6b2ace733d3c0b6be2`（main，cherry-pick 后 tag `thesis-exp-v2.2`） | `app/orchestration/workflows/literature_review.py`, `app/llm/model_profiles.py`, `app/orchestration/agents/executor.py`, `app/orchestration/validation/claim_verification.py`, `scripts/run_experiments.py`, `tests/test_literature_workflow.py`, `tests/test_model_profiles.py`, `tests/test_run_experiments_script.py` | 阶段二 A 冒烟修复（#48 Fix2）：① 统一证据身份键（分块/元数据分键）修 `[E#]` 重定位撞键；② extract 透传 `records` artifacts、write 继承上游分块证据、删除 records 冒充检索召回；③ 评测环境硬锁 pgvector + `--ensure-corpora` 后按 `doc_chunk↔vector` 差集补写；④ `deepseek-v4.1-flash` 默认关思考（含 `LLM__DISABLE_THINKING` 逃生口），write 兜底 4800 / extract ≥3600 / validator 2400 | **生成行为有影响**：多智能体离线/检索画像的 write 节点证据池与引用解析改变（上游 `[E#]` 现在可重定位，不再因证据池空而 waiting_human）；token 预算上调只放宽截断、不改 Prompt 语义；生产 Chroma 默认未被强制，仅评测脚本硬锁 pgvector |
+| 2026-12-03 | 本提交（待回填 `<S4_SHA>`，cherry-pick 后 tag `thesis-exp-v2.3`） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `config/default.yaml`, `scripts/run_experiments.py`, `tests/test_evaluation_inputs.py`, `tests/test_run_experiments_script.py`, `docs/runbooks/experiment-reproduction.md` | 阶段二 B 收官（#48 Phase 2B）：① 冻结模型正式切换为 OpenCode Go `deepseek` / `deepseek-v4.1-flash`（旧中转站 `model.rhzy.ai` 403 下架），preflight 同时校验 provider 与 model；② 修复 `_reconcile_vector_index` 双主键问题（按 `VectorIndex.chroma_id` 判重并清理历史重复 UUID 副本，向量数由 15,860 回落至 7,930）；③ 文档同步模型与复现命令 | **零生成行为影响**（仅评测配置与对账修复；正式 120-run 使用同一模型，检索召回窗口修复后指标才恢复真实口径） |
 
 ## 7. 移交阶段二（Issue #48 Task 1）的前置必改阻塞项
 
