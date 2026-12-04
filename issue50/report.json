@@ -1,0 +1,185 @@
+{
+  "chapters": {
+    "03-system-design-and-implementation.md": {
+      "chars": 8546,
+      "cjk": 3328,
+      "lines": 91,
+      "h1": [
+        "# 第 3 章 系统总体架构与工程底座实现"
+      ],
+      "h2": [
+        "## 3.1 设计目标与总体约束及五层架构",
+        "## 3.2 零破坏数据模型",
+        "## 3.3 任务状态机与人机协同恢复",
+        "## 3.4 `pgvector` 存储迁移与双模合规语料摄入",
+        "## 3.5 BYOK 加密、限流配额、前缀缓存与可观测性",
+        "## 3.6 本章小结"
+      ],
+      "h3_count": 4,
+      "figure_refs": [
+        "图 3-1",
+        "图 3-2"
+      ],
+      "table_refs": [
+        "表 3-1"
+      ],
+      "caption_assets": [
+        "academic_assets/diagrams/fig-3-1-system-architecture.drawio",
+        "academic_assets/diagrams/fig-3-2-core-er.drawio"
+      ],
+      "algo_refs": [],
+      "sha256": "afe01572115fc4ca2590137463ac7129e7f28c21a3d81b7d3727b7c543c73d3f",
+      "placeholders": [],
+      "secrets": [],
+      "e2e_traces": [],
+      "todo_marks": [],
+      "missing_caption_assets": [],
+      "missing_algo_files": [],
+      "figure_assets_ok": {
+        "diagrams/fig-3-1-system-architecture.drawio": true,
+        "diagrams/fig-3-1-system-architecture.svg": true,
+        "diagrams/fig-3-1-system-architecture.png": true,
+        "diagrams/fig-3-2-core-er.drawio": true,
+        "diagrams/fig-3-2-core-er.svg": true,
+        "diagrams/fig-3-2-core-er.png": true
+      },
+      "ch5_figure_mapping_ok": {}
+    },
+    "04-literature-workflow-and-key-technologies.md": {
+      "chars": 9549,
+      "cjk": 3721,
+      "lines": 132,
+      "h1": [
+        "# 第 4 章 多智能体文献综述工作流与可信核验关键技术"
+      ],
+      "h2": [
+        "## 4.1 四角色 DAG 编排与规划契约",
+        "## 4.2 自适应多轮与混合重排检索",
+        "## 4.3 抽取—综合解耦与写作质量闸门",
+        "## 4.4 外部书目四态核验与 PDF 页码级论断溯源",
+        "## 4.5 研究空白矩阵与 GB/T 7714 标准 `.docx` 渲染",
+        "## 4.6 本章小结"
+      ],
+      "h3_count": 11,
+      "figure_refs": [
+        "图 4-1",
+        "图 4-2",
+        "图 4-3",
+        "图 4-4",
+        "图 4-6"
+      ],
+      "table_refs": [],
+      "caption_assets": [
+        "academic_assets/diagrams/fig-4-1-dag-orchestration.drawio",
+        "academic_assets/diagrams/fig-4-2-citation-claim-verification.drawio"
+      ],
+      "algo_refs": [
+        "algo-4-1-dag-scheduler.md",
+        "algo-4-2-claim-verification.md",
+        "algo-4-3-locator-parsing.md",
+        "algo-4-4-citation-audit.md"
+      ],
+      "sha256": "99cd641452bf5e32973a8d376e21037b5b2445c326881651022676782a1def58",
+      "placeholders": [],
+      "secrets": [],
+      "e2e_traces": [],
+      "todo_marks": [],
+      "missing_caption_assets": [],
+      "missing_algo_files": [],
+      "figure_assets_ok": {
+        "diagrams/fig-4-1-dag-orchestration.drawio": true,
+        "diagrams/fig-4-1-dag-orchestration.svg": true,
+        "diagrams/fig-4-1-dag-orchestration.png": true,
+        "diagrams/fig-4-2-citation-claim-verification.drawio": true,
+        "diagrams/fig-4-2-citation-claim-verification.svg": true,
+        "diagrams/fig-4-2-citation-claim-verification.png": true
+      },
+      "ch5_figure_mapping_ok": {}
+    },
+    "05-experiment-design-and-results.md": {
+      "chars": 15087,
+      "cjk": 5604,
+      "lines": 202,
+      "h1": [
+        "# 第 5 章 实验设计与结果分析"
+      ],
+      "h2": [
+        "## 5.1 研究问题（RQ1–RQ4）",
+        "## 5.2 15 课题语料与 `qrels-corpus-10-v1.0` 标注",
+        "## 5.3 四组消融画像与指标体系",
+        "## 5.4 120-run 主实验结果与 Wilcoxon 检验",
+        "## 5.5 v1 vs v2 及对标真人顶刊综述案例分析",
+        "## 5.6 效度威胁分析",
+        "## 5.7 本章小结"
+      ],
+      "h3_count": 12,
+      "figure_refs": [
+        "图 5-1",
+        "图 5-5"
+      ],
+      "table_refs": [
+        "表 5-1",
+        "表 5-2",
+        "表 5-3",
+        "表 5-4",
+        "表 5-5"
+      ],
+      "caption_assets": [],
+      "algo_refs": [],
+      "sha256": "43e617499fd866ddd78abfb453aa0281f765827c68c12f7ff62ef80355942dd2",
+      "placeholders": [
+        "占位"
+      ],
+      "secrets": [],
+      "e2e_traces": [],
+      "todo_marks": [],
+      "missing_caption_assets": [],
+      "missing_algo_files": [],
+      "figure_assets_ok": {},
+      "ch5_figure_mapping_ok": {
+        "图 5-1 -> figures/retrieval.png": true,
+        "图 5-2 -> figures/content_quality.png": true,
+        "图 5-3 -> figures/citations.png": true,
+        "图 5-4 -> figures/latency_tokens.png": true,
+        "图 5-5 -> figures/recovery.png": true
+      }
+    }
+  },
+  "checks": {
+    "run_set_values": {
+      "status_counts": {
+        "completed": 119,
+        "waiting_human": 1
+      },
+      "total_tokens_sum": 5186168.0,
+      "duration_hours": 16.0886
+    },
+    "traceability": {
+      "run_set_exists": true,
+      "total_120": true,
+      "completed_119": true,
+      "status_counts_summary": true,
+      "tokens_sum_5186168": true,
+      "hours_16_09": true,
+      "token_means_match_report": true,
+      "recall_c_0_582": true,
+      "recall_d_0_535": true,
+      "p_recall_DvsC_0_5556": true,
+      "p_mrr_DvsC_0_8129": true,
+      "p_ndcg_DvsC_0_4139": true,
+      "p_dup_BvsA_3_63e5": true,
+      "p_duration_BvsA_3_73e9": true,
+      "p_tokens_BvsA_0_0190": true,
+      "p_dup_CvsA_7_25e5": true,
+      "p_dup_DvsA_8_17e5": true,
+      "ch5_mentions_5186168": true,
+      "ch5_mentions_16_09": true,
+      "ch5_mentions_0_582": true,
+      "ch5_mentions_0_535": true,
+      "ch5_mentions_p_5556": true,
+      "ch5_mentions_3_63e5": true
+    },
+    "all_passed": true,
+    "source_commit": "44d2f50"
+  }
+}
