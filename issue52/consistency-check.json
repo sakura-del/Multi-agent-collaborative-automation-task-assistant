@@ -1,0 +1,208 @@
+{
+  "checks": {
+    "legacy_keywords": {
+      "keywords": [
+        "full-60",
+        "29/60",
+        "60 run",
+        "gpt-6-luna",
+        "deepseek-chat",
+        "28344",
+        "38.9",
+        "45.4",
+        "05b-preexperiment"
+      ],
+      "passed": true
+    },
+    "placeholders": {
+      "pattern": "TODO|TBD|待填写|待补|XX%",
+      "passed": true
+    },
+    "terminology": {
+      "canonical": [
+        "论断核验",
+        "引用一致性审计",
+        "外部书目四态核验",
+        "证据池",
+        "EvidenceLocator",
+        "pgvector",
+        "GB/T 7714—2025"
+      ],
+      "forbidden": [
+        "论断校验",
+        "论断验证",
+        "引用一致性校验",
+        "引用审计",
+        "外部书目校验",
+        "外部书目验证",
+        "PGVector",
+        "pgVector",
+        "GB/T 7714-2025",
+        "GB/T7714",
+        "GB/T 7714—2015"
+      ],
+      "passed": true
+    },
+    "assets": {
+      "inventory": {
+        "图 3-1": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\diagrams\\fig-3-1-system-architecture.png",
+          "exists_nonempty": true,
+          "bytes": 358417
+        },
+        "图 3-2": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\diagrams\\fig-3-2-core-er.png",
+          "exists_nonempty": true,
+          "bytes": 245883
+        },
+        "图 4-1": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\diagrams\\fig-4-1-dag-orchestration.png",
+          "exists_nonempty": true,
+          "bytes": 272236
+        },
+        "图 4-2": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\diagrams\\fig-4-2-citation-claim-verification.png",
+          "exists_nonempty": true,
+          "bytes": 380179
+        },
+        "图 5-1": {
+          "referenced": true,
+          "file": "docs\\evaluation-runs\\rs-thesis-v2-official\\figures\\retrieval.png",
+          "exists_nonempty": true,
+          "bytes": 41317
+        },
+        "图 5-2": {
+          "referenced": true,
+          "file": "docs\\evaluation-runs\\rs-thesis-v2-official\\figures\\content_quality.png",
+          "exists_nonempty": true,
+          "bytes": 38531
+        },
+        "图 5-3": {
+          "referenced": true,
+          "file": "docs\\evaluation-runs\\rs-thesis-v2-official\\figures\\citations.png",
+          "exists_nonempty": true,
+          "bytes": 40835
+        },
+        "图 5-4": {
+          "referenced": true,
+          "file": "docs\\evaluation-runs\\rs-thesis-v2-official\\figures\\latency_tokens.png",
+          "exists_nonempty": true,
+          "bytes": 37472
+        },
+        "图 5-5": {
+          "referenced": true,
+          "file": "docs\\evaluation-runs\\rs-thesis-v2-official\\figures\\recovery.png",
+          "exists_nonempty": true,
+          "bytes": 39817
+        },
+        "图 4-3": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\screenshots\\fig-4-3-ui-task-evidence-drawer.png",
+          "exists_nonempty": true,
+          "bytes": 1058029
+        },
+        "图 4-4": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\screenshots\\fig-4-4-ui-knowledge-extraction.png",
+          "exists_nonempty": true,
+          "bytes": 416092
+        },
+        "图 4-5": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\screenshots\\fig-4-5-ui-prisma-screening.png",
+          "exists_nonempty": true,
+          "bytes": 783776
+        },
+        "图 4-6": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\screenshots\\fig-4-6-ui-style-template.png",
+          "exists_nonempty": true,
+          "bytes": 326569
+        },
+        "算法 4-1": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\pseudocode\\algo-4-1-dag-scheduler.md",
+          "exists_nonempty": true,
+          "bytes": 4027
+        },
+        "算法 4-2": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\pseudocode\\algo-4-2-claim-verification.md",
+          "exists_nonempty": true,
+          "bytes": 4543
+        },
+        "算法 4-3": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\pseudocode\\algo-4-3-locator-parsing.md",
+          "exists_nonempty": true,
+          "bytes": 4852
+        },
+        "算法 4-4": {
+          "referenced": true,
+          "file": "docs\\thesis\\academic_assets\\pseudocode\\algo-4-4-citation-audit.md",
+          "exists_nonempty": true,
+          "bytes": 3625
+        }
+      },
+      "passed": true
+    },
+    "abstract_numbers": {
+      "details": {
+        "15": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "28": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "150": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "120": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "119": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "0.081": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "0.008": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "0.009": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "1.000": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "0.000": {
+          "in_abstract": true,
+          "in_ch5": true
+        },
+        "0.556": {
+          "in_abstract": true,
+          "in_ch5": true
+        }
+      },
+      "passed": true
+    },
+    "git_clean": {
+      "passed": true
+    }
+  },
+  "all_passed": true,
+  "errors": []
+}

@@ -1,0 +1,352 @@
+{
+  "docx": "E:\\Multi-agent collaborative automation task assistant\\docs\\thesis\\VeriPaper-thesis-v1.docx",
+  "docx_sha256": "bf22a1f816d43a1610754055d3a68ff95d3fa69c47414857185d6f14fcb07769",
+  "pdf": "E:\\Multi-agent collaborative automation task assistant\\docs\\thesis\\VeriPaper-thesis-v1.pdf",
+  "pdf_sha256": "0a38cdba7d676401efca9c19b3669ed3739fd78a3fa9850f5fabd1e594c7d4a2",
+  "words": {
+    "cjk_chars": 23719,
+    "english_words": 3871,
+    "approx_total": 27590
+  },
+  "checks": {
+    "headings": {
+      "passed": true,
+      "details": {
+        "h1": [
+          "摘要",
+          "Abstract",
+          "第 1 章 绪论",
+          "第 2 章 相关理论与研究工作",
+          "第 3 章 系统总体架构与工程底座实现",
+          "第 4 章 多智能体文献综述工作流与可信核验关键技术",
+          "第 5 章 实验设计与结果分析",
+          "第 6 章 总结与展望",
+          "参考文献",
+          "附录 A 算法伪代码",
+          "附录 B 系统界面截图"
+        ],
+        "h2": [
+          "1.1 研究背景",
+          "1.2 问题提出",
+          "1.3 研究目标",
+          "1.4 研究内容与方法",
+          "1.5 主要工作与贡献",
+          "1.6 论文组织结构",
+          "2.1 多智能体协作与任务编排",
+          "2.2 检索增强生成与证据修正",
+          "2.3 文献综述自动化与长文生成",
+          "2.4 引用可靠性与事实性评价",
+          "2.5 检索评价、qrels 与排序指标",
+          "2.6 本文与已有工作的区别与联系",
+          "2.7 本章小结",
+          "3.1 设计目标与总体约束及五层架构",
+          "3.2 零破坏数据模型",
+          "3.3 任务状态机与人机协同恢复",
+          "3.4 pgvector 存储迁移与双模合规语料摄入",
+          "3.5 BYOK 加密、限流配额、前缀缓存与可观测性",
+          "3.6 本章小结",
+          "4.1 四角色 DAG 编排与规划契约",
+          "4.2 自适应多轮与混合重排检索",
+          "4.3 抽取—综合解耦与写作质量闸门",
+          "4.4 外部书目四态核验与 PDF 页码级论断溯源",
+          "4.5 研究空白矩阵与 GB/T 7714 标准 .docx 渲染",
+          "4.6 本章小结",
+          "5.1 研究问题（RQ1–RQ4）",
+          "5.2 15 课题语料与 qrels-corpus-10-v1.0 标注",
+          "5.3 四组消融画像与指标体系",
+          "5.4 120-run 主实验结果与 Wilcoxon 检验",
+          "5.5 v1 vs v2 及对标真人顶刊综述案例分析",
+          "5.6 效度威胁分析",
+          "5.7 本章小结",
+          "6.1 总结",
+          "6.2 局限性",
+          "6.3 展望",
+          "6.4 本章小结"
+        ],
+        "h3": [
+          "1.2.1 流程耦合导致的幻觉漂移与结构冗余",
+          "1.2.2 书目核验与原文证据溯源断链",
+          "1.2.3 缺乏受控、可复现的端到端消融评测基准",
+          "1.4.1 五层系统架构与持久化工程底座",
+          "1.4.2 抽取—综合解耦与可信核验工作流",
+          "1.4.3 15 课题离线语料与 120-run 受控消融方法",
+          "3.1.1 核心设计目标与工程约束",
+          "3.1.2 五层总体系统架构",
+          "3.4.1 从进程内 Chroma 到持久化 pgvector 的存储迁移与双主键自愈",
+          "3.4.2 双模合规语料摄入链路",
+          "4.1.1 结构化规划契约与五类标准节点",
+          "4.1.2 人工审批闸门、DAG 调度与异常降级闭环",
+          "4.2.1 三轮自适应发现与边界带 LLM 精判",
+          "4.2.2 pgvector HNSW + 内存 BM25 RRF 融合与重排",
+          "4.3.1 extract / write 双模板解耦与量化指标补检",
+          "4.3.2 零 LLM 成本写作质量闸门与双向引用一致性审计",
+          "4.4.1 外部书目四态真实性核验",
+          "4.4.2 PDF 双栏版面清洗与页码级 EvidenceLocator 解析",
+          "4.4.3 论断级六态批量核验与降级容错",
+          "4.5.1 研究空白矩阵与自定义论文抽取表",
+          "4.5.2 GB/T 7714—2025 双语 CSL 渲染与高校标准 .docx 导出",
+          "5.2.1 三领域评测课题与离线语料构建",
+          "5.2.2 qrels-corpus-10-v1.0 穷举相关性标注",
+          "5.2.3 检索指标报告口径",
+          "5.3.1 冻结实验环境与防漂移控制",
+          "5.3.2 四组消融实验画像",
+          "5.3.3 四维确定性指标体系",
+          "5.4.1 总体运行账单与主结果汇总",
+          "5.4.2 针对 RQ1 的分析：多智能体编排显著压低结构冗余，但带来可量化成本权衡",
+          "5.4.3 针对 RQ2 的分析：检索指标首次真实落地，但小语料下混合重排未见显著增益",
+          "5.4.4 针对 RQ3 的分析：零错误引用达成与 waiting_human 失败边界剖析",
+          "5.5.1 从 v1 基线到 v2 范式的质量演进",
+          "5.5.2 对标真人顶刊综述的 4 项真实边界"
+        ]
+      }
+    },
+    "superscript_citations": {
+      "passed": true,
+      "details": {
+        "superscript_runs": 47,
+        "plain_cite_paragraphs": 0
+      }
+    },
+    "references": {
+      "passed": true,
+      "details": {
+        "count": 32,
+        "first": [
+          1,
+          2,
+          3
+        ],
+        "last": [
+          30,
+          31,
+          32
+        ]
+      }
+    },
+    "three_line_tables": {
+      "passed": true,
+      "details": {
+        "count": 7,
+        "tables": [
+          {
+            "index": 1,
+            "rows": 7,
+            "cols": 3,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          },
+          {
+            "index": 2,
+            "rows": 8,
+            "cols": 4,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          },
+          {
+            "index": 3,
+            "rows": 10,
+            "cols": 5,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          },
+          {
+            "index": 4,
+            "rows": 8,
+            "cols": 3,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          },
+          {
+            "index": 5,
+            "rows": 5,
+            "cols": 6,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          },
+          {
+            "index": 6,
+            "rows": 13,
+            "cols": 5,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          },
+          {
+            "index": 7,
+            "rows": 19,
+            "cols": 6,
+            "top": true,
+            "bottom": true,
+            "inside_v": false,
+            "header_repeat": true
+          }
+        ]
+      }
+    },
+    "figures": {
+      "passed": true,
+      "details": {
+        "found": {
+          "图 3-1": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 3-1　系统总体五层架构"
+          },
+          "图 3-2": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 3-2　核心数据模型 E-R"
+          },
+          "图 4-1": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 4-1　任务 DAG 编排、审批与重试降级"
+          },
+          "图 4-2": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 4-2　引用一致性审计与页码级论断核验"
+          },
+          "图 5-1": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 5-1　四组画像的检索质量对比（Recall@5 / MRR / nDCG@5，均值与 95% 置信区间）"
+          },
+          "图 5-2": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 5-2　四组画像的内容质量对比（重复率、证据覆盖率与写作质量）"
+          },
+          "图 5-3": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 5-3　四组画像的引用可靠性对比（可解析率与错误引用率）"
+          },
+          "图 5-4": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 5-4　四组画像的执行成本对比（端到端时延与 Token 消耗）"
+          },
+          "图 5-5": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 5-5　四组画像的鲁棒性对比（节点重试次数与自动恢复率）"
+          },
+          "图 4-3": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 4-3　任务详情页与页码级证据抽屉"
+          },
+          "图 4-4": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 4-4　知识库检索与自定义论文抽取表"
+          },
+          "图 4-5": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 4-5　PRISMA 2020 文献筛选工作台"
+          },
+          "图 4-6": {
+            "centered": true,
+            "previous_has_drawing": true,
+            "text": "图 4-6　引用样式管理与 Word 模板管理页"
+          }
+        },
+        "count": 13
+      }
+    },
+    "pdf_pages": {
+      "passed": true,
+      "details": {
+        "pages": 70,
+        "page_char_lengths": [
+          79,
+          729,
+          2233,
+          874,
+          682,
+          945,
+          1064,
+          874,
+          99,
+          879,
+          890,
+          910,
+          945,
+          891,
+          626,
+          766,
+          740,
+          1170,
+          901,
+          847,
+          743,
+          1097,
+          1006,
+          1090,
+          145,
+          1047,
+          921,
+          776,
+          936,
+          887,
+          746,
+          1103,
+          1177,
+          1052,
+          1098,
+          65,
+          926,
+          1053,
+          827,
+          1182,
+          1024,
+          994,
+          1448,
+          1598,
+          183,
+          84,
+          795,
+          1000,
+          1051,
+          915,
+          950,
+          647,
+          1070,
+          843,
+          921,
+          407,
+          1501,
+          1924,
+          2024,
+          1743,
+          1946,
+          2284,
+          1632,
+          2383,
+          1446,
+          2149,
+          193,
+          215,
+          65,
+          43
+        ],
+        "short_pages": []
+      }
+    }
+  },
+  "all_passed": true,
+  "errors": []
+}
