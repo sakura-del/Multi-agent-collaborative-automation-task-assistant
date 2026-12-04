@@ -165,9 +165,11 @@ uvicorn==0.54.0
 
 | 日期 | 拣选提交 SHA | 变更文件 | 原因说明 | 对系统生成行为影响 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-02 | 本提交（待回填 `<S1_SHA>`） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `tests/test_evaluation_inputs.py`, `docs/runbooks/experiment-reproduction.md`, `docs/evaluation-runs/experiment-freeze-record.md` | 阶段一（#47）对齐 `FROZEN_PROMPT_VERSION="lit-v2"` 常量、修正复现手册模型/向量后端与 live 命令，并归档冻结快照 | **零影响**（仅更新评测记录标签与文档，未改任何智能体/检索/导出逻辑） |
+| 2026-12-02 | `66f78d341ef05878022db8934c0b07505cf615b7`（main，阶段一冻结快照归档） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `tests/test_evaluation_inputs.py`, `docs/runbooks/experiment-reproduction.md`, `docs/evaluation-runs/experiment-freeze-record.md` | 阶段一（#47）对齐 `FROZEN_PROMPT_VERSION="lit-v2"` 常量、修正复现手册模型/向量后端与 live 命令，并归档冻结快照 | **零影响**（仅更新评测记录标签与文档，未改任何智能体/检索/导出逻辑） |
 | 2026-12-02 | `c36b7907c261ec2791f73e6b2ace733d3c0b6be2`（main，cherry-pick 后 tag `thesis-exp-v2.2`） | `app/orchestration/workflows/literature_review.py`, `app/llm/model_profiles.py`, `app/orchestration/agents/executor.py`, `app/orchestration/validation/claim_verification.py`, `scripts/run_experiments.py`, `tests/test_literature_workflow.py`, `tests/test_model_profiles.py`, `tests/test_run_experiments_script.py` | 阶段二 A 冒烟修复（#48 Fix2）：① 统一证据身份键（分块/元数据分键）修 `[E#]` 重定位撞键；② extract 透传 `records` artifacts、write 继承上游分块证据、删除 records 冒充检索召回；③ 评测环境硬锁 pgvector + `--ensure-corpora` 后按 `doc_chunk↔vector` 差集补写；④ `deepseek-v4.1-flash` 默认关思考（含 `LLM__DISABLE_THINKING` 逃生口），write 兜底 4800 / extract ≥3600 / validator 2400 | **生成行为有影响**：多智能体离线/检索画像的 write 节点证据池与引用解析改变（上游 `[E#]` 现在可重定位，不再因证据池空而 waiting_human）；token 预算上调只放宽截断、不改 Prompt 语义；生产 Chroma 默认未被强制，仅评测脚本硬锁 pgvector |
-| 2026-12-03 | 本提交（待回填 `31cbf2806e766005303b72334e8afa8c05c3d4ac`，cherry-pick 后 tag `thesis-exp-v2.3`） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `config/default.yaml`, `scripts/run_experiments.py`, `tests/test_evaluation_inputs.py`, `tests/test_run_experiments_script.py`, `docs/runbooks/experiment-reproduction.md` | 阶段二 B 收官（#48 Phase 2B）：① 冻结模型正式切换为 OpenCode Go `deepseek` / `deepseek-v4.1-flash`（旧中转站 `model.rhzy.ai` 403 下架），preflight 同时校验 provider 与 model；② 修复 `_reconcile_vector_index` 双主键问题（按 `VectorIndex.chroma_id` 判重并清理历史重复 UUID 副本，向量数由 15,860 回落至 7,930）；③ 文档同步模型与复现命令 | **零生成行为影响**（仅评测配置与对账修复；正式 120-run 使用同一模型，检索召回窗口修复后指标才恢复真实口径） |
+| 2026-12-03 | `31cbf2806e766005303b72334e8afa8c05c3d4ac`（main，cherry-pick 后 tag `thesis-exp-v2.3`） | `evaluation/models.py`, `evaluation/configs/*.yaml`, `config/default.yaml`, `scripts/run_experiments.py`, `tests/test_evaluation_inputs.py`, `tests/test_run_experiments_script.py`, `docs/runbooks/experiment-reproduction.md` | 阶段二 B 收官（#48 Phase 2B）：① 冻结模型正式切换为 OpenCode Go `deepseek` / `deepseek-v4.1-flash`（旧中转站 `model.rhzy.ai` 403 下架），preflight 同时校验 provider 与 model；② 修复 `_reconcile_vector_index` 双主键问题（按 `VectorIndex.chroma_id` 判重并清理历史重复 UUID 副本，向量数由 15,860 回落至 7,930）；③ 文档同步模型与复现命令 | **零生成行为影响**（仅评测配置与对账修复；正式 120-run 使用同一模型，检索召回窗口修复后指标才恢复真实口径） |
+
+| 2026-12-04 | `80669fbe7059c203e41d2e6a8f088566d69b151d`（main，cherry-pick 后 tag `thesis-exp-v2.4`） | `app/orchestration/workflows/literature_review.py`, `app/orchestration/agents/validator.py`, `tests/test_literature_workflow.py`, `tests/test_validator_agent.py` | 正式 120-run 首轮 17 个 waiting_human 的根因修复：① write 节点沿 plan 依赖**递归穿透 validate/review 聚合节点**继承证据型祖先的证据池（避免「依赖 validate → 证据池空 → `[E#]` 无法解析」）；② `content_role="aggregated"` 的机器汇总内容不再调用 LLM 语义一致性判定，改记 `advisory=True/passed`（Issue #6 原则同源，避免汇总内容被作者级检查硬拦截） | **生成行为有影响**：仅多智能体画像的 validate/review 校验口径与 write 证据池改变；single-agent 无影响；不修改 Prompt 语义与检索行为 |
 
 ## 7. 移交阶段二（Issue #48 Task 1）的前置必改阻塞项
 
@@ -198,3 +200,15 @@ python -m evaluation.cli validate   # 期望 runs=120
 git cat-file -p HEAD:backend/evaluation/datasets/qrels/qrels.tsv | sha256sum
 # 期望 44828f40a7e4263f285633889aee7dc1a8a63cdcecb7c495b644fb158d430dd9
 ```
+
+## 9. 正式 120-run 结果归档（2026-12-04，run-set `rs-thesis-v2-official`）
+
+- **运行口径**：4 画像 × 15 主题 × 2 次重复 = 120 runs；模型 `deepseek` / `deepseek-v4.1-flash`（OpenCode Go 通道）、temperature 0.2、seed 20261017、prompt `lit-v2`、corpus `corpus-10-v1`；run-set 根目录**无 `MODEL_DEVIATION.md`**（零偏离）；pgvector 向量索引 7,930 个分块（28 篇语料）。
+- **运行结果**：`completed=119 / 120`，`waiting_human=1`（`multi_agent_no_rag/ai-kg-qa/rep-2`，重试 2 次后仍因内容级一致性问题转人工，作为真实记录保留）；画像 `success` 均值：single_agent 1.0、multi_agent_no_rag 0.967、multi_agent_vector_rag 1.0、multi_agent_hybrid_rerank 1.0。
+- **报告产物**：`docs/evaluation-runs/rs-thesis-v2-official/`（`report.md`、`summary.csv`、`aggregate.csv`、`significance.csv`、`figures/*.png`）；确定性校验：连续两次 `evaluation.cli report` 的 CSV/MD sha256 完全一致。
+- **成本**：120 runs 总 tokens **5,186,168**、总时长 **16.09 h**（single 1.30 h / 745,374；no_rag 4.04 h / 804,289；vector 5.28 h / 1,783,722；hybrid 5.34 h / 1,826,216）。
+- **检索指标**（n=24；`edu-integrity`/`se-ci-opt`/`se-req-trace` 三课题 qrels 无正例，检索指标为 null，非采集缺陷）：vector recall@5=0.582 / mrr=0.613 / ndcg@5=0.524；hybrid recall@5=0.535 / mrr=0.606 / ndcg@5=0.469；hybrid−vector 配对 Wilcoxon p=0.556 / 0.813 / 0.414（均不显著）。
+- **内容与引用**：`citation_resolvability` 四画像均 1.0、`error_citation_rate` 0.0；`evidence_coverage` single/no_rag 1.0 vs vector 0.382 / hybrid 0.370；`duplicate_paragraph_ratio` ≤0.081。
+- **归档**：原始 run 目录（23 MB）保留测试机 `/home/ylin/eval-runs/rs-thesis-v2-official/`；指标包 `rs-thesis-v2-official-metrics.tgz` sha256 `60de562008eb44a86e4afc5010e4367a5a92573dd636a4d2ca9c31ec535c2da7`。
+- **结论口径**：四画像成功率均高（唯一未完成 run 属无 RAG 画像的内容一致性边界案例）；混合检索相对向量检索在本次样本上**未取得统计显著提升**，论文中应如实报告点估计与 p 值，不宣称 hybrid 更优。
+
