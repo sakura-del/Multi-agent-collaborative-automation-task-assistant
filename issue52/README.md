@@ -6,12 +6,14 @@
 
 | 产物 | 路径 | 规模/校验和 |
 | --- | --- | --- |
-| 学位论文 DOCX | `docs/thesis/VeriPaper-thesis-v2.docx` | SHA-256 `edcfaef82f400ec5d317f242350ee3548f63a5bbc5c542f4252749f27b80dcd2` |
-| 学位论文 PDF | `docs/thesis/VeriPaper-thesis-v2.pdf` | 70 页；SHA-256 `f280a5b8a24fc4f67cb5b2028bcbe16be40d6033889c5f20c9fb0a8af2b2b95b` |
+| 学位论文 DOCX（rev2） | `docs/thesis/VeriPaper-thesis-v2.docx` | 4,045,909 B；SHA-256 `99ed84e88a82a6c1dc42d68c8cc309c729070867227c773aff122788e1565903` |
+| 学位论文 PDF（rev2） | `docs/thesis/VeriPaper-thesis-v2.pdf` | 70 页，3,078,438 B；SHA-256 `426e25090f41732e80632e2e9238450d4e520fdb1defc348b2b7282ffc57d39a` |
 | 合稿 Markdown | `docs/thesis/thesis-v2-merged.md` | 中文 24,056 字 + 英文 3,603 词（约 27,659 字当量） |
 | 构建/门禁原始报告 | `C:\Users\Lenovo\AppData\Local\Temp\issue52_v2\` | `build-report.json`、`v2-consistency.json`、`v2-audit.json`（本包已副本） |
 
 > 归档说明：V2 构建于 2026-12-04；`docs/thesis/` 为 gitignore 目录，论文正文只存在于本地工作区，未推送任何公开分支。
+>
+> **rev2（2026-12-04 终审反馈后重建）**：修复 4 项正则副作用——参考文献条目编号/访问日期不再上标、集合与代码花括号 `{vec, bm25}`/`{ n }`/`{prefix}` 保留、封面信息栏仅单元格底边框（无 `＿` 字符）、英文关键词标签 `KEY WORDS:`；qa 13/13 复跑通过，页数与字数不变。
 
 ## 2. 门禁结果（全部确定性，可复跑）
 
@@ -39,14 +41,14 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `v2-page-cover.png` | 封面 |
+| `v2-page-cover.png` | 封面（rev2：信息栏只有单元格底边框，无 `＿` 字符） |
 | `v2-page-abstract-zh.png` | 中文摘要页（罗马页码 I） |
-| `v2-page-abstract-en.png` | 英文摘要页（罗马页码 II） |
+| `v2-page-abstract-en.png` | 英文摘要页（rev2：`KEY WORDS:` 全大写） |
 | `v2-page-toc.png` | 目录（三级条目 + 真实页码） |
-| `v2-page-formula-4-2-2.png` | §4.2.2 RRF 公式 (4.1) 与式中说明 |
+| `v2-page-formula-4-2-2.png` | §4.2.2 RRF 公式 (4.1) 与式中说明（rev2：`{vec, bm25}` 花括号保留） |
 | `v2-page-table-5-4.png` | 表 5.4 三线表 |
-| `v2-page-references.png` | 参考文献（GB/T 7714—2025，32 条） |
-| `v2-page-appendix-a.png` | 附录 A 算法伪代码 |
+| `v2-page-references.png` | 参考文献（rev2：条目序号与访问日期保持正常基线五号，不再上标） |
+| `v2-page-appendix-a.png` | 附录 A 算法伪代码（rev2：`{ n }` 花括号保留） |
 
 均为 pypdfium2 由 PDF 以 scale=2 渲染（1191×1684），未做任何修饰。
 
