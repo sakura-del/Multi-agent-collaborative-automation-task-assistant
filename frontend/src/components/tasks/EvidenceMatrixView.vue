@@ -33,12 +33,12 @@ const COLUMNS: ReadonlyArray<{
   {
     bucket: "strong",
     label: "强支持",
-    tone: "border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300",
+    tone: "border-success/30 bg-success/10 text-success",
   },
   {
     bucket: "weak_or_caveat",
     label: "弱支持 / 存疑",
-    tone: "border-amber-500/30 bg-amber-500/8 text-amber-700 dark:text-amber-300",
+    tone: "border-warning/30 bg-warning/10 text-warning",
   },
   {
     bucket: "conflicting",

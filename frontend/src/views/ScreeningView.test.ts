@@ -32,6 +32,7 @@ vi.mock("@/api/screening", () => ({
   createDecision: vi.fn(),
   getPrismaCounts: vi.fn(),
   getScreeningPriority: vi.fn(),
+  undoLatestDecision: vi.fn(),
 }));
 
 import {
@@ -39,6 +40,7 @@ import {
   getPrismaCounts,
   getScreeningPriority,
   listScreeningRecords,
+  undoLatestDecision,
 } from "@/api/screening";
 import type { ScreeningPriority } from "@/api/types";
 
@@ -734,8 +736,9 @@ describe("ScreeningView", () => {
     const cls = (banner.attributes("class") ?? "").split(/\s+/);
     expect(cls).not.toContain("top-16");
     expect(cls).toContain("fixed");
-    expect(cls).toContain("bottom-5");
+    expect(cls).toContain("bottom-[calc(1.25rem+env(safe-area-inset-bottom))]");
     expect(cls).toContain("right-20");
+    expect(banner.attributes("aria-live")).toBe("polite");
   });
 
   it("连续筛选决策仅更新底部 screening-success，不重复弹顶部 toastSuccess 避免移动端遮挡", async () => {
@@ -921,6 +924,172 @@ describe("ScreeningView", () => {
     } finally {
       sanitizeSpy.mockRestore();
       wrapper.unmount();
+    }
+  });
+
+  it("决策后 5 秒内点击撤回以真实接口回滚原状态并恢复 PRISMA 计数", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(createDecision).mockResolvedValueOnce({
+        record_id: "r1",
+        current_stage: "fulltext",
+      });
+      vi.mocked(getPrismaCounts)
+        .mockResolvedValueOnce({
+          identified_total: 10,
+          identified_by_source: {},
+          duplicates_removed: 2,
+          records_screened: 8,
+          title_abstract: { screened: 0, excluded: 0 },
+          fulltext: { assessed: 0, excluded: 0 },
+          included: 0,
+          exclusion_reasons: {},
+          markdown: "",
+          mermaid: "",
+        })
+        .mockResolvedValueOnce({
+          identified_total: 10,
+          identified_by_source: {},
+          duplicates_removed: 2,
+          records_screened: 8,
+          title_abstract: { screened: 1, excluded: 0 },
+          fulltext: { assessed: 0, excluded: 0 },
+          included: 0,
+          exclusion_reasons: {},
+          markdown: "",
+          mermaid: "",
+        })
+        .mockResolvedValueOnce({
+          identified_total: 10,
+          identified_by_source: {},
+          duplicates_removed: 2,
+          records_screened: 8,
+          title_abstract: { screened: 0, excluded: 0 },
+          fulltext: { assessed: 0, excluded: 0 },
+          included: 0,
+          exclusion_reasons: {},
+          markdown: "",
+          mermaid: "",
+        });
+      vi.mocked(undoLatestDecision).mockResolvedValueOnce({
+        record_id: "r1",
+        current_stage: "title_abstract",
+        current_verdict: null,
+        current_exclusion_reason: null,
+      });
+
+      const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+      await flushPromises();
+
+      await wrapper.get('[data-test="screening-include-r1"]').trigger("click");
+      await flushPromises();
+
+      const rowAfterInclude = wrapper.get('[data-test="screening-row-r1"]');
+      expect(rowAfterInclude.text()).toContain("全文");
+
+      vi.advanceTimersByTime(3000);
+      const undoBtn = wrapper.get('[data-test="screening-undo"]');
+      await undoBtn.trigger("click");
+      await flushPromises();
+
+      expect(undoLatestDecision).toHaveBeenCalledWith("r1");
+      expect(wrapper.get('[data-test="screening-row-r1"]').text()).toContain("标题/摘要");
+      expect(getPrismaCounts).toHaveBeenCalledTimes(3);
+      expect(wrapper.get('[data-test="screening-success"]').text()).toContain("已撤回");
+      expect(wrapper.find('[data-test="screening-undo"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("连续两次决策重置 5 秒定时器，撤回仅作用于最新一条记录", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(listScreeningRecords).mockResolvedValue([
+        recordRow({ record_id: "r1", title: "第一篇" }),
+        recordRow({ record_id: "r2", title: "第二篇" }),
+      ]);
+      vi.mocked(createDecision)
+        .mockResolvedValueOnce({ record_id: "r1", current_stage: "fulltext" })
+        .mockResolvedValueOnce({ record_id: "r2", current_stage: "title_abstract" });
+      vi.mocked(undoLatestDecision).mockResolvedValueOnce({
+        record_id: "r2",
+        current_stage: "title_abstract",
+        current_verdict: null,
+        current_exclusion_reason: null,
+      });
+
+      const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+      await flushPromises();
+
+      await wrapper.get('[data-test="screening-include-r1"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.find('[data-test="screening-undo"]').exists()).toBe(true);
+
+      vi.advanceTimersByTime(3000);
+      await wrapper.get('[data-test="screening-exclude-r2"]').trigger("click");
+      await wrapper.get('[data-test="screening-exclude-reason-r2"]').setValue("无关");
+      await wrapper.get('[data-test="screening-exclude-submit-r2"]').trigger("click");
+      await flushPromises();
+
+      vi.advanceTimersByTime(3000);
+      await flushPromises();
+      expect(wrapper.find('[data-test="screening-success"]').exists()).toBe(true);
+      expect(wrapper.get('[data-test="screening-success"]').text()).toContain("已排除「第二篇」");
+
+      await wrapper.get('[data-test="screening-undo"]').trigger("click");
+      await flushPromises();
+      expect(undoLatestDecision).toHaveBeenCalledTimes(1);
+      expect(undoLatestDecision).toHaveBeenCalledWith("r2");
+      expect(wrapper.find('[data-test="screening-excluded-badge-r2"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("超过 5 秒提示条自动消失；撤回在途禁用防重，失败时提示并重同步状态", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(listScreeningRecords).mockResolvedValue([
+        recordRow({ record_id: "r1", title: "第一篇" }),
+      ]);
+      vi.mocked(createDecision)
+        .mockResolvedValueOnce({ record_id: "r1", current_stage: "title_abstract" })
+        .mockResolvedValueOnce({ record_id: "r1", current_stage: "fulltext" });
+
+      const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+      await flushPromises();
+
+      await wrapper.get('[data-test="screening-maybe-r1"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.find('[data-test="screening-success"]').exists()).toBe(true);
+
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(wrapper.find('[data-test="screening-success"]').exists()).toBe(false);
+      expect(wrapper.find('[data-test="screening-undo"]').exists()).toBe(false);
+
+      await wrapper.get('[data-test="screening-include-r1"]').trigger("click");
+      await flushPromises();
+
+      let rejectUndo!: (err: Error) => void;
+      vi.mocked(undoLatestDecision).mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectUndo = reject;
+          }),
+      );
+      await wrapper.get('[data-test="screening-undo"]').trigger("click");
+      await wrapper.vm.$nextTick();
+      expect(wrapper.get('[data-test="screening-undo"]').attributes("disabled")).toBeDefined();
+
+      rejectUndo(new Error("撤回服务不可用"));
+      await flushPromises();
+      expect(wrapper.get('[data-test="screening-error"]').text()).toContain("撤回服务不可用");
+      expect(toastErrorMock).toHaveBeenCalledWith("撤回服务不可用");
+      expect(listScreeningRecords).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

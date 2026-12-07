@@ -263,4 +263,79 @@ describe("MotionDrawer 侧滑抽屉原语", () => {
     expect(wrapper.emitted("close")).toHaveLength(1);
     expect(wrapper.emitted("update:open")?.[0]).toEqual([false]);
   });
+
+  it("移动端（max-width: 639px）自动将 side='right' 切换为 Bottom Sheet 并清理视口监听", async () => {
+    const changeListeners: Array<(event: MediaQueryListEvent) => void> = [];
+    const removeEventListenerMock = vi.fn();
+    let mobileMatches = true;
+
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query.includes("max-width: 639px") ? mobileMatches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn((_, handler: EventListenerOrEventListenerObject) => {
+        if (query.includes("max-width: 639px") && typeof handler === "function") {
+          changeListeners.push(handler as (event: MediaQueryListEvent) => void);
+        }
+      }),
+      removeEventListener: removeEventListenerMock,
+      dispatchEvent: vi.fn(() => true),
+    }));
+
+    const wrapper = mount(MotionDrawer, {
+      props: {
+        open: true,
+        side: "right",
+        widthClass: "max-w-2xl",
+        ariaLabel: "移动端溯源抽屉",
+        backdropAttrs: { "data-test": "mobile-backdrop" },
+        panelAttrs: { "data-test": "mobile-drawer", class: "overflow-y-auto" },
+      },
+      slots: { default: "<p>长引文内容</p>" },
+    });
+    mountedWrappers.push(wrapper);
+    await flushPromises();
+
+    const backdrop = document.body.querySelector('[data-test="mobile-backdrop"]') as HTMLElement;
+    const panel = document.body.querySelector('[data-test="mobile-drawer"]') as HTMLElement;
+    const handle = document.body.querySelector('[data-test="drawer-handle"]') as HTMLElement;
+    const content = document.body.querySelector('[data-test="drawer-content"]') as HTMLElement;
+
+    expect(backdrop.className).toContain("items-end");
+    expect(panel.className).toContain("max-h-[85dvh]");
+    expect(panel.className).toContain("pb-[env(safe-area-inset-bottom)]");
+    expect(panel.className).toContain("overflow-hidden");
+    expect(panel.className).not.toContain("max-w-2xl");
+    expect(handle).not.toBeNull();
+    expect(content.className).toContain("overflow-y-auto");
+    expect(content.className).toContain("overscroll-contain");
+
+    // 视口放大至桌面端时自动恢复右侧滑出
+    mobileMatches = false;
+    changeListeners.forEach((fn) => fn({ matches: false } as MediaQueryListEvent));
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="drawer-handle"]')).toBeNull();
+    expect(panel.className).toContain("max-w-2xl");
+
+    // 关闭 mobileBottom 时即使处于窄屏也保持侧滑抽屉
+    const optOutWrapper = mount(MotionDrawer, {
+      props: {
+        open: true,
+        side: "right",
+        mobileBottom: false,
+        ariaLabel: "保持侧滑",
+        panelAttrs: { "data-test": "optout-drawer" },
+      },
+      slots: { default: "<p>侧滑内容</p>" },
+    });
+    mountedWrappers.push(optOutWrapper);
+    await flushPromises();
+    const optOutPanel = document.body.querySelector('[data-test="optout-drawer"]') as HTMLElement;
+    expect(optOutPanel.className).toContain("h-full");
+
+    wrapper.unmount();
+    expect(removeEventListenerMock).toHaveBeenCalledWith("change", expect.any(Function));
+  });
 });

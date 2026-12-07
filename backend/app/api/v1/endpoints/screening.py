@@ -41,6 +41,7 @@ from app.schemas.screening import (
     ScreeningRecordOut,
     SearchLogCreate,
     SearchLogOut,
+    UndoDecisionOut,
 )
 from app.tools.literature.models import LiteratureRecord
 from app.tools.prisma.flow import render_prisma_markdown, render_prisma_mermaid
@@ -211,6 +212,34 @@ async def create_decision(
         # 排除必须给理由等业务规则
         raise _bad_request(str(exc)) from exc
     return DecisionOut(record_id=updated.id, current_stage=updated.current_stage)
+
+
+@router.delete(
+    "/records/{record_id}/decisions/latest",
+    response_model=UndoDecisionOut,
+    status_code=status.HTTP_200_OK,
+    summary="撤回最新筛选决策",
+)
+async def undo_latest_decision(
+    record_id: uuid.UUID,
+    service: ServiceDep,
+    current_user: CurrentUserDep,
+) -> UndoDecisionOut:
+    """撤回当前筛选者对该记录的最近一条决策，恢复阶段与上一结论状态。"""
+    record = await service.get_owned_record(current_user.id, record_id)
+    try:
+        updated, verdict, exclusion_reason = await service.undo_latest_decision(
+            record.id,
+            reviewer_id=current_user.id,
+        )
+    except ValueError as exc:
+        raise _bad_request(str(exc)) from exc
+    return UndoDecisionOut(
+        record_id=updated.id,
+        current_stage=updated.current_stage,
+        current_verdict=verdict,
+        current_exclusion_reason=exclusion_reason,
+    )
 
 
 @router.get(

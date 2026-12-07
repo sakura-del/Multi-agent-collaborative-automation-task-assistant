@@ -54,6 +54,28 @@ export async function createDecision(
   return response.data;
 }
 
+export interface UndoDecisionResult {
+  record_id: string;
+  current_stage: string;
+  current_verdict: string | null;
+  current_exclusion_reason: string | null;
+}
+
+/**
+ * 撤回当前筛选者对某记录的最近一条决策，返回重算后的阶段与结论快照。
+ */
+export async function undoLatestDecision(recordId: string): Promise<UndoDecisionResult> {
+  const response = await api.delete<UndoDecisionResult>(
+    `/screening/records/${encodeURIComponent(recordId)}/decisions/latest`,
+    { validateStatus: (status) => status < 400 || status === 400 },
+  );
+  if (response.status === 400) {
+    const detail = (response.data as { detail?: string } | undefined)?.detail;
+    throw new Error(detail || "撤回筛选决策失败（400）");
+  }
+  return response.data;
+}
+
 /** PRISMA 计数 + Markdown 表格 + Mermaid 流程图。`language` 支持中英输出。 */
 export async function getPrismaCounts(
   taskId: string,

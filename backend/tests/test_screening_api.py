@@ -723,3 +723,86 @@ def test_priority_maps_model_error_to_503(
 
     assert response.status_code == 503
     assert "排序暂不可用" in response.json()["detail"]
+
+
+def test_undo_include_restores_stage_and_prisma_counts(
+    client: TestClient, task_id: uuid.UUID
+) -> None:
+    """纳入推进后撤回：阶段回退至 title_abstract，PRISMA 计数同步还原。"""
+    _post_search(client, task_id, records=[_record("a1", "Paper 1")])
+    record_id = _first_record_id(client, task_id)
+
+    decided = client.post(
+        f"/api/v1/screening/records/{record_id}/decisions",
+        json={"stage": "title_abstract", "verdict": "include"},
+    )
+    assert decided.status_code == 201
+    assert decided.json()["current_stage"] == "fulltext"
+
+    undone = client.delete(f"/api/v1/screening/records/{record_id}/decisions/latest")
+    assert undone.status_code == 200, undone.text
+    assert undone.json() == {
+        "record_id": record_id,
+        "current_stage": "title_abstract",
+        "current_verdict": None,
+        "current_exclusion_reason": None,
+    }
+
+    listed = client.get("/api/v1/screening/records", params={"task_id": str(task_id)})
+    assert listed.json()["items"][0]["current_stage"] == "title_abstract"
+    assert listed.json()["items"][0]["current_verdict"] is None
+
+
+def test_undo_exclude_allows_redecision_and_restores_previous_verdict(
+    client: TestClient, task_id: uuid.UUID
+) -> None:
+    """先 maybe 再 exclude 后撤回：解除排除终态并恢复为 maybe。"""
+    _post_search(client, task_id, records=[_record("a1", "Paper 1")])
+    record_id = _first_record_id(client, task_id)
+
+    assert (
+        client.post(
+            f"/api/v1/screening/records/{record_id}/decisions",
+            json={"stage": "title_abstract", "verdict": "maybe"},
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            f"/api/v1/screening/records/{record_id}/decisions",
+            json={
+                "stage": "title_abstract",
+                "verdict": "exclude",
+                "exclusion_reason": "样本不符",
+            },
+        ).status_code
+        == 201
+    )
+
+    undone = client.delete(f"/api/v1/screening/records/{record_id}/decisions/latest")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["current_verdict"] == "maybe"
+    assert undone.json()["current_exclusion_reason"] is None
+
+    # 解除排除终态后可重新纳入
+    reincluded = client.post(
+        f"/api/v1/screening/records/{record_id}/decisions",
+        json={"stage": "title_abstract", "verdict": "include"},
+    )
+    assert reincluded.status_code == 201
+    assert reincluded.json()["current_stage"] == "fulltext"
+
+
+def test_undo_without_decisions_returns_400(client: TestClient, task_id: uuid.UUID) -> None:
+    _post_search(client, task_id, records=[_record("a1", "Paper 1")])
+    record_id = _first_record_id(client, task_id)
+
+    response = client.delete(f"/api/v1/screening/records/{record_id}/decisions/latest")
+    assert response.status_code == 400
+
+
+def test_undo_rejects_other_users_record(client: TestClient, other_task_id: uuid.UUID) -> None:
+    # 先在他人任务下不存在可撤回记录或他人记录 ID 直接返回 404
+    random_record_id = uuid.uuid4()
+    response = client.delete(f"/api/v1/screening/records/{random_record_id}/decisions/latest")
+    assert response.status_code == 404

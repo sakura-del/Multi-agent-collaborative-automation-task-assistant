@@ -152,7 +152,7 @@ const qualityCounts = computed(() => {
       </p>
       <p
         v-if="props.summary.cached_hits > 0"
-        class="text-xs text-muted-foreground"
+        class="text-xs text-muted-foreground tabular-nums"
         data-test="verification-cached"
       >
         缓存命中 {{ props.summary.cached_hits }} 条

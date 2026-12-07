@@ -435,7 +435,7 @@ function formatTime(value: string | null): string {
               <Badge :variant="statusOf(key).variant">{{ statusOf(key).label }}</Badge>
               <code class="rounded bg-muted px-1 py-0.5 text-xs">{{ key.prefix }}…</code>
             </div>
-            <div class="mt-0.5 flex flex-wrap gap-2 text-xs text-muted-foreground">
+            <div class="mt-0.5 flex flex-wrap gap-2 text-xs text-muted-foreground tabular-nums">
               <span>{{ formatScopes(key.scopes) }}</span>
               <span>最后使用：{{ formatTime(key.last_used_at) }}</span>
               <span v-if="key.expires_at">过期：{{ formatTime(key.expires_at) }}</span>

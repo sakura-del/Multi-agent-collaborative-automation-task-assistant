@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 /**
  * 统一侧滑/底滑抽屉原语：
  * - Teleport 至 body，支持 right / bottom 方向与分级宽度；
+ * - 默认对 side="right" 在移动端（<= 639px）自动切换为 Bottom Sheet；
  * - 复用引用计数滚动锁、顶层 Esc 拦截与 Tab 焦点陷阱；
  * - 支持透传 backdropAttrs 与 panelAttrs（保留各业务抽屉 data-test 契约）；
  * - 完整尊重 prefers-reduced-motion。
@@ -28,6 +29,7 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     side?: "right" | "bottom";
+    mobileBottom?: boolean;
     widthClass?: string;
     ariaLabel?: string;
     ariaLabelledby?: string;
@@ -41,6 +43,7 @@ const props = withDefaults(
   }>(),
   {
     side: "right",
+    mobileBottom: true,
     widthClass: undefined,
     ariaLabel: undefined,
     ariaLabelledby: undefined,
@@ -68,6 +71,19 @@ const overlayToken = Symbol("MotionDrawer");
 let isActive = false;
 let previousFocus: HTMLElement | null = null;
 
+const MOBILE_MEDIA_QUERY = "(max-width: 639px)";
+const isMobileViewport = ref(false);
+let mobileMediaQueryList: MediaQueryList | null = null;
+
+function handleViewportChange(event: MediaQueryListEvent) {
+  isMobileViewport.value = event.matches;
+}
+
+const effectiveSide = computed<"right" | "bottom">(() => {
+  if (props.side === "bottom") return "bottom";
+  return props.mobileBottom && isMobileViewport.value ? "bottom" : "right";
+});
+
 function omitClass(record?: Record<string, unknown>): Record<string, unknown> {
   if (!record) return {};
   const result: Record<string, unknown> = {};
@@ -78,8 +94,9 @@ function omitClass(record?: Record<string, unknown>): Record<string, unknown> {
 }
 
 const resolvedWidthClass = computed(() => {
+  if (effectiveSide.value === "bottom") return "w-full max-h-[85dvh]";
   if (props.widthClass) return props.widthClass;
-  return props.side === "right" ? "w-full max-w-md" : "w-full max-h-[85vh]";
+  return "w-full max-w-md";
 });
 
 const mergedBackdropAttrs = computed(() => omitClass(props.backdropAttrs));
@@ -92,7 +109,7 @@ const panelInitial = computed(() => {
   if (reduced.value) {
     return { opacity: 0, x: 0, y: 0 };
   }
-  return props.side === "right"
+  return effectiveSide.value === "right"
     ? { opacity: 1, x: "100%", y: 0 }
     : { opacity: 1, x: 0, y: "100%" };
 });
@@ -106,7 +123,7 @@ const panelExit = computed(() => {
       transition: { duration: DURATION.micro, ease: EASE_IN },
     };
   }
-  return props.side === "right"
+  return effectiveSide.value === "right"
     ? { opacity: 1, x: "100%", y: 0, transition: TRANSITION_DRAWER_EXIT }
     : { opacity: 1, x: 0, y: "100%", transition: TRANSITION_DRAWER_EXIT };
 });
@@ -222,6 +239,15 @@ function deactivateOverlay() {
 }
 
 onMounted(() => {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    mobileMediaQueryList = window.matchMedia(MOBILE_MEDIA_QUERY);
+    isMobileViewport.value = mobileMediaQueryList.matches;
+    if (typeof mobileMediaQueryList.addEventListener === "function") {
+      mobileMediaQueryList.addEventListener("change", handleViewportChange);
+    } else if (typeof mobileMediaQueryList.addListener === "function") {
+      mobileMediaQueryList.addListener(handleViewportChange);
+    }
+  }
   if (props.open) {
     void activateOverlay();
   }
@@ -239,6 +265,14 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  if (mobileMediaQueryList) {
+    if (typeof mobileMediaQueryList.removeEventListener === "function") {
+      mobileMediaQueryList.removeEventListener("change", handleViewportChange);
+    } else if (typeof mobileMediaQueryList.removeListener === "function") {
+      mobileMediaQueryList.removeListener(handleViewportChange);
+    }
+    mobileMediaQueryList = null;
+  }
   deactivateOverlay();
 });
 </script>
@@ -257,7 +291,7 @@ onBeforeUnmount(() => {
         :class="
           cn(
             'fixed inset-0 z-50 flex bg-black/40 backdrop-blur-[1px]',
-            props.side === 'right' ? 'justify-end' : 'items-end justify-center',
+            effectiveSide === 'right' ? 'justify-end' : 'items-end justify-center',
             props.backdropClass,
             props.backdropAttrs?.class as HTMLAttributes['class'],
           )
@@ -280,17 +314,35 @@ onBeforeUnmount(() => {
           :class="
             cn(
               'flex flex-col bg-background text-foreground shadow-raised outline-none',
-              props.side === 'right'
+              effectiveSide === 'right'
                 ? 'h-full border-l border-border'
-                : 'max-h-[85vh] w-full rounded-t-xl border-t border-border',
+                : 'max-h-[85dvh] w-full rounded-t-2xl border-t border-border pb-[env(safe-area-inset-bottom)]',
               resolvedWidthClass,
               props.class,
               props.panelAttrs?.class as HTMLAttributes['class'],
+              effectiveSide === 'bottom' && 'overflow-hidden',
             )
           "
           @click.stop
         >
-          <slot />
+          <div
+            v-if="effectiveSide === 'bottom'"
+            aria-hidden="true"
+            data-test="drawer-handle"
+            class="flex shrink-0 justify-center pt-2.5 pb-1"
+          >
+            <span class="h-1 w-10 rounded-full bg-muted-foreground/30" />
+          </div>
+          <div
+            data-test="drawer-content"
+            :class="
+              effectiveSide === 'bottom'
+                ? 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain'
+                : 'contents'
+            "
+          >
+            <slot />
+          </div>
         </Motion>
       </Motion>
     </AnimatePresence>

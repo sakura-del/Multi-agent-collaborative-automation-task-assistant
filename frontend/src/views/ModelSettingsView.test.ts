@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 
 import ModelSettingsView from "@/views/ModelSettingsView.vue";
@@ -568,15 +568,35 @@ describe("ModelSettingsView", () => {
         expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(true);
         expect(wrapper.find('[data-test="model-row-c2"]').exists()).toBe(true);
 
-        // 按厂商搜
-        await wrapper.get('[data-test="model-search"]').setValue("openai");
-        expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(false);
-        expect(wrapper.find('[data-test="model-row-c2"]').exists()).toBe(true);
+        // 按厂商搜（300ms 防抖生效，清空立即恢复全量）
+        vi.useFakeTimers();
+        try {
+            await wrapper.get('[data-test="model-search"]').setValue("openai");
+            // 300ms 内仍保留旧列表，避免高频闪烁
+            vi.advanceTimersByTime(150);
+            await flushPromises();
+            expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(true);
 
-        // 按模型名搜
-        await wrapper.get('[data-test="model-search"]').setValue("deepseek");
-        expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(true);
-        expect(wrapper.find('[data-test="model-row-c2"]').exists()).toBe(false);
+            vi.advanceTimersByTime(150);
+            await flushPromises();
+            expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(false);
+            expect(wrapper.find('[data-test="model-row-c2"]').exists()).toBe(true);
+
+            // 按模型名搜
+            await wrapper.get('[data-test="model-search"]').setValue("deepseek");
+            vi.advanceTimersByTime(300);
+            await flushPromises();
+            expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(true);
+            expect(wrapper.find('[data-test="model-row-c2"]').exists()).toBe(false);
+
+            // 清空输入立即恢复全量，无需等待 300ms
+            await wrapper.get('[data-test="model-search"]').setValue("");
+            await flushPromises();
+            expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(true);
+            expect(wrapper.find('[data-test="model-row-c2"]').exists()).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("搜索无结果时给出明确空态，而不是空白列表", async () => {
@@ -587,17 +607,24 @@ describe("ModelSettingsView", () => {
         const wrapper = mountView();
         await flushPromises();
 
-        await wrapper
-            .get('[data-test="model-search"]')
-            .setValue("不存在的模型");
+        vi.useFakeTimers();
+        try {
+            await wrapper
+                .get('[data-test="model-search"]')
+                .setValue("不存在的模型");
+            vi.advanceTimersByTime(300);
+            await flushPromises();
 
-        expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(false);
-        const hint = wrapper.get('[data-test="models-no-match"]');
-        expect(hint.text()).toContain("不存在的模型");
-        // 总数仍显示真实条数，便于用户知道「不是被删了」
-        expect(wrapper.get('[data-test="model-count"]').text()).toContain(
-            "共 1 把",
-        );
+            expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(false);
+            const hint = wrapper.get('[data-test="models-no-match"]');
+            expect(hint.text()).toContain("不存在的模型");
+            // 总数仍显示真实条数，便于用户知道「不是被删了」
+            expect(wrapper.get('[data-test="model-count"]').text()).toContain(
+                "共 1 把",
+            );
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("路由覆盖卡片使用全中文文案，且加载态下节点路由下拉框不为空白（Issue #56）", async () => {

@@ -223,6 +223,26 @@ class ScreeningRepository(BaseRepository[ScreeningRecord]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def latest_decision_for_reviewer(
+        self, record_id: uuid.UUID, reviewer_id: uuid.UUID
+    ) -> ScreeningDecision | None:
+        """某筛选者对某记录的**最新**一条决策（不限阶段，用于撤回）。"""
+        stmt = (
+            select(ScreeningDecision)
+            .where(
+                ScreeningDecision.record_id == record_id,
+                ScreeningDecision.reviewer_id == reviewer_id,
+            )
+            .order_by(ScreeningDecision.seq.desc())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def delete_decision(self, decision: ScreeningDecision) -> None:
+        """删除一条筛选决策记录（仅用于 5 秒可撤回等显式回滚）。"""
+        await self.db.delete(decision)
+        await self.db.flush()
+
     async def find_conflicts(self, task_id: uuid.UUID, stage: DecisionStage) -> list[Conflict]:
         """找出「同一记录同一阶段，不同筛选者结论不一致」的记录。
 

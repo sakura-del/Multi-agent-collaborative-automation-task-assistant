@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { Copy, Download, Loader2, TriangleAlert } from "lucide-vue-next";
+import { Copy, Download, TriangleAlert } from "lucide-vue-next";
 
 import { taskApi, type SurveyDiagramItem } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
@@ -317,10 +317,26 @@ onMounted(() => {
       <span class="text-[11px] text-muted-foreground">零代码沙箱 · 可导出 PNG</span>
     </div>
 
-    <p v-if="loading" class="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" /> 正在生成配图数据…
-    </p>
-    <p v-else-if="error" class="flex items-center gap-1.5 text-xs text-red-600" data-test="diagrams-error">
+    <div
+      v-if="loading"
+      role="status"
+      aria-busy="true"
+      aria-label="正在生成配图数据"
+      data-test="diagrams-skeleton"
+      class="grid gap-3 lg:grid-cols-3"
+    >
+      <span class="sr-only">正在生成配图数据…</span>
+      <div
+        v-for="idx in 3"
+        :key="`diagram-skeleton-${idx}`"
+        class="space-y-2.5 rounded-lg border border-border p-3"
+      >
+        <div class="h-4 w-28 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+        <div class="h-44 w-full animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+        <div class="h-8 w-24 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+      </div>
+    </div>
+    <p v-else-if="error" class="flex items-center gap-1.5 text-xs text-destructive" data-test="diagrams-error">
       <TriangleAlert class="size-3.5" aria-hidden="true" /> {{ error }}
     </p>
 
@@ -378,7 +394,7 @@ onMounted(() => {
             data-test="taxonomy-mermaid-source"
           >{{ taxonomy.mermaid_code }}</pre>
           <p v-else class="text-xs text-muted-foreground">报告暂无可分类章节。</p>
-          <p v-if="taxonomyRenderFailed" class="text-[11px] text-amber-700">
+          <p v-if="taxonomyRenderFailed" class="text-[11px] text-warning">
             图形渲染失败，已展示 Mermaid 源码。
           </p>
         </div>

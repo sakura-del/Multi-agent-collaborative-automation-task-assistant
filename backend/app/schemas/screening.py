@@ -114,6 +114,17 @@ class DecisionOut(BaseModel):
     current_stage: str
 
 
+class UndoDecisionOut(BaseModel):
+    """撤回最新筛选决策后的记录最新状态快照。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: uuid.UUID
+    current_stage: str
+    current_verdict: str | None = None
+    current_exclusion_reason: str | None = None
+
+
 class ScreeningPriorityItemOut(BaseModel):
     """一条推荐排序结果。
 

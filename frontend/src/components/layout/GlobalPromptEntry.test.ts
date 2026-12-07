@@ -245,9 +245,9 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
     // 4) 移除按钮触屏可达
     const dismissBtn = rowsRunning[0].get('button[aria-label="移除"]');
     expect(dismissBtn.classes()).toContain("opacity-75");
-    expect(dismissBtn.classes()).toContain("sm:opacity-0");
-    expect(dismissBtn.classes()).toContain("sm:group-hover:opacity-100");
-    expect(dismissBtn.classes()).toContain("sm:group-focus-within:opacity-100");
+    expect(dismissBtn.classes()).toContain("[@media(hover:hover)]:opacity-0");
+    expect(dismissBtn.classes()).toContain("[@media(hover:hover)]:group-hover:opacity-100");
+    expect(dismissBtn.classes()).toContain("[@media(hover:hover)]:group-focus-within:opacity-100");
 
     wrapper.unmount();
   });

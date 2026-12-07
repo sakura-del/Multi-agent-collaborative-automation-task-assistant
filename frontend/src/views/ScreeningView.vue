@@ -29,6 +29,7 @@ import {
   getPrismaCounts,
   getScreeningPriority,
   listScreeningRecords,
+  undoLatestDecision,
 } from "@/api/screening";
 import type { PrismaCounts, ScreeningPriority, ScreeningRecord } from "@/api/types";
 import { cleanAbstractLatex } from "@/utils/latex-text";
@@ -95,6 +96,14 @@ let mermaidCopyTimer: ReturnType<typeof setTimeout> | null = null;
 let mermaidRenderSeq = 0;
 let mermaidModulePromise: Promise<typeof import("mermaid")> | null = null;
 
+interface UndoTarget {
+  recordId: string;
+  title: string;
+}
+
+const undoTarget = ref<UndoTarget | null>(null);
+const undoing = ref(false);
+
 function loadMermaid() {
   if (!mermaidModulePromise) {
     mermaidModulePromise = import("mermaid").catch((err) => {
@@ -105,17 +114,23 @@ function loadMermaid() {
   return mermaidModulePromise;
 }
 
-function setSuccessBanner(message: string | null) {
+function setSuccessBanner(
+  message: string | null,
+  nextUndo: UndoTarget | null = null,
+  durationMs = 5000,
+) {
   if (successTimer !== null) {
     clearTimeout(successTimer);
     successTimer = null;
   }
   success.value = message;
+  undoTarget.value = nextUndo;
   if (message) {
     successTimer = setTimeout(() => {
       successTimer = null;
       success.value = null;
-    }, 3200);
+      undoTarget.value = null;
+    }, durationMs);
   }
 }
 
@@ -291,6 +306,7 @@ onBeforeUnmount(() => {
     clearTimeout(successTimer);
     successTimer = null;
   }
+  undoTarget.value = null;
   if (mermaidCopyTimer !== null) {
     clearTimeout(mermaidCopyTimer);
     mermaidCopyTimer = null;
@@ -529,8 +545,8 @@ async function submitDecision(
   try {
     const updated = await createDecision(record.record_id, payload);
     record.current_stage = updated.current_stage;
-    // 筛选决策已有底部非阻塞 screening-success 提示条，不再额外弹顶部 Toaster（避免移动端窄屏多层堆叠遮挡首卡与导航）
-    setSuccessBanner(okMessage);
+    // 筛选决策已有底部非阻塞 screening-success 提示条（5 秒可撤回），不再额外弹顶部 Toaster
+    setSuccessBanner(okMessage, { recordId: record.record_id, title: record.title }, 5000);
     if (priorityEnabled.value && priority.value?.status === "ready") {
       priorityStale.value = true;
     }
@@ -552,6 +568,51 @@ async function submitDecision(
     setRecordBusy(record.record_id, false);
   }
 }
+
+async function handleUndo() {
+  const target = undoTarget.value;
+  if (!target || undoing.value) return;
+  if (successTimer !== null) {
+    clearTimeout(successTimer);
+    successTimer = null;
+  }
+  undoing.value = true;
+  setRecordBusy(target.recordId, true);
+  error.value = null;
+  try {
+    const restored = await undoLatestDecision(target.recordId);
+    const localRecord = records.value.find((item) => item.record_id === target.recordId);
+    if (localRecord) {
+      localRecord.current_stage = restored.current_stage;
+      localRecord.current_verdict = restored.current_verdict;
+      localRecord.current_exclusion_reason = restored.current_exclusion_reason;
+    }
+    if (stageFilter.value || !localRecord) {
+      await refresh();
+    } else {
+      try {
+        const nextPrisma = await getPrismaCounts(props.taskId);
+        prisma.value = nextPrisma;
+      } catch {
+        // 计数刷新失败不回滚已成功的后端撤回
+      }
+      if (priorityEnabled.value && priority.value?.status === "ready") {
+        priorityStale.value = true;
+      }
+    }
+    setSuccessBanner(`已撤回「${target.title}」的筛选`, null, 3000);
+  } catch (err) {
+    undoTarget.value = null;
+    setSuccessBanner(null);
+    const msg = (err as Error).message || "撤回筛选失败";
+    await refresh();
+    error.value = msg;
+    toastError(msg);
+  } finally {
+    undoing.value = false;
+    setRecordBusy(target.recordId, false);
+  }
+}
 </script>
 
 <template>
@@ -565,10 +626,23 @@ async function submitDecision(
       v-if="success"
       data-test="screening-success"
       role="status"
-      class="pointer-events-auto fixed bottom-5 left-4 right-20 z-30 flex items-center gap-2 rounded-lg border border-success/40 bg-card px-3 py-2 text-xs font-medium text-foreground shadow-raised sm:left-auto sm:right-20 sm:max-w-md"
+      aria-live="polite"
+      class="pointer-events-auto fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-4 right-20 z-30 flex items-center gap-2 rounded-lg border border-success/40 bg-card px-3 py-2 text-xs font-medium text-foreground shadow-raised sm:left-auto sm:right-20 sm:max-w-md"
     >
       <Check :size="14" class="shrink-0 text-success" aria-hidden="true" />
-      <span class="truncate">{{ success }}</span>
+      <span class="min-w-0 flex-1 truncate tabular-nums">{{ success }}</span>
+      <Button
+        v-if="undoTarget"
+        variant="outline"
+        size="sm"
+        type="button"
+        class="h-6 shrink-0 px-2 text-xs"
+        data-test="screening-undo"
+        :disabled="undoing"
+        @click="handleUndo"
+      >
+        {{ undoing ? "撤回中…" : "撤回" }}
+      </Button>
     </div>
 
     <!-- 筛选工具栏：阶段过滤 + 智能排序同一行紧凑收纳 -->
@@ -605,6 +679,7 @@ async function submitDecision(
           v-if="includedCount > 0"
           size="sm"
           type="button"
+          class="tabular-nums"
           data-test="screening-create-extraction"
           :disabled="loadingIncluded"
           @click="openExtractionFromIncluded"

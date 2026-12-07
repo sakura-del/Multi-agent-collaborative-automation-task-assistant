@@ -350,7 +350,7 @@ function submitEdit() {
 
     <!-- 工具条（触屏常显柔和态，桌面悬停或聚焦强化） -->
     <div
-      class="flex items-center gap-1.5 px-1 opacity-75 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+      class="flex items-center gap-1.5 px-1 opacity-75 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 motion-reduce:transition-none"
     >
       <!-- 分支切换 -->
       <template v-if="branch && branch.total > 1">

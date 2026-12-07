@@ -458,7 +458,7 @@ onBeforeUnmount(() => {
                 >
                   {{ col.data.text }}
                   <span
-                    class="pointer-events-none mt-1.5 inline-flex items-center gap-1 rounded bg-[#111827] px-1.5 py-0.5 text-[10px] font-medium text-white opacity-75 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 motion-reduce:transition-none dark:bg-foreground dark:text-background"
+                    class="pointer-events-none mt-1.5 inline-flex items-center gap-1 rounded bg-[#111827] px-1.5 py-0.5 text-[10px] font-medium text-white opacity-75 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 motion-reduce:transition-none dark:bg-foreground dark:text-background"
                   >
                     点击定位至原文片段
                   </span>

@@ -377,7 +377,7 @@ function taskRowClass(status: string): string {
           </span>
           <button
             type="button"
-            class="shrink-0 rounded p-0.5 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+            class="shrink-0 rounded p-0.5 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 motion-reduce:transition-none"
             aria-label="移除"
             @click.stop="dismissTask(item.task_id)"
           >

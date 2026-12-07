@@ -5,6 +5,8 @@ import AdminConsoleView from "@/views/AdminConsoleView.vue";
 
 vi.mock("@/api/admin", () => ({
   getAdminOverview: vi.fn(),
+  getAdminFunnel: vi.fn(),
+  listAdminFeedback: vi.fn(),
   listAdminTasks: vi.fn(),
   listAdminUsers: vi.fn(),
 }));
@@ -19,7 +21,13 @@ vi.mock("@/lib/toast", () => ({
   toastWarning: vi.fn(),
 }));
 
-import { getAdminOverview, listAdminTasks, listAdminUsers } from "@/api/admin";
+import {
+  getAdminFunnel,
+  getAdminOverview,
+  listAdminFeedback,
+  listAdminTasks,
+  listAdminUsers,
+} from "@/api/admin";
 
 function overview(overrides: Record<string, unknown> = {}) {
   return {
@@ -217,5 +225,132 @@ describe("AdminConsoleView", () => {
     resolveTasks(taskPage);
     await flushPromises();
     expect(wrapper.get('[data-test="admin-total"]').text()).toContain("共 2 条");
+  });
+
+  it("任务与用户搜索支持 300ms 自动防抖、清空立即复位与回车去重", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mount(AdminConsoleView);
+      await flushPromises();
+      vi.mocked(listAdminTasks).mockClear();
+
+      // 任务搜索 300ms 防抖
+      await wrapper.get('[data-test="admin-task-search"]').setValue("RAG");
+      vi.advanceTimersByTime(200);
+      await flushPromises();
+      expect(listAdminTasks).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(100);
+      await flushPromises();
+      expect(listAdminTasks).toHaveBeenCalledTimes(1);
+      expect(listAdminTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "RAG", offset: 0 })
+      );
+
+      // 按回车立即触发，同时取消挂起的防抖定时器避免重复发请求
+      vi.mocked(listAdminTasks).mockClear();
+      await wrapper.get('[data-test="admin-task-search"]').setValue("Agent");
+      await wrapper.get('[data-test="admin-task-search"]').trigger("keyup.enter");
+      await flushPromises();
+      vi.advanceTimersByTime(400);
+      await flushPromises();
+      expect(listAdminTasks).toHaveBeenCalledTimes(1);
+      expect(listAdminTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "Agent", offset: 0 })
+      );
+
+      // 清空立即重置
+      vi.mocked(listAdminTasks).mockClear();
+      await wrapper.get('[data-test="admin-task-search"]').setValue("");
+      await flushPromises();
+      expect(listAdminTasks).toHaveBeenCalledTimes(1);
+      expect(listAdminTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: undefined, offset: 0 })
+      );
+
+      // 用户搜索同样支持 300ms 防抖
+      await wrapper.get('[data-test="admin-tab-users"]').trigger("click");
+      await flushPromises();
+      vi.mocked(listAdminUsers).mockClear();
+
+      await wrapper.get('[data-test="admin-user-search"]').setValue("alice");
+      vi.advanceTimersByTime(300);
+      await flushPromises();
+      expect(listAdminUsers).toHaveBeenCalledTimes(1);
+      expect(listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "alice", offset: 0 })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("请求竞态保护：任务列表慢请求晚于快请求返回时被丢弃", async () => {
+    const wrapper = mount(AdminConsoleView);
+    await flushPromises();
+
+    let resolveSlow!: (v: unknown) => void;
+    let resolveFast!: (v: unknown) => void;
+    vi.mocked(listAdminTasks)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSlow = resolve;
+          }) as never
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFast = resolve;
+          }) as never
+      );
+
+    await wrapper.get('[data-test="admin-task-search"]').setValue("slow");
+    await wrapper.get('[data-test="admin-task-search"]').trigger("keyup.enter");
+    await wrapper.get('[data-test="admin-task-search"]').setValue("fast");
+    await wrapper.get('[data-test="admin-task-search"]').trigger("keyup.enter");
+
+    resolveFast({
+      total: 1,
+      items: [
+        {
+          ...taskPage.items[0],
+          task_id: "fast-task-1",
+          title: "最新快请求任务",
+        },
+      ],
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("最新快请求任务");
+
+    resolveSlow({
+      total: 1,
+      items: [
+        {
+          ...taskPage.items[0],
+          task_id: "slow-task-1",
+          title: "过期慢请求任务",
+        },
+      ],
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("最新快请求任务");
+    expect(wrapper.text()).not.toContain("过期慢请求任务");
+  });
+
+  it("漏斗与反馈页签加载态展示带无障碍语义的骨架屏", async () => {
+    vi.mocked(getAdminFunnel).mockReturnValue(new Promise(() => undefined) as never);
+    vi.mocked(listAdminFeedback).mockReturnValue(new Promise(() => undefined) as never);
+
+    const wrapper = mount(AdminConsoleView);
+    await flushPromises();
+
+    await wrapper.get('[data-test="admin-tab-growth"]').trigger("click");
+    await wrapper.vm.$nextTick();
+
+    const skeleton = wrapper.find('[data-test="admin-growth-skeleton"]');
+    expect(skeleton.exists()).toBe(true);
+    expect(skeleton.attributes("role")).toBe("status");
+    expect(skeleton.attributes("aria-busy")).toBe("true");
   });
 });

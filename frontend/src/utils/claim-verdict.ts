@@ -18,9 +18,9 @@ export const CLAIM_VERDICT_LABELS: Record<ClaimVerdict, string> = {
 
 /** 徽章配色：只有 contradicted 用强警示，其余按严重度递减 */
 export const CLAIM_VERDICT_TONES: Record<ClaimVerdict, string> = {
-  supported: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-  weakly_supported: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-  overstated: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  supported: "border-success/30 bg-success/10 text-success",
+  weakly_supported: "border-warning/30 bg-warning/10 text-warning",
+  overstated: "border-warning/30 bg-warning/10 text-warning",
   misrepresented: "border-destructive/30 bg-destructive/10 text-destructive",
   contradicted: "border-destructive/40 bg-destructive/15 text-destructive",
   unverifiable: "border-border bg-muted text-muted-foreground",

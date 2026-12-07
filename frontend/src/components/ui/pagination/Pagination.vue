@@ -133,19 +133,19 @@ function isCurrent(item: number | string): boolean {
               <!-- 省略号：点击一次跨 jump 页 -->
               <span
                 aria-hidden="true"
-                class="transition-[opacity,transform] duration-150 ease-out group-hover:scale-75 group-hover:opacity-0 group-focus-visible:scale-75 group-focus-visible:opacity-0 motion-reduce:transform-none"
+                class="transition-[opacity,transform] duration-150 ease-out [@media(hover:hover)]:group-hover:scale-75 [@media(hover:hover)]:group-hover:opacity-0 group-focus-visible:scale-75 group-focus-visible:opacity-0 motion-reduce:transform-none"
               >
                 …
               </span>
               <ChevronsLeft
                 v-if="item === 'ellipsis-start'"
                 aria-hidden="true"
-                class="absolute size-4 scale-75 opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:transform-none"
+                class="absolute size-4 scale-75 opacity-0 transition-[opacity,transform] duration-150 ease-out [@media(hover:hover)]:group-hover:scale-100 [@media(hover:hover)]:group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:transform-none"
               />
               <ChevronsRight
                 v-else
                 aria-hidden="true"
-                class="absolute size-4 scale-75 opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:transform-none"
+                class="absolute size-4 scale-75 opacity-0 transition-[opacity,transform] duration-150 ease-out [@media(hover:hover)]:group-hover:scale-100 [@media(hover:hover)]:group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:transform-none"
               />
             </button>
 

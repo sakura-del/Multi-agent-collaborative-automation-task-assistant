@@ -116,16 +116,16 @@ describe("ChatMessageItem 单条消息", () => {
     expect(approval.html()).not.toContain("text-amber-700");
   });
 
-  it("消息操作条触屏可达（opacity-75 + sm:opacity-0 sm:group-hover/focus-within）", () => {
+  it("消息操作条触屏可达（opacity-75 + [@media(hover:hover)] 悬停显隐门控）", () => {
     const wrapper = mount(ChatMessageItem, {
       props: { message: makeMessage() },
     });
     const copyBtn = wrapper.get('[data-test="chat-copy"]');
     const toolbar = copyBtn.element.parentElement as HTMLElement;
     expect(toolbar.className).toContain("opacity-75");
-    expect(toolbar.className).toContain("sm:opacity-0");
-    expect(toolbar.className).toContain("sm:group-hover:opacity-100");
-    expect(toolbar.className).toContain("sm:group-focus-within:opacity-100");
+    expect(toolbar.className).toContain("[@media(hover:hover)]:opacity-0");
+    expect(toolbar.className).toContain("[@media(hover:hover)]:group-hover:opacity-100");
+    expect(toolbar.className).toContain("[@media(hover:hover)]:group-focus-within:opacity-100");
   });
 
   it("复制消息调用 clipboard 与 toastSuccess('已复制')，失败时不误报成功", async () => {

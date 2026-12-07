@@ -370,6 +370,38 @@ class ScreeningService:
         await self._db.commit()
         return record
 
+    async def undo_latest_decision(
+        self,
+        record_id: uuid.UUID,
+        *,
+        reviewer_id: uuid.UUID,
+    ) -> tuple[ScreeningRecord, str | None, str | None]:
+        """撤回当前筛选者对某记录的最近一条决策，并重算当前阶段与结论快照。"""
+        record = await self.get_record(record_id)
+        latest = await self._repo.latest_decision_for_reviewer(record_id, reviewer_id)
+        if latest is None:
+            raise ValueError("当前记录没有可撤回的筛选决策")
+
+        await self._repo.delete_decision(latest)
+        remaining = await self._repo.list_decisions(record_id)
+        stage = DecisionStage.TITLE_ABSTRACT
+        for decision in remaining:
+            if decision.verdict == ScreeningVerdict.INCLUDE.value and decision.stage == stage.value:
+                stage = _NEXT_STAGE.get(stage, stage)
+
+        record.current_stage = stage.value
+        await self._db.flush()
+        await self._db.commit()
+
+        if stage is DecisionStage.INCLUDED:
+            return record, None, None
+        prev = await self._repo.latest_decision(record_id, stage, reviewer_id)
+        return (
+            record,
+            prev.verdict if prev is not None else None,
+            prev.exclusion_reason if prev is not None else None,
+        )
+
     # ===== PRISMA 计数（派生，不落库）=====
 
     async def prisma_counts(self, task_id: uuid.UUID) -> dict[str, Any]:
