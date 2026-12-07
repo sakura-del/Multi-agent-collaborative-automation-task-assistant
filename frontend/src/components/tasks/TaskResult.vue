@@ -72,6 +72,7 @@ const emit = defineEmits<{ refresh: [] }>();
 const optionalRouter = inject(routerKey, null);
 
 const downloading = ref<"markdown" | "docx" | null>(null);
+const exportingProvenance = ref<"markdown" | "json" | null>(null);
 const errorMessage = ref<string | null>(null);
 const tabGroupId = useId();
 const reduced = useReducedMotion();
@@ -608,6 +609,35 @@ async function download(kind: "markdown" | "docx") {
       URL.revokeObjectURL(objectUrl); // 触发后立即释放，避免内存泄漏
     }
     downloading.value = null;
+  }
+}
+
+/** 导出可审计溯源包（Issue #74）：Markdown 支持人工核对，JSON 用于机器复核与存档 */
+async function downloadProvenance(format: "markdown" | "json") {
+  if (exportingProvenance.value !== null) {
+    return;
+  }
+  exportingProvenance.value = format;
+  errorMessage.value = null;
+  let objectUrl: string | null = null;
+  try {
+    const { blob, filename } = await taskApi.downloadProvenance(props.taskId, format);
+    objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    toastSuccess("已导出可审计溯源包");
+  } catch (error) {
+    errorMessage.value = (error as Error).message || "溯源包导出失败";
+    toastError(errorMessage.value);
+  } finally {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl); // 触发后立即释放，避免内存泄漏
+    }
+    exportingProvenance.value = null;
   }
 }
 
@@ -1163,6 +1193,27 @@ async function confirmThesisTemplateExport() {
             @click="download('docx')"
           >
             <Download :size="15" aria-hidden="true" /> DOCX
+          </Button>
+          <!-- Issue #74：可审计溯源包导出（导师抽查 / 投稿 Supplementary Material） -->
+          <Button
+            variant="outline"
+            size="sm"
+            data-test="export-provenance-md"
+            type="button"
+            :disabled="downloading !== null || exportingProvenance !== null"
+            @click="downloadProvenance('markdown')"
+          >
+            <Download :size="15" aria-hidden="true" /> 溯源附录 (MD)
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-test="export-provenance-json"
+            type="button"
+            :disabled="downloading !== null || exportingProvenance !== null"
+            @click="downloadProvenance('json')"
+          >
+            <Download :size="15" aria-hidden="true" /> 溯源附录 (JSON)
           </Button>
           <Button
             variant="outline"

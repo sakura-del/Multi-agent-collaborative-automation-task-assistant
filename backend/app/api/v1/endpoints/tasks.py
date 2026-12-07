@@ -765,6 +765,29 @@ async def download_references_ris(
     return _reference_response(body, filename, "application/x-research-info-systems; charset=utf-8")
 
 
+@router.get(
+    "/{task_id}/export/provenance",
+    summary="导出可审计溯源包（JSON / Markdown）",
+    response_class=Response,
+)
+async def export_task_provenance(
+    task_id: UUID,
+    execution: ExecutionDep,
+    current_user: ApiUserDep,
+    _scope: ArtifactsReadScope,
+    format: Literal["markdown", "json"] = Query(default="markdown"),
+) -> Response:
+    """聚合已完成任务的检索/筛选/核验/论断溯源记录（Issue #74，owner-scoped）。"""
+    try:
+        body, filename = await execution.export_provenance(current_user.id, task_id, fmt=format)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    media_type = (
+        "application/json; charset=utf-8" if format == "json" else "text/markdown; charset=utf-8"
+    )
+    return _reference_response(body, filename, media_type)
+
+
 @router.post(
     "/{task_id}/save-to-library",
     response_model=SaveTaskReferencesOut,
