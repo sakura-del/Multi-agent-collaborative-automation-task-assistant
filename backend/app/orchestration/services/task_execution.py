@@ -2966,7 +2966,6 @@ class TaskExecution:
         owner-scoped：跨用户/不存在一律 404；仅 completed 任务可生成（400）。
         """
         from app.tools.literature.diagram_builder import (
-            SurveyDiagramsResponse,
             build_survey_diagrams,
         )
 

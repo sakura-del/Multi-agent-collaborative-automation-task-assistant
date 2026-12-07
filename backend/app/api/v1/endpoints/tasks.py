@@ -47,7 +47,6 @@ from app.orchestration.contracts import STATUS_GROUPS, TaskSnapshot, TaskStatus
 from app.orchestration.services.task_corpus import TaskCorpusService
 from app.orchestration.services.task_execution import TaskExecution
 from app.orchestration.services.task_submission import submit_review_task
-from app.tools.literature.diagram_builder import SurveyDiagramsResponse
 from app.schemas.corpus import (
     CorpusAddRequest,
     CorpusConfirmRequest,
@@ -69,6 +68,7 @@ from app.schemas.task import (
 )
 from app.schemas.task_draft import TaskDraftOut, TaskDraftPut
 from app.services.task_draft_service import DraftConflictError, TaskDraftService
+from app.tools.literature.diagram_builder import SurveyDiagramsResponse
 
 logger = get_logger(__name__)
 
