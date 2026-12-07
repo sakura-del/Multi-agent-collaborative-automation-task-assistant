@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "exported_at": "2026-12-07T04:06:01.284141+00:00",
+  "content_sha256": "e8b451f7d5a16d8eb457e82cfe282fc80c5bf5ae7d028a1d511b01cec66e40b2",
+  "task": {
+    "task_id": "380459ac-ece3-4271-a09a-2d0621cadd15",
+    "title": "[E2E-Seed] 多智能体文献综述长篇测试任务",
+    "status": "completed",
+    "workflow_preset": null,
+    "model_snapshot": {},
+    "duration_ms": 110000,
+    "used_tokens": 12400,
+    "partial": true
+  },
+  "search_logs": [
+    {
+      "query": "multi-agent literature review AND retrieval augmented generation",
+      "sources": [
+        "arxiv",
+        "openalex"
+      ],
+      "hits_total": 120,
+      "hits_by_source": {
+        "arxiv": 80,
+        "openalex": 40
+      },
+      "hits_deduped": 80,
+      "executed_at": "2026-12-07T04:00:51.712676+00:00"
+    }
+  ],
+  "screening": {
+    "total_records": 80,
+    "by_stage": {
+      "fulltext": 1,
+      "included": 1,
+      "title_abstract": 78
+    }
+  },
+  "reference_audit": {
+    "available": false,
+    "counts_by_status": {
+      "verified": 20
+    },
+    "flagged_references": []
+  },
+  "claim_checks": [],
+  "claim_summary": {
+    "total": 20,
+    "supported": 20
+  }
+}
