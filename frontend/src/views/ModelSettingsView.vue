@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useDebouncedRef } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastSuccess } from "@/lib/toast";
 import {
@@ -156,8 +157,12 @@ function addTier() {
 
 const busyId = ref<string | null>(null);
 const confirmDeleteId = ref<string | null>(null);
-/** 列表内搜索（凭据上限 20，客户端过滤足够；不需要服务端分页）。 */
+/** 列表内搜索（凭据上限 20，客户端过滤足够；300ms 防抖，清空时立即恢复全量）。 */
 const search = ref("");
+const { debounced: debouncedSearch } = useDebouncedRef(search, {
+    delay: 300,
+    immediateOnEmpty: true,
+});
 
 /**
  * 测试连接状态（Issue #15 P1）。
@@ -201,7 +206,7 @@ const requiresBaseUrl = computed(
 );
 const isEmpty = computed(() => credentials.value.length === 0);
 const filteredCredentials = computed(() => {
-    const query = search.value.trim().toLowerCase();
+    const query = debouncedSearch.value.trim().toLowerCase();
     if (!query) {
         return credentials.value;
     }
@@ -1255,7 +1260,7 @@ function statusOf(credential: LLMCredentialInfo): {
                 data-test="models-no-match"
                 class="mt-3 text-sm text-muted-foreground"
             >
-                没有匹配「{{ search.trim() }}」的凭据。
+                没有匹配「{{ debouncedSearch.trim() }}」的凭据。
             </p>
         </template>
 

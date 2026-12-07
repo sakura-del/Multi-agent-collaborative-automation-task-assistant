@@ -400,4 +400,97 @@ describe("ReferenceLibraryView 编辑条目", () => {
     expect(retryBtn.exists()).toBe(true);
     expect(retryBtn.attributes("disabled")).toBeUndefined();
   });
+
+  it("搜索支持 300ms 自动防抖、清空立即复位及手动提交去重", async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = await mountView();
+      vi.mocked(listLibraryItems).mockClear();
+
+      // 输入变化在 300ms 内不发请求，满 300ms 自动触发一次
+      await wrapper.get('[data-test="library-search"]').setValue("RAG");
+      vi.advanceTimersByTime(200);
+      await flushPromises();
+      expect(listLibraryItems).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(100);
+      await flushPromises();
+      expect(listLibraryItems).toHaveBeenCalledTimes(1);
+      expect(listLibraryItems).toHaveBeenLastCalledWith({
+        limit: 20,
+        offset: 0,
+        q: "RAG",
+      });
+
+      // 手动提交取消挂起的防抖定时器，不发两次重复请求
+      vi.mocked(listLibraryItems).mockClear();
+      await wrapper.get('[data-test="library-search"]').setValue("LLM");
+      await wrapper.get('[data-test="library-filter-bar"]').trigger("submit");
+      await flushPromises();
+      vi.advanceTimersByTime(400);
+      await flushPromises();
+      expect(listLibraryItems).toHaveBeenCalledTimes(1);
+      expect(listLibraryItems).toHaveBeenLastCalledWith({
+        limit: 20,
+        offset: 0,
+        q: "LLM",
+      });
+
+      // 清空输入立即触发重置查询
+      vi.mocked(listLibraryItems).mockClear();
+      await wrapper.get('[data-test="library-search"]').setValue("");
+      await flushPromises();
+      expect(listLibraryItems).toHaveBeenCalledTimes(1);
+      expect(listLibraryItems).toHaveBeenLastCalledWith({
+        limit: 20,
+        offset: 0,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("请求竞态保护：慢请求晚于快请求返回时丢弃过期结果", async () => {
+    const wrapper = await mountView();
+
+    let resolveSlow!: (v: { items: LibraryItemOut[]; total: number }) => void;
+    let resolveFast!: (v: { items: LibraryItemOut[]; total: number }) => void;
+
+    vi.mocked(listLibraryItems)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSlow = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFast = resolve;
+          }),
+      );
+
+    await wrapper.get('[data-test="library-search"]').setValue("slow");
+    await wrapper.get('[data-test="library-filter-bar"]').trigger("submit");
+
+    await wrapper.get('[data-test="library-search"]').setValue("fast");
+    await wrapper.get('[data-test="library-filter-bar"]').trigger("submit");
+
+    // 快请求先返回最新数据
+    resolveFast({
+      items: [libraryItem({ item_id: "fast-1", title: "最新快响应结果" })],
+      total: 1,
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("最新快响应结果");
+
+    // 慢请求随后才返回，必须被丢弃
+    resolveSlow({
+      items: [libraryItem({ item_id: "slow-1", title: "过期慢响应结果" })],
+      total: 1,
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("最新快响应结果");
+    expect(wrapper.text()).not.toContain("过期慢响应结果");
+  });
 });

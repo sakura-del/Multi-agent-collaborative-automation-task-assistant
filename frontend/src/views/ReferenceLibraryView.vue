@@ -28,7 +28,7 @@
  * 开全部 15 个字段会让这一行变成表单墙，反而没人用。
  * 需要改冷门字段时删了重导更直接。
  */
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { CircleCheck, Pencil, Search, Trash2, X } from "lucide-vue-next";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
@@ -41,6 +41,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Input } from "@/components/ui/input";
+import { useDebouncedCallback } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastSuccess } from "@/lib/toast";
 import { CSL_TYPE_LABELS, enumLabel } from "@/utils/enum-labels";
@@ -99,7 +100,11 @@ const hasActiveFilter = computed(
 const effectiveTotal = computed(() => filteredTotal.value ?? summary.value?.total ?? 0);
 const totalPages = computed(() => Math.max(1, Math.ceil(effectiveTotal.value / PAGE_SIZE)));
 
+let refreshRequestId = 0;
+let suppressAutoSearch = false;
+
 async function refresh(target = page.value) {
+  const reqId = ++refreshRequestId;
   loading.value = true;
   loadError.value = null;
   const current = Math.max(1, Math.floor(target));
@@ -123,6 +128,11 @@ async function refresh(target = page.value) {
     getLibrarySummary(),
   ]);
 
+  // 竞态保护：丢弃过期请求的响应，防止慢请求覆盖最新结果
+  if (reqId !== refreshRequestId) {
+    return;
+  }
+
   if (listResult.status === "fulfilled") {
     items.value = listResult.value.items;
     filteredTotal.value = listResult.value.total;
@@ -136,14 +146,36 @@ async function refresh(target = page.value) {
   loading.value = false;
 }
 
+const searchDebounce = useDebouncedCallback(() => {
+  void refresh(1);
+}, 300);
+
+watch([searchQuery, yearFilter], ([q, y], [prevQ, prevY]) => {
+  if (suppressAutoSearch) return;
+  const nowEmpty = q.trim() === "" && y.trim() === "";
+  const wasNonEmpty = (prevQ ?? "").trim() !== "" || (prevY ?? "").trim() !== "";
+  if (nowEmpty && wasNonEmpty) {
+    searchDebounce.cancel();
+    void refresh(1);
+    return;
+  }
+  searchDebounce.run();
+});
+
 function applyFilter() {
+  searchDebounce.cancel();
   void refresh(1);
 }
 
 function resetFilter() {
+  suppressAutoSearch = true;
+  searchDebounce.cancel();
   searchQuery.value = "";
   yearFilter.value = "";
   void refresh(1);
+  void nextTick(() => {
+    suppressAutoSearch = false;
+  });
 }
 
 function requestDelete(itemId: string) {
@@ -362,7 +394,7 @@ async function saveEdit(item: LibraryItemOut) {
         <X :size="13" aria-hidden="true" />
         清除
       </Button>
-      <span v-if="hasActiveFilter && filteredTotal !== null" class="text-xs text-muted-foreground">
+      <span v-if="hasActiveFilter && filteredTotal !== null" class="text-xs text-muted-foreground tabular-nums">
         匹配 {{ filteredTotal }} 条
       </span>
     </form>

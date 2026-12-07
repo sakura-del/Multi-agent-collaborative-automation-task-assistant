@@ -920,7 +920,7 @@ async function confirmCorpus() {
         >
           <template v-if="uploading">
             <Loader2 class="animate-spin text-primary motion-reduce:animate-none" :size="20" aria-hidden="true" />
-            <p class="text-xs text-muted-foreground">正在上传并建立索引（{{ uploadProgress }}%）…</p>
+            <p class="text-xs text-muted-foreground tabular-nums">正在上传并建立索引（{{ uploadProgress }}%）…</p>
             <div
               class="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted"
               role="progressbar"
@@ -929,7 +929,7 @@ async function confirmCorpus() {
               aria-valuemax="100"
               data-test="corpus-upload-progress"
             >
-              <div class="h-full bg-primary transition-[width]" :style="{ width: `${uploadProgress}%` }" />
+              <div class="h-full bg-primary transition-[width] duration-200 ease-out motion-reduce:transition-none" :style="{ width: `${uploadProgress}%` }" />
             </div>
           </template>
           <template v-else>

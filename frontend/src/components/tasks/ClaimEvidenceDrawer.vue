@@ -122,7 +122,7 @@ const renderedClaims = computed(() =>
                   flag === 'retracted'
                     ? 'border-destructive/30 bg-destructive/10 text-destructive'
                     : flag === 'preprint'
-                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                      ? 'border-warning/30 bg-warning/10 text-warning'
                       : 'border-border bg-muted text-muted-foreground'
                 "
               >
@@ -174,7 +174,7 @@ const renderedClaims = computed(() =>
 
               <p
                 v-if="item.claim.evidence_scope === 'abstract_only'"
-                class="text-[10px] text-amber-700 dark:text-amber-400"
+                class="text-[10px] text-warning"
               >
                 仅有题录/摘要，未读全文：摘要未提及的细节只能判「无法核验」。
               </p>

@@ -212,7 +212,7 @@ const isFiltered = computed(() => typeFilter.value !== "all" || keyword.value.tr
       class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-6 backdrop-blur-xs"
     >
       <div
-        class="flex max-w-md flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-card px-8 py-10 text-center shadow-lg"
+        class="flex max-w-md flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-card px-8 py-10 text-center shadow-raised"
       >
         <UploadCloud :size="32" class="text-primary" aria-hidden="true" />
         <p class="text-sm font-semibold text-foreground">

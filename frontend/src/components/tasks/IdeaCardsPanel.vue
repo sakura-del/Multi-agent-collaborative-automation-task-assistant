@@ -99,7 +99,7 @@ function locatorText(card: IdeaCard): string {
         :disabled="generating"
         @click="generate"
       >
-        <Loader2 v-if="generating" class="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <Loader2 v-if="generating" class="mr-1 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <Sparkles v-else class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
         {{ buttonLabel }}
       </Button>

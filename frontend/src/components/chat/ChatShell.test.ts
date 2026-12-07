@@ -123,7 +123,8 @@ describe("ChatShell 会话内核", () => {
     expect(dockShell.className.split(/\s+/)).toContain("z-40");
     expect(dockShell.className).not.toContain("z-[200]");
     expect(dockShell.className).toContain("border-border-strong");
-    expect(dockShell.className).toContain("shadow-2xl");
+    expect(dockShell.className).toContain("shadow-raised");
+    expect(dockShell.className).not.toContain("shadow-2xl");
     expect(dockShell.className.split(/\s+/)).not.toContain("relative");
     expect(dockShell.className.split(/\s+/)).not.toContain("w-[440px]");
 

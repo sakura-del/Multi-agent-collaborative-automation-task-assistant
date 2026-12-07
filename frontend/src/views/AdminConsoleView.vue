@@ -44,6 +44,7 @@ import { Pagination } from "@/components/ui/pagination";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
+import { useDebouncedCallback } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
@@ -120,11 +121,11 @@ const STATUS_LABEL: Record<string, string> = {
 /** 状态色只表语义且都带文字；不用纯色点。 */
 function statusClass(status: string): string {
   if (status === "completed") {
-    return "border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10";
+    return "border-success/40 text-success bg-success/10";
   }
   if (status === "failed") return "border-destructive/40 text-destructive bg-destructive/10";
   if (status === "waiting_approval" || status === "waiting_human")
-    return "border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10";
+    return "border-warning/40 text-warning bg-warning/10";
   if (status === "cancelled") return "border-border text-muted-foreground bg-muted";
   return "border-primary/30 text-primary bg-primary/5";
 }
@@ -154,7 +155,11 @@ async function loadOverview(): Promise<void> {
   }
 }
 
+let tasksRequestId = 0;
+let usersRequestId = 0;
+
 async function loadTasks(): Promise<void> {
+  const reqId = ++tasksRequestId;
   tasksLoading.value = true;
   try {
     const page = await listAdminTasks({
@@ -163,17 +168,22 @@ async function loadTasks(): Promise<void> {
       limit: PAGE_SIZE,
       offset: taskOffset.value,
     });
+    if (reqId !== tasksRequestId) return;
     tasks.value = page.items;
     taskTotal.value = page.total;
     tasksLoaded.value = true;
   } catch (err) {
+    if (reqId !== tasksRequestId) return;
     error.value = (err as Error).message || "任务列表加载失败";
   } finally {
-    tasksLoading.value = false;
+    if (reqId === tasksRequestId) {
+      tasksLoading.value = false;
+    }
   }
 }
 
 async function loadUsers(): Promise<void> {
+  const reqId = ++usersRequestId;
   usersLoading.value = true;
   try {
     const page = await listAdminUsers({
@@ -182,26 +192,58 @@ async function loadUsers(): Promise<void> {
       limit: PAGE_SIZE,
       offset: userOffset.value,
     });
+    if (reqId !== usersRequestId) return;
     users.value = page.items;
     userTotal.value = page.total;
     usersLoaded.value = true;
   } catch (err) {
+    if (reqId !== usersRequestId) return;
     error.value = (err as Error).message || "用户列表加载失败";
   } finally {
-    usersLoading.value = false;
+    if (reqId === usersRequestId) {
+      usersLoading.value = false;
+    }
   }
 }
 
-/** 筛选变化：从第一页重新查，避免停在越界页看到空表。 */
+const taskSearchDebounce = useDebouncedCallback(() => {
+  taskOffset.value = 0;
+  void loadTasks();
+}, 300);
+
+const userSearchDebounce = useDebouncedCallback(() => {
+  userOffset.value = 0;
+  void loadUsers();
+}, 300);
+
+/** 筛选变化：先取消挂起的防抖定时器，再从第一页立即查询，避免重复发请求。 */
 function applyTaskFilter(): void {
+  taskSearchDebounce.cancel();
   taskOffset.value = 0;
   void loadTasks();
 }
 
 function applyUserFilter(): void {
+  userSearchDebounce.cancel();
   userOffset.value = 0;
   void loadUsers();
 }
+
+watch(taskQuery, (val, prev) => {
+  if (val.trim() === "" && (prev ?? "").trim() !== "") {
+    applyTaskFilter();
+    return;
+  }
+  taskSearchDebounce.run();
+});
+
+watch(userQuery, (val, prev) => {
+  if (val.trim() === "" && (prev ?? "").trim() !== "") {
+    applyUserFilter();
+    return;
+  }
+  userSearchDebounce.run();
+});
 
 function onTaskPageChange(page: number): void {
   taskOffset.value = (page - 1) * PAGE_SIZE;
@@ -295,7 +337,10 @@ onMounted(async () => {
     <ErrorBanner data-test="admin-error" :message="error" class="mb-4" @dismiss="error = ''" />
 
     <!-- KPI 条：一屏看全，数字同快照 -->
-    <section class="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+    <section
+      class="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+      :aria-busy="overviewLoading ? 'true' : undefined"
+    >
       <StatCard
         v-if="overview && !overviewLoading"
         label="用户总数"
@@ -436,12 +481,36 @@ onMounted(async () => {
             </span>
           </div>
 
-          <div v-if="showTasksSkeleton" class="space-y-2">
+          <div
+            v-if="showTasksSkeleton"
+            role="status"
+            aria-busy="true"
+            aria-label="任务列表加载中"
+            data-test="admin-tasks-skeleton"
+            class="space-y-2"
+          >
+            <span class="sr-only">任务列表加载中…</span>
+            <div class="grid grid-cols-6 gap-3 border-b border-border pb-2">
+              <div class="col-span-2 h-3.5 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+            </div>
             <div
               v-for="index in 5"
               :key="`task-skeleton-${index}`"
-              class="h-9 animate-pulse rounded bg-muted/40 motion-reduce:animate-none"
-            />
+              class="grid grid-cols-6 items-center gap-3 border-b border-border/60 py-2 last:border-0"
+            >
+              <div class="col-span-2 space-y-1.5">
+                <div class="h-3.5 w-3/4 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                <div class="h-2.5 w-16 animate-pulse rounded bg-muted/30 motion-reduce:animate-none" />
+              </div>
+              <div class="h-3.5 w-16 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-5 w-14 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 w-20 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 w-24 justify-self-end animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+            </div>
           </div>
           <EmptyState
             v-else-if="!tasksLoading && !showTasksSkeleton && tasks.length === 0"
@@ -549,12 +618,38 @@ onMounted(async () => {
             </span>
           </div>
 
-          <div v-if="showUsersSkeleton" class="space-y-2">
+          <div
+            v-if="showUsersSkeleton"
+            role="status"
+            aria-busy="true"
+            aria-label="用户列表加载中"
+            data-test="admin-users-skeleton"
+            class="space-y-2"
+          >
+            <span class="sr-only">用户列表加载中…</span>
+            <div class="grid grid-cols-7 gap-3 border-b border-border pb-2">
+              <div class="col-span-2 h-3.5 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+            </div>
             <div
               v-for="index in 5"
               :key="`user-skeleton-${index}`"
-              class="h-9 animate-pulse rounded bg-muted/40 motion-reduce:animate-none"
-            />
+              class="grid grid-cols-7 items-center gap-3 border-b border-border/60 py-2 last:border-0"
+            >
+              <div class="col-span-2 space-y-1.5">
+                <div class="h-3.5 w-24 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                <div class="h-2.5 w-32 animate-pulse rounded bg-muted/30 motion-reduce:animate-none" />
+              </div>
+              <div class="h-5 w-12 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 w-10 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 w-14 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 w-10 justify-self-end animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+              <div class="h-3.5 w-24 justify-self-end animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+            </div>
           </div>
           <EmptyState
             v-else-if="!usersLoading && !showUsersSkeleton && users.length === 0"
@@ -591,7 +686,7 @@ onMounted(async () => {
                     </Badge>
                   </td>
                   <td class="py-2 pr-3 text-xs">
-                    <span :class="row.is_active ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'">
+                    <span :class="row.is_active ? 'text-success' : 'text-destructive'">
                       {{ row.is_active ? "正常" : "已停用" }}
                     </span>
                   </td>
@@ -627,9 +722,45 @@ onMounted(async () => {
 
         <template v-else>
           <!-- ===== 推广漏斗与站内反馈（Issue #61 P2）===== -->
-          <div v-if="growthLoading" class="space-y-3 py-2">
-            <div class="h-20 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
-            <div class="h-32 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+          <div
+            v-if="growthLoading"
+            role="status"
+            aria-busy="true"
+            aria-label="漏斗与反馈加载中"
+            data-test="admin-growth-skeleton"
+            class="space-y-6 py-1"
+          >
+            <span class="sr-only">漏斗与反馈加载中…</span>
+            <div class="space-y-2">
+              <div class="h-3.5 w-28 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div
+                  v-for="idx in 4"
+                  :key="`funnel-skel-${idx}`"
+                  class="space-y-2 rounded-lg border border-border px-3 py-2.5"
+                >
+                  <div class="h-3 w-24 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                  <div class="h-5 w-20 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+                </div>
+              </div>
+            </div>
+            <div class="space-y-2">
+              <div class="h-3.5 w-32 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+              <div class="divide-y divide-border rounded-lg border border-border">
+                <div
+                  v-for="idx in 3"
+                  :key="`fb-skel-${idx}`"
+                  class="space-y-2 px-3.5 py-2.5"
+                >
+                  <div class="flex items-center gap-2">
+                    <div class="h-4 w-14 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                    <div class="h-3.5 w-20 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                    <div class="ml-auto h-3 w-24 animate-pulse rounded bg-muted/30 motion-reduce:animate-none" />
+                  </div>
+                  <div class="h-3.5 w-4/5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                </div>
+              </div>
+            </div>
           </div>
           <div v-else class="space-y-6">
             <div v-if="funnel" data-test="admin-funnel-panel" class="space-y-2">
@@ -663,7 +794,7 @@ onMounted(async () => {
                 </div>
                 <div class="rounded-lg border border-border px-3 py-2.5">
                   <p class="text-[11px] text-muted-foreground">任务完成用户</p>
-                  <p class="mt-0.5 text-base font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                  <p class="mt-0.5 text-base font-semibold text-success tabular-nums">
                     {{ formatNumber(funnel.task_completed_users) }}
                   </p>
                 </div>

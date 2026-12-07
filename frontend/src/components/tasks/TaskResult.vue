@@ -499,7 +499,7 @@ const retractedBannerText = computed(() => {
 
 const QUALITY_TONES: Record<QualityFlag, string> = {
   retracted: "border-destructive/30 bg-destructive/10 text-destructive",
-  preprint: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  preprint: "border-warning/30 bg-warning/10 text-warning",
   low_citation: "border-border bg-muted text-muted-foreground",
 };
 
@@ -918,7 +918,7 @@ async function confirmThesisTemplateExport() {
           <h3 class="text-sm font-medium">全文证据占比</h3>
           <span class="text-[9px] tracking-wider text-muted-foreground">开放获取抓取</span>
         </div>
-        <p class="text-xs leading-5" data-test="fulltext-summary-counts">
+        <p class="text-xs leading-5 tabular-nums" data-test="fulltext-summary-counts">
           全文证据 {{ fulltextSummary.succeeded }} 篇 / 仅题录摘要
           {{ fulltextSummary.fallback_metadata }} 篇
           <span
@@ -968,7 +968,7 @@ async function confirmThesisTemplateExport() {
                 aria-valuemax="100"
               >
                 <span
-                  class="block h-full w-full origin-left rounded-full bg-primary transition-transform duration-250 motion-reduce:transition-none"
+                  class="block h-full w-full origin-left rounded-full bg-primary transition-transform duration-200 ease-out motion-reduce:transition-none"
                   :style="{ transform: `scaleX(${(score.percent ?? 0) / 100})` }"
                 />
               </span>
