@@ -1,0 +1,415 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { Copy, Download, Loader2, TriangleAlert } from "lucide-vue-next";
+
+import { taskApi, type SurveyDiagramItem } from "@/api/tasks";
+import { Button } from "@/components/ui/button";
+import { toastError, toastSuccess } from "@/lib/toast";
+
+/**
+ * 声明式综述配图面板（Issue #106 Phase 2）。
+ *
+ * 后端只返回确定性数据（chart_data / 合法 Mermaid 文本），**零代码沙箱**；
+ * 本组件负责把它们渲染成 SVG（时间轴、证据热力图）或 Mermaid（分类树），
+ * 并支持导出 PNG 与复制 Mermaid 源码。
+ */
+const props = defineProps<{
+  taskId: string;
+  /** 测试钩子：跳过 Mermaid 动态渲染（避免 E2E 等 mermaid 资源）。 */
+  disableMermaid?: boolean;
+}>();
+
+interface TimelineItem {
+  label: string;
+  ref_id: string;
+  year: number;
+}
+
+interface TimelineBucket {
+  year: number;
+  count: number;
+  items: TimelineItem[];
+}
+
+interface TimelineData {
+  available?: boolean;
+  total?: number;
+  min_year?: number | null;
+  max_year?: number | null;
+  buckets?: TimelineBucket[];
+}
+
+interface HeatmapCell {
+  question_index: number;
+  bucket: string;
+  count: number;
+  claim_ids?: string[];
+  summary?: string;
+}
+
+interface HeatmapData {
+  available?: boolean;
+  questions?: string[];
+  buckets?: string[];
+  bucket_labels?: Record<string, string>;
+  cells?: HeatmapCell[];
+  empty_hint?: string;
+}
+
+const loading = ref(true);
+const error = ref<string | null>(null);
+const diagrams = ref<SurveyDiagramItem[]>([]);
+const taxonomySvg = ref<string | null>(null);
+const taxonomyRenderFailed = ref(false);
+
+const timeline = computed(
+  () => diagrams.value.find((item) => item.kind === "timeline") ?? null,
+);
+const heatmap = computed(
+  () => diagrams.value.find((item) => item.kind === "evidence_heatmap") ?? null,
+);
+const taxonomy = computed(
+  () => diagrams.value.find((item) => item.kind === "taxonomy_mermaid") ?? null,
+);
+
+const timelineData = computed<TimelineData>(
+  () => (timeline.value?.chart_data ?? {}) as TimelineData,
+);
+const heatmapData = computed<HeatmapData>(
+  () => (heatmap.value?.chart_data ?? {}) as HeatmapData,
+);
+
+const timelineSvg = computed(() => buildTimelineSvg(timelineData.value));
+const heatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value));
+
+const BUCKET_FILL: Record<string, string> = {
+  strong: "#0F4C3A",
+  weak_or_caveat: "#B45309",
+  conflicting: "#B91C1C",
+  gap: "#CBD5E1",
+};
+const BUCKET_TEXT: Record<string, string> = {
+  strong: "#FFFFFF",
+  weak_or_caveat: "#FFFFFF",
+  conflicting: "#FFFFFF",
+  gap: "#334155",
+};
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function truncate(value: string, limit: number): string {
+  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
+}
+
+function buildTimelineSvg(data: TimelineData): string {
+  const buckets = data.buckets ?? [];
+  if (!data.available || buckets.length === 0) {
+    return "";
+  }
+  const rowHeight = 58;
+  const width = 920;
+  const top = 52;
+  const height = top + buckets.length * rowHeight + 16;
+  const parts: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="研究演进时间轴">`,
+    `<rect width="${width}" height="${height}" fill="#FFFFFF"/>`,
+    `<text x="24" y="30" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#111827">研究演进时间轴</text>`,
+    `<text x="24" y="48" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="11" fill="#64748B">共 ${data.total ?? 0} 篇文献 · ${data.min_year ?? "—"}–${data.max_year ?? "—"}</text>`,
+    `<line x1="112" y1="${top - 6}" x2="112" y2="${height - 16}" stroke="#CBD5E1" stroke-width="2"/>`,
+  ];
+  buckets.forEach((bucket, index) => {
+    const y = top + index * rowHeight;
+    parts.push(
+      `<circle cx="112" cy="${y + 18}" r="7" fill="#0F4C3A"/>`,
+      `<text x="24" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="16" font-weight="700" fill="#0F4C3A">${bucket.year}</text>`,
+      `<text x="140" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="#334155">${bucket.count} 篇</text>`,
+    );
+    const labels = bucket.items
+      .slice(0, 2)
+      .map((item) => truncate(item.label, 46))
+      .join("；");
+    if (labels) {
+      parts.push(
+        `<text x="190" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="#475569">${escapeXml(labels)}</text>`,
+      );
+    }
+  });
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+function buildHeatmapSvg(data: HeatmapData): string {
+  const questions = data.questions ?? [];
+  const buckets = data.buckets ?? [];
+  if (!data.available || questions.length === 0 || buckets.length === 0) {
+    return "";
+  }
+  const labelWidth = 210;
+  const cellWidth = 168;
+  const headerHeight = 46;
+  const rowHeight = 54;
+  const width = labelWidth + buckets.length * cellWidth + 24;
+  const height = headerHeight + questions.length * rowHeight + 20;
+  const second = new Map<string, HeatmapCell>();
+  for (const cell of data.cells ?? []) {
+    second.set(`${cell.question_index}:${cell.bucket}`, cell);
+  }
+  const labels = data.bucket_labels ?? {};
+  const parts: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="证据强度与空白热力图">`,
+    `<rect width="${width}" height="${height}" fill="#FFFFFF"/>`,
+    `<text x="24" y="28" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#111827">证据强度与空白热力图</text>`,
+  ];
+  buckets.forEach((bucket, index) => {
+    const x = 24 + labelWidth + index * cellWidth;
+    parts.push(
+      `<text x="${x + 8}" y="${headerHeight - 10}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700" fill="#334155">${escapeXml(labels[bucket] ?? bucket)}</text>`,
+    );
+  });
+  questions.forEach((question, row) => {
+    const y = headerHeight + row * rowHeight;
+    parts.push(
+      `<text x="24" y="${y + 30}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="#334155">${escapeXml(truncate(question, 22))}</text>`,
+    );
+    buckets.forEach((bucket, column) => {
+      const cell = second.get(`${row}:${bucket}`);
+      const count = cell?.count ?? 0;
+      const x = 24 + labelWidth + column * cellWidth;
+      const fill = count > 0 ? BUCKET_FILL[bucket] ?? "#CBD5E1" : "#F1F5F9";
+      const textColor = count > 0 ? BUCKET_TEXT[bucket] ?? "#FFFFFF" : "#94A3B8";
+      parts.push(
+        `<rect x="${x + 4}" y="${y + 4}" width="${cellWidth - 8}" height="${rowHeight - 8}" rx="6" fill="${fill}" ${count > 0 ? "" : 'stroke="#E2E8F0"'}/>`,
+        `<text x="${x + 16}" y="${y + 32}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="${textColor}">${count > 0 ? `${count} 条` : "—"}</text>`,
+      );
+    });
+  });
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+async function renderTaxonomyMermaid(): Promise<void> {
+  const code = taxonomy.value?.mermaid_code;
+  if (!code || props.disableMermaid) {
+    return;
+  }
+  try {
+    const mermaid = (await import("mermaid")).default;
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "neutral",
+      securityLevel: "strict",
+      fontFamily: "Arial, 'Microsoft YaHei', sans-serif",
+    });
+    const rendered = await mermaid.render(`survey-taxonomy-${Date.now()}`, code);
+    taxonomySvg.value = rendered.svg;
+  } catch {
+    taxonomyRenderFailed.value = true;
+    taxonomySvg.value = null;
+  }
+}
+
+async function load(): Promise<void> {
+  loading.value = true;
+  error.value = null;
+  taxonomySvg.value = null;
+  taxonomyRenderFailed.value = false;
+  try {
+    const response = await taskApi.getSurveyDiagrams(props.taskId);
+    diagrams.value = response.diagrams;
+    void renderTaxonomyMermaid();
+  } catch (caught) {
+    error.value = (caught as Error).message || "综述配图加载失败";
+  } finally {
+    loading.value = false;
+  }
+}
+
+function svgSize(svgText: string): { width: number; height: number } {
+  const width = Number(/width="(\d+(?:\.\d+)?)"/.exec(svgText)?.[1] ?? 0);
+  const height = Number(/height="(\d+(?:\.\d+)?)"/.exec(svgText)?.[1] ?? 0);
+  if (width > 0 && height > 0) {
+    return { width, height };
+  }
+  const viewBox = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svgText);
+  return {
+    width: Number(viewBox?.[1] ?? 920),
+    height: Number(viewBox?.[2] ?? 520),
+  };
+}
+
+async function downloadSvgAsPng(svgText: string, filename: string): Promise<void> {
+  if (!svgText) {
+    toastError("该图暂无数据，无法导出");
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }));
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("SVG 渲染失败"));
+      image.src = url;
+    });
+    const { width, height } = svgSize(svgText);
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("浏览器不支持 Canvas");
+    }
+    context.fillStyle = "#FFFFFF";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((value) => resolve(value), "image/png"),
+    );
+    if (!blob) {
+      throw new Error("PNG 生成失败");
+    }
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    toastSuccess("已导出 PNG");
+  } catch (caught) {
+    toastError((caught as Error).message || "导出 PNG 失败");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function copyMermaid(): Promise<void> {
+  const code = taxonomy.value?.mermaid_code;
+  if (!code) {
+    toastError("该任务暂无可复制的 Mermaid 源码");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(code);
+    toastSuccess("已复制 Mermaid 源码");
+  } catch {
+    toastError("复制失败，请手动选择文本");
+  }
+}
+
+onMounted(() => {
+  void load();
+});
+</script>
+
+<template>
+  <section class="border-b border-border pb-5" data-test="survey-diagrams">
+    <div class="mb-2 flex items-center justify-between gap-2">
+      <h3 class="text-sm font-medium">综述配图（声明式）</h3>
+      <span class="text-[11px] text-muted-foreground">零代码沙箱 · 可导出 PNG</span>
+    </div>
+
+    <p v-if="loading" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" /> 正在生成配图数据…
+    </p>
+    <p v-else-if="error" class="flex items-center gap-1.5 text-xs text-red-600" data-test="diagrams-error">
+      <TriangleAlert class="size-3.5" aria-hidden="true" /> {{ error }}
+    </p>
+
+    <div v-else class="grid gap-3 lg:grid-cols-3">
+      <!-- 演进时间轴 -->
+      <div class="rounded-lg border border-border p-3" data-test="diagram-timeline">
+        <p class="mb-1 text-xs font-medium">研究演进时间轴</p>
+        <div class="overflow-x-auto">
+          <div v-if="timelineSvg" v-html="timelineSvg" />
+          <p v-else class="text-xs text-muted-foreground">暂无带年份的文献数据。</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          class="mt-2"
+          data-test="download-diagram-timeline"
+          :disabled="!timelineSvg"
+          @click="downloadSvgAsPng(timelineSvg, 'timeline.png')"
+        >
+          <Download :size="14" aria-hidden="true" /> 下载 PNG
+        </Button>
+      </div>
+
+      <!-- 证据热力图 -->
+      <div class="rounded-lg border border-border p-3" data-test="diagram-heatmap">
+        <p class="mb-1 text-xs font-medium">证据强度与空白热力图</p>
+        <div class="overflow-x-auto">
+          <div v-if="heatmapSvg" v-html="heatmapSvg" />
+          <p v-else class="text-xs text-muted-foreground">
+            {{ heatmapData.empty_hint || "任务报告尚未包含研究空白矩阵。" }}
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          class="mt-2"
+          data-test="download-diagram-heatmap"
+          :disabled="!heatmapSvg"
+          @click="downloadSvgAsPng(heatmapSvg, 'evidence-heatmap.png')"
+        >
+          <Download :size="14" aria-hidden="true" /> 下载 PNG
+        </Button>
+      </div>
+
+      <!-- 方法分类树 -->
+      <div class="rounded-lg border border-border p-3" data-test="diagram-taxonomy">
+        <p class="mb-1 text-xs font-medium">方法分类树</p>
+        <div class="overflow-x-auto">
+          <div v-if="taxonomySvg" v-html="taxonomySvg" />
+          <pre
+            v-else-if="taxonomy?.mermaid_code"
+            class="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 text-[11px] leading-4"
+            data-test="taxonomy-mermaid-source"
+          >{{ taxonomy.mermaid_code }}</pre>
+          <p v-else class="text-xs text-muted-foreground">报告暂无可分类章节。</p>
+          <p v-if="taxonomyRenderFailed" class="text-[11px] text-amber-700">
+            图形渲染失败，已展示 Mermaid 源码。
+          </p>
+        </div>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="download-diagram-taxonomy"
+            :disabled="!taxonomy?.mermaid_code"
+            @click="
+              downloadSvgAsPng(
+                taxonomySvg ?? '',
+                'taxonomy.png',
+              )
+            "
+          >
+            <Download :size="14" aria-hidden="true" /> 下载 PNG
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="copy-taxonomy-mermaid"
+            :disabled="!taxonomy?.mermaid_code"
+            @click="copyMermaid"
+          >
+            <Copy :size="14" aria-hidden="true" /> 复制 Mermaid
+          </Button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, reactive, ref, useId, watch } from "vue";
-import { BookOpen, Download, FileText } from "lucide-vue-next";
+import { BookOpen, Download, FileCode2, FileText } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 import { routerKey } from "vue-router";
 
@@ -11,6 +11,7 @@ import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import ClaimEvidenceDrawer from "@/components/tasks/ClaimEvidenceDrawer.vue";
 import EvidenceMatrixView from "@/components/tasks/EvidenceMatrixView.vue";
 import ReferenceVerificationPanel from "@/components/tasks/ReferenceVerificationPanel.vue";
+import SurveyDiagramsPanel from "@/components/tasks/SurveyDiagramsPanel.vue";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MotionDialog } from "@/components/ui/dialog";
@@ -555,6 +556,65 @@ async function download(kind: "markdown" | "docx") {
   }
 }
 
+// ===== LaTeX 工程包直出（Issue #106 Phase 1）=====
+const latexDialogOpen = ref(false);
+const latexTemplate = ref<"generic_ctex" | "ieee" | "acl">("generic_ctex");
+const exportingLatex = ref(false);
+const LATEX_TEMPLATE_OPTIONS: ReadonlyArray<{
+  value: "generic_ctex" | "ieee" | "acl";
+  label: string;
+  hint: string;
+}> = [
+  {
+    value: "generic_ctex",
+    label: "通用中文（XeLaTeX）",
+    hint: "article + ctex + gbt7714，中英混排零乱码",
+  },
+  {
+    value: "ieee",
+    label: "IEEE 会议双栏",
+    hint: "IEEEtran + cite，适配电类/计算机会议投稿",
+  },
+  {
+    value: "acl",
+    label: "ACL 会议双栏",
+    hint: "article 双栏 + natbib，Overleaf 直接可编",
+  },
+];
+
+function openLatexDialog(): void {
+  latexDialogOpen.value = true;
+}
+
+async function confirmLatexExport(): Promise<void> {
+  exportingLatex.value = true;
+  errorMessage.value = null;
+  let objectUrl: string | null = null;
+  try {
+    const { blob, filename } = await taskApi.downloadLatexBundle(
+      props.taskId,
+      latexTemplate.value,
+    );
+    objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename ?? `latex-${latexTemplate.value}.zip`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    toastSuccess("已导出 LaTeX 工程包");
+    latexDialogOpen.value = false;
+  } catch (error) {
+    errorMessage.value = (error as Error).message || "LaTeX 工程包导出失败";
+    toastError(errorMessage.value);
+  } finally {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl); // 触发后立即释放，避免内存泄漏
+    }
+    exportingLatex.value = false;
+  }
+}
+
 // ===== 高校标准「文献综述」/「开题报告」母版导出（Phase 1 / Phase 2）=====
 const THESIS_COVER_STORAGE_KEY = "vp:thesis-cover-meta";
 const BUILTIN_THESIS_TEMPLATE_ID = "builtin:literature_review_cn_standard";
@@ -1003,6 +1063,17 @@ async function confirmThesisTemplateExport() {
             <BookOpen :size="15" aria-hidden="true" />
             {{ isProposalTask ? "开题报告母版" : "高校标准母版" }}
           </Button>
+          <!-- Phase 1（#106）：Overleaf-ready LaTeX 工程包 -->
+          <Button
+            variant="outline"
+            size="sm"
+            data-test="export-latex-btn"
+            type="button"
+            :disabled="downloading !== null || exportingThesis || exportingLatex"
+            @click="openLatexDialog"
+          >
+            <FileCode2 :size="15" aria-hidden="true" /> LaTeX 工程包
+          </Button>
           <!-- Phase 2：文献综述结果页一键生成开题报告（继承研究空白与参考文献基线） -->
           <Button
             v-if="!isProposalTask"
@@ -1018,6 +1089,9 @@ async function confirmThesisTemplateExport() {
         </div>
         <ErrorBanner :message="errorMessage" class="mt-2" @dismiss="errorMessage = null" />
       </section>
+
+      <!-- Phase 2（#106）：零代码沙箱的声明式综述配图（timeline / heatmap / taxonomy） -->
+      <SurveyDiagramsPanel :task-id="taskId" />
 
       <!-- 上传 PDF 升级全文核验的隐藏选择器：每个结果页只保留一个，避免 N 个 input -->
       <input
@@ -1108,6 +1182,56 @@ async function confirmThesisTemplateExport() {
           @click="confirmThesisTemplateExport"
         >
           {{ exportingThesis ? "生成中…" : "确认导出 DOCX" }}
+        </Button>
+      </div>
+    </MotionDialog>
+
+    <!-- LaTeX 工程包模板选择弹窗（Issue #106 Phase 1） -->
+    <MotionDialog
+      v-model:open="latexDialogOpen"
+      title="导出 Overleaf-ready LaTeX 工程包"
+      :panel-attrs="{ 'data-test': 'latex-template-dialog', class: 'p-4' }"
+    >
+      <p class="mb-3 text-xs leading-relaxed text-muted-foreground">
+        生成可直接上传 Overleaf 的 .zip（main.tex + references.bib + README.txt），正文
+        [n] 引用会自动映射为 \cite 键。
+      </p>
+      <div class="grid gap-1.5" role="radiogroup" aria-label="LaTeX 模板">
+        <button
+          v-for="option in LATEX_TEMPLATE_OPTIONS"
+          :key="option.value"
+          type="button"
+          role="radio"
+          :aria-checked="latexTemplate === option.value"
+          :data-test="`latex-template-${option.value}`"
+          class="flex items-start justify-between gap-2 rounded-md border px-3 py-2 text-left transition-colors"
+          :class="
+            latexTemplate === option.value
+              ? 'border-primary bg-primary/5'
+              : 'border-border hover:bg-muted/40'
+          "
+          @click="latexTemplate = option.value"
+        >
+          <span class="min-w-0">
+            <span class="block text-xs font-medium">{{ option.label }}</span>
+            <span class="mt-0.5 block text-[11px] text-muted-foreground">{{
+              option.hint
+            }}</span>
+          </span>
+        </button>
+      </div>
+      <div class="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" type="button" @click="latexDialogOpen = false">
+          取消
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          data-test="latex-export-confirm"
+          :disabled="exportingLatex"
+          @click="confirmLatexExport"
+        >
+          {{ exportingLatex ? "打包中…" : "确认导出 ZIP" }}
         </Button>
       </div>
     </MotionDialog>
