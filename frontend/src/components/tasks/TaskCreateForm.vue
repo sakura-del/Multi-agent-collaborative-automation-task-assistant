@@ -57,6 +57,8 @@ const props = withDefaults(
         initialPreset?: string | null;
         initialSourceTaskId?: string | null;
         initialTopic?: string | null;
+        // Issue #85：从任务结果页的选题构思卡片跳转时带入的开题思路
+        initialIdeaSummary?: string | null;
     }>(),
     { pending: false, error: null, documents: () => [] },
 );
@@ -115,6 +117,10 @@ const isThesisProposal = computed(() => workflowPreset.value === "thesis_proposa
 // 开题报告衍生来源（Phase 2）：只有从已完成综述跳转时才非空，让后端继承研究空白与基线。
 const sourceTaskId = ref<string | null>(
     props.initialSourceTaskId?.trim() ? props.initialSourceTaskId.trim() : null,
+);
+// Issue #85：选题构思卡片带入的开题思路（只读展示 + 随任务创建透传后端）
+const ideaSummary = ref<string | null>(
+    props.initialIdeaSummary?.trim() ? props.initialIdeaSummary.trim().slice(0, 2000) : null,
 );
 
 const topic = ref("");
@@ -1237,6 +1243,8 @@ async function handleSubmit() {
         verify_references: verifyReferences.value,
         // Phase 2：开题报告可从已完成综述衍生，后端据此继承研究空白与基线
         ...(sourceTaskId.value ? { source_task_id: sourceTaskId.value } : {}),
+        // Issue #85：选题构思卡片带入的开题思路（痛点/洞见/方案/验证），并入任务描述
+        ...(ideaSummary.value ? { idea_summary: ideaSummary.value } : {}),
         // 引用库/离线语料/自主收集模式不传检索源；不选 = 后端按语言与万方 Key 自动决定
         ...(!useReferenceLibrary.value &&
         !offlineDataset.value &&
@@ -1395,6 +1403,14 @@ async function handleSubmit() {
                 :placeholder="activePreset.topicPlaceholder"
                 :class="validationErrorFields.has('topic') ? ERROR_RING_CLASS : ''"
             />
+            <p
+                v-if="ideaSummary"
+                class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground"
+                data-test="idea-summary-hint"
+            >
+                <span class="font-medium text-foreground">已带入选题构思：</span>
+                <span class="line-clamp-3">{{ ideaSummary }}</span>
+            </p>
         </div>
 
         <div v-if="isVerifyCitations" class="grid gap-1.5">

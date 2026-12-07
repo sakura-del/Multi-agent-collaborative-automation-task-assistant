@@ -64,6 +64,10 @@ const derivedSourceTaskId = computed(() =>
 const derivedTopic = computed(() =>
   typeof route.query.topic === "string" ? route.query.topic : null,
 );
+/** Issue #85：选题构思卡片带入的开题思路（痛点/洞见/方案/验证），透传给建任务表单。 */
+const derivedIdeaSummary = computed(() =>
+  typeof route.query.ideaSummary === "string" ? route.query.ideaSummary : null,
+);
 
 const showForm = ref(false);
 const viewMode = ref<"list" | "timeline">("list");
@@ -476,6 +480,7 @@ const rows = computed(() =>
         :initial-preset="derivedPreset"
         :initial-source-task-id="derivedSourceTaskId"
         :initial-topic="derivedTopic"
+        :initial-idea-summary="derivedIdeaSummary"
         @submit="handleCreate"
         @dismiss-error="errorMessage = null"
       />

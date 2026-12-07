@@ -78,6 +78,7 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from app.tools.literature.diagram_builder import SurveyDiagramsResponse
+    from app.tools.literature.idea_card_builder import IdeaCardsResponse
 
 
 def _safe_download_stem(title: str) -> str:
@@ -85,6 +86,35 @@ def _safe_download_stem(title: str) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title or "")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return (cleaned or "literature")[:60]
+
+
+def _cached_idea_cards_response(task_id: str, cached: Any) -> IdeaCardsResponse:
+    """把 ``review_report["idea_cards"]`` 缓存恢复成响应契约（坏数据静默丢弃）。"""
+    from datetime import UTC, datetime
+
+    from app.tools.literature.idea_card_builder import IdeaCard, IdeaCardsResponse
+
+    if not isinstance(cached, Mapping):
+        return IdeaCardsResponse(task_id=task_id, cards=[], generated_at=datetime.now(UTC))
+    cards: list[IdeaCard] = []
+    raw_cards = cached.get("cards")
+    for raw in raw_cards if isinstance(raw_cards, list) else []:
+        if not isinstance(raw, Mapping):
+            continue
+        try:
+            cards.append(IdeaCard(**raw))
+        except (TypeError, PydanticValidationError):
+            continue
+    raw_generated_at = cached.get("generated_at")
+    generated_at = datetime.now(UTC)
+    if isinstance(raw_generated_at, str):
+        try:
+            generated_at = datetime.fromisoformat(raw_generated_at.replace("Z", "+00:00"))
+        except ValueError:
+            generated_at = datetime.now(UTC)
+    elif isinstance(raw_generated_at, datetime):
+        generated_at = raw_generated_at
+    return IdeaCardsResponse(task_id=task_id, cards=cards, generated_at=generated_at)
 
 
 def _set_task_reason(
@@ -2986,6 +3016,101 @@ class TaskExecution:
             bibliography=bibliography,
         )
 
+    async def get_idea_cards(self, user_id: UUID, task_id: UUID) -> IdeaCardsResponse:
+        """读取已缓存的选题构思卡片（Issue #85）；未生成时返回空列表。
+
+        只读，不触发 LLM；owner-scoped，跨用户/不存在 404；非 completed 400。
+        """
+        async with self._session_factory() as session:
+            task = await TaskRepository(session).get_for_user(user_id, task_id)
+            if task is None:
+                raise NotFoundException("任务不存在")
+            if task.status != TaskStatus.COMPLETED.value:
+                raise ValidationException("仅支持已完成任务查看选题构思卡片")
+            report = task.review_report if isinstance(task.review_report, dict) else {}
+            task_id_str = str(task.id)
+
+        return _cached_idea_cards_response(task_id_str, report.get("idea_cards"))
+
+    async def generate_or_get_idea_cards(
+        self,
+        user_id: UUID,
+        task_id: UUID,
+        *,
+        regenerate: bool = False,
+    ) -> IdeaCardsResponse:
+        """生成（或按需重算）选题构思卡片并缓存进 ``review_report``（Issue #85）。
+
+        缓存命中且 ``regenerate=False`` 时直接返回，不产生 LLM 调用；写回使用
+        Core UPDATE 并显式保留原 ``updated_at``，不污染任务耗时/看板统计。
+        """
+        from datetime import UTC
+
+        from sqlalchemy import update
+
+        from app.tools.literature.idea_card_builder import (
+            IdeaCardGenerationError,
+            build_idea_cards,
+        )
+
+        async with self._session_factory() as session:
+            task = await TaskRepository(session).get_for_user(user_id, task_id)
+            if task is None:
+                raise NotFoundException("任务不存在")
+            if task.status != TaskStatus.COMPLETED.value:
+                raise ValidationException("仅支持已完成任务生成选题构思卡片")
+            report = task.review_report if isinstance(task.review_report, dict) else {}
+            bibliography = report.get("bibliography")
+            bibliography = bibliography if isinstance(bibliography, list) else []
+            if bibliography:
+                # 历史任务/种子数据的 bibliography 可能缺少 ``index`` 或含重复条目；
+                # 统一归一化，保证 ``[E#]`` 与引用过滤一致（Issue #85）。
+                from app.tools.literature.exporter import normalize_bibliography_entries
+
+                bibliography, _ = normalize_bibliography_entries(bibliography)
+            topic = task.title
+            task_id_str = str(task.id)
+            previous_updated_at = task.updated_at
+            cached = report.get("idea_cards")
+
+        if isinstance(cached, Mapping) and not regenerate:
+            existing = _cached_idea_cards_response(task_id_str, cached)
+            if existing.cards:
+                return existing
+
+        llm = self._platform_llm()
+        if llm is None:
+            raise ValidationException("当前未配置可用模型，无法生成选题构思卡片")
+        try:
+            response = await build_idea_cards(
+                task_id=task_id_str,
+                topic=topic,
+                review_report=report,
+                bibliography=bibliography,
+                llm=llm,
+            )
+        except IdeaCardGenerationError as exc:
+            # 可读的生成前置/输出问题（无参考文献、模型输出非法）原样回给用户。
+            logger.warning("idea_cards_generation_failed", task_id=task_id_str, error=str(exc))
+            raise ValidationException(f"选题构思卡片生成失败：{exc}") from exc
+        except Exception as exc:
+            logger.warning("idea_cards_generation_failed", task_id=task_id_str, error=str(exc))
+            raise ValidationException("选题构思卡片生成失败，请稍后重试") from exc
+
+        updated_report = dict(report)
+        updated_report["idea_cards"] = {
+            "cards": [card.model_dump(mode="json") for card in response.cards],
+            "generated_at": response.generated_at.astimezone(UTC).isoformat(),
+        }
+        async with self._session_factory() as session:
+            await session.execute(
+                update(Task)
+                .where(Task.id == task_id)
+                .values(review_report=updated_report, updated_at=previous_updated_at)
+            )
+            await session.commit()
+        return response
+
     async def resolve_artifact(
         self,
         user_id: UUID,
@@ -3679,6 +3804,10 @@ class TaskExecution:
         inherited_text = cls._format_inherited_context(inherited_context)
         if inherited_text:
             parts.append(inherited_text)
+        idea_summary = (request.idea_summary or "").strip()
+        if idea_summary:
+            # Issue #85：选题构思卡片带入的开题上下文（截断防止挤占规划输入预算）。
+            parts.append(f"选题构思：{idea_summary[:600]}")
         if request.date_from or request.date_to:
             parts.append(f"时间范围：{request.date_from or '不限'} ~ {request.date_to or '不限'}")
         effective_max_docs = (
@@ -3721,6 +3850,9 @@ class TaskExecution:
             inherited_text = cls._format_inherited_context(inherited)
             if inherited_text:
                 parts.append(inherited_text)
+        idea_summary = str(config.get("idea_summary") or "").strip()
+        if idea_summary:
+            parts.append(f"选题构思：{idea_summary[:600]}")
         return "；".join(parts)
 
     @staticmethod

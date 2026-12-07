@@ -63,6 +63,12 @@ class TaskCreate(BaseModel):
     研究空白与研究基线上限摘要写入 `task.config["inherited_context"]`。
     """
     draft_text: str | None = Field(default=None, max_length=30000)
+    idea_summary: str | None = Field(default=None, max_length=2000)
+    """Issue #85：从已完成综述的「选题构思卡片」带入的开题上下文。
+
+    由前端 `IdeaCardsPanel` 经路由 query 传入；后端只把它拼进任务描述供规划
+    Agent 参考，不参与任何校验分支（旧客户端不传时行为完全不变）。
+    """
     seed_dois: list[str] = Field(default_factory=list, max_length=5)
     snowball_direction: SnowballDirection = "both"
     date_from: date | None = None

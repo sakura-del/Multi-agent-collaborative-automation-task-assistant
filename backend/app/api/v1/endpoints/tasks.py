@@ -69,6 +69,7 @@ from app.schemas.task import (
 from app.schemas.task_draft import TaskDraftOut, TaskDraftPut
 from app.services.task_draft_service import DraftConflictError, TaskDraftService
 from app.tools.literature.diagram_builder import SurveyDiagramsResponse
+from app.tools.literature.idea_card_builder import IdeaCardsResponse
 
 logger = get_logger(__name__)
 
@@ -775,6 +776,49 @@ async def get_survey_diagrams(
     """返回演进时间轴 / 证据热力图 / 方法分类树三张确定性配图（owner-scoped）。"""
     try:
         return await execution.get_survey_diagrams(current_user.id, task_id)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.get(
+    "/{task_id}/idea-cards",
+    response_model=IdeaCardsResponse,
+    summary="选题构思卡片（Issue #85，读取缓存）",
+)
+async def get_task_idea_cards(
+    task_id: UUID,
+    execution: ExecutionDep,
+    current_user: ApiUserDep,
+    _scope: ArtifactsReadScope,
+) -> IdeaCardsResponse:
+    """返回已缓存的选题构思卡片；尚未生成时返回空列表（owner-scoped）。"""
+    try:
+        return await execution.get_idea_cards(current_user.id, task_id)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post(
+    "/{task_id}/idea-cards",
+    response_model=IdeaCardsResponse,
+    summary="生成/重算选题构思卡片（Issue #85）",
+)
+async def generate_task_idea_cards(
+    task_id: UUID,
+    execution: ExecutionDep,
+    current_user: ApiUserDep,
+    _scope: ArtifactsReadScope,
+    regenerate: Annotated[bool, Query(description="为 true 时忽略缓存重新生成")] = False,
+) -> IdeaCardsResponse:
+    """基于研究空白矩阵 / 抽取三元组 / 参考文献生成 3–5 张可追溯选题卡片。
+
+    结果缓存进 ``review_report["idea_cards"]``；``regenerate=false`` 时缓存命中
+    直接返回、不产生模型调用（owner-scoped + 仅 completed）。
+    """
+    try:
+        return await execution.generate_or_get_idea_cards(
+            current_user.id, task_id, regenerate=regenerate
+        )
     except ValidationException as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
 

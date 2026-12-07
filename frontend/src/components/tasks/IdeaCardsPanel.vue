@@ -1,0 +1,191 @@
+﻿<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { Lightbulb, Loader2, Sparkles } from "lucide-vue-next";
+
+import { taskApi, type IdeaCard } from "@/api/tasks";
+import { Button } from "@/components/ui/button";
+import { toastError, toastSuccess } from "@/lib/toast";
+
+/**
+ * 选题构思卡片（Issue #85）。
+ *
+ * 综述的终点不是报告，而是「下一步能做什么」：这里把研究空白矩阵里的
+ * gap/弱证据区、抽取阶段的机制三元组、参考文献表聚合成 3–5 张可追溯卡片，
+ * 每张卡片都能一键带入「开题报告」任务（痛点/机制/验证思路作为初始上下文）。
+ *
+ * 组件只负责「读缓存 / 触发生成 / 展示」三件事：生成动作本身是幂等的，
+ * 结果由后端缓存到任务报告里，刷新页面不会重复消耗模型调用。
+ */
+const props = defineProps<{
+  taskId: string;
+}>();
+
+const emit = defineEmits<{ useCard: [card: IdeaCard] }>();
+
+const cards = ref<IdeaCard[]>([]);
+const loading = ref(true);
+const generating = ref(false);
+const errorMessage = ref<string | null>(null);
+const generatedAt = ref<string | null>(null);
+
+const hasCards = computed(() => cards.value.length > 0);
+const buttonLabel = computed(() => {
+  if (generating.value) return "生成中…";
+  return hasCards.value ? "重新生成" : "生成选题构思";
+});
+
+/** 首次挂载只读缓存：未生成过时不消耗任何模型调用。 */
+onMounted(async () => {
+  try {
+    const response = await taskApi.getIdeaCards(props.taskId);
+    cards.value = response.cards;
+    generatedAt.value = response.generated_at ?? null;
+  } catch {
+    // 旧任务/无权限等情况静默降级为「未生成」，不打断结果页主内容。
+    cards.value = [];
+  } finally {
+    loading.value = false;
+  }
+});
+
+async function generate(): Promise<void> {
+  if (generating.value) return;
+  generating.value = true;
+  errorMessage.value = null;
+  try {
+    const response = await taskApi.generateIdeaCards(props.taskId, hasCards.value);
+    cards.value = response.cards;
+    generatedAt.value = response.generated_at ?? null;
+    toastSuccess(response.cards.length ? "已生成选题构思卡片" : "暂未生成有效卡片");
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error && error.message ? error.message : "选题构思卡片生成失败，请稍后重试";
+    toastError(errorMessage.value);
+  } finally {
+    generating.value = false;
+  }
+}
+
+function locatorText(card: IdeaCard): string {
+  const parts: string[] = [];
+  for (const locator of card.locators ?? []) {
+    if (locator.page_start) {
+      parts.push(
+        locator.page_end && locator.page_end !== locator.page_start
+          ? `第 ${locator.page_start}–${locator.page_end} 页`
+          : `第 ${locator.page_start} 页`,
+      );
+    }
+    if (locator.section_title) parts.push(locator.section_title);
+    if (locator.table_ref) parts.push(`表 ${locator.table_ref}`);
+  }
+  return parts.join(" · ");
+}
+</script>
+
+<template>
+  <section class="rounded-xl border border-border bg-card p-4" data-test="idea-cards-panel">
+    <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <Lightbulb class="h-4 w-4 text-amber-500" aria-hidden="true" />
+        <h3 class="text-sm font-medium">选题构思卡片</h3>
+        <span class="text-[9px] tracking-wider text-muted-foreground">空白矩阵 → 创新点</span>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        type="button"
+        data-test="generate-idea-cards-btn"
+        :disabled="generating"
+        @click="generate"
+      >
+        <Loader2 v-if="generating" class="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <Sparkles v-else class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+        {{ buttonLabel }}
+      </Button>
+    </header>
+
+    <p v-if="loading" class="text-xs text-muted-foreground" data-test="idea-cards-loading">
+      正在读取选题构思…
+    </p>
+
+    <p
+      v-else-if="errorMessage"
+      class="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+      data-test="idea-cards-error"
+    >
+      {{ errorMessage }}
+    </p>
+
+    <p
+      v-else-if="!hasCards"
+      class="text-xs leading-5 text-muted-foreground"
+      data-test="idea-cards-empty"
+    >
+      还没有选题构思。点击「生成选题构思」，将从研究空白矩阵、抽取阶段的机制/边界/共识与参考文献中，
+      提炼 3–5 个可落地、可追溯的研究选题。
+    </p>
+
+    <template v-else>
+      <p v-if="generatedAt" class="mb-3 text-[11px] text-muted-foreground">
+        生成于 {{ new Date(generatedAt).toLocaleString() }}
+      </p>
+      <ul class="flex flex-col gap-3" data-test="idea-cards-list">
+        <li
+          v-for="card in cards"
+          :key="card.card_id"
+          class="rounded-lg border border-border bg-background p-3"
+          data-test="idea-card"
+        >
+          <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-medium" data-test="idea-card-title">{{ card.title }}</h4>
+            <div class="flex flex-wrap items-center gap-1">
+              <span
+                v-for="refId in card.cited_ref_ids"
+                :key="refId"
+                class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                data-test="idea-card-ref"
+              >
+                [{{ refId }}]
+              </span>
+            </div>
+          </div>
+          <dl class="flex flex-col gap-1.5 text-xs leading-5">
+            <div>
+              <dt class="inline font-medium text-muted-foreground">痛点：</dt>
+              <dd class="inline" data-test="idea-card-problem">{{ card.problem }}</dd>
+            </div>
+            <div>
+              <dt class="inline font-medium text-muted-foreground">洞见：</dt>
+              <dd class="inline" data-test="idea-card-insight">{{ card.insight }}</dd>
+            </div>
+            <div>
+              <dt class="inline font-medium text-muted-foreground">拟方案：</dt>
+              <dd class="inline" data-test="idea-card-mechanism">{{ card.proposed_mechanism }}</dd>
+            </div>
+            <div>
+              <dt class="inline font-medium text-muted-foreground">验证思路：</dt>
+              <dd class="inline" data-test="idea-card-validation">{{ card.validation_plan }}</dd>
+            </div>
+          </dl>
+          <p v-if="locatorText(card)" class="mt-1.5 text-[11px] text-muted-foreground">
+            出处定位：{{ locatorText(card) }}
+          </p>
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p v-if="card.novelty_rationale" class="max-w-[34rem] text-[11px] text-muted-foreground">
+              新颖性：{{ card.novelty_rationale }}
+            </p>
+            <Button
+              size="sm"
+              type="button"
+              data-test="use-idea-card-proposal-btn"
+              @click="emit('useCard', card)"
+            >
+              以此选题生成开题报告
+            </Button>
+          </div>
+        </li>
+      </ul>
+    </template>
+  </section>
+</template>

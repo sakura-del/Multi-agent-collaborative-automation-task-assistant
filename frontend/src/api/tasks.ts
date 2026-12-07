@@ -32,6 +32,32 @@ export interface SurveyDiagramsResponse {
   diagrams: SurveyDiagramItem[];
 }
 
+/** 选题构思卡片（Issue #85）：可追溯的「痛点 → 洞见 → 拟方案 → 验证思路」。 */
+export interface IdeaCardLocator {
+  page_start?: number | null;
+  page_end?: number | null;
+  section_title?: string | null;
+  table_ref?: string | null;
+}
+
+export interface IdeaCard {
+  card_id: string;
+  title: string;
+  problem: string;
+  insight: string;
+  proposed_mechanism: string;
+  validation_plan: string;
+  cited_ref_ids: string[];
+  locators: IdeaCardLocator[];
+  novelty_rationale?: string;
+}
+
+export interface IdeaCardsResponse {
+  task_id: string;
+  cards: IdeaCard[];
+  generated_at: string;
+}
+
 /** 与后端 `/tasks?status_group=` 一一对应；语义见 utils/task-status.ts。 */
 export type TaskStatusGroup = "all" | "needs_me" | "active" | "done";
 
@@ -230,6 +256,18 @@ export const taskApi = {
   getSurveyDiagrams: (taskId: string) =>
     api
       .get<SurveyDiagramsResponse>(`/tasks/${taskId}/diagrams`)
+      .then((response) => response.data),
+
+  /** 选题构思卡片（Issue #85）：读取已生成卡片（未生成返回空列表）。 */
+  getIdeaCards: (taskId: string) =>
+    api.get<IdeaCardsResponse>(`/tasks/${taskId}/idea-cards`).then((response) => response.data),
+
+  /** 生成 / 重算选题构思卡片（一次 LLM 调用，结果缓存到任务报告）。 */
+  generateIdeaCards: (taskId: string, regenerate = false) =>
+    api
+      .post<IdeaCardsResponse>(`/tasks/${taskId}/idea-cards`, null, {
+        params: { regenerate },
+      })
       .then((response) => response.data),
 
   /** 读取当前用户的建任务云端草稿（没有则 null，Issue #68）。 */

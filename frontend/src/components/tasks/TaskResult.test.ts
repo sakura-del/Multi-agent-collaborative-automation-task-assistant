@@ -17,6 +17,8 @@ const fillMatrixGap = vi.fn();
 const renderTemplateMock = vi.fn();
 const downloadLatexBundle = vi.fn();
 const getSurveyDiagrams = vi.fn();
+const getIdeaCards = vi.fn();
+const generateIdeaCards = vi.fn();
 vi.mock("@/api/tasks", () => ({
   taskApi: {
     list: vi.fn(),
@@ -30,6 +32,8 @@ vi.mock("@/api/tasks", () => ({
     fillMatrixGap: (...args: unknown[]) => fillMatrixGap(...args),
     downloadLatexBundle: (...args: unknown[]) => downloadLatexBundle(...args),
     getSurveyDiagrams: (...args: unknown[]) => getSurveyDiagrams(...args),
+    getIdeaCards: (...args: unknown[]) => getIdeaCards(...args),
+    generateIdeaCards: (...args: unknown[]) => generateIdeaCards(...args),
   },
 }));
 vi.mock("@/api/templates", () => ({
@@ -82,6 +86,9 @@ describe("TaskResult", () => {
     downloadLatexBundle.mockReset();
     getSurveyDiagrams.mockReset();
     getSurveyDiagrams.mockResolvedValue({ task_id: "task-1", diagrams: [] });
+    getIdeaCards.mockReset();
+    getIdeaCards.mockResolvedValue({ task_id: "task-1", cards: [], generated_at: "" });
+    generateIdeaCards.mockReset();
   });
 
   it("renders the final markdown as text, never as HTML", () => {

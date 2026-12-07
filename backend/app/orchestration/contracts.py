@@ -356,6 +356,9 @@ class LiteratureReviewRequest(BaseModel):
     source_task_id: UUID | None = None
     #: 验证引用模式（verify_citations）下的待核验草稿正文（含 [E#] 或参考文献列表）
     draft_text: str | None = Field(default=None, max_length=30000)
+    #: Issue #85：从「选题构思卡片」带入开题报告的任务上下文（痛点/机制/验证思路摘要）。
+    #: 只作为规划期需求文本的一部分，不改变任务契约的其它语义。
+    idea_summary: str | None = Field(default=None, max_length=2000)
     #: 引文滚雪球模式（citation_snowballing）下的种子论文 DOI 或标题（选填，最多 5 篇）
     seed_dois: list[str] = Field(default_factory=list, max_length=5)
     snowball_direction: SnowballDirection = "both"
