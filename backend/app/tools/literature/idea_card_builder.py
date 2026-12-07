@@ -126,14 +126,19 @@ def _as_text(value: Any, *, max_chars: int) -> str:
 
 
 def _valid_ref_indexes(bibliography: Sequence[Mapping[str, Any]] | None) -> dict[int, str]:
-    """bibliography → ``{index: title}``，只收正整数 index（越界引用据此过滤）。"""
+    """bibliography → ``{index: title}``，只收正整数 index（越界引用据此过滤）。
+
+    历史任务（尤其 E2E 种子数据）的 bibliography 条目可能没有 ``index`` 字段；
+    此时按列表顺序补位，保证 ``[E#]`` 与正文展示顺序一致，而不是直接判定无文献。
+    """
     refs: dict[int, str] = {}
-    for entry in bibliography or ():
+    for position, entry in enumerate(bibliography or (), start=1):
         if not isinstance(entry, Mapping):
             continue
-        index = entry.get("index")
-        if isinstance(index, int) and not isinstance(index, bool) and index > 0:
-            refs.setdefault(index, _as_text(entry.get("title"), max_chars=160))
+        index = entry.get("index", position)
+        if not isinstance(index, int) or isinstance(index, bool) or index <= 0:
+            index = position
+        refs.setdefault(index, _as_text(entry.get("title"), max_chars=160))
     return refs
 
 

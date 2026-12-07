@@ -60,7 +60,7 @@ test("选题构思卡片可生成并带入开题任务", async ({ page, request 
   await seedAuthByApi(page, request, account, password, "/tasks");
 
   // 只桩 POST 生成；GET 缓存读取走真实后端（种子任务未生成过 → 空态）。
-  await page.route("**/api/v1/tasks/*/idea-cards", async (route) => {
+  await page.route(/\/api\/v1\/tasks\/[^/]+\/idea-cards(?:\?.*)?$/, async (route) => {
     if (route.request().method() !== "POST") {
       await route.continue();
       return;

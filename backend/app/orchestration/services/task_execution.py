@@ -3062,6 +3062,12 @@ class TaskExecution:
             report = task.review_report if isinstance(task.review_report, dict) else {}
             bibliography = report.get("bibliography")
             bibliography = bibliography if isinstance(bibliography, list) else []
+            if bibliography:
+                # 历史任务/种子数据的 bibliography 可能缺少 ``index`` 或含重复条目；
+                # 统一归一化，保证 ``[E#]`` 与引用过滤一致（Issue #85）。
+                from app.tools.literature.exporter import normalize_bibliography_entries
+
+                bibliography, _ = normalize_bibliography_entries(bibliography)
             topic = task.title
             task_id_str = str(task.id)
             previous_updated_at = task.updated_at

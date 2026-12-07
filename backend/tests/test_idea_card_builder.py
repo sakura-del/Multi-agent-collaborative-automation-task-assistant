@@ -252,6 +252,21 @@ class TestBuildIdeaCards:
         assert llm.calls == 0
 
     @pytest.mark.asyncio
+    async def test_bibliography_without_index_uses_position(self) -> None:
+        """历史/种子数据缺 ``index`` 时按列表顺序补位（#85 E2E 暴露的真实场景）。"""
+        llm = FakeLLM([json.dumps({"cards": [_raw_card(refs=["E2"])]}, ensure_ascii=False)])
+
+        response = await build_idea_cards(
+            task_id="t1",
+            topic="主题",
+            review_report={"final_markdown": "## 引言\n\n正文。"},
+            bibliography=[{"title": "A"}, {"title": "B"}],
+            llm=llm,  # type: ignore[arg-type]
+        )
+
+        assert response.cards[0].cited_ref_ids == ["E2"]
+
+    @pytest.mark.asyncio
     async def test_retries_invalid_then_succeeds(self) -> None:
         valid = json.dumps(
             {
