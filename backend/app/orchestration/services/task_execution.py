@@ -3048,7 +3048,10 @@ class TaskExecution:
 
         from sqlalchemy import update
 
-        from app.tools.literature.idea_card_builder import build_idea_cards
+        from app.tools.literature.idea_card_builder import (
+            IdeaCardGenerationError,
+            build_idea_cards,
+        )
 
         async with self._session_factory() as session:
             task = await TaskRepository(session).get_for_user(user_id, task_id)
@@ -3080,6 +3083,10 @@ class TaskExecution:
                 bibliography=bibliography,
                 llm=llm,
             )
+        except IdeaCardGenerationError as exc:
+            # 可读的生成前置/输出问题（无参考文献、模型输出非法）原样回给用户。
+            logger.warning("idea_cards_generation_failed", task_id=task_id_str, error=str(exc))
+            raise ValidationException(str(exc)) from exc
         except Exception as exc:
             logger.warning("idea_cards_generation_failed", task_id=task_id_str, error=str(exc))
             raise ValidationException("选题构思卡片生成失败，请稍后重试") from exc
