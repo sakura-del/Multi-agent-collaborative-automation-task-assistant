@@ -3086,7 +3086,7 @@ class TaskExecution:
         except IdeaCardGenerationError as exc:
             # 可读的生成前置/输出问题（无参考文献、模型输出非法）原样回给用户。
             logger.warning("idea_cards_generation_failed", task_id=task_id_str, error=str(exc))
-            raise ValidationException(str(exc)) from exc
+            raise ValidationException(f"选题构思卡片生成失败：{exc}") from exc
         except Exception as exc:
             logger.warning("idea_cards_generation_failed", task_id=task_id_str, error=str(exc))
             raise ValidationException("选题构思卡片生成失败，请稍后重试") from exc
