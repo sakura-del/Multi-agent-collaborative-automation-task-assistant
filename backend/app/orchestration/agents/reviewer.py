@@ -929,6 +929,16 @@ class ReviewerAgent(BaseAgent):
         }
         if verification_summary is not None:
             stats["reference_verification"] = verification_summary
+        # Issue #85：把 extract 节点正文里的「机制 / 边界 / 开放瓶颈」三元组
+        # 解析进 stats（纯正则、失败即跳过），供选题构思卡片聚合使用。
+        try:
+            from app.tools.literature.idea_card_builder import parse_extract_insights
+
+            extract_insights = parse_extract_insights(results, local_to_global, bibliography_remap)
+            if extract_insights:
+                stats["extract_insights"] = extract_insights
+        except Exception as exc:  # pragma: no cover - 解析失败绝不阻断复盘
+            logger.warning("reviewer_extract_insights_failed", error=str(exc))
 
         # Issue #32 Phase 3：聚合研究空白矩阵（失败时降级为 None，绝不阻断主报告交付）
         evidence_matrix_payload: dict[str, Any] | None = None
