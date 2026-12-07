@@ -5,11 +5,12 @@ import { Motion, useReducedMotion } from "motion-v";
 import { routerKey } from "vue-router";
 
 import { knowledgeApi } from "@/api/knowledge";
-import { taskApi } from "@/api/tasks";
+import { taskApi, type IdeaCard } from "@/api/tasks";
 import { renderTemplate } from "@/api/templates";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import ClaimEvidenceDrawer from "@/components/tasks/ClaimEvidenceDrawer.vue";
 import EvidenceMatrixView from "@/components/tasks/EvidenceMatrixView.vue";
+import IdeaCardsPanel from "@/components/tasks/IdeaCardsPanel.vue";
 import ReferenceVerificationPanel from "@/components/tasks/ReferenceVerificationPanel.vue";
 import SurveyDiagramsPanel from "@/components/tasks/SurveyDiagramsPanel.vue";
 import { Alert } from "@/components/ui/alert";
@@ -655,6 +656,33 @@ function createProposalTask() {
   }
 }
 
+/** Issue #85：把一张选题构思卡片带入开题任务（痛点/洞见/方案/验证一并作为初始上下文）。 */
+function createProposalFromIdea(card: IdeaCard) {
+  const summary = [
+    `选题痛点：${card.problem}`,
+    `文献洞见：${card.insight}`,
+    `拟采用方案：${card.proposed_mechanism}`,
+    `验证思路：${card.validation_plan}`,
+    card.novelty_rationale ? `新颖性：${card.novelty_rationale}` : "",
+    `来源引用：${card.cited_ref_ids.join("、")}`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 2000);
+  const query = new URLSearchParams({
+    preset: "thesis_proposal",
+    sourceTaskId: props.taskId,
+    topic: card.title,
+    ideaSummary: summary,
+  });
+  const path = `/tasks?${query.toString()}`;
+  if (optionalRouter) {
+    void optionalRouter.push(path);
+  } else {
+    window.location.assign(path);
+  }
+}
+
 function loadSavedCoverMeta() {
   try {
     const raw = localStorage.getItem(THESIS_COVER_STORAGE_KEY);
@@ -911,6 +939,12 @@ async function confirmThesisTemplateExport() {
       <section class="border-b border-border pb-5">
         <ReferenceVerificationPanel :summary="verificationSummary" :entries="bibliography" />
       </section>
+
+      <IdeaCardsPanel
+        v-if="!isProposalTask"
+        :task-id="props.taskId"
+        @use-card="createProposalFromIdea"
+      />
 
       <section class="border-b border-border pb-5">
         <div class="mb-3 flex items-center justify-between gap-2">

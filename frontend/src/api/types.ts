@@ -92,6 +92,11 @@ export interface TaskCreate {
    * 传了后台会继承该综述的研究空白与参考文献基线。
    */
   source_task_id?: string | null;
+  /**
+   * 选题构思卡片带入的开题思路（Issue #85）：痛点/洞见/拟方案/验证思路摘要，
+   * 后端会并入任务描述作为规划的初始上下文；不传则行为不变。
+   */
+  idea_summary?: string | null;
   /** 验证引用模式（verify_citations）下的待核验草稿文本 */
   draft_text?: string | null;
   /** 引文滚雪球模式（citation_snowballing）下的种子论文 DOI 或标题（最多 5 篇） */
