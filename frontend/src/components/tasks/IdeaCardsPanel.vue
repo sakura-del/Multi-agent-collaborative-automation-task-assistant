@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Lightbulb, Loader2, Sparkles } from "lucide-vue-next";
 
@@ -58,6 +58,20 @@ async function generate(): Promise<void> {
     generatedAt.value = response.generated_at ?? null;
     toastSuccess(response.cards.length ? "已生成选题构思卡片" : "暂未生成有效卡片");
   } catch (error) {
+    // 思考型模型单次生成可达 60–90s，可能被网关（如 Cloudflare 100s 上限）
+    // 提前断开连接，而此时后端往往已经生成成功并落库。这里先回读缓存：
+    // 有卡片就当作成功展示，避免「服务端成功、用户却看到报错」的假失败。
+    try {
+      const cached = await taskApi.getIdeaCards(props.taskId);
+      if (cached.cards.length > 0) {
+        cards.value = cached.cards;
+        generatedAt.value = cached.generated_at ?? null;
+        toastSuccess("生成完成，已加载最新选题构思卡片");
+        return;
+      }
+    } catch {
+      // 缓存回读也失败时，退回展示原始错误。
+    }
     errorMessage.value =
       error instanceof Error && error.message ? error.message : "选题构思卡片生成失败，请稍后重试";
     toastError(errorMessage.value);

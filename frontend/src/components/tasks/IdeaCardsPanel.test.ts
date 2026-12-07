@@ -103,4 +103,26 @@ describe("IdeaCardsPanel", () => {
     expect(wrapper.find('[data-test="idea-cards-error"]').text()).toContain("生成失败");
     expect(toastError).toHaveBeenCalled();
   });
+
+  it("falls back to cached cards when the generation request dies at the gateway", async () => {
+    // 首次挂载读缓存为空；生成请求被网关断开（网络错误），但后端已落库。
+    getIdeaCards
+      .mockResolvedValueOnce({ task_id: "task-1", cards: [], generated_at: "" })
+      .mockResolvedValueOnce({
+        task_id: "task-1",
+        cards: [CARD],
+        generated_at: "2026-12-07T00:00:00Z",
+      });
+    generateIdeaCards.mockRejectedValue(new Error("网络连接中断，未能收到服务端响应"));
+
+    const wrapper = mountPanel();
+    await flushPromises();
+    await wrapper.find('[data-test="generate-idea-cards-btn"]').trigger("click");
+    await flushPromises();
+
+    expect(getIdeaCards).toHaveBeenCalledTimes(2);
+    expect(wrapper.findAll('[data-test="idea-card"]')).toHaveLength(1);
+    expect(wrapper.find('[data-test="idea-cards-error"]').exists()).toBe(false);
+    expect(toastSuccess).toHaveBeenCalledWith("生成完成，已加载最新选题构思卡片");
+  });
 });
