@@ -17,6 +17,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -273,7 +274,9 @@ class TestIdeaCardsApi:
     def test_non_completed_task_is_400(self, api_env: Any) -> None:
         client, seed_task, make_user, _app = api_env
         user_id, headers = make_user("alice")
-        task_id = client.portal.call(seed_task, user_id, status=TaskStatus.RUNNING.value)
+        task_id = client.portal.call(
+            partial(seed_task, user_id, status=TaskStatus.RUNNING.value)
+        )
 
         response = client.get(f"/api/v1/tasks/{task_id}/idea-cards", headers=headers)
 
@@ -304,7 +307,7 @@ class TestIdeaCardsApi:
         client, seed_task, make_user, app = api_env
         user_id, headers = make_user("alice")
         task_id = client.portal.call(
-            seed_task, user_id, review_report=_review_report(bibliography=[])
+            partial(seed_task, user_id, review_report=_review_report(bibliography=[]))
         )
         _patch_llm(monkeypatch, app, FakeLLM([_valid_output(1)]))
 
