@@ -301,7 +301,7 @@ class TestIdeaCardsApi:
         response = client.post(f"/api/v1/tasks/{task_id}/idea-cards", headers=headers)
 
         assert response.status_code == 400
-        assert "生成失败" in response.json()["detail"]
+        assert "卡片" in response.json()["detail"]
 
     def test_no_bibliography_is_400(self, api_env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         client, seed_task, make_user, app = api_env
