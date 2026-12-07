@@ -262,11 +262,17 @@ export const taskApi = {
   getIdeaCards: (taskId: string) =>
     api.get<IdeaCardsResponse>(`/tasks/${taskId}/idea-cards`).then((response) => response.data),
 
-  /** 生成 / 重算选题构思卡片（一次 LLM 调用，结果缓存到任务报告）。 */
+  /**
+   * 生成 / 重算选题构思卡片（一次 LLM 调用，结果缓存到任务报告）。
+   *
+   * 平台模型是思考型模型（reasoning 会占用输出预算），单次生成实测约 55–90s，
+   * 远超客户端默认 15s 超时；这里为这一个请求单独放宽到 180s。
+   */
   generateIdeaCards: (taskId: string, regenerate = false) =>
     api
       .post<IdeaCardsResponse>(`/tasks/${taskId}/idea-cards`, null, {
         params: { regenerate },
+        timeout: 180_000,
       })
       .then((response) => response.data),
 
