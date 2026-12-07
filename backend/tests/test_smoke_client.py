@@ -28,6 +28,17 @@ def _docx_bytes() -> bytes:
     return buffer.getvalue()
 
 
+def _doc_payload(status: str, chunks: int) -> dict[str, Any]:
+    return {
+        "id": "d1",
+        "title": "冒烟样本文档",
+        "doc_type": "txt",
+        "index_status": status,
+        "chunk_count": chunks,
+        "created_at": "2026-10-18T00:00:00Z",
+    }
+
+
 def _make_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler), timeout=5.0)
 
@@ -46,15 +57,10 @@ def _route(request: httpx.Request) -> httpx.Response:
     if path.endswith("/knowledge/documents"):
         return httpx.Response(
             201,
-            json={
-                "id": "d1",
-                "title": "冒烟样本文档",
-                "doc_type": "txt",
-                "index_status": "ready",
-                "chunk_count": 1,
-                "created_at": "2026-10-18T00:00:00Z",
-            },
+            json=_doc_payload("ready", 1),
         )
+    if path.endswith("/knowledge/documents/d1"):
+        return httpx.Response(200, json=_doc_payload("ready", 1))
     if path.endswith("/plan/approve"):
         return httpx.Response(200, json={"task_id": "t1", "status": "running", "revision": 1})
     if path.endswith("/events"):
@@ -93,20 +99,43 @@ class TestSmokeHelpers:
 
     def test_upload_document_rejects_not_ready_index(self) -> None:
         def not_ready(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(
-                201,
-                json={
-                    "id": "d1",
-                    "title": "x",
-                    "doc_type": "txt",
-                    "index_status": "failed",
-                    "chunk_count": 0,
-                    "created_at": "2026-10-18T00:00:00Z",
-                },
-            )
+            return httpx.Response(201, json=_doc_payload("failed", 0))
 
         with _make_client(not_ready) as client:
-            with pytest.raises(smoke.SmokeError):
+            with pytest.raises(smoke.SmokeError, match="文档索引失败"):
+                smoke.upload_document(client, {"Authorization": "Bearer tok"})
+
+    def test_upload_document_polls_until_ready(self, monkeypatch) -> None:
+        """上传改为后台索引后，201 返回 indexing，客户端应轮询到 ready。"""
+        monkeypatch.setattr(smoke, "POLL_INTERVAL", 0.0)
+        state = {"polls": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/knowledge/documents"):
+                return httpx.Response(201, json=_doc_payload("indexing", 0))
+            if request.url.path.endswith("/knowledge/documents/d1"):
+                state["polls"] += 1
+                status = "ready" if state["polls"] >= 2 else "indexing"
+                return httpx.Response(200, json=_doc_payload(status, 1))
+            return _route(request)
+
+        with _make_client(handler) as client:
+            document = smoke.upload_document(client, {"Authorization": "Bearer tok"})
+        assert document["index_status"] == "ready"
+        assert document["chunk_count"] == 1
+        assert state["polls"] == 2
+
+    def test_upload_document_times_out_when_never_ready(self, monkeypatch) -> None:
+        monkeypatch.setattr(smoke, "READY_TIMEOUT", 0.05)
+        monkeypatch.setattr(smoke, "POLL_INTERVAL", 0.0)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/knowledge/documents"):
+                return httpx.Response(201, json=_doc_payload("indexing", 0))
+            return httpx.Response(200, json=_doc_payload("indexing", 0))
+
+        with _make_client(handler) as client:
+            with pytest.raises(smoke.SmokeError, match="就绪超时"):
                 smoke.upload_document(client, {"Authorization": "Bearer tok"})
 
     def test_verify_artifacts_rejects_missing_citation_marker(self) -> None:

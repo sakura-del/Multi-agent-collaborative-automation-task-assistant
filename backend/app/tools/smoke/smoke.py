@@ -23,6 +23,7 @@ import httpx
 BASE_URL = os.getenv("BASE_URL", "http://nginx").rstrip("/")
 READY_TIMEOUT = float(os.getenv("SMOKE_READY_TIMEOUT", "120"))
 TASK_TIMEOUT = float(os.getenv("SMOKE_TASK_TIMEOUT", "600"))
+POLL_INTERVAL = float(os.getenv("SMOKE_POLL_INTERVAL", "1.0"))
 PASSWORD = "smoke-password-2026"
 
 
@@ -70,6 +71,39 @@ def register_and_login(client: httpx.Client) -> tuple[str, dict[str, str]]:
     return username, {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+def wait_document_ready(
+    client: httpx.Client,
+    headers: dict[str, str],
+    document: dict[str, Any],
+) -> dict[str, Any]:
+    """轮询文档索引状态（上传端已改为后台索引，201 时通常仍是 indexing）。
+
+    与前端 `GET /knowledge/documents/{doc_id}` 轮询同一路径：ready 返回、failed
+    立即失败并带上失败原因，超时按 READY_TIMEOUT 报错。
+    """
+    doc_id = document["id"]
+    last = document
+    deadline = time.monotonic() + READY_TIMEOUT
+    while True:
+        status = str(last.get("index_status", ""))
+        if status == "ready":
+            return last
+        if status == "failed":
+            reason = last.get("failure_reason") or "未知原因"
+            raise _fail(f"文档索引失败: {reason}")
+        if time.monotonic() >= deadline:
+            raise _fail(f"文档就绪超时（{READY_TIMEOUT}s），最后状态: {status or 'unknown'}")
+        time.sleep(POLL_INTERVAL)
+        response = client.get(
+            f"{BASE_URL}/api/v1/knowledge/documents/{doc_id}",
+            headers=headers,
+            timeout=30.0,
+        )
+        if response.status_code != 200:
+            raise _fail(f"查询文档状态失败: {response.status_code} {response.text[:200]}")
+        last = response.json()
+
+
 def upload_document(client: httpx.Client, headers: dict[str, str]) -> dict[str, Any]:
     body = (
         "检索增强生成（RAG）通过外部知识检索降低大模型的事实性错误。"
@@ -84,9 +118,7 @@ def upload_document(client: httpx.Client, headers: dict[str, str]) -> dict[str, 
     )
     if response.status_code != 201:
         raise _fail(f"上传失败: {response.status_code} {response.text[:200]}")
-    document = response.json()
-    if document["index_status"] != "ready":
-        raise _fail(f"文档未就绪: {document['index_status']}")
+    document = wait_document_ready(client, headers, response.json())
     print(f"uploaded document: {document['id']} chunks={document['chunk_count']}")
     return document
 

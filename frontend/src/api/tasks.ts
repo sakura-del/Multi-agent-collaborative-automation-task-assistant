@@ -17,6 +17,21 @@ import type {
   WsTicket,
 } from "./types";
 
+/** 声明式综述配图（Issue #106 Phase 2）：单张图的确定性数据契约。 */
+export interface SurveyDiagramItem {
+  diagram_id: string;
+  kind: "timeline" | "evidence_heatmap" | "taxonomy_mermaid";
+  title: string;
+  mermaid_code: string | null;
+  chart_data: Record<string, unknown>;
+  source_ref_ids: string[];
+}
+
+export interface SurveyDiagramsResponse {
+  task_id: string;
+  diagrams: SurveyDiagramItem[];
+}
+
 /** 与后端 `/tasks?status_group=` 一一对应；语义见 utils/task-status.ts。 */
 export type TaskStatusGroup = "all" | "needs_me" | "active" | "done";
 
@@ -194,6 +209,28 @@ export const taskApi = {
         blob: response.data,
         filename: filenameFromDisposition(response.headers?.["content-disposition"]),
       })),
+
+  /** Overleaf-ready LaTeX 工程包（Issue #106 Phase 1）：zip 直出。 */
+  downloadLatexBundle: (
+    taskId: string,
+    template: "generic_ctex" | "ieee" | "acl" = "generic_ctex",
+    includeProvenance = false,
+  ) =>
+    api
+      .get<Blob>(`/tasks/${taskId}/export/latex`, {
+        params: { template, include_provenance_appendix: includeProvenance },
+        responseType: "blob",
+      })
+      .then((response) => ({
+        blob: response.data,
+        filename: filenameFromDisposition(response.headers?.["content-disposition"]),
+      })),
+
+  /** 声明式综述配图（Issue #106 Phase 2）：timeline / evidence_heatmap / taxonomy。 */
+  getSurveyDiagrams: (taskId: string) =>
+    api
+      .get<SurveyDiagramsResponse>(`/tasks/${taskId}/diagrams`)
+      .then((response) => response.data),
 
   /** 读取当前用户的建任务云端草稿（没有则 null，Issue #68）。 */
   getDraft: () => api.get<TaskDraftOut | null>("/tasks/draft").then((response) => response.data),

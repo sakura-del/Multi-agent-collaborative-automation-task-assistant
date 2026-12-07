@@ -15,6 +15,8 @@ import type {
 const downloadArtifact = vi.fn();
 const fillMatrixGap = vi.fn();
 const renderTemplateMock = vi.fn();
+const downloadLatexBundle = vi.fn();
+const getSurveyDiagrams = vi.fn();
 vi.mock("@/api/tasks", () => ({
   taskApi: {
     list: vi.fn(),
@@ -26,6 +28,8 @@ vi.mock("@/api/tasks", () => ({
     wsTicket: vi.fn(),
     downloadArtifact: (...args: unknown[]) => downloadArtifact(...args),
     fillMatrixGap: (...args: unknown[]) => fillMatrixGap(...args),
+    downloadLatexBundle: (...args: unknown[]) => downloadLatexBundle(...args),
+    getSurveyDiagrams: (...args: unknown[]) => getSurveyDiagrams(...args),
   },
 }));
 vi.mock("@/api/templates", () => ({
@@ -75,6 +79,9 @@ describe("TaskResult", () => {
     downloadArtifact.mockReset();
     URL.createObjectURL = vi.fn(() => "blob:mock");
     URL.revokeObjectURL = vi.fn();
+    downloadLatexBundle.mockReset();
+    getSurveyDiagrams.mockReset();
+    getSurveyDiagrams.mockResolvedValue({ task_id: "task-1", diagrams: [] });
   });
 
   it("renders the final markdown as text, never as HTML", () => {
@@ -823,6 +830,127 @@ describe("TaskResult · 开题报告入口（Phase 2）", () => {
 
     createObjectUrl.mockRestore();
     revokeObjectUrl.mockRestore();
+    wrapper.unmount();
+  });
+});
+
+describe("TaskResult · LaTeX 工程包与声明式配图（Issue #106）", () => {
+  function mountWithRouter(overrides: Record<string, unknown> = {}) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks", name: "tasks", component: { template: "<div />" } },
+        {
+          path: "/tasks/:taskId",
+          name: "task-detail",
+          component: { template: "<div />" },
+        },
+      ],
+    });
+    const wrapper = mount(TaskResult, {
+      props: {
+        taskId: "task-42",
+        report: report(),
+        artifacts: [artifact("markdown")],
+        ...overrides,
+      },
+      global: { plugins: [router] },
+    });
+    return { wrapper, router };
+  }
+
+  it("打开 LaTeX 模板弹窗、切换模板并在确认后下载 zip", async () => {
+    downloadLatexBundle.mockResolvedValueOnce({
+      blob: new Blob(["zip"], { type: "application/zip" }),
+      filename: "综述-latex-ieee.zip",
+    });
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:latex-mock");
+    const revokeObjectUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    const { wrapper } = mountWithRouter();
+
+    await wrapper.get('[data-test="export-latex-btn"]').trigger("click");
+    await nextTick();
+
+    const dialog = document.body.querySelector('[data-test="latex-template-dialog"]');
+    expect(dialog).not.toBeNull();
+
+    const ieeeOption = document.body.querySelector(
+      '[data-test="latex-template-ieee"]',
+    ) as HTMLButtonElement;
+    ieeeOption.click();
+    await nextTick();
+
+    const confirmBtn = document.body.querySelector(
+      '[data-test="latex-export-confirm"]',
+    ) as HTMLButtonElement;
+    confirmBtn.click();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(downloadLatexBundle).toHaveBeenCalledWith("task-42", "ieee");
+    expect(createObjectUrl).toHaveBeenCalled();
+
+    clickSpy.mockRestore();
+    createObjectUrl.mockRestore();
+    revokeObjectUrl.mockRestore();
+    wrapper.unmount();
+  });
+
+  it("综述配图面板渲染时间轴/热力图并展示 Mermaid 分类树源码", async () => {
+    getSurveyDiagrams.mockResolvedValueOnce({
+      task_id: "task-42",
+      diagrams: [
+        {
+          diagram_id: "timeline",
+          kind: "timeline",
+          title: "研究演进时间轴",
+          chart_data: {
+            available: true,
+            total: 2,
+            buckets: [
+              { year: 2023, count: 1, items: [{ label: "论文 A", ref_id: "1", year: 2023 }] },
+              { year: 2024, count: 1, items: [{ label: "论文 B", ref_id: "2", year: 2024 }] },
+            ],
+          },
+          source_ref_ids: ["1", "2"],
+        },
+        {
+          diagram_id: "evidence-heatmap",
+          kind: "evidence_heatmap",
+          title: "证据强度热力图",
+          chart_data: {
+            available: true,
+            questions: ["RQ1"],
+            buckets: ["strong", "weak_or_caveat", "conflicting", "gap"],
+            cells: [{ question_index: 0, bucket: "strong", count: 1 }],
+          },
+          source_ref_ids: [],
+        },
+        {
+          diagram_id: "taxonomy",
+          kind: "taxonomy_mermaid",
+          title: "方法分类树",
+          mermaid_code: "flowchart LR\n  ROOT --> A",
+          chart_data: {},
+          source_ref_ids: [],
+        },
+      ],
+    });
+
+    const { wrapper } = mountWithRouter();
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="diagram-timeline"]').html()).toContain("<svg");
+    expect(wrapper.get('[data-test="diagram-heatmap"]').html()).toContain("<svg");
+    expect(wrapper.get('[data-test="diagram-taxonomy"]').text()).toContain("方法分类树");
     wrapper.unmount();
   });
 });
