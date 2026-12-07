@@ -49,7 +49,10 @@ test("LaTeX 工程包可下载，声明式配图面板在双视口可用", async
   const latexButton = page.locator('[data-test="export-latex-btn"]');
   await latexButton.scrollIntoViewIfNeeded();
   await expect(latexButton).toBeVisible();
-  await latexButton.click();
+  // 结果页顶部是 sticky header，最小滚动会把按钮停在页眉下方导致点击被拦截；
+  // 用键盘激活（focus + Enter）既绕开遮挡，也顺带覆盖可访问性路径。
+  await latexButton.focus();
+  await latexButton.press("Enter");
 
   const dialog = page.locator('[data-test="latex-template-dialog"]');
   await expect(dialog).toBeVisible({ timeout: 10_000 });
