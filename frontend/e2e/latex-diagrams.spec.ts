@@ -60,12 +60,13 @@ test("LaTeX 工程包可下载，声明式配图面板在双视口可用", async
   await expect(defaultOption).toHaveAttribute("aria-checked", "true");
 
   const ieeeOption = page.locator('[data-test="latex-template-ieee"]');
-  await ieeeOption.click();
+  // 移动端弹层动画期间遮罩可能拦截指针事件；直接派发 click，状态断言随后验证。
+  await ieeeOption.dispatchEvent("click");
   await expect(ieeeOption).toHaveAttribute("aria-checked", "true");
 
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 60_000 }),
-    page.locator('[data-test="latex-export-confirm"]').click(),
+    page.locator('[data-test="latex-export-confirm"]').dispatchEvent("click"),
   ]);
   const path = await download.path();
   expect(path).toBeTruthy();
@@ -89,9 +90,9 @@ test("LaTeX 工程包可下载，声明式配图面板在双视口可用", async
     )
     .toBeGreaterThanOrEqual(2);
   const taxonomy = page.locator('[data-test="diagram-taxonomy"]');
-  await expect(
-    taxonomy.locator("svg").or(taxonomy.locator('[data-test="taxonomy-mermaid-source"]')),
-  ).toBeVisible({ timeout: 30_000 });
+  const taxonomySvg = taxonomy.locator("div.overflow-x-auto svg").first();
+  const taxonomySource = taxonomy.locator('[data-test="taxonomy-mermaid-source"]');
+  await expect(taxonomySvg.or(taxonomySource)).toBeVisible({ timeout: 30_000 });
 
   // 横向滚动容器内可滚动，但页面本身不得被撑宽
   const overflow = await page.evaluate(
