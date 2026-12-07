@@ -48,8 +48,10 @@ MAX_CONTEXT_REFS = 40
 MAX_CONTEXT_GAPS = 12
 #: 送给模型的抽取三元组上限。
 MAX_CONTEXT_INSIGHTS = 20
-#: 输出 token 上限：5 张卡片 × 8 个短字段足够。
-MAX_OUTPUT_TOKENS = 2200
+#: 输出 token 上限：思考型模型会把大量 token 花在 reasoning 上，
+#: 2200 会在 JSON 中途截断（生产实测 finish_reason=length、content 仅 101 字符）；
+#: 8000 可稳定产出 5 张完整卡片（实测 completion_tokens≈3048）。
+MAX_OUTPUT_TOKENS = 8000
 #: 低温减少字段漂移；卡片要求的是归纳而非发散。
 LLM_TEMPERATURE = 0.2
 #: LLM 输出不合法时最多尝试次数。
