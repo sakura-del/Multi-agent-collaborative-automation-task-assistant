@@ -47,6 +47,7 @@ from app.orchestration.contracts import STATUS_GROUPS, TaskSnapshot, TaskStatus
 from app.orchestration.services.task_corpus import TaskCorpusService
 from app.orchestration.services.task_execution import TaskExecution
 from app.orchestration.services.task_submission import submit_review_task
+from app.tools.literature.diagram_builder import SurveyDiagramsResponse
 from app.schemas.corpus import (
     CorpusAddRequest,
     CorpusConfirmRequest,
@@ -718,6 +719,64 @@ async def download_references_ris(
     except ValidationException as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
     return _reference_response(body, filename, "application/x-research-info-systems; charset=utf-8")
+
+
+@router.get(
+    "/{task_id}/export/latex",
+    summary="下载 Overleaf-ready LaTeX 工程包（Issue #106 Phase 1）",
+    response_class=Response,
+)
+async def download_latex_bundle(
+    task_id: UUID,
+    execution: ExecutionDep,
+    current_user: ApiUserDep,
+    _scope: ArtifactsReadScope,
+    template: Annotated[
+        Literal["generic_ctex", "ieee", "acl"],
+        Query(description="内置模板：通用中文 / IEEE / ACL"),
+    ] = "generic_ctex",
+    include_provenance_appendix: Annotated[
+        bool, Query(description="是否附带可审计溯源摘要附录")
+    ] = False,
+) -> Response:
+    """把最终综述打包为 Overleaf 可直接编译的 zip（owner-scoped）。"""
+    try:
+        zip_bytes, filename = await execution.export_latex_bundle(
+            current_user.id,
+            task_id,
+            template=template,
+            include_provenance_appendix=include_provenance_appendix,
+        )
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    quoted = quote(filename, safe="")
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": (
+                'attachment; filename="latex-bundle.zip"; ' f"filename*=UTF-8''{quoted}"
+            )
+        },
+    )
+
+
+@router.get(
+    "/{task_id}/diagrams",
+    response_model=SurveyDiagramsResponse,
+    summary="声明式综述配图（Issue #106 Phase 2）",
+)
+async def get_survey_diagrams(
+    task_id: UUID,
+    execution: ExecutionDep,
+    current_user: ApiUserDep,
+    _scope: ArtifactsReadScope,
+) -> SurveyDiagramsResponse:
+    """返回演进时间轴 / 证据热力图 / 方法分类树三张确定性配图（owner-scoped）。"""
+    try:
+        return await execution.get_survey_diagrams(current_user.id, task_id)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
 
 
 def _reference_response(body: str, filename: str, media_type: str) -> Response:

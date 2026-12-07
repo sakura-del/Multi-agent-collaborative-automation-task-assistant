@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from uuid import UUID
 
 from pydantic import ValidationError as PydanticValidationError
@@ -75,6 +75,9 @@ from app.orchestration.workflows.literature_review import (
 )
 
 logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    from app.tools.literature.diagram_builder import SurveyDiagramsResponse
 
 
 def _safe_download_stem(title: str) -> str:
@@ -2907,6 +2910,82 @@ class TaskExecution:
         stem = _safe_download_stem(title)
         suffix = "bib" if fmt == "bibtex" else "ris"
         return body, f"{stem}-references.{suffix}"
+
+    async def export_latex_bundle(
+        self,
+        user_id: UUID,
+        task_id: UUID,
+        *,
+        template: Literal["generic_ctex", "ieee", "acl"] = "generic_ctex",
+        include_provenance_appendix: bool = False,
+    ) -> tuple[bytes, str]:
+        """把最终综述打包成 Overleaf-ready LaTeX 工程包（Issue #106 Phase 1）。
+
+        返回 `(zip 字节, 下载文件名)`；**不重新跑检索**，只消费
+        `review_report.final_markdown` 与 `bibliography`。
+        owner-scoped：跨用户/不存在一律 404；非 completed 或没有正文 → 400。
+        """
+        from app.tools.literature.latex_exporter import LatexExportOptions, build_latex_bundle
+
+        async with self._session_factory() as session:
+            task = await TaskRepository(session).get_for_user(user_id, task_id)
+            if task is None:
+                raise NotFoundException("任务不存在")
+            if task.status != TaskStatus.COMPLETED.value:
+                raise ValidationException("仅支持已完成任务导出 LaTeX 工程包")
+            report = task.review_report if isinstance(task.review_report, dict) else {}
+            title = task.title
+            bibliography = report.get("bibliography")
+            bibliography = bibliography if isinstance(bibliography, list) else []
+
+        markdown = report.get("final_markdown")
+        markdown = markdown if isinstance(markdown, str) else ""
+        if not markdown.strip():
+            raise ValidationException("该任务暂无最终综述，无法导出 LaTeX 工程包")
+
+        bundle = build_latex_bundle(
+            title=title,
+            markdown=markdown,
+            bibliography=bibliography,
+            options=LatexExportOptions(
+                template=template,
+                include_provenance_appendix=include_provenance_appendix,
+            ),
+            review_report=report,
+            stem=_safe_download_stem(title),
+        )
+        return bundle.zip_bytes, bundle.filename
+
+    async def get_survey_diagrams(
+        self,
+        user_id: UUID,
+        task_id: UUID,
+    ) -> SurveyDiagramsResponse:
+        """确定性生成三类综述配图（Issue #106 Phase 2，零 LLM、零 DB 写入）。
+
+        owner-scoped：跨用户/不存在一律 404；仅 completed 任务可生成（400）。
+        """
+        from app.tools.literature.diagram_builder import (
+            SurveyDiagramsResponse,
+            build_survey_diagrams,
+        )
+
+        async with self._session_factory() as session:
+            task = await TaskRepository(session).get_for_user(user_id, task_id)
+            if task is None:
+                raise NotFoundException("任务不存在")
+            if task.status != TaskStatus.COMPLETED.value:
+                raise ValidationException("仅支持已完成任务生成综述配图")
+            report = task.review_report if isinstance(task.review_report, dict) else {}
+            bibliography = report.get("bibliography")
+            bibliography = bibliography if isinstance(bibliography, list) else []
+            task_id_str = str(task.id)
+
+        return build_survey_diagrams(
+            task_id=task_id_str,
+            review_report=report,
+            bibliography=bibliography,
+        )
 
     async def resolve_artifact(
         self,
