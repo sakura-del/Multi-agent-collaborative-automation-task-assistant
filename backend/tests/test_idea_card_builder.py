@@ -162,10 +162,11 @@ class TestCollectContext:
 
         refs, gaps, insights = collect_context(
             review_report=review_report,
-            bibliography=[{"index": 1, "title": "A"}, {"index": 0}, {"index": "2"}],
+            bibliography=[{"index": 1, "title": "A"}, {"title": "B"}, {"index": "2", "title": "C"}],
         )
 
-        assert refs == {1: "A"}
+        # 非法/缺失 index 按列表顺序补位（历史任务兼容）
+        assert refs == {1: "A", 2: "B", 3: "C"}
         assert [gap["bucket"] for gap in gaps] == ["gap", "weak_or_caveat"]
         assert gaps[0]["question"] == "论断核验"
         assert len(insights) == 1
