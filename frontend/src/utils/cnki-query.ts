@@ -41,7 +41,7 @@ export interface CnkiQueryOption extends CnkiQuery {
 
 /** 按知网规则处理单个检索词：含空格/特殊符号时用半角引号包裹。 */
 export function quoteCnkiTerm(term: string): string {
-  if (!/[\s*+()/%=,'"\-]/.test(term)) return term;
+  if (!/[\s*+()/%=,'"-]/.test(term)) return term;
   if (!term.includes("'")) return `'${term}'`;
   if (!term.includes('"')) return `"${term}"`;
   return `'${term.split("'").join(" ")}'`;
