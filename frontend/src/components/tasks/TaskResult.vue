@@ -906,8 +906,8 @@ async function confirmThesisTemplateExport() {
       >
     </article>
 
-    <!-- 证据栏始终在正文之后：桌面并列，移动端正文优先。所有数字都来自真实报告。 -->
-    <aside class="flex flex-col gap-5" data-test="evidence-rail">
+    <!-- 证据栏始终在正文之后：桌面并列，移动端正文优先。仅承载适合窄栏的轻量元信息与动作。 -->
+    <aside class="flex min-w-0 flex-col gap-5" data-test="evidence-rail">
       <!-- 全文证据占比（全文获取 Phase B）：没有 fulltext_summary 时整块不显示 -->
       <section
         v-if="fulltextSummary"
@@ -939,12 +939,6 @@ async function confirmThesisTemplateExport() {
       <section class="border-b border-border pb-5">
         <ReferenceVerificationPanel :summary="verificationSummary" :entries="bibliography" />
       </section>
-
-      <IdeaCardsPanel
-        v-if="!isProposalTask"
-        :task-id="props.taskId"
-        @use-card="createProposalFromIdea"
-      />
 
       <section class="border-b border-border pb-5">
         <div class="mb-3 flex items-center justify-between gap-2">
@@ -991,7 +985,7 @@ async function confirmThesisTemplateExport() {
       <section class="border-b border-border pb-5">
         <div class="mb-3 flex items-center justify-between gap-2">
           <h3 class="text-sm font-medium">参考文献</h3>
-          <span v-if="bibliography.length" class="text-[9px] tracking-wider text-muted-foreground">
+          <span v-if="bibliography.length" class="text-[9px] tracking-wider text-muted-foreground tabular-nums">
             共 {{ bibliography.length }} 条
           </span>
         </div>
@@ -1124,9 +1118,6 @@ async function confirmThesisTemplateExport() {
         <ErrorBanner :message="errorMessage" class="mt-2" @dismiss="errorMessage = null" />
       </section>
 
-      <!-- Phase 2（#106）：零代码沙箱的声明式综述配图（timeline / heatmap / taxonomy） -->
-      <SurveyDiagramsPanel :task-id="taskId" />
-
       <!-- 上传 PDF 升级全文核验的隐藏选择器：每个结果页只保留一个，避免 N 个 input -->
       <input
         ref="upgradePdfInput"
@@ -1137,6 +1128,18 @@ async function confirmThesisTemplateExport() {
         @change="onUpgradePdfChange"
       />
     </aside>
+
+    <!-- 宽幅扩展产出（综述配图 + 选题构思卡片）：占据全宽通栏，避免挤进 17rem 窄证据栏导致溢出与左侧留白 -->
+    <div class="min-w-0 space-y-5 lg:col-span-2" data-test="result-wide-panels">
+      <!-- Phase 2（#106）：零代码沙箱的声明式综述配图（timeline / heatmap / taxonomy） -->
+      <SurveyDiagramsPanel :task-id="taskId" />
+
+      <IdeaCardsPanel
+        v-if="!isProposalTask"
+        :task-id="props.taskId"
+        @use-card="createProposalFromIdea"
+      />
+    </div>
 
     <!-- 高校标准综述母版封面信息弹窗（记住除标题外的常用信息） -->
     <MotionDialog

@@ -33,11 +33,15 @@ describe("SurveyDiagramsPanel", () => {
       props: { taskId: "task-1", disableMermaid: true },
     });
 
+    const panel = wrapper.find('[data-test="survey-diagrams"]');
+    expect(panel.classes()).toContain("@container");
+
     const skeleton = wrapper.find('[data-test="diagrams-skeleton"]');
     expect(skeleton.exists()).toBe(true);
     expect(skeleton.attributes("role")).toBe("status");
     expect(skeleton.attributes("aria-busy")).toBe("true");
-    expect(skeleton.classes()).toContain("lg:grid-cols-3");
+    expect(skeleton.classes()).toContain("@2xl:grid-cols-2");
+    expect(skeleton.classes()).toContain("@5xl:grid-cols-3");
 
     resolveDiagrams({ diagrams: [] });
     await flushPromises();
