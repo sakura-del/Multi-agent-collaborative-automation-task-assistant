@@ -92,6 +92,14 @@ const commands = computed<CommandItem[]>(() => {
       run: () => void router.push({ name: "knowledge" }),
     },
     {
+      id: "nav-manuscript-review",
+      label: "草稿预审",
+      group: "页面跳转",
+      keywords: "review manuscript draft audit 草稿 预审 审稿 评审",
+      icon: FileText,
+      run: () => void router.push({ name: "manuscript-review" }),
+    },
+    {
       id: "nav-extractions",
       label: "论文抽取表",
       group: "页面跳转",

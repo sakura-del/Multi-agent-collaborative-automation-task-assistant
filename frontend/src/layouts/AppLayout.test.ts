@@ -27,6 +27,7 @@ function buildRouter() {
       { path: "/tasks/:id", name: "task-detail", component: stub },
       { path: "/chat", name: "chat", component: stub },
       { path: "/knowledge", name: "knowledge", component: stub },
+      { path: "/review", name: "manuscript-review", component: stub },
       { path: "/extractions/:tableId?", name: "extractions", component: stub },
       { path: "/styles", name: "styles", component: stub },
       { path: "/templates", name: "templates", component: stub },
@@ -69,6 +70,7 @@ describe("AppLayout 侧栏", () => {
     expect(tasksLink.element.tagName).toBe("A");
     expect(tasksLink.text()).toContain("任务");
     expect(wrapper.get('[data-test="nav-knowledge"]').text()).toContain("知识库");
+    expect(wrapper.get('[data-test="nav-manuscript-review"]').text()).toContain("草稿预审");
 
     // 分组默认收起；展开后子项才进入 DOM（morph 菜单）
     for (const [group, children] of [
@@ -125,6 +127,7 @@ describe("AppLayout 侧栏", () => {
     const mobileNav = document.body.querySelector('[aria-label="移动端导航"]');
     expect(mobileNav).not.toBeNull();
     expect(mobileNav?.textContent).toContain("任务");
+    expect(mobileNav?.textContent).toContain("草稿预审");
 
     const closeBtn = document.body.querySelector<HTMLButtonElement>(
       '[role="dialog"][aria-label="导航"] button[aria-label="关闭导航"]',

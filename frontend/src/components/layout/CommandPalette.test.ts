@@ -14,6 +14,7 @@ function buildRouter() {
       { path: "/tasks", name: "tasks", component: stub },
       { path: "/chat", name: "chat", component: stub },
       { path: "/knowledge", name: "knowledge", component: stub },
+      { path: "/review", name: "manuscript-review", component: stub },
       { path: "/extractions/:tableId?", name: "extractions", component: stub },
       { path: "/styles", name: "styles", component: stub },
       { path: "/templates", name: "templates", component: stub },
