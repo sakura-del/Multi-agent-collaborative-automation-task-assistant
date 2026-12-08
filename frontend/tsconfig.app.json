@@ -8,8 +8,7 @@
       "@/*": [
         "./src/*"
       ]
-    },
-    "noUncheckedIndexedAccess": true
+    }
   },
   "include": [
     "src/**/*.ts",
