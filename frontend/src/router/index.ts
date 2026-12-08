@@ -15,6 +15,7 @@ const PlanView = () => import("@/views/PlanView.vue");
 const ExtractionTableView = () => import("@/views/ExtractionTableView.vue");
 const KnowledgeView = () => import("@/views/KnowledgeView.vue");
 const LandingView = () => import("@/views/LandingView.vue");
+const ManuscriptReviewView = () => import("@/views/ManuscriptReviewView.vue");
 const LoginView = () => import("@/views/LoginView.vue");
 const ChatView = () => import("@/views/ChatView.vue");
 const ModelSettingsView = () => import("@/views/ModelSettingsView.vue");
@@ -144,6 +145,8 @@ export const router = createRouter({
         },
         { path: "styles", name: "styles", component: StyleView },
         { path: "templates", name: "templates", component: TemplateView },
+        // Issue #87 主线 A：草稿智能预审（独立工作台页面）
+        { path: "review", name: "manuscript-review", component: ManuscriptReviewView },
         { path: "references/import", name: "reference-import", component: ReferenceImportView },
         // 引用库（2026-10-26）：导入的文献存下来，可作为任务文献源
         {

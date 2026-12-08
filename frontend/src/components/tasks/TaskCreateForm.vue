@@ -122,6 +122,8 @@ const sourceTaskId = ref<string | null>(
 const ideaSummary = ref<string | null>(
     props.initialIdeaSummary?.trim() ? props.initialIdeaSummary.trim().slice(0, 2000) : null,
 );
+// Issue #87 主线 B：综述写作组织模式（默认主题式；三段式=共识—分歧—开放问题）
+const synthesisStyle = ref<"thematic" | "consensus_debate">("thematic");
 
 const topic = ref("");
 const draftText = ref("");
@@ -1223,6 +1225,10 @@ async function handleSubmit() {
                 ? effectiveKeywords
                 : effectiveSeeds.slice(0, SEED_MAX),
         workflow_preset: workflowPreset.value,
+        // Issue #87 主线 B：三段式综合仅对文献综述任务生效
+        ...(workflowPreset.value === "literature_review"
+            ? { synthesis_style: synthesisStyle.value }
+            : {}),
         max_documents: Number(maxDocuments.value),
         date_from: dateFrom.value || null,
         date_to: dateTo.value || null,
@@ -2098,6 +2104,41 @@ async function handleSubmit() {
                                 </button>
                             </div>
                         </div>
+                    </div>
+
+                    <div
+                        v-if="workflowPreset === 'literature_review'"
+                        class="grid gap-1.5"
+                    >
+                        <span class="text-sm font-medium leading-none">综合组织模式</span>
+                        <div
+                            class="inline-flex w-fit gap-1 rounded-lg bg-muted p-1"
+                            role="group"
+                            data-test="task-synthesis-style"
+                        >
+                            <button
+                                v-for="option in [
+                                    { value: 'thematic', label: '标准主题式' },
+                                    { value: 'consensus_debate', label: '共识—分歧—开放问题' },
+                                ] as const"
+                                :key="option.value"
+                                type="button"
+                                :data-test="`task-synthesis-style-${option.value}`"
+                                :aria-pressed="synthesisStyle === option.value"
+                                :class="[
+                                    'rounded-md px-3 py-1 text-sm font-medium transition-colors',
+                                    synthesisStyle === option.value
+                                        ? 'bg-background text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                ]"
+                                @click="synthesisStyle = option.value"
+                            >
+                                {{ option.label }}
+                            </button>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                            三段式会按「领域共识 → 核心分歧（正反方与实证对照）→ 开放问题与失效边界」组织每个主题小节。
+                        </p>
                     </div>
 
                     <label

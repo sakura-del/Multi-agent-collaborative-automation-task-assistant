@@ -75,6 +75,8 @@ _ROUTE_RULES: tuple[tuple[str, str, str], ...] = (
     ("template_write", "DELETE", "/api/v1/templates"),
     # ===== 参考文献导入 =====
     ("verify", "POST", "/api/v1/references/import"),
+    # ===== 草稿智能预审（Issue #87）：会调平台 LLM 与外部核验源，按「外部调用」限额 =====
+    ("verify", "POST", "/api/v1/manuscript/review"),
     # ===== 用户自带模型（新增/测试连接都会用用户的 key 主动外呼）=====
     # 不限流的话，单客户端可以把本服务当成「带认证的端口探测器 + 厂商压力放大器」。
     ("verify", "POST", "/api/v1/llm-credentials"),

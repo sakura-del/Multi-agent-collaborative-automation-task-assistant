@@ -72,10 +72,14 @@ def render_executor_prompt(
     dependency_section: str = "",
     validation_feedback_section: str = "",
     node_type: str = "write",
+    synthesis_style: str = "thematic",
 ) -> str:
     """按节点类型路由 Prompt：extract 走结构化矩阵模板，write 走主题综合写作模板。
 
     两类节点的静态规则各自固定（前缀缓存锚点），动态内容都在 `---` 之后。
+
+    Issue #87 主线 B：`synthesis_style="consensus_debate"` 时模板追加
+    「共识—分歧—开放问题」三段式写作要求；默认 `thematic` 保持既有行为。
     """
     is_extract = node_type == "extract"
     return _render(
@@ -87,6 +91,7 @@ def render_executor_prompt(
             "evidence_text": evidence_text or "（无检索证据）",
             "dependency_section": dependency_section,
             "validation_feedback_section": validation_feedback_section,
+            "synthesis_style": synthesis_style,
         },
     )
 

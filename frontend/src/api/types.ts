@@ -88,6 +88,11 @@ export interface TaskCreate {
   /** 预设工作流标识；缺省时后端按 literature_review 处理 */
   workflow_preset?: WorkflowPreset;
   /**
+   * 综合组织模式（Issue #87 主线 B）：`consensus_debate` 时写作阶段按
+   * 「领域共识 → 核心分歧 → 开放问题与失效边界」三段式组织；缺省 thematic。
+   */
+  synthesis_style?: "thematic" | "consensus_debate";
+  /**
    * 开题报告衍生来源（Phase 2）：必须是当前用户已完成的文献综述任务。
    * 传了后台会继承该综述的研究空白与参考文献基线。
    */
@@ -1354,3 +1359,43 @@ export interface ByokOverview {
 }
 
 export type { ExtractionTableSummaryOut as ExtractionTableSummary } from "./extractions";
+
+
+// ===== 草稿智能预审（Issue #87 主线 A）=====
+
+export type ManuscriptReviewSeverity = "critical" | "major" | "minor";
+
+export type ManuscriptReviewCategory =
+  | "citation"
+  | "evidence"
+  | "structure"
+  | "writing_quality"
+  | "methodology"
+  | "reproducibility";
+
+export type ManuscriptReviewFocus = "general" | "thesis" | "journal";
+
+export interface ManuscriptReviewFinding {
+  finding_id: string;
+  severity: ManuscriptReviewSeverity;
+  category: ManuscriptReviewCategory;
+  location: string;
+  issue: string;
+  evidence_excerpt: string | null;
+  suggestion: string;
+  source: "deterministic_audit" | "reference_verifier" | "llm_reviewer";
+}
+
+export interface ManuscriptReviewReport {
+  review_id: string;
+  filename: string;
+  char_count: number;
+  reviewed_at: string;
+  summary: string;
+  overall_readiness: "ready" | "minor_revision" | "major_revision";
+  counts_by_severity: Record<ManuscriptReviewSeverity, number>;
+  reference_audit_summary: Record<string, unknown>;
+  findings: ManuscriptReviewFinding[];
+  revision_checklist: string[];
+  llm_degraded: boolean;
+}

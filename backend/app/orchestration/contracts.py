@@ -350,6 +350,10 @@ class LiteratureReviewRequest(BaseModel):
     为空时沿用计划 LLM 给出的 ``search_queries``（历史行为）。
     """
     workflow_preset: WorkflowPreset = "literature_review"
+    #: Issue #87 主线 B：写作阶段综合组织模式。
+    #: `thematic`（默认）保持既有「按技术流派/主题综合」；`consensus_debate` 要求每个
+    #: 主题小节按「领域共识 → 核心分歧 → 开放问题与失效边界」三段组织。
+    synthesis_style: Literal["thematic", "consensus_debate"] = "thematic"
     #: 开题报告（thesis_proposal）的衍生来源：已完成的文献综述任务 ID（Phase 2）。
     #: 提交时校验归属与完成态；非空时把源综述的研究空白与基线摘要写入
     #: `task.config["inherited_context"]`，规划期作为继承上下文注入。

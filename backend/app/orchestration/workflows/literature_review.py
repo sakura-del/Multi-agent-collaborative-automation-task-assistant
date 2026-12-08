@@ -1238,6 +1238,11 @@ class LiteratureReviewWorkflow:
             if self._executor is None:
                 raise HumanActionRequiredError("缺少执行 Agent")
             evidence = [Evidence.model_validate(item) for item in prepared_node["evidence"]]
+            # Issue #87 主线 B：写作阶段综合组织模式（task.config 可选，默认 thematic）
+            raw_synthesis_style = self._config_value(task, "synthesis_style")
+            synthesis_style = (
+                "consensus_debate" if raw_synthesis_style == "consensus_debate" else "thematic"
+            )
             # 节点级模型路由（混合处理）：声明当前节点类型，供 LLM 层选路
             with node_type_scope(plan_node.type):
                 result = await self._executor.execute_result(
@@ -1252,6 +1257,7 @@ class LiteratureReviewWorkflow:
                     validation_feedback=validation_feedback,
                     trace_id=self._trace_id(task),
                     node_type=plan_node.type,
+                    synthesis_style=synthesis_style,
                 )
             # Issue #7：标注节点类型，供复盘区分作者正文与机械汇总
             result.node_type = plan_node.type

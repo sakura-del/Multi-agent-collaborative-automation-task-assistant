@@ -145,6 +145,8 @@ describe("TaskCreateForm", () => {
             topic: "检索增强生成与多智能体协作的质量评估",
             keywords: ["RAG", "multi-agent"],
             workflow_preset: "literature_review",
+            // Issue #87 主线 B：综述任务默认携带主题式综合模式
+            synthesis_style: "thematic",
             max_documents: 15,
             date_from: "2024-01-01",
             date_to: "2025-12-31",

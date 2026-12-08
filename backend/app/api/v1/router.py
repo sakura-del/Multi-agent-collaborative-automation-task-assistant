@@ -26,6 +26,7 @@ from app.api.v1.endpoints import (
     intent,
     llm_credentials,
     llm_routing,
+    manuscript_review,
     observability,
     reference_library,
     references,
@@ -63,6 +64,8 @@ api_router.include_router(references.router)
 # 引用库（2026-10-26）：导入的 BibTeX/RIS 存下来，可作为任务文献源
 api_router.include_router(reference_library.router)
 api_router.include_router(screening.router)
+# 草稿智能预审（Issue #87 主线 A）：无状态、上传即返回分级审稿报告
+api_router.include_router(manuscript_review.router)
 api_router.include_router(extractions.router)
 api_router.include_router(tasks.router)
 api_router.include_router(task_ws.router)

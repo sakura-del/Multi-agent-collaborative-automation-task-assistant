@@ -125,6 +125,7 @@ class ExecutorAgent(BaseAgent):
         validation_feedback: str = "",
         trace_id: str = "",
         node_type: str = "write",
+        synthesis_style: str = "thematic",
     ) -> ExecutionResult:
         """证据约束执行：返回类型化 `ExecutionResult`，引用越界直接拒绝。
 
@@ -133,6 +134,8 @@ class ExecutorAgent(BaseAgent):
 
         `node_type` 决定模板路由：`extract` 只产结构化证据矩阵，
         `write`（默认，保持既有调用方语义）走主题综合写作模板。
+        `synthesis_style`（Issue #87）为 `consensus_debate` 时，write 模板追加
+        「共识—分歧—开放问题」三段式写作要求。
         """
         evidence_list = list(evidence or [])
         start = time.perf_counter()
@@ -154,6 +157,7 @@ class ExecutorAgent(BaseAgent):
                     f"\n修订要求：{validation_feedback}" if validation_feedback else ""
                 ),
                 node_type=node_type,
+                synthesis_style=synthesis_style,
             )
             # 静态规则进 system：7 个节点共享同一缓存前缀（Issue #22，实测必需）
             system_text, user_text = split_prompt(prompt)
