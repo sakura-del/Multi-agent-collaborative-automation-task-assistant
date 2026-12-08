@@ -77,7 +77,6 @@ const errorMessage = ref<string | null>(null);
 const keyword = ref("");
 /** 筛选：`all` / `needs-me` / `active` / `done`。 */
 const filter = ref<"all" | "needs-me" | "active" | "done">("all");
-const showSkeleton = useDelayedLoading(() => store.listLoading && !store.items.length);
 /**
  * 首轮加载是否已完成（issue #77）：空态必须等第一轮请求回来再渲染。
  * `store.listLoading` 初始为 false，仅凭它会在首帧先闪一下「还没有任务」。
@@ -374,6 +373,7 @@ const isFiltered = computed(() => filter.value !== "all" || keyword.value.trim()
 const rows = computed(() =>
   visibleTasks.value.map((task) => ({ task, ...splitTaskTitle(task.title) })),
 );
+const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.length);
 </script>
 
 <template>
@@ -662,9 +662,9 @@ const rows = computed(() =>
       </div>
     </EmptyState>
 
-    <!-- 筛选/搜索无结果：给出「怎么回到有结果」的引导，不是空白表格 -->
+    <!-- 筛选/搜索无结果：给出「怎么回到有结果」的引导，加载中不闪假空态（Issue #94） -->
     <div
-      v-else-if="loaded && !rows.length"
+      v-else-if="loaded && !store.listLoading && !rows.length"
       data-test="filtered-empty"
       class="rounded-lg border border-border bg-card px-4 py-10 text-center"
     >
@@ -819,9 +819,9 @@ const rows = computed(() =>
       </table>
     </div>
 
-    <!-- 分页：后端默认只回 20 条，没有它第 21 个任务永远看不到 -->
+    <!-- 分页：后端默认只回 20 条；空态与加载态不展示旧页脚/分页（Issue #94） -->
     <div
-      v-if="store.listTotal > store.PAGE_SIZE"
+      v-if="!store.listLoading && rows.length > 0 && store.listTotal > store.PAGE_SIZE"
       class="mt-4 flex flex-wrap items-center justify-between gap-2"
     >
       <span class="text-xs text-muted-foreground" data-test="task-page-summary">

@@ -442,6 +442,47 @@ describe("服务端分页", () => {
     expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
   });
 
+  it("筛选/搜索无结果时隐藏旧页脚与分页（Issue #94）", async () => {
+    const wrapper = await mountWith([task({ title: "文献综述" })], { total: 23, page: 1 });
+    expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(true);
+
+    const search = wrapper.find('[data-test="task-search"]');
+    await search.setValue("zzz-no-match-xyz123");
+    await nextTick();
+
+    expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
+  });
+
+  it("筛选切换加载中不闪现假空态，也不展示旧分页（Issue #94）", async () => {
+    const wrapper = await mountWith([task({ status: "completed" })], { total: 45, page: 1 });
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    store.loadList = () => new Promise<void>(() => {});
+    store.listLoading = true;
+
+    await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
+    await nextTick();
+
+    expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
+  });
+
+  it("已暂停任务归入「待我处理」，不再出现在「进行中」筛选（Issue #94）", async () => {
+    const wrapper = await mountWith([
+      task({ task_id: "p1", status: "paused", title: "暂停任务" }),
+      task({ task_id: "r1", status: "running", title: "运行中任务" }),
+    ]);
+
+    await wrapper.find('[data-test="filter-active"]').trigger("click");
+    expect(wrapper.find('[data-test="task-row-r1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-row-p1"]').exists()).toBe(false);
+
+    await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
+    expect(wrapper.find('[data-test="task-row-p1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-row-r1"]').exists()).toBe(false);
+  });
+
   it("第 2 页时隐藏「最近任务」时间线（那里只该放全局最新）", async () => {
     const wrapper = await mountWith(
       [
