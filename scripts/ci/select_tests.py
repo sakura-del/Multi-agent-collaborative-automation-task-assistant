@@ -48,6 +48,7 @@ from fnmatch import fnmatch
 ALWAYS_TESTS: tuple[str, ...] = (
     "tests/test_config.py",
     "tests/test_health.py",
+    "tests/test_architecture_boundaries.py",
 )
 
 #: 命中就全量。这些是**全局前提**：改了它们，任何用例都可能受影响，
@@ -140,7 +141,6 @@ AREA_TESTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
-
 @dataclass
 class Selection:
     mode: str  # "none" | "selected" | "full"
@@ -198,7 +198,9 @@ def select(changed_paths: list[str]) -> Selection:
     if unmapped_backend:
         return Selection("full", [], "有未映射的 backend/app 模块改动，保守起见跑全量")
 
-    return Selection("selected", sorted(selected), f"{len(paths)} 个改动文件 → {len(selected)} 组测试")
+    return Selection(
+        "selected", sorted(selected), f"{len(paths)} 个改动文件 → {len(selected)} 组测试"
+    )
 
 
 def changed_files(base: str, head: str = "HEAD") -> list[str]:
