@@ -203,6 +203,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { name: "tasks", label: "任务", icon: ListChecks },
       { name: "knowledge", label: "知识库", icon: Library },
+      { name: "manuscript-review", label: "草稿预审", icon: FileText },
     ],
   },
   {
