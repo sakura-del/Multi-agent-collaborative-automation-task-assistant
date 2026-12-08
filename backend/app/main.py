@@ -171,6 +171,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger = get_logger(__name__)
     logger.info("应用启动", version=__version__, env=settings.app.env)
 
+    # 平台模型路由启动期 Fail-Fast（Issue #112）：生产/预发必须显式成对声明
+    # provider/model，且所选 provider 凭据就位；否则直接拒绝启动，而不是
+    # 等到第一个用户任务才 400（400 不触发降级，会让平台模型整体不可用）。
+    from app.core.config import validate_platform_llm_routing
+
+    validate_platform_llm_routing(settings)
+
     # 平台模型凭据自检（Issue #19/#25）：忘配 key 时功能整体不可用，
     # 必须在启动日志里显式喊一声，而不是等第一个用户任务 401。
     from app.llm.health import platform_llm_status
