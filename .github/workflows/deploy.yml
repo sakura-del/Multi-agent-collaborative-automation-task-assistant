@@ -150,6 +150,17 @@ jobs:
             exit 1
           fi
 
+          echo "== 平台模型路由探针（Issue #112） =="
+          # 只打主模型、max_tokens=1：把 provider/model 错配（400/404）挡在发布门禁里。
+          # 探针失败按部署失败处理并回滚，避免线上再次出现「平台模型全站不可用」。
+          if ! docker compose exec -T backend python -m app.tools.smoke.llm_probe; then
+            echo "::error::平台默认 LLM 路由探针失败（Issue #112），回滚"
+            docker tag veripaper-backend:rollback veripaper-backend:latest
+            docker compose up -d backend
+            cd /opt/veripaper && git reset --hard "$PREV_SHA"
+            exit 1
+          fi
+
           echo "== 冒烟：真实检索 =="
           python3 - <<'PY'
           import json, urllib.request

@@ -1,4 +1,4 @@
-"""平台模型凭据的**配置态**探测（Issue #25 沉淀项 2，关联 #19）。
+"""平台模型凭据的**配置态**探测（Issue #25 沉淀项 2，关联 #19；#112 改为按 provider 判定）。
 
 ## 为什么不发网络请求
 
@@ -14,25 +14,29 @@
 
 判定为 `ok` 不代表 key 一定有效（那需要真实调用，代价与副作用都不合适），
 只代表「不像忘配了」。真实有效性由首次调用自然暴露，且 BYOK 用户可绕开。
+
+## #112：按 `default_provider` 取 key
+
+历史实现固定检查 `openai_api_key`。平台模型统一收口到 OpenCode Go 的
+`deepseek` provider 后，继续看 OpenAI key 会把「deepseek 缺 key」误判成
+健康，或反过来把无关的占位 OpenAI key 误报为异常。这里改为检查
+`settings.llm.default_provider` 对应的凭据（映射见
+`LLM_PROVIDER_CREDENTIAL_FIELDS`）。
 """
 
 from __future__ import annotations
 
-from app.core.config import settings
-
-#: 明显是示例值的 key 前缀/全值
-_PLACEHOLDER_PREFIXES = ("your-", "your_", "sk-your", "placeholder")
-_PLACEHOLDER_VALUES = {"changeme", "none", "todo", "xxx"}
+from app.core.config import is_placeholder_credential, settings
 
 
 def platform_llm_status() -> str:
     """平台模型凭据配置状态：`ok` / `missing_credentials` / `placeholder_credentials`。"""
-    key = (settings.llm.openai_api_key or "").strip()
-    if not key:
+    provider = (settings.llm.default_provider or "").strip().lower()
+    if not provider:
         return "missing_credentials"
-    lowered = key.lower()
-    if lowered.startswith(_PLACEHOLDER_PREFIXES) or lowered in _PLACEHOLDER_VALUES:
-        return "placeholder_credentials"
-    if lowered.startswith("<") and lowered.endswith(">"):
+    key = settings.llm.credential_for(provider)
+    if not (key or "").strip():
+        return "missing_credentials"
+    if is_placeholder_credential(key):
         return "placeholder_credentials"
     return "ok"

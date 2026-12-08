@@ -49,7 +49,9 @@ def test_readiness_check_endpoint_all_ok(monkeypatch) -> None:
     from app.api.v1.endpoints import health
     from app.core.config import settings
 
-    # Issue #25：readiness 现在也报告平台凭据配置态；预置一个非占位 key
+    # Issue #25：readiness 现在也报告平台凭据配置态；预置一个非占位 key。
+    # #112：凭据按 default_provider 取，测试显式钉住 provider 避免依赖部署默认值。
+    monkeypatch.setattr(settings.llm, "default_provider", "openai")
     monkeypatch.setattr(settings.llm, "openai_api_key", "sk-test-health-key")
 
     async def _ok() -> bool:
@@ -105,6 +107,9 @@ def test_readiness_degrades_when_platform_key_missing(monkeypatch) -> None:
     monkeypatch.setattr(health, "probe_database", _ok_bool)
     monkeypatch.setattr(health, "probe_redis", _ok_bool)
     monkeypatch.setattr(health, "probe_vector", _ok_bool)
+    # 凭据检查按 default_provider 取 key（#112）；测试显式钉住 provider，
+    # 避免依赖 config/default.yaml 的部署默认值。
+    monkeypatch.setattr(settings.llm, "default_provider", "openai")
     monkeypatch.setattr(settings.llm, "openai_api_key", "")
 
     response = TestClient(app).get("/api/v1/health/ready")
@@ -113,6 +118,7 @@ def test_readiness_degrades_when_platform_key_missing(monkeypatch) -> None:
     assert body["status"] == "degraded"
     assert body["checks"]["llm_credentials"] == "missing_credentials"
     assert "平台模型凭据未配置" in body["warnings"][0]
+    assert "LLM__OPENAI_API_KEY" in body["warnings"][0]
     # 硬依赖仍标记 ok：容器本身是健康的
     assert body["checks"]["database"] == "ok"
 
@@ -128,8 +134,29 @@ def test_readiness_degrades_on_placeholder_key(monkeypatch) -> None:
     monkeypatch.setattr(health, "probe_database", _ok_bool)
     monkeypatch.setattr(health, "probe_redis", _ok_bool)
     monkeypatch.setattr(health, "probe_vector", _ok_bool)
+    monkeypatch.setattr(settings.llm, "default_provider", "openai")
     monkeypatch.setattr(settings.llm, "openai_api_key", "your-openai-api-key")
 
     body = TestClient(app).get("/api/v1/health/ready").json()
     assert body["status"] == "degraded"
     assert body["checks"]["llm_credentials"] == "placeholder_credentials"
+
+
+def test_readiness_checks_provider_specific_key(monkeypatch) -> None:
+    """#112：provider=deepseek 时看 deepseek_api_key，而不是 openai_api_key。"""
+    from app.api.v1.endpoints import health
+    from app.core.config import settings
+
+    async def _ok_bool() -> bool:
+        return True
+
+    monkeypatch.setattr(health, "probe_database", _ok_bool)
+    monkeypatch.setattr(health, "probe_redis", _ok_bool)
+    monkeypatch.setattr(health, "probe_vector", _ok_bool)
+    monkeypatch.setattr(settings.llm, "default_provider", "deepseek")
+    monkeypatch.setattr(settings.llm, "deepseek_api_key", "oc_sk_real_key")
+    monkeypatch.setattr(settings.llm, "openai_api_key", "your-openai-api-key")
+
+    body = TestClient(app).get("/api/v1/health/ready").json()
+    assert body["status"] == "ready"
+    assert body["checks"]["llm_credentials"] == "ok"
