@@ -163,7 +163,8 @@ async def readiness_check() -> JSONResponse:
         # 依赖齐全但平台模型凭据没配：容器能起，但「平台模型」功能整体不可用。
         # 用 degraded（200）而不是 not_ready（503）：BYOK 用户仍可工作，
         # 且 503 会让部署健康门禁把「忘配 key」误判成「服务挂了」。
-        warning = "平台模型凭据未配置：设置 LLM__OPENAI_API_KEY（或改用 BYOK 用户自带凭据）"
+        provider = (settings.llm.default_provider or "openai").strip().upper()
+        warning = f"平台模型凭据未配置：设置 LLM__{provider}_API_KEY" "（或改用 BYOK 用户自带凭据）"
         logger.warning("readiness_platform_llm_unconfigured", status=llm_status)
         return JSONResponse(
             status_code=200,

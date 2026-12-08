@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -68,6 +68,66 @@ def _resolve_project_root() -> Path:
 PROJECT_ROOT = _resolve_project_root()
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "default.yaml"
 ENV_FILE = PROJECT_ROOT / ".env"
+
+#: 平台模型路由必须成对声明的环境键（Issue #112）。
+#:
+#: 生产事故形态：`.env` 只覆盖了 `LLM__DEFAULT_MODEL`（Qwen），没写
+#: `LLM__DEFAULT_PROVIDER`，pydantic-settings 会静默沿用 YAML 里的
+#: `default_provider=deepseek`，模型名被发到 OpenCode Go → 400，且 400
+#: 不触发降级 → 全站平台模型调用失败。启动期必须把这种「半覆盖」拦下。
+_LLM_ROUTING_ENV_KEYS = ("LLM__DEFAULT_PROVIDER", "LLM__DEFAULT_MODEL")
+
+#: provider → 对应凭据字段名（启动期凭据校验与 /health/ready 共用）。
+LLM_PROVIDER_CREDENTIAL_FIELDS: dict[str, str] = {
+    "openai": "openai_api_key",
+    "glm": "glm_api_key",
+    "qwen": "qwen_api_key",
+    "deepseek": "deepseek_api_key",
+}
+
+#: 明显是示例值/占位符的 key 前缀与全值（与 /health/ready 的判定保持一致）。
+_PLACEHOLDER_KEY_PREFIXES = ("your-", "your_", "sk-your", "placeholder")
+_PLACEHOLDER_KEY_VALUES = {"changeme", "none", "todo", "xxx"}
+
+
+def is_placeholder_credential(value: str | None) -> bool:
+    """判断 API Key 是否明显是占位符/示例值（空字符串也视为占位）。"""
+    key = (value or "").strip()
+    if not key:
+        return True
+    lowered = key.lower()
+    if lowered.startswith(_PLACEHOLDER_KEY_PREFIXES) or lowered in _PLACEHOLDER_KEY_VALUES:
+        return True
+    return lowered.startswith("<") and lowered.endswith(">")
+
+
+def _explicit_llm_routing_env_keys() -> set[str]:
+    """返回在**系统环境变量或 `.env`** 中显式出现的平台模型路由键。
+
+    只查 `os.environ` 不够：Issue #112 的事故配置写在 `deploy/ecs/.env`
+    里，pydantic-settings 会把 `.env` 当 dotenv 源加载，但不会告诉我们
+    某个键到底来自哪里。这里同时扫描 `.env` 文件，启动期才能识别「只覆盖
+    了 model、没覆盖 provider」的半配置。
+    """
+    found = {key for key in _LLM_ROUTING_ENV_KEYS if os.getenv(key, "").strip()}
+    try:
+        if ENV_FILE.is_file():
+            for raw_line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip().upper()
+                if key in _LLM_ROUTING_ENV_KEYS and value.strip().strip("\"' "):
+                    found.add(key)
+    except OSError:  # pragma: no cover - 配置文件不可读不应阻塞启动
+        pass
+    return found
+
+
+def _current_app_env() -> str:
+    """当前运行环境（优先 `APP_ENV`/`APP__ENV`，供启动期校验判断严格程度）。"""
+    return (os.getenv("APP_ENV") or os.getenv("APP__ENV") or "").strip().lower()
 
 
 # ===== 子配置模型 =====
@@ -197,10 +257,12 @@ class LLMConfig(BaseModel):
     # .env 用 JSON 字符串配置（与 node_routing 同一套解析）：
     #   LLM__EXTRA_HEADERS={"x-opencode-session": "ses_veripaper_platform"}
     extra_headers: dict[str, str] = Field(default_factory=dict)
-    # ===== 按 provider 区分的附加请求头（混合路由，2026-11-26）=====
-    # 场景：主模型 Qwen（model.rhdata.cn）+ 降级模型 OpenCode Go deepseek-v4.1-flash
-    # 共用平台链路，但只有 OpenCode Go 要求 `x-opencode-session`。全量下发会把
-    # 第三方会话标识发给 Qwen 网关（无必要），所以按 provider 精确挂载。
+    # ===== 按 provider 区分的附加请求头（2026-11-26 引入，2026-12-08 收口）=====
+    # 背景：历史上平台链路曾混用 Qwen（model.rhdata.cn）与 OpenCode Go。
+    # Issue #112 起平台模型**统一收口到 OpenCode Go**（provider=deepseek,
+    # model=deepseek-v4.1-flash），`model.rhdata.cn` 已弃用；此字段保留给
+    # 多网关/过渡期场景（OpenCode Go 要求 `x-opencode-session`，全量下发会把
+    # 第三方会话标识发给其他网关，所以按 provider 精确挂载）。
     # 命中 provider 时**覆盖**（而不是合并）extra_headers，避免两套头混在一起。
     # .env JSON 例：
     #   LLM__PROVIDER_EXTRA_HEADERS={"deepseek": {"x-opencode-session": "ses_veripaper_platform"}}
@@ -242,6 +304,58 @@ class LLMConfig(BaseModel):
     达阈值后任务会直接拒绝使用该凭据，而不是每次跑到一半才报错。
     用户换 key 或重新测试成功会清零并恢复 `active`。
     """
+
+    def credential_for(self, provider: str) -> str | None:
+        """返回指定 provider 对应的平台 API Key（未知 provider 返回 None）。"""
+        field_name = LLM_PROVIDER_CREDENTIAL_FIELDS.get(provider.strip().lower())
+        if not field_name:
+            return None
+        value = getattr(self, field_name, None)
+        return value if isinstance(value, str) else None
+
+    @model_validator(mode="after")
+    def _validate_platform_routing(self) -> LLMConfig:
+        """平台模型路由启动期 Fail-Fast（Issue #112）。
+
+        拦三类问题：
+        1. 生产/预发环境「只显式覆盖 model、没覆盖 provider」的半配置
+           （Issue #112 事故根因）；
+        2. `default_provider=deepseek` 却搭配 Qwen/GPT/Claude 等模型名
+           （必然 400，且 400 不降级）；
+        3. 生产/预发环境所选 provider 缺少 API Key 或仍是占位符。
+
+        测试/开发环境放宽 1、3：本地 `.env` 常带历史半覆盖配置，且大量
+        单测依赖无真实 Key 的构造。规则 2 在所有环境生效（纯静态错配）。
+        """
+        explicit = _explicit_llm_routing_env_keys()
+        strict = _current_app_env() in {"production", "staging"}
+        if strict and "LLM__DEFAULT_MODEL" in explicit and "LLM__DEFAULT_PROVIDER" not in explicit:
+            raise ValueError(
+                "平台模型路由配置不完整：检测到显式设置 LLM__DEFAULT_MODEL，"
+                "但未显式设置 LLM__DEFAULT_PROVIDER。请在部署环境变量中成对声明，"
+                "例如 LLM__DEFAULT_PROVIDER=deepseek + LLM__DEFAULT_MODEL=deepseek-v4.1-flash"
+                "（Issue #112）。"
+            )
+
+        provider = self.default_provider.strip().lower()
+        model = self.default_model.strip().lower()
+        foreign_model_prefixes = ("qwen", "gpt-", "claude", "glm-", "ernie", "gemini")
+        if provider == "deepseek" and model.startswith(foreign_model_prefixes):
+            raise ValueError(
+                f"平台模型路由错配：default_provider='deepseek'（OpenCode Go）"
+                f"不能搭配模型 {self.default_model!r}。请改回 deepseek-v4.1-flash"
+                "（Issue #112）。"
+            )
+
+        if strict and provider not in {"deterministic", "custom"}:
+            key = self.credential_for(provider)
+            if is_placeholder_credential(key):
+                raise ValueError(
+                    f"平台模型路由缺少凭据：default_provider={provider!r} 需要配置"
+                    f" LLM__{provider.upper()}_API_KEY，当前为空或仍是占位符"
+                    "（Issue #112）。"
+                )
+        return self
 
 
 class SecretsConfig(BaseModel):
