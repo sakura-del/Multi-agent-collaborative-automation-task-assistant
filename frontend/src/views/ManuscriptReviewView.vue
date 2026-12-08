@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { toastError, toastSuccess } from "@/lib/toast";
 import {
-  downloadManuscriptReviewMarkdown,
+  exportManuscriptReviewMarkdown,
   reviewManuscript,
   type ManuscriptReviewOptions,
 } from "@/api/manuscript";
@@ -160,12 +160,15 @@ async function submitReview(): Promise<void> {
 }
 
 async function exportMarkdown(): Promise<void> {
-  if (!file.value || exporting.value) {
+  if (!report.value || exporting.value) {
     return;
   }
   exporting.value = true;
   try {
-    const { blob, filename } = await downloadManuscriptReviewMarkdown(file.value, options.value);
+    const { blob, filename } = await exportManuscriptReviewMarkdown(
+      report.value,
+      file.value?.name ?? report.value.filename,
+    );
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -252,7 +255,7 @@ const referenceSummary = computed(() => {
       <Button
         v-if="file"
         data-test="manuscript-review-export"
-        :disabled="exporting || reviewing"
+        :disabled="exporting || reviewing || !report"
         @click="exportMarkdown"
       >
         <Loader2 v-if="exporting" class="mr-1.5 size-4 animate-spin" />
