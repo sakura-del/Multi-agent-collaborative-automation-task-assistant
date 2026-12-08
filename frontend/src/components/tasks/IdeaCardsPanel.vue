@@ -98,10 +98,10 @@ function locatorText(card: IdeaCard): string {
 </script>
 
 <template>
-  <section class="rounded-xl border border-border bg-card p-4" data-test="idea-cards-panel">
+  <section class="@container rounded-xl border border-border bg-card p-4" data-test="idea-cards-panel">
     <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <Lightbulb class="h-4 w-4 text-amber-500" aria-hidden="true" />
+        <Lightbulb class="h-4 w-4 text-warning" aria-hidden="true" />
         <h3 class="text-sm font-medium">选题构思卡片</h3>
         <span class="text-[9px] tracking-wider text-muted-foreground">空白矩阵 → 创新点</span>
       </div>
@@ -119,9 +119,32 @@ function locatorText(card: IdeaCard): string {
       </Button>
     </header>
 
-    <p v-if="loading" class="text-xs text-muted-foreground" data-test="idea-cards-loading">
-      正在读取选题构思…
-    </p>
+    <div
+      v-if="loading"
+      role="status"
+      aria-busy="true"
+      aria-label="正在读取选题构思"
+      class="grid gap-3 @2xl:grid-cols-2"
+      data-test="idea-cards-loading"
+    >
+      <span class="sr-only">正在读取选题构思…</span>
+      <div
+        v-for="idx in 2"
+        :key="`idea-skeleton-${idx}`"
+        class="space-y-3 rounded-lg border border-border bg-background p-3.5"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="h-4 w-3/5 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+          <div class="h-4 w-12 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+        </div>
+        <div class="space-y-2">
+          <div class="h-3 w-full animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+          <div class="h-3 w-5/6 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+          <div class="h-3 w-4/5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+        </div>
+        <div class="h-8 w-32 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+      </div>
+    </div>
 
     <p
       v-else-if="errorMessage"
@@ -141,57 +164,62 @@ function locatorText(card: IdeaCard): string {
     </p>
 
     <template v-else>
-      <p v-if="generatedAt" class="mb-3 text-[11px] text-muted-foreground">
+      <p v-if="generatedAt" class="mb-3 text-[11px] text-muted-foreground tabular-nums">
         生成于 {{ new Date(generatedAt).toLocaleString() }}
       </p>
-      <ul class="flex flex-col gap-3" data-test="idea-cards-list">
+      <ul class="grid gap-3 @2xl:grid-cols-2" data-test="idea-cards-list">
         <li
           v-for="card in cards"
           :key="card.card_id"
-          class="rounded-lg border border-border bg-background p-3"
+          class="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-background p-3.5"
           data-test="idea-card"
         >
-          <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-            <h4 class="text-sm font-medium" data-test="idea-card-title">{{ card.title }}</h4>
-            <div class="flex flex-wrap items-center gap-1">
-              <span
-                v-for="refId in card.cited_ref_ids"
-                :key="refId"
-                class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                data-test="idea-card-ref"
-              >
-                [{{ refId }}]
-              </span>
+          <div class="min-w-0">
+            <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
+              <h4 class="min-w-0 flex-1 text-sm font-medium leading-snug" data-test="idea-card-title">
+                {{ card.title }}
+              </h4>
+              <div class="flex shrink-0 flex-wrap items-center gap-1">
+                <span
+                  v-for="refId in card.cited_ref_ids"
+                  :key="refId"
+                  class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                  data-test="idea-card-ref"
+                >
+                  [{{ refId }}]
+                </span>
+              </div>
             </div>
+            <dl class="flex flex-col gap-1.5 text-xs leading-5">
+              <div>
+                <dt class="inline font-medium text-muted-foreground">痛点：</dt>
+                <dd class="inline" data-test="idea-card-problem">{{ card.problem }}</dd>
+              </div>
+              <div>
+                <dt class="inline font-medium text-muted-foreground">洞见：</dt>
+                <dd class="inline" data-test="idea-card-insight">{{ card.insight }}</dd>
+              </div>
+              <div>
+                <dt class="inline font-medium text-muted-foreground">拟方案：</dt>
+                <dd class="inline" data-test="idea-card-mechanism">{{ card.proposed_mechanism }}</dd>
+              </div>
+              <div>
+                <dt class="inline font-medium text-muted-foreground">验证思路：</dt>
+                <dd class="inline" data-test="idea-card-validation">{{ card.validation_plan }}</dd>
+              </div>
+            </dl>
+            <p v-if="locatorText(card)" class="mt-2 text-[11px] text-muted-foreground tabular-nums">
+              出处定位：{{ locatorText(card) }}
+            </p>
           </div>
-          <dl class="flex flex-col gap-1.5 text-xs leading-5">
-            <div>
-              <dt class="inline font-medium text-muted-foreground">痛点：</dt>
-              <dd class="inline" data-test="idea-card-problem">{{ card.problem }}</dd>
-            </div>
-            <div>
-              <dt class="inline font-medium text-muted-foreground">洞见：</dt>
-              <dd class="inline" data-test="idea-card-insight">{{ card.insight }}</dd>
-            </div>
-            <div>
-              <dt class="inline font-medium text-muted-foreground">拟方案：</dt>
-              <dd class="inline" data-test="idea-card-mechanism">{{ card.proposed_mechanism }}</dd>
-            </div>
-            <div>
-              <dt class="inline font-medium text-muted-foreground">验证思路：</dt>
-              <dd class="inline" data-test="idea-card-validation">{{ card.validation_plan }}</dd>
-            </div>
-          </dl>
-          <p v-if="locatorText(card)" class="mt-1.5 text-[11px] text-muted-foreground">
-            出处定位：{{ locatorText(card) }}
-          </p>
-          <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <p v-if="card.novelty_rationale" class="max-w-[34rem] text-[11px] text-muted-foreground">
+          <div class="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-border/60 pt-2.5">
+            <p v-if="card.novelty_rationale" class="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
               新颖性：{{ card.novelty_rationale }}
             </p>
             <Button
               size="sm"
               type="button"
+              class="ml-auto shrink-0"
               data-test="use-idea-card-proposal-btn"
               @click="emit('useCard', card)"
             >

@@ -960,4 +960,18 @@ describe("TaskResult · LaTeX 工程包与声明式配图（Issue #106）", () =
     expect(wrapper.get('[data-test="diagram-taxonomy"]').text()).toContain("方法分类树");
     wrapper.unmount();
   });
+
+  it("将综述配图与选题构思卡片放入全宽通栏，不挤占 17rem 窄证据栏（方案 A）", () => {
+    const wrapper = mountResult();
+    const rail = wrapper.get('[data-test="evidence-rail"]');
+    const widePanels = wrapper.get('[data-test="result-wide-panels"]');
+
+    expect(rail.classes()).toContain("min-w-0");
+    expect(rail.find('[data-test="survey-diagrams"]').exists()).toBe(false);
+    expect(rail.find('[data-test="idea-cards-panel"]').exists()).toBe(false);
+
+    expect(widePanels.classes()).toContain("lg:col-span-2");
+    expect(widePanels.find('[data-test="survey-diagrams"]').exists()).toBe(true);
+    expect(widePanels.find('[data-test="idea-cards-panel"]').exists()).toBe(true);
+  });
 });

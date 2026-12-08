@@ -311,8 +311,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="border-b border-border pb-5" data-test="survey-diagrams">
-    <div class="mb-2 flex items-center justify-between gap-2">
+  <section class="@container rounded-xl border border-border bg-card p-4" data-test="survey-diagrams">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-medium">综述配图（声明式）</h3>
       <span class="text-[11px] text-muted-foreground">零代码沙箱 · 可导出 PNG</span>
     </div>
@@ -323,13 +323,13 @@ onMounted(() => {
       aria-busy="true"
       aria-label="正在生成配图数据"
       data-test="diagrams-skeleton"
-      class="grid gap-3 lg:grid-cols-3"
+      class="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3"
     >
       <span class="sr-only">正在生成配图数据…</span>
       <div
         v-for="idx in 3"
         :key="`diagram-skeleton-${idx}`"
-        class="space-y-2.5 rounded-lg border border-border p-3"
+        class="min-w-0 space-y-2.5 rounded-lg border border-border bg-background p-3.5"
       >
         <div class="h-4 w-28 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
         <div class="h-44 w-full animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
@@ -340,65 +340,82 @@ onMounted(() => {
       <TriangleAlert class="size-3.5" aria-hidden="true" /> {{ error }}
     </p>
 
-    <div v-else class="grid gap-3 lg:grid-cols-3">
+    <div v-else class="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
       <!-- 演进时间轴 -->
-      <div class="rounded-lg border border-border p-3" data-test="diagram-timeline">
-        <p class="mb-1 text-xs font-medium">研究演进时间轴</p>
-        <div class="overflow-x-auto">
-          <div v-if="timelineSvg" v-html="timelineSvg" />
-          <p v-else class="text-xs text-muted-foreground">暂无带年份的文献数据。</p>
+      <div
+        class="flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border border-border bg-background p-3.5"
+        data-test="diagram-timeline"
+      >
+        <div class="min-w-0">
+          <p class="mb-2 text-xs font-medium">研究演进时间轴</p>
+          <div class="min-w-0 overflow-x-auto [&>svg]:h-auto [&>svg]:max-w-full">
+            <div v-if="timelineSvg" v-html="timelineSvg" />
+            <p v-else class="text-xs text-muted-foreground">暂无带年份的文献数据。</p>
+          </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          class="mt-2"
-          data-test="download-diagram-timeline"
-          :disabled="!timelineSvg"
-          @click="downloadSvgAsPng(timelineSvg, 'timeline.png')"
-        >
-          <Download :size="14" aria-hidden="true" /> 下载 PNG
-        </Button>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="download-diagram-timeline"
+            :disabled="!timelineSvg"
+            @click="downloadSvgAsPng(timelineSvg, 'timeline.png')"
+          >
+            <Download :size="14" aria-hidden="true" /> 下载 PNG
+          </Button>
+        </div>
       </div>
 
       <!-- 证据热力图 -->
-      <div class="rounded-lg border border-border p-3" data-test="diagram-heatmap">
-        <p class="mb-1 text-xs font-medium">证据强度与空白热力图</p>
-        <div class="overflow-x-auto">
-          <div v-if="heatmapSvg" v-html="heatmapSvg" />
-          <p v-else class="text-xs text-muted-foreground">
-            {{ heatmapData.empty_hint || "任务报告尚未包含研究空白矩阵。" }}
-          </p>
+      <div
+        class="flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border border-border bg-background p-3.5"
+        data-test="diagram-heatmap"
+      >
+        <div class="min-w-0">
+          <p class="mb-2 text-xs font-medium">证据强度与空白热力图</p>
+          <div class="min-w-0 overflow-x-auto [&>svg]:h-auto [&>svg]:max-w-full">
+            <div v-if="heatmapSvg" v-html="heatmapSvg" />
+            <p v-else class="text-xs text-muted-foreground">
+              {{ heatmapData.empty_hint || "任务报告尚未包含研究空白矩阵。" }}
+            </p>
+          </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          class="mt-2"
-          data-test="download-diagram-heatmap"
-          :disabled="!heatmapSvg"
-          @click="downloadSvgAsPng(heatmapSvg, 'evidence-heatmap.png')"
-        >
-          <Download :size="14" aria-hidden="true" /> 下载 PNG
-        </Button>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="download-diagram-heatmap"
+            :disabled="!heatmapSvg"
+            @click="downloadSvgAsPng(heatmapSvg, 'evidence-heatmap.png')"
+          >
+            <Download :size="14" aria-hidden="true" /> 下载 PNG
+          </Button>
+        </div>
       </div>
 
       <!-- 方法分类树 -->
-      <div class="rounded-lg border border-border p-3" data-test="diagram-taxonomy">
-        <p class="mb-1 text-xs font-medium">方法分类树</p>
-        <div class="overflow-x-auto">
-          <div v-if="taxonomySvg" v-html="taxonomySvg" />
-          <pre
-            v-else-if="taxonomy?.mermaid_code"
-            class="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 text-[11px] leading-4"
-            data-test="taxonomy-mermaid-source"
-          >{{ taxonomy.mermaid_code }}</pre>
-          <p v-else class="text-xs text-muted-foreground">报告暂无可分类章节。</p>
-          <p v-if="taxonomyRenderFailed" class="text-[11px] text-warning">
-            图形渲染失败，已展示 Mermaid 源码。
-          </p>
+      <div
+        class="flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border border-border bg-background p-3.5"
+        data-test="diagram-taxonomy"
+      >
+        <div class="min-w-0">
+          <p class="mb-2 text-xs font-medium">方法分类树</p>
+          <div class="min-w-0 overflow-x-auto [&>svg]:h-auto [&>svg]:max-w-full">
+            <div v-if="taxonomySvg" v-html="taxonomySvg" />
+            <pre
+              v-else-if="taxonomy?.mermaid_code"
+              class="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 text-[11px] leading-4"
+              data-test="taxonomy-mermaid-source"
+            >{{ taxonomy.mermaid_code }}</pre>
+            <p v-else class="text-xs text-muted-foreground">报告暂无可分类章节。</p>
+            <p v-if="taxonomyRenderFailed" class="mt-1 text-[11px] text-warning">
+              图形渲染失败，已展示 Mermaid 源码。
+            </p>
+          </div>
         </div>
-        <div class="mt-2 flex flex-wrap gap-1.5">
+        <div class="mt-3 flex flex-wrap gap-1.5">
           <Button
             variant="outline"
             size="sm"
