@@ -12,7 +12,10 @@
     "typecheck": "vue-tsc -b",
     "test": "vitest run",
     "test:unit": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "lint": "eslint src",
+    "deadcode": "knip --include files",
+    "deadcode:report": "knip --no-exit-code"
   },
   "dependencies": {
     "@types/katex": "^0.16.8",

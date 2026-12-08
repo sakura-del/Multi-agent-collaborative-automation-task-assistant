@@ -1,0 +1,33 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "playwright": false,
+  "vite": false,
+  "vitest": false,
+  "entry": [
+    "src/main.ts",
+    "src/api/index.ts",
+    "src/test/setup.ts",
+    "src/**/*.test.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx,vue}"],
+  "ignore": ["src/env.d.ts"],
+  "ignoreDependencies": [
+    "@playwright/test",
+    "@tailwindcss/vite",
+    "@vitejs/plugin-vue",
+    "@vue/tsconfig",
+    "tailwindcss",
+    "typescript",
+    "vite",
+    "vitest",
+    "vue-tsc",
+    "happy-dom",
+    "eslint",
+    "@eslint/js",
+    "eslint-plugin-vue",
+    "typescript-eslint",
+    "vue-eslint-parser",
+    "globals",
+    "knip"
+  ]
+}

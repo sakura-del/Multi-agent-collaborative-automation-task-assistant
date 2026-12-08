@@ -38,3 +38,11 @@ repos:
           - pydantic>=2.6.0
           - pydantic-settings>=2.1.0
         args: [--ignore-missing-imports]
+
+  - repo: local
+    hooks:
+      - id: forbid-thesis-manuscripts
+        name: Forbid unpublished thesis binaries in docs/thesis/
+        entry: python3 -c "import sys; raise SystemExit('ERROR: Do not commit unpublished thesis binaries under docs/thesis/' if sys.argv[1:] else 0)"
+        language: system
+        files: ^docs/thesis/.*\.(docx|pdf)$
