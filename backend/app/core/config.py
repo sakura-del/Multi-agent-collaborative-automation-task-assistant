@@ -314,29 +314,16 @@ class LLMConfig(BaseModel):
         return value if isinstance(value, str) else None
 
     @model_validator(mode="after")
-    def _validate_platform_routing(self) -> LLMConfig:
-        """平台模型路由启动期 Fail-Fast（Issue #112）。
+    def _validate_model_provider_pairing(self) -> LLMConfig:
+        """静态错配检查（Issue #112）：`deepseek` provider 不能搭配外厂模型名。
 
-        拦三类问题：
-        1. 生产/预发环境「只显式覆盖 model、没覆盖 provider」的半配置
-           （Issue #112 事故根因）；
-        2. `default_provider=deepseek` 却搭配 Qwen/GPT/Claude 等模型名
-           （必然 400，且 400 不降级）；
-        3. 生产/预发环境所选 provider 缺少 API Key 或仍是占位符。
-
-        测试/开发环境放宽 1、3：本地 `.env` 常带历史半覆盖配置，且大量
-        单测依赖无真实 Key 的构造。规则 2 在所有环境生效（纯静态错配）。
+        这里只做**纯静态**判断（不读环境变量、不要求凭据），因为本模型会被
+        `Settings` 类字段默认值以空参数构造一次（`llm: LLMConfig = LLMConfig()`），
+        任何依赖环境/凭据的严格校验都会在 import 阶段误杀（alembic 迁移进程
+        即因此崩溃过一次）。生产/预发环境的成对声明与凭据校验放在应用启动
+        路径显式调用 `validate_platform_llm_routing(settings)`（拿到合并后的
+        最终配置，且不污染 import）。
         """
-        explicit = _explicit_llm_routing_env_keys()
-        strict = _current_app_env() in {"production", "staging"}
-        if strict and "LLM__DEFAULT_MODEL" in explicit and "LLM__DEFAULT_PROVIDER" not in explicit:
-            raise ValueError(
-                "平台模型路由配置不完整：检测到显式设置 LLM__DEFAULT_MODEL，"
-                "但未显式设置 LLM__DEFAULT_PROVIDER。请在部署环境变量中成对声明，"
-                "例如 LLM__DEFAULT_PROVIDER=deepseek + LLM__DEFAULT_MODEL=deepseek-v4.1-flash"
-                "（Issue #112）。"
-            )
-
         provider = self.default_provider.strip().lower()
         model = self.default_model.strip().lower()
         foreign_model_prefixes = ("qwen", "gpt-", "claude", "glm-", "ernie", "gemini")
@@ -346,15 +333,6 @@ class LLMConfig(BaseModel):
                 f"不能搭配模型 {self.default_model!r}。请改回 deepseek-v4.1-flash"
                 "（Issue #112）。"
             )
-
-        if strict and provider not in {"deterministic", "custom"}:
-            key = self.credential_for(provider)
-            if is_placeholder_credential(key):
-                raise ValueError(
-                    f"平台模型路由缺少凭据：default_provider={provider!r} 需要配置"
-                    f" LLM__{provider.upper()}_API_KEY，当前为空或仍是占位符"
-                    "（Issue #112）。"
-                )
         return self
 
 
@@ -1028,6 +1006,51 @@ class Settings(BaseSettings):
         if v is None:
             return {}
         return v
+
+
+def validate_platform_llm_routing(config: Settings) -> None:
+    """生产/预发环境平台模型路由启动期 Fail-Fast（Issue #112）。
+
+    **为什么是显式函数而不是 `Settings` 的 model_validator**：`Settings` 的
+    类字段默认值 `llm: LLMConfig = LLMConfig()` 会在模块 import 阶段用空参数
+    构造一次；任何依赖环境变量/凭据的校验放在 `Settings` 构造期，都会误伤
+    「import settings 但不启动应用」的进程（生产 alembic 迁移进程实测因此
+    崩溃，Issue #112 部署事故）。所以严格校验只在**应用启动路径**显式调用。
+
+    检查项（仅 production/staging）：
+    1. 显式覆盖 `LLM__DEFAULT_MODEL` 时必须同时显式覆盖
+       `LLM__DEFAULT_PROVIDER`（事故根因：只改 model 不改 provider）；
+    2. 所选 provider 的 API Key 必须存在且不是占位符
+       （deterministic/custom 跳过）。
+
+    静态错配（如 provider=deepseek 配 qwen 模型名）由 `LLMConfig` 的
+    model_validator 在所有环境兜住，不依赖本函数。
+    """
+    strict = config.app.env.strip().lower() in {
+        "production",
+        "staging",
+    } or _current_app_env() in {"production", "staging"}
+    if not strict:
+        return
+
+    explicit = _explicit_llm_routing_env_keys()
+    if "LLM__DEFAULT_MODEL" in explicit and "LLM__DEFAULT_PROVIDER" not in explicit:
+        raise ValueError(
+            "平台模型路由配置不完整：检测到显式设置 LLM__DEFAULT_MODEL，"
+            "但未显式设置 LLM__DEFAULT_PROVIDER。请在部署环境变量中成对声明，"
+            "例如 LLM__DEFAULT_PROVIDER=deepseek + LLM__DEFAULT_MODEL=deepseek-v4.1-flash"
+            "（Issue #112）。"
+        )
+
+    provider = config.llm.default_provider.strip().lower()
+    if provider in {"deterministic", "custom"}:
+        return
+    if is_placeholder_credential(config.llm.credential_for(provider)):
+        raise ValueError(
+            f"平台模型路由缺少凭据：default_provider={provider!r} 需要配置"
+            f" LLM__{provider.upper()}_API_KEY，当前为空或仍是占位符"
+            "（Issue #112）。"
+        )
 
 
 def _load_yaml_defaults() -> dict:
