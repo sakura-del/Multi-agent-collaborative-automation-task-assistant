@@ -54,6 +54,10 @@ const ROUTE_CRUMBS: Record<string, Crumb[]> = {
   extractions: [{ label: "知识库", to: { name: "knowledge" } }, { label: "论文抽取表" }],
   styles: [{ label: "素材", to: { name: "styles" } }, { label: "引用样式" }],
   templates: [{ label: "素材", to: { name: "templates" } }, { label: "Word 模板" }],
+  "manuscript-review": [
+    { label: "研究任务", to: { name: "tasks" } },
+    { label: "草稿预审" },
+  ],
   "reference-import": [{ label: "素材", to: { name: "reference-import" } }, { label: "导入文献" }],
   "reference-library": [{ label: "素材", to: { name: "reference-library" } }, { label: "引用库" }],
   workspaces: [{ label: "协作", to: { name: "workspaces" } }, { label: "团队" }],
