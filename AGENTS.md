@@ -1,7 +1,7 @@
 # AGENTS.md — 项目上下文与开发约定
 
 > 本文件是**给 AI 编码助手看的交接文档**。新会话开始时请先读完本文件再动手。
-> 最后更新：2026-11-11（上线后：M3 嵌入 + Pages Git 集成 + 安全排查与 #9 修复）
+> 最后更新：2026-12-08（确定性工程门禁 PR #121 + 平台模型统一 OpenCode Go #112 + 前端视觉/交互收口 #110/#113）
 >
 > **新会话请先读** → [docs/runbooks/2026-11-17-handoff.md](docs/runbooks/2026-11-17-handoff.md)
 > （当前待办 = 仓库转 public 前的安全扫描清单；本轮 = 模型容量预设 + 显式选模型，已全绿）。本文件查约定与历史坑，handoff 查「现在该干什么」。
@@ -21,22 +21,23 @@
 
 ---
 
-## 2. 状态快照（2026-11-11 上线后；详见 2026-11-11 handoff）
+## 2. 状态快照（2026-12-08，基于 `main` `ca3efd4`）
 
 | 项 | 值 |
 | --- | --- |
 | 分支 | `main` |
-| HEAD | **`5a779cc`**（注册 ALTCHA 人机验证）（CI/CD 重构 + 冒烟修复，自动部署已验证）（`feat(ops): 站内自检 + 外部探测的双层监控告警` + 格式修复）← `dfd6b0f`（`chore(ops): SSH 加固 + 清密钥备份 + 系统包 + 源站只允许 Cloudflare 回源`）← `54ce78a`（`fix(security): refresh 令牌轮换后旧令牌立即失效`）→ `105b383`（口令轮换）→ `5421a98`（SSTI 修复）→ `090e29a`（M3 上线）、Pages Git 集成、安全排查与 `security.txt` |
-| 冻结 tag | `defense-v1` |
+| HEAD | **`ca3efd4`**（PR #121 确定性工程门禁：AST 红线棘轮 / 核心包严格 mypy / Vulture / Hypothesis / OpenAPI 导出 / 前端 ESLint 9 + Knip / `fast-gate`）← `2e6001f`（PR #120 平台 LLM 启动期 Fail-Fast 与部署后探针 #112）← `f2e23ea`（PR #113 结果页全宽通栏排版修复）← `3c25085`（PR #110 前端视觉交互三批收口 + PRISMA 5 秒可撤回）← 历史基线 `5a779cc`（注册 ALTCHA） |
+| 冻结 tag / 分支 | tag `defense-v1`；冻结实验分支 `thesis/experiment-v1`（`e5aea9c`）/ `thesis/experiment-v2`（`9010c38`）不可触碰 |
+| 当前版本 | **`0.3.2`**（`backend/pyproject.toml` / `frontend/package.json` / `backend/app/__init__.py` 三处一致） |
 | Plan 状态 | Plan 2 / 3 / 4 / 5 **全部 Exit Gate PASSED**；**Phase 1 五项全部端到端可用且遗留清零**；**Phase 2 五项全部交付完成**（PRISMA ✅ + 可观测性 ✅ + 团队工作区 ✅ + 开放 API ✅ + 计费套餐 ✅） |
 | 产品化进度 | **Issue #2~#7 全部关闭且遗留清零**；**P1-D 配额遗留已修复**；**`max_results` 已夹紧**；**PRISMA 完成**；**可观测性完成**（8 指标 + `/metrics` + 看板，**看板数字已全部为真**）；**团队工作区完成**；**开放 API 完成**；**计费套餐完成**（四档 + 四条功能门禁 + 手工开通 + **套餐页已重设计**）；**引用样式页已重设计**（**真实渲染预览** + 删除二次确认）；**Word 模板页已修**（**不再把示例填充谎称成稿** + 删除二次确认）；**前端已迁移到 Tailwind v4 + shadcn-vue**；**引用库 + 证据闭环完成**；**review 长度上限缺陷已修**（`max_length` 不再施加到机器汇总） |
-| 数据库迁移 head | **`a7d3e9b6c1f4`**（`revoked_refresh_token`；前一个 `c4f2a8d7e9b1` = `knowledge_vectors_bge` 影子表） |
-| 后端测试 | **3157 passed**, 21 skipped；覆盖率 **90%**；`mypy` 0 错误（219 文件）；`.csl` 4 红已由 `.gitattributes`（`*.csl -text`）消除 |
-| 前端测试 | Vitest **458 passed**（+6 skipped）；**Playwright E2E 44 场景**（chromium + mobile-chrome 双视口） |
-| 发布方式 | **前端：Cloudflare Pages `Direct Upload`**（`node scripts/deploy-pages.mjs`，凭据 `C:/Users/Lenovo/cf-secrets.env`）。⚠️ 2026-11-20 核实：**不是** git 构建——仓库 `main` 落后 78 个提交，线上包却已含 v0.2.0 的 `admin-console`/`我的模型`，`git push` 不会触发任何构建；**后端：bundle + `deploy/ecs` 目录 `docker compose build backend`** |
-| 平台模型 | **混合降级路由（2026-11-26 上线，`26f73c9`+`5710a58`）**：主 = `qwen3.8-27b-uncensored-fp8` @ `model.rhdata.cn`；降级 = `deepseek-v4.1-flash` @ OpenCode Go（`deepseek` provider 承载，请求头 `x-opencode-session`）。生产 `.env` 配置、验证证据、回滚见 [runbook](docs/runbooks/2026-11-26-platform-model-hybrid-routing.md) |
-| CI | ⚠️ **2026-10-28 起 CI 因 GitHub Actions 账单额度停摆**（报 spending limit），作业 0~2s 就 X，**不是代码问题**。⚠️ **GitHub 直连时通时不通**：不通时走代理（`git -c http.proxy=http://127.0.0.1:7894 ...`，`gh` 需 `$env:HTTPS_PROXY`） |
-| 服务器 | `root@47.253.81.6`，HEAD **`9fceda6`**（CD 自动部署），backend 镜像 `c476209d879c`（1.78 GB，已无 chromadb）；80/443 仅接受 Cloudflare 回源（`DOCKER-USER`，第三方探测 443=0/4）；UFW active；SSH 3 把密钥、X11 关、MaxAuthTries 3；监控两层已上线（站内 2 分钟 / 站外 5 分钟），**webhook 已配置并验证**（`/etc/veripaper/notify.env` + 仓库 secret `WECOM_WEBHOOK_URL`，2026-11-13）（回滚锚点 `shadow-mock`=`79ac91a4374c`），五容器 healthy，公网 `ready`，嵌入 = **SiliconFlow BGE-M3**（1600 RPM / 400k TPM），**user=2（Lingrove=admin + `demo-user@example.com`=user，**保留作以后的用户测试账号**）/ task 86 / doc_chunk 2835 / 两表各 2835**（2026-11-11 清掉 26 个测试账号后），磁盘 38% |
+| 数据库迁移 head | **`a1f2b3c4d5e6`**（`add_fulltext_cache`；前一个 `d8b2f5c3a1e9` = `add_task_draft_table`） |
+| 后端测试 | `black --check` + `ruff check` + `mypy app evaluation`（312 文件 0 错，10 个核心包开启 `disallow_untyped_defs = true`）+ `vulture --min-confidence 90` 0 错 + AST 边界/属性测试；push/PR 由 `scripts/ci/select_tests.py` 按改动选片，全量（3157+）与 ≥80% 覆盖率由 `nightly.yml` 守护；`.csl` 4 红已由 `.gitattributes`（`*.csl -text`）消除 |
+| 前端测试 | Vitest **1148 passed**（113 文件，+6 skipped）；ESLint 9（`npm run lint` 0 errors）+ Knip（`npm run deadcode` 0 errors）+ `vue-tsc -b`（`npm run type-check` 0 errors）；**Playwright E2E 44 场景**（chromium + mobile-chrome 双视口） |
+| 发布方式 | **前端：Cloudflare Pages `Direct Upload`**（`node scripts/deploy-pages.mjs`，凭据 `C:/Users/Lenovo/cf-secrets.env`）。⚠️ 2026-11-20 核实：**不是** git 构建——`git push` 不会触发 Pages 构建；**后端：bundle + `deploy/ecs` 目录 `docker compose build backend`（或由 `Deploy` workflow 自动触发）** |
+| 平台模型 | **统一 OpenCode Go（2026-12-08，Issue #112，PR #119/#120）**：`LLM__DEFAULT_PROVIDER=deepseek` + `LLM__DEFAULT_MODEL=deepseek-v4.1-flash`，`base_url=https://opencode.ai/inference/go/openai/v1`，请求头 `x-opencode-session`；原 `model.rhdata.cn` / Qwen 混合路由已废弃；新增启动期配置成对校验（Fail-Fast）与部署后 `llm_probe` 探针。历史复盘见 [runbook](docs/runbooks/2026-11-26-platform-model-hybrid-routing.md) |
+| CI | **GitHub Actions CI 与 CD（`Deploy`）已正常运行**（`ca3efd4` 全量 9 个 Job + `Deploy` 均绿；后端 `lint` 含 Black/Ruff/Mypy/Vulture/AST 架构边界，前端含 Vitest/ESLint/Knip/`vue-tsc -b`/Vite build）；⚠️ 本地访问 GitHub 直连偶发抖动时走代理（`git -c http.proxy=http://127.0.0.1:7894 ...`，`gh` 需 `$env:HTTPS_PROXY`）或 SSH 443 |
+| 服务器 | `root@47.253.81.6`，已由 CD（`Deploy` workflow）自动跟进 `main`（当前 `ca3efd4`；前端 `https://veripaper.me` 已含 PR #110/#113），80/443 仅接受 Cloudflare 回源（`DOCKER-USER`，第三方探测 443=0/4）；UFW active；SSH 3 把密钥、X11 关、MaxAuthTries 3；监控两层已上线（站内 2 分钟 / 站外 5 分钟），**webhook 已配置并验证**（`/etc/veripaper/notify.env` + 仓库 secret `WECOM_WEBHOOK_URL`）（回滚锚点 `shadow-mock`=`79ac91a4374c`），五容器 healthy，公网 `ready`，嵌入 = **SiliconFlow BGE-M3**（1600 RPM / 400k TPM），**user=2（Lingrove=admin + `demo-user@example.com`=user，**保留作以后的用户测试账号**）/ task 86 / doc_chunk 2835 / 两表各 2835**（2026-11-11 清掉 26 个测试账号后），磁盘 38% |
 
 **登录账号**：`Lingrove`（2026-11-13 由 `demo` 改名，email `lingrove@example.com`）—— **全权限管理员**（`role=admin`，篇数不限 / 含团队 / 含开放 API）；知识库 11 篇 / 2835 分块。**登录用户名大小写敏感**（`username ==` 精确匹配）。
 **口令不入仓库**：只存在于服务器 `/opt/veripaper/.demo-password`（600，文件名沿用旧称）与口令管理器；要登录就 `ssh root@47.253.81.6 cat /opt/veripaper/.demo-password`。2026-11-13 随改名再次更换，全端旧会话已强制下线（`token_invalid_before`）。
@@ -50,14 +51,16 @@
 1. **读计划**：`docs/superpowers/plans/` 下的对应计划文件（Task 级）
 2. **先写失败测试**（红）—— 这是硬要求，不要先写实现
 3. **实现**（绿）
-4. **本地全量门禁**（缺一不可）：
-   ```powershell
-   cd backend
-   .\.venv\Scripts\python.exe -m black app tests evaluation
-   .\.venv\Scripts\python.exe -m ruff check --fix app tests evaluation
-   .\.venv\Scripts\python.exe -m mypy app evaluation
-   .\.venv\Scripts\python.exe -m pytest tests -q --cov=app --cov-fail-under=80 --basetemp="$env:TEMP\pytest-dsh"
-   ```
+4. **提交前确定性门禁（缺一不可，遵守铁律 0）**：
+   - 本机（Windows，严禁运行任何 pytest / vitest / node 测试）：仅跑后端纯静态检查：
+     ```powershell
+     cd backend
+     .\.venv\Scripts\python.exe -m black --check app tests evaluation
+     .\.venv\Scripts\python.exe -m ruff check app tests evaluation
+     .\.venv\Scripts\python.exe -m mypy app evaluation
+     .\.venv\Scripts\python.exe -m vulture app vulture_whitelist.py --min-confidence 90 --exclude app/orchestration/events.py
+     ```
+   - 测试机 `10.0.10.2`（`ssh ylin-dev`，`~/vp-test`）：运行一键 6 项确定性快检 `./scripts/fast-gate.sh` + 按改动选片测试 `python scripts/ci/run_selected_tests.py --base origin/main`（或 `./run-tests.sh` 定向/全量）+ 前端 `npm run test`。
 5. **一次 Conventional Commit**（`feat:` / `fix:` / `docs:` / `test:` / `chore:`）
 6. **同步到服务器**（见 §4.3）
 7. **服务器验证**（真实依赖、真实模型）
@@ -94,23 +97,38 @@ git fetch origin main && git reset --hard origin/main
 - `run-tests.sh` 已注入测试环境变量（`APP_ENV=test`、SQLite 内存库、JWT 密钥、
   `RAG_*_MOCK=1`、BYOK 测试用加密密钥），并带 300s 单测超时
 - 依赖变更后：`cd ~/vp-test/backend && .venv/bin/pip install -e ".[dev,chroma]"`
-  （用清华镜像；Python 3.12）
-- 前端：`cd ~/vp-test/frontend && npm ci && npm run test`（已装 Node 18）
+  （用清华镜像；Python 3.12。若跑 `mypy` 遇到 numpy 3.12 stub 语法差异，可传 `--python-version 3.12`）
+- 完整 6 项确定性快检：`cd ~/vp-test && ./scripts/fast-gate.sh`
+- 前端：`cd ~/vp-test/frontend && npm ci && npm run test`（已装 Node 20，与 CI `NODE_VERSION: "20"` 一致）
   - 若报 `Cannot find native binding`：lock 在 Windows 生成，Linux 可选依赖没落盘。
     补装 `@rollup/rollup-linux-x64-gnu` 与 `@tailwindcss/oxide-linux-x64-gnu@4.3.3`
     （`--no-save`；CI 的 Ubuntu runner 不受影响）
 
-### 4.1b 本地（Windows）—— 仅格式与类型检查
+### 4.1b 本地（Windows）—— 仅格式与静态类型检查
 
 ```powershell
 cd 'E:\Multi-agent collaborative automation task assistant\backend'
-.\.venv\Scripts\python.exe -m black --check app tests
-.\.venv\Scripts\python.exe -m ruff check app tests
-.\.venv\Scripts\python.exe -m mypy app
+.\.venv\Scripts\python.exe -m black --check app tests evaluation
+.\.venv\Scripts\python.exe -m ruff check app tests evaluation
+.\.venv\Scripts\python.exe -m mypy app evaluation
+.\.venv\Scripts\python.exe -m vulture app vulture_whitelist.py --min-confidence 90 --exclude app/orchestration/events.py
 ```
 
-- 前端（**只用 npm**，见 §6.5.6）：`cd frontend && npm run build`
+- `scripts/fast-gate.ps1` 含 pytest 与 npm 步骤；当前内存受限的 Windows 开发机须遵守铁律 0，改在 `10.0.10.2` 跑 `./scripts/fast-gate.sh`
+- 前端（**只用 npm**，见 §6.5.6）：若本机未安装 `frontend/node_modules`，静态检查与 `npm run build` 统一在 `ylin-dev` 执行
 - 本机**无法访问** `model.rhzy.ai`（直连 reset / 代理 TLS 失败）→ **真实模型实验只能在服务器跑**
+
+### 4.1c 确定性工程门禁（PR #121，2026-12-08 落地）
+
+1. **一键快检**：`scripts/fast-gate.sh`（Linux / `ylin-dev` 首选）与 `scripts/fast-gate.ps1`（仅限内存充裕的 Windows 环境），串联 6 步：Black + Ruff → Mypy → Vulture → AST 边界/属性/依赖/选片测试 → 前端 ESLint + `vue-tsc -b` → 前端 Knip。
+2. **后端 AST 架构与红线门禁**（`backend/tests/test_architecture_boundaries.py`，已加入 `scripts/ci/select_tests.py` 的 `ALWAYS_TESTS`）：
+   - Pydantic `extra="forbid"` 棘轮：新增 `BaseModel` 子类**必须**显式声明 `model_config = ConfigDict(extra="forbid")`，历史 88 个豁免只减不增（修复或删除后须同步缩减 `LEGACY_PYDANTIC_EXTRA_ALLOWLIST`）；
+   - 分层导入边界：10 个底层包（`schemas/core/orchestration/db/llm/tools/knowledge/services/billing/security`）禁止新增对 `app.api` 的反向导入；
+   - 禁用依赖：禁止导入 `langchain` / `langchain_community`；`chromadb` 仅允许出现在 `app/knowledge/services/vector_backends/chroma_backend.py`；
+   - 公开发布防泄漏：禁止在 `docs/thesis/` 下提交 `.docx` / `.pdf`（同步配置于 `.pre-commit-config.yaml` 本地钩子 `forbid-thesis-manuscripts`）。
+3. **后端核心包严格 Mypy + 死代码扫描**：`backend/pyproject.toml` 对已 0 报错的 10 个核心包（`common/mcp/core/schemas/billing/security/collaboration/services/knowledge/tools`）开启 `disallow_untyped_defs = true`；死代码扫描使用 `vulture app vulture_whitelist.py --min-confidence 90 --exclude app/orchestration/events.py`（dev 依赖已锁 `hypothesis==6.170.33`、`vulture==2.16`）。
+4. **属性测试与 OpenAPI 契约漂移检测**：`backend/tests/test_property_invariants.py`（Hypothesis 覆盖 BibTeX 作者解析与引用编号重映射不变量）；`scripts/export_openapi.py` 支持离线导出 OpenAPI 3.1 Schema 与 `--check` 漂移检查。
+5. **前端 ESLint 9 + Knip + 真实 `vue-tsc -b`**：`frontend/eslint.config.js`（Flat Config，`npm run lint`）内置 `no-restricted-imports` 禁止业务组件/视图绕过 `src/api/client.ts` 直接 `import axios`；`frontend/knip.json` 提供 `npm run deadcode`（CI 阻断孤儿文件）与 `npm run deadcode:report`（只报不阻断）；`npm run type-check` / `typecheck` 均已统一为 `vue-tsc -b`（`noUncheckedIndexedAccess` 因存量 100+ 处报错暂缓，待分批清理后再开启）。
 
 ### 4.2 生产服务器（root@47.253.81.6，Ubuntu 24.04）
 
@@ -147,7 +165,7 @@ docker compose build backend
 docker compose up -d backend
 ```
 
-前端**不需要**这一步：`git push backup main` 后 Cloudflare Pages 自动构建部署。
+前端不走 ECS 容器构建，走 Cloudflare Pages `Direct Upload`（`node scripts/deploy-pages.mjs`，详见 §2 发布方式；`git push` 不会触发 Pages 自动构建）。
 
 ### 4.4 冒烟测试（隔离栈，不碰生产数据）
 
@@ -228,6 +246,7 @@ docker compose up -d backend
 | 62 | **「单跑绿、全量红」也可能是 get_settings() 对象分叉的镜像**（2026-11-13） | 端点里写 `get_settings()`、测试 patch 模块级 `settings`：CI 全量先跑 `test_config_priority`（cache_clear）后 get_settings() 返回新对象，patch 落空；本地单跑没有 cache_clear，两对象同一 → 绿。**修法不是改测试，是统一读取路径**：端点也读模块级 settings（生产里两者本来就是同一对象） |
 | 63 | **第三方 Web Component 升级会改属性名，传错属性不报错、只回退到默认行为**（2026-11-13） | altcha 3.x 把 v2 的 `challengeurl` 改成 `challenge`；传旧名字时 widget **不报错**，而是回退去请求**当前页面**（拿到 SPA 的 index.html），报错却是 `invalid content-type: expected application/json, received text/html`——看起来像 CORS/后端问题。**判据：抓 xhr/fetch 响应，看它到底请求了哪个 URL**（出现 `/login` text/html 就是这个坑）；升级前先读包内 README 的 Supported Attributes 表 |
 | 64 | **本地 `pip install` 的包必须同时写进 pyproject**（2026-11-13） | 本地装了 altcha 却没写依赖 → CI `pip install -e .` 没有它 → `import` 失败 → pytest **收集阶段 exit 2**（日志里没有 FAILED 行，只有 exit code 2，极易误判为 runner 问题）。**凡新增第三方 import，改代码的同一次提交必须改 pyproject** |
+| 65 | **Solution Style `tsconfig.json` 下 `vue-tsc --noEmit` 会空跑 0 文件**（2026-12-08） | `frontend/tsconfig.json` 仅含 `"files": []` 与 `"references"`，直接跑 `vue-tsc --noEmit` 不检查任何源文件即返回 0（假绿），CI 与本地必须统一用 `npm run type-check`（即 `vue-tsc -b`）；另外 `noUncheckedIndexedAccess` 存在 100+ 存量报错，开启前需先分批清理 |
 
 ---
 
@@ -608,7 +627,7 @@ E2E 双视口 **16/16 passed**（写工具用例覆盖 resume=1 请求与多步�
 
 - **发布纪律**：版本三处一致（`pyproject.toml` / `package.json` / `__version__`），
   每次生产部署在 `docs/releases/` 写一条记录（版本、提交、摘要、回滚点）。
-  当前 `0.3.0`。
+  当前 `0.3.2`。
 - **公开页（登录/注册/重置）两个坑**（Issue #26）：
   1. Vue 的 `whitespace: condense` 会把模板里**跨行折断的中文文本**压成一个空格
      （「你负责判断， 系统负责」）。中文正文写在一行里，别为了排版折行。
@@ -643,6 +662,7 @@ artifacts）。**每次部署构建后建议顺手 prune**，否则每次 build 
 | 表单校验 | **vee-validate + zod** | 只在复杂表单用；简单表单可直接绑 ref |
 | 通知 | **vue-sonner** | 统一 toast；禁止 `alert()` / 自研 toast |
 | 测试 | Vitest + @vue/test-utils + Playwright | 既有，不变 |
+| 质量门禁 | ESLint 9 + Knip + `vue-tsc -b` | 禁止业务层直连 `axios`；Knip 拦截孤儿文件；视觉交互细则见 `frontend/AGENTS.md` 与 `.agents/rules/frontend-vibe-coding.md` |
 
 ### 已交付的 beUI 复刻（2026-11-18，前端 Pages 已上线）
 
@@ -732,7 +752,7 @@ frontend/src/
 | --- | --- |
 | 装依赖 | `cd frontend && npm install <pkg>` |
 | 按锁文件安装 | `npm ci`（CI 与 Dockerfile 都用它） |
-| 跑测试/构建 | `npm run test` / `npm run build` |
+| 跑门禁/测试/构建 | 在 `10.0.10.2`（`~/vp-test/frontend`，遵守铁律 0）执行 `npm run lint` / `npm run deadcode` / `npm run type-check` / `npm run test` / `npm run build` |
 
 **为什么**：`nginx/Dockerfile` 与 `.github/workflows/ci.yml` 都用 `npm ci` + `package-lock.json`。
 历史上仓库同时存在 `pnpm-lock.yaml` 与 `package-lock.json`，导致
@@ -800,18 +820,21 @@ frontend/src/
 | 4 | **改 DOM 前 grep 过 E2E 断言** | `Select-String -Path e2e/*.spec.ts`；区分「设计变更（改测试）」与「回归（改实现）」 |
 | 5 | **诚实性验证做过**：回退修复 → 测试必须变红 | 抓不住的断言删掉，不要留着装门面（§5 #13） |
 
-**必须验证的页面清单**（改任一处都要重跑）：
+**必须验证的页面清单**（改任一处都要在 `10.0.10.2` 重跑，遵守铁律 0）：
 
-```powershell
-# 全量单测 + 类型（⚠️ 类型检查必须用 vue-tsc -b，见 §5 #18：
-# tsc --noEmit 不检查 .vue 模板，镜像构建阶段才会暴露模板里的类型错误）
-cd frontend
-node node_modules/vitest/vitest.mjs run
-node node_modules/vue-tsc/bin/vue-tsc.js -b
+```bash
+# 在测试机 ylin-dev（~/vp-test/frontend）执行门禁、单测与构建
+# （⚠️ 类型检查必须用 vue-tsc -b / npm run type-check，见 §5 #18、#65）
+cd ~/vp-test/frontend
+npm run lint
+npm run deadcode
+npm run type-check
+npm run test
+npm run build
 
 # 关键 E2E（无需 LLM 余额）
-$env:E2E_BASE_URL='http://10.0.10.2:48080'
-node node_modules/@playwright/test/cli.js test e2e/m2-all-preview.spec.ts `
+E2E_BASE_URL='http://10.0.10.2:48080' \
+  npx playwright test e2e/m2-all-preview.spec.ts \
   e2e/team-workspace.spec.ts e2e/phase1-pages.spec.ts --project=chromium
 ```
 
@@ -841,6 +864,17 @@ backend/app/llm/
   factory.py                        # provider 注册 + 降级链 + FallbackChatClient
   base.py                           # _is_retryable（5xx 判定）
 backend/evaluation/                 # 实验框架（120-run 矩阵、图表）
+backend/tests/
+  test_architecture_boundaries.py   # AST 红线棘轮与分层导入边界
+  test_property_invariants.py       # Hypothesis 核心不变量属性测试
+backend/vulture_whitelist.py        # Vulture 死代码扫描白名单
+frontend/
+  eslint.config.js                  # ESLint 9 Flat Config（含 axios 边界规则）
+  knip.json                         # Knip 孤儿文件扫描配置
+  AGENTS.md                         # 前端规范与视觉交互细则
+scripts/
+  fast-gate.sh / fast-gate.ps1      # 前后端 6 项确定性快检脚本
+  export_openapi.py                 # 离线 OpenAPI 3.1 导出与 --check 漂移检测
 docs/product/                       # ★ 产品化路线图 + 竞品调研
 docs/adr/                           # ★ 架构决策记录（0001 = CSL 双语策略）
 docs/runbooks/                      # 部署/恢复/答辩/复现 手册
