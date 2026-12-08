@@ -103,6 +103,46 @@ def test_review_rejects_unsupported_file_type() -> None:
     assert "不支持的文件类型" in response.json()["detail"]
 
 
+def test_review_export_from_report_without_rerun(monkeypatch: pytest.MonkeyPatch) -> None:
+    """导出应复用已生成的报告，不再触发第二次预审（解析/审计/LLM）。"""
+    client = _make_client()
+    review = client.post(
+        "/manuscript/review",
+        files={"file": ("draft.md", _SAMPLE.encode("utf-8"), "text/markdown")},
+        data={"verify_references": "false"},
+    )
+    assert review.status_code == 200
+    report = review.json()
+
+    calls: list[str] = []
+
+    async def _fail_build(**kwargs: Any) -> None:
+        calls.append("build")
+        raise AssertionError("导出不应重跑预审")
+
+    monkeypatch.setattr(manuscript_review, "build_manuscript_review", _fail_build)
+
+    response = client.post(
+        "/manuscript/review/export",
+        json={"report": report, "filename": "draft.md"},
+    )
+    assert calls == []
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert "attachment" in response.headers["content-disposition"]
+    assert "draft-review.md" in response.headers["content-disposition"]
+    assert "草稿预审报告" in response.text
+
+
+def test_review_export_requires_authentication() -> None:
+    client = _make_client(authenticated=False)
+    response = client.post(
+        "/manuscript/review/export",
+        json={"report": {}, "filename": "draft.md"},
+    )
+    assert response.status_code == 401
+
+
 def test_review_requires_file_field() -> None:
     client = _make_client()
     response = client.post("/manuscript/review", data={"verify_references": "false"})

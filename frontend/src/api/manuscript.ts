@@ -44,16 +44,19 @@ export async function reviewManuscript(
   return response.data;
 }
 
-/** 上传草稿后直接下载 Markdown 修改清单。 */
-export async function downloadManuscriptReviewMarkdown(
-  file: File,
-  options: ManuscriptReviewOptions = {},
+/** 把已拿到的审稿报告导出为 Markdown 修改清单（后端只渲染，不重跑预审）。 */
+export async function exportManuscriptReviewMarkdown(
+  report: ManuscriptReviewReport,
+  filename = "manuscript.md",
 ): Promise<{ blob: Blob; filename: string }> {
-  const response = await api.post("/manuscript/review", buildFormData(file, options), {
-    params: { format: "markdown" },
-    responseType: "blob",
-    timeout: REVIEW_TIMEOUT_MS,
-  });
+  const response = await api.post(
+    "/manuscript/review/export",
+    { report, filename },
+    {
+      responseType: "blob",
+      timeout: 60_000,
+    },
+  );
   const disposition = response.headers["content-disposition"] as string | undefined;
   return {
     blob: response.data as Blob,
