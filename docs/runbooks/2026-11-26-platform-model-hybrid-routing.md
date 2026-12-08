@@ -1,5 +1,12 @@
 # 平台模型混合降级路由（Qwen 主 + OpenCode Go deepseek-v4.1-flash 备）
 
+> **2026-12-08 状态更新（Issue #112）：本文档描述的混合路由已废弃。**
+> 平台模型已**统一收口到 OpenCode Go**（`LLM__DEFAULT_PROVIDER=deepseek` +
+> `LLM__DEFAULT_MODEL=deepseek-v4.1-flash`，base_url
+> `https://opencode.ai/inference/go/openai/v1`），`model.rhdata.cn` / Qwen 主模型
+> 不再使用；部署侧新增启动期配置成对校验与部署后 `llm_probe` 探针。本文仅作
+> 历史沿革与故障复盘参考。
+
 > 2026-11-26 实施并上线验证。适用版本：`5710a58`（`26f73c9` + `5710a58` 两个提交）。
 > 生产：`root@47.253.81.6:/opt/veripaper`，backend 容器 `vp-backend`。
 
