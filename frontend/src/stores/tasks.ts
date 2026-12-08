@@ -42,9 +42,15 @@ export const useTaskStore = defineStore("tasks", () => {
   const inFlightList = new Map<string, Promise<void>>();
   const inFlightCounts = new Map<string, Promise<void>>();
   const inFlightDetail = new Map<string, Promise<TaskSnapshot>>();
+  // 单调请求序号（Issue #94）：快速切换筛选/搜索时丢弃先发后到的过期响应，
+  // 且 listLoading 仅在最新一次请求落定后才复位，避免假空态与旧页脚残留。
+  let listReqSeq = 0;
+  let latestListKey = "";
+  let countsReqSeq = 0;
+  let latestCountsKey = "";
 
   /**
-   * 加载指定页（从 1 开始，相同筛选参数在飞期间自动去重合并）。
+   * 加载指定页（从 1 开始，相同筛选参数作为最新请求在飞期间自动去重合并）。
    *
    * 默认第 1 页：创建任务、从详情返回等既有调用点都不传参，行为不变。
    * 分页必须走服务端 skip/limit —— 后端默认只回 20 条，前端切片切不出
@@ -58,9 +64,13 @@ export const useTaskStore = defineStore("tasks", () => {
     const group = options?.group ?? listGroup.value;
     const query = (options?.query ?? listQuery.value).trim();
     const key = `${target}|${group}|${query}`;
-    const existing = inFlightList.get(key);
-    if (existing) return existing;
+    if (key === latestListKey) {
+      const existing = inFlightList.get(key);
+      if (existing) return existing;
+    }
 
+    const reqId = ++listReqSeq;
+    latestListKey = key;
     listLoading.value = true;
     const job = (async () => {
       try {
@@ -71,31 +81,44 @@ export const useTaskStore = defineStore("tasks", () => {
           // 空串不发：后端把 q="" 也当过滤条件时会导致 SQL 里多一个 %% 匹配
           q: query || undefined,
         });
+        if (reqId !== listReqSeq) return;
         items.value = result.items;
         listTotal.value = result.total;
         listPage.value = target;
         listGroup.value = group;
         listQuery.value = query;
       } finally {
-        inFlightList.delete(key);
-        listLoading.value = false;
+        if (inFlightList.get(key) === job) {
+          inFlightList.delete(key);
+        }
+        if (reqId === listReqSeq) {
+          listLoading.value = false;
+        }
       }
     })();
     inFlightList.set(key, job);
     return job;
   }
 
-  /** 分组计数（不受分页影响；带当前搜索词，并发去重）。 */
+  /** 分组计数（不受分页影响；带当前搜索词，并发去重 + 防乱序覆盖）。 */
   async function loadCounts(query = listQuery.value): Promise<void> {
     const clean = query.trim();
-    const existing = inFlightCounts.get(clean);
-    if (existing) return existing;
+    if (clean === latestCountsKey) {
+      const existing = inFlightCounts.get(clean);
+      if (existing) return existing;
+    }
 
+    const reqId = ++countsReqSeq;
+    latestCountsKey = clean;
     const job = (async () => {
       try {
-        counts.value = await taskApi.counts({ q: clean || undefined });
+        const result = await taskApi.counts({ q: clean || undefined });
+        if (reqId !== countsReqSeq) return;
+        counts.value = result;
       } finally {
-        inFlightCounts.delete(clean);
+        if (inFlightCounts.get(clean) === job) {
+          inFlightCounts.delete(clean);
+        }
       }
     })();
     inFlightCounts.set(clean, job);

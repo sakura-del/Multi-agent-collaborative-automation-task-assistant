@@ -27,15 +27,20 @@ export function isTerminal(status: TaskStatus): boolean {
 /**
  * 是否「需要我行动」。
  *
- * 只有两个状态真正卡在用户这边：
+ * 三个状态真正卡在用户这边（与后端 `STATUS_GROUPS["needs_me"]` 与 `TaskStatusIcon` 一致）：
  * - `waiting_approval`：规划生成完毕，等用户确认才能执行；
- * - `waiting_human`：校验失败转人工，等用户介入。
+ * - `waiting_human`：校验失败转人工，等用户介入；
+ * - `paused`：已暂停，等用户手动恢复或终止（系统不会自行推进）。
  *
- * 其余状态都是系统自己推进或已终结。任务列表的「待我确认」汇总就基于它——
+ * 其余状态都是系统自己推进或已终结。任务列表的「待我处理」汇总就基于它——
  * 这是列表里**唯一**需要用户行动的信息，必须比其它计数更醒目。
  */
 export function needsUserAction(status: TaskStatus): boolean {
-  return status === "waiting_approval" || status === "waiting_human";
+  return (
+    status === "waiting_approval" ||
+    status === "waiting_human" ||
+    status === "paused"
+  );
 }
 
 /** 是否「进行中」（系统正在推进，用户无需操作） */

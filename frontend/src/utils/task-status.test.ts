@@ -74,9 +74,10 @@ describe("splitTaskTitle", () => {
 });
 
 describe("needsUserAction", () => {
-  it("只有待确认规划与待人工介入需要用户行动", () => {
+  it("待确认规划、待人工介入与已暂停都需要用户行动（Issue #94）", () => {
     expect(needsUserAction("waiting_approval")).toBe(true);
     expect(needsUserAction("waiting_human")).toBe(true);
+    expect(needsUserAction("paused")).toBe(true);
   });
 
   it("终态与系统推进态都不需要用户行动", () => {
@@ -87,10 +88,11 @@ describe("needsUserAction", () => {
 });
 
 describe("isActive", () => {
-  it("进行中排除终态与待用户处理", () => {
+  it("进行中排除终态与待用户处理（含已暂停）", () => {
     expect(isActive("running")).toBe(true);
     expect(isActive("planning")).toBe(true);
     expect(isActive("waiting_approval")).toBe(false);
+    expect(isActive("paused")).toBe(false);
     expect(isActive("completed")).toBe(false);
   });
 });
