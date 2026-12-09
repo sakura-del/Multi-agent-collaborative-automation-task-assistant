@@ -296,7 +296,14 @@ async function saveEdit(item: LibraryItemOut) {
       description-testid="library-hint"
     />
 
-    <ErrorBanner :message="loadError" testid="library-load-error" @dismiss="loadError = null" />
+    <ErrorBanner
+      :message="loadError"
+      testid="library-load-error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="loadError = null"
+      @retry="refresh()"
+    />
     <ErrorBanner :message="actionError" testid="library-action-error" @dismiss="actionError = null" />
 
     <Alert

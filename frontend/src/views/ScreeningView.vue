@@ -82,6 +82,25 @@ const excludeReasonErrorId = ref<string | null>(null);
 const rollbackFlashId = ref<string | null>(null);
 const priorityStale = ref(false);
 const stageFilter = ref("");
+const expandedAbstractIds = ref<Set<string>>(new Set());
+
+function isAbstractExpanded(recordId: string): boolean {
+  return expandedAbstractIds.value.has(recordId);
+}
+
+function toggleAbstract(recordId: string) {
+  const next = new Set(expandedAbstractIds.value);
+  if (next.has(recordId)) {
+    next.delete(recordId);
+  } else {
+    next.add(recordId);
+  }
+  expandedAbstractIds.value = next;
+}
+
+function isLongAbstract(text: string): boolean {
+  return text.trim().length > 140;
+}
 const extractionDialogOpen = ref(false);
 const extractionSources = ref<ExtractionCandidateSource[]>([]);
 const loadingIncluded = ref(false);
@@ -735,9 +754,24 @@ async function handleUndo() {
         <EmptyState
           v-else-if="loaded && !loading && !records.length"
           testid="screening-empty"
-          title="还没有候选记录"
-          description="先在任务里执行检索，检索结果会作为快照进入筛选队列；跨源重复已在落库时去除。"
-        />
+          :title="stageFilter ? '当前阶段暂无候选记录' : '还没有候选记录'"
+          :description="
+            stageFilter
+              ? '切换阶段筛选条件即可查看其他候选文献。'
+              : '先在任务里执行检索，检索结果会作为快照进入筛选队列；跨源重复已在落库时去除。'
+          "
+        >
+          <Button
+            v-if="stageFilter"
+            type="button"
+            variant="outline"
+            size="sm"
+            data-test="screening-reset-stage"
+            @click="stageFilter = ''; void handleStageChange()"
+          >
+            查看全部阶段
+          </Button>
+        </EmptyState>
 
         <ul v-else-if="records.length" class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           <li
@@ -830,13 +864,27 @@ async function handleUndo() {
               </div>
             </div>
 
-            <p
-              v-if="record.abstract"
-              data-test="screening-abstract"
-              class="mt-2 line-clamp-3 text-xs leading-relaxed text-muted-foreground"
-            >
-              {{ cleanAbstractLatex(record.abstract) }}
-            </p>
+            <div v-if="record.abstract" class="mt-2">
+              <p
+                data-test="screening-abstract"
+                :class="[
+                  'text-xs leading-relaxed text-muted-foreground',
+                  isAbstractExpanded(record.record_id) ? '' : 'line-clamp-3',
+                ]"
+              >
+                {{ cleanAbstractLatex(record.abstract) }}
+              </p>
+              <button
+                v-if="isLongAbstract(record.abstract)"
+                type="button"
+                :data-test="`screening-abstract-toggle-${record.record_id}`"
+                :aria-expanded="isAbstractExpanded(record.record_id)"
+                class="mt-1 text-[11px] font-medium text-primary underline underline-offset-2 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @click="toggleAbstract(record.record_id)"
+              >
+                {{ isAbstractExpanded(record.record_id) ? "收起摘要" : "展开全文" }}
+              </button>
+            </div>
 
             <AnimatedCollapse
               v-if="instantCloseExcludeId !== record.record_id"

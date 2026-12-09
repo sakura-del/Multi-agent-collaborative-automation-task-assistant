@@ -59,6 +59,7 @@ type TabKey = (typeof TABS)[number];
 
 const pending = ref(false);
 const errorMessage = ref<string | null>(null);
+const loadFailed = ref(false);
 const conflictMessage = ref<string | null>(null);
 const selectedNodeId = ref<string | null>(null);
 /** 批注抽屉开关（默认收起）。 */
@@ -328,14 +329,26 @@ const selectedSubtask = computed(
   () => store.snapshot?.subtasks.find((subtask) => subtask.node_id === selectedNodeId.value) ?? null
 );
 
+/** waiting_human / failed 状态下查找首个受阻子节点，便于工具栏直显「重试/补充输入」。 */
+const firstProblemSubtask = computed(
+  () =>
+    (store.snapshot?.subtasks ?? []).find(
+      (item) => item.status === "waiting_human" || item.status === "failed",
+    ) ?? null,
+);
+
 const artifacts = computed(() => store.snapshot?.artifacts ?? []);
 
 async function refresh() {
   errorMessage.value = null;
+  loadFailed.value = false;
   try {
     await store.load(props.taskId);
   } catch (error) {
     errorMessage.value = (error as Error).message;
+    if (!store.snapshot) {
+      loadFailed.value = true;
+    }
   }
 }
 
@@ -391,6 +404,20 @@ async function handleControl(payload: TaskControl): Promise<boolean> {
     pending.value = false;
   }
 }
+
+watch(
+  () => [store.snapshot?.status, store.snapshot?.subtasks] as const,
+  ([status, subtasks]) => {
+    if (status !== "waiting_human" && status !== "failed") return;
+    if (isCorpusCollection.value) return;
+    const validIds = new Set((subtasks ?? []).map((item) => item.node_id));
+    if (selectedNodeId.value && validIds.has(selectedNodeId.value)) return;
+    if (firstProblemSubtask.value) {
+      selectedNodeId.value = firstProblemSubtask.value.node_id;
+    }
+  },
+  { immediate: true },
+);
 
 watch(
   () => props.taskId,
@@ -537,6 +564,30 @@ onBeforeUnmount(() => {
           >
             {{ store.snapshot?.status === "waiting_approval" ? "去确认规划" : "去重新规划" }} →
           </button>
+          <template v-if="store.snapshot?.status !== 'waiting_approval' && !isCorpusCollection && firstProblemSubtask">
+            <span class="text-xs text-muted-foreground">
+              受阻节点：{{ firstProblemSubtask.title }}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              class="h-7 text-xs"
+              data-test="hint-retry-node"
+              :disabled="pending"
+              @click="handleRetryStep(firstProblemSubtask.node_id)"
+            >
+              重试节点
+            </Button>
+            <button
+              type="button"
+              data-test="hint-inspect-node"
+              class="text-xs text-primary underline underline-offset-2"
+              @click="selectExecutionNode(firstProblemSubtask.node_id); selectTab('execution')"
+            >
+              查看节点详情 →
+            </button>
+          </template>
         </div>
         <p
           v-if="waitingReason"
@@ -569,13 +620,66 @@ onBeforeUnmount(() => {
           >
             去重新规划 →
           </button>
+          <template v-if="firstProblemSubtask">
+            <span class="text-xs text-muted-foreground">
+              失败节点：{{ firstProblemSubtask.title }}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              class="h-7 text-xs"
+              data-test="hint-retry-node"
+              :disabled="pending"
+              @click="handleRetryStep(firstProblemSubtask.node_id)"
+            >
+              重试节点
+            </Button>
+            <button
+              type="button"
+              data-test="hint-inspect-node"
+              class="text-xs text-primary underline underline-offset-2"
+              @click="selectExecutionNode(firstProblemSubtask.node_id); selectTab('execution')"
+            >
+              查看节点详情 →
+            </button>
+          </template>
         </div>
         <p class="font-mono text-xs leading-5 break-words text-destructive/90">
           {{ failedError }}
         </p>
       </div>
 
-      <ErrorBanner :message="errorMessage" @dismiss="errorMessage = null" />
+      <ErrorBanner
+        :message="errorMessage"
+        :retryable="true"
+        :retrying="store.detailLoading"
+        @dismiss="errorMessage = null"
+        @retry="refresh()"
+      />
+
+      <EmptyState
+        v-if="!store.snapshot && (loadFailed || errorMessage)"
+        testid="task-detail-load-error"
+        title="任务详情加载失败"
+        description="未能获取最新任务快照，请重试加载或返回任务列表。"
+      >
+        <div class="flex flex-wrap justify-center gap-2">
+          <Button type="button" size="sm" data-test="task-detail-retry" @click="refresh()">
+            重新加载
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            @click="void router.push({ name: 'tasks' })"
+          >
+            返回任务列表
+          </Button>
+        </div>
+      </EmptyState>
+
+      <template v-else>
 
       <!-- 自主收集文献：语料锁定是本阶段的唯一主任务，直接铺在工作区顶部 -->
       <TaskCorpusPanel
@@ -811,6 +915,7 @@ onBeforeUnmount(() => {
         :task-id="props.taskId"
         :status="store.snapshot?.status ?? 'created'"
       />
+      </template>
     </div>
 
     <!-- 右侧属性检查器（Linear Inspector）：窄屏置顶紧凑展示，宽屏吸顶固定 -->

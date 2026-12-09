@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 
 /**
  * 错误提示条（项目通用件，基于 shadcn 风格 `Alert`）。
@@ -19,14 +20,30 @@ const props = withDefaults(
   defineProps<{
     message: string | null | undefined;
     testid?: string;
+    retryable?: boolean;
+    retryLabel?: string;
+    retrying?: boolean;
     class?: HTMLAttributes["class"];
   }>(),
-  { testid: "error-banner", class: undefined },
+  {
+    testid: "error-banner",
+    retryable: false,
+    retryLabel: "重试",
+    retrying: false,
+    class: undefined,
+  },
 );
 
 const emit = defineEmits<{
   (event: "dismiss"): void;
+  (event: "retry"): void;
 }>();
+
+const slots = defineSlots<{
+  action?: () => unknown;
+}>();
+
+const hasAction = computed(() => props.retryable || Boolean(slots.action));
 
 const visible = ref(Boolean(props.message));
 const displayMessage = ref(props.message ?? "");
@@ -59,5 +76,19 @@ function onUpdateOpen(open: boolean) {
     @update:open="onUpdateOpen"
   >
     <span>{{ displayMessage }}</span>
+    <template v-if="hasAction" #action>
+      <Button
+        v-if="props.retryable"
+        type="button"
+        variant="outline"
+        size="sm"
+        data-test="error-banner-retry"
+        :disabled="props.retrying"
+        @click="emit('retry')"
+      >
+        {{ props.retrying ? "重试中…" : props.retryLabel }}
+      </Button>
+      <slot name="action" />
+    </template>
   </Alert>
 </template>

@@ -239,6 +239,31 @@ class TestTaskDraftApi:
                 json={"payload": {"topic": "超大草稿", "draft_text": "中" * 25000}},
             )
             assert oversized.status_code == 422
+
+            # Wave 1A：新增字段合法值可读回，非法 synthesis_style 被 422 拒绝
+            extended = client.put(
+                "/api/v1/tasks/draft",
+                json={
+                    "payload": {
+                        "topic": "自主收集与三段式草稿",
+                        "manual_collect": True,
+                        "full_text": False,
+                        "synthesis_style": "consensus_debate",
+                    },
+                    "base_revision": None,
+                },
+            )
+            assert extended.status_code == 200, extended.text
+            ext_payload = extended.json()["payload"]
+            assert ext_payload["manual_collect"] is True
+            assert ext_payload["full_text"] is False
+            assert ext_payload["synthesis_style"] == "consensus_debate"
+
+            bad_style = client.put(
+                "/api/v1/tasks/draft",
+                json={"payload": {"topic": "合法主题", "synthesis_style": "unknown_style"}},
+            )
+            assert bad_style.status_code == 422
         finally:
             await engine.dispose()
 

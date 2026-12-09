@@ -569,4 +569,54 @@ describe("ConfirmBar 破坏性二次确认条原语", () => {
     expect(document.body.querySelector('[data-test="e5a-dialog"]')).toBeNull();
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("打开后自动将焦点移至取消按钮，关闭后恢复至原触发按钮（Wave 1A）", async () => {
+    const Host = defineComponent({
+      components: { ConfirmBar },
+      setup() {
+        const confirming = ref(false);
+        return { confirming };
+      },
+      template: `
+        <div>
+          <button
+            type="button"
+            data-test="row-delete-btn"
+            @click="confirming = true"
+          >
+            删除
+          </button>
+          <ConfirmBar
+            v-if="confirming"
+            title="确认删除该条目？"
+            confirm-testid="focus-confirm-btn"
+            cancel-testid="focus-cancel-btn"
+            @cancel="confirming = false"
+          />
+        </div>
+      `,
+    });
+
+    const hostEl = document.createElement("div");
+    document.body.appendChild(hostEl);
+    const wrapper = mount(Host, { attachTo: hostEl });
+    mountedWrappers.push(wrapper);
+
+    const triggerBtn = wrapper.get('[data-test="row-delete-btn"]').element as HTMLButtonElement;
+    triggerBtn.focus();
+    expect(document.activeElement).toBe(triggerBtn);
+
+    await wrapper.get('[data-test="row-delete-btn"]').trigger("click");
+    await flushPromises();
+
+    const cancelBtn = wrapper.get('[data-test="focus-cancel-btn"]').element as HTMLButtonElement;
+    expect(document.activeElement).toBe(cancelBtn);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await flushPromises();
+
+    expect(wrapper.vm.confirming).toBe(false);
+    expect(document.activeElement).toBe(triggerBtn);
+    hostEl.remove();
+  });
 });

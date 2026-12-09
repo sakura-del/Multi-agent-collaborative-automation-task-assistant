@@ -125,4 +125,20 @@ describe("IdeaCardsPanel", () => {
     expect(wrapper.find('[data-test="idea-cards-error"]').exists()).toBe(false);
     expect(toastSuccess).toHaveBeenCalledWith("生成完成，已加载最新选题构思卡片");
   });
+
+  it("切换 taskId 时清空旧卡片并重新请求，避免任务间串数据（Wave 1A）", async () => {
+    getIdeaCards
+      .mockResolvedValueOnce({ task_id: "task-1", cards: [CARD], generated_at: "2026-12-07T00:00:00Z" })
+      .mockResolvedValueOnce({ task_id: "task-2", cards: [], generated_at: "" });
+
+    const wrapper = mountPanel();
+    await flushPromises();
+    expect(wrapper.findAll('[data-test="idea-card"]')).toHaveLength(1);
+
+    await wrapper.setProps({ taskId: "task-2" });
+    await flushPromises();
+    expect(getIdeaCards).toHaveBeenLastCalledWith("task-2");
+    expect(wrapper.findAll('[data-test="idea-card"]')).toHaveLength(0);
+    expect(wrapper.find('[data-test="idea-cards-empty"]').exists()).toBe(true);
+  });
 });

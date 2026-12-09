@@ -333,7 +333,14 @@ function formatDate(value: string): string {
       </div>
     </header>
 
-    <ErrorBanner :message="error" testid="workspace-detail-error" @dismiss="error = null" />
+    <ErrorBanner
+      :message="error"
+      testid="workspace-detail-error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="error = null"
+      @retry="refresh()"
+    />
 
     <p
       v-if="success"

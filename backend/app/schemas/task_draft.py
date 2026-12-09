@@ -26,7 +26,10 @@ class TaskDraftPayload(BaseModel):
     citation_style: str | None = Field(default=None, max_length=64)
     offline_dataset: bool | None = None
     reference_library: bool | None = None
+    manual_collect: bool | None = None
+    full_text: bool | None = None
     verify_references: bool | None = None
+    synthesis_style: Literal["thematic", "consensus_debate"] | None = None
     document_ids: list[str] = Field(default_factory=list, max_length=50)
     literature_sources: list[str] = Field(default_factory=list, max_length=6)
     model_source: Literal["platform", "byok"] | None = None

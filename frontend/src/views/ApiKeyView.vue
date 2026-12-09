@@ -284,7 +284,14 @@ function formatTime(value: string | null): string {
       </Button>
     </div>
 
-    <ErrorBanner :message="error" testid="apikeys-error" @dismiss="error = null" />
+    <ErrorBanner
+      :message="error"
+      testid="apikeys-error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="error = null"
+      @retry="refresh()"
+    />
 
     <!-- 刚生成的明文：唯一一次展示 -->
     <div

@@ -825,4 +825,74 @@ describe("ModelSettingsView", () => {
             "未配置",
         );
     });
+
+    it("编辑高权限凭据后再打开添加表单会复位回退开关与 json_mode，切厂商清旧探测并在行内显示测试反馈（Wave 1A）", async () => {
+        const highPrivCred = {
+            credential_id: "c1",
+            name: "主力 DeepSeek",
+            provider: "deepseek",
+            provider_label: "DeepSeek",
+            model: "deepseek-chat",
+            base_url: "https://api.deepseek.com",
+            masked_key: "sk-…1234",
+            is_default: true,
+            status: "active",
+            last_error: null,
+            last_verified_at: null,
+            context_window: 128000,
+            max_output_tokens: 8192,
+            allow_platform_fallback: true,
+            capabilities: { text: true, image: false, json_mode: true, reasoning_tiers: [] },
+        };
+        vi.mocked(listLLMCredentials).mockResolvedValue([highPrivCred] as never);
+        vi.mocked(probeLLMCredential).mockResolvedValue({
+            ok: true,
+            latency_ms: 25,
+            models: ["deepseek-chat"],
+            error: null,
+        } as never);
+        vi.mocked(testLLMCredential).mockResolvedValue({
+            ok: false,
+            latency_ms: 100,
+            models: [],
+            error: "401 Unauthorized",
+        } as never);
+        vi.mocked(createLLMCredential).mockResolvedValue(highPrivCred as never);
+
+        const wrapper = mountView();
+        await flushPromises();
+
+        // 1) 编辑高权限凭据后取消，再点添加模型：必须复位 allow_platform_fallback 与 json_mode
+        await wrapper.get('[data-test="model-edit-c1"]').trigger("click");
+        expect(wrapper.find('[data-test="model-editing-badge"]').exists()).toBe(true);
+        await wrapper.get('[data-test="model-cancel"]').trigger("click");
+
+        await wrapper.get('[data-test="model-create-open"]').trigger("click");
+        await wrapper.get('[data-test="model-key"]').setValue("sk-test-new-key-9999");
+        await wrapper.get('[data-test="model-probe"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-test="model-probe-result"]').exists()).toBe(true);
+
+        // 切换厂商：自动清空上一家探测结果
+        await wrapper.get('[data-test="model-provider"]').setValue("openai");
+        await flushPromises();
+        expect(wrapper.find('[data-test="model-probe-result"]').exists()).toBe(false);
+
+        await wrapper.get('[data-test="model-name"]').setValue("新 OpenAI");
+        await wrapper.get('[data-test="model-id"]').setValue("gpt-4o-mini");
+        await wrapper.get('[data-test="model-submit"]').trigger("submit");
+        await flushPromises();
+
+        expect(createLLMCredential).toHaveBeenCalledWith(
+            expect.objectContaining({
+                allow_platform_fallback: false,
+                capabilities: expect.objectContaining({ json_mode: false }),
+            }),
+        );
+
+        // 2) 单行测试失败时在对应行内呈现就近反馈
+        await wrapper.get('[data-test="model-test-c1"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.get('[data-test="model-row-feedback-c1"]').text()).toContain("401 Unauthorized");
+    });
 });

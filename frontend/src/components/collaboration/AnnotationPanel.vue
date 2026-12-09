@@ -175,7 +175,14 @@ function formatTime(value: string): string {
     </div>
 
     <div :class="props.bare ? '' : 'px-3 py-2'">
-      <ErrorBanner :message="error" testid="annotation-error" @dismiss="error = null" />
+      <ErrorBanner
+        :message="error"
+        testid="annotation-error"
+        :retryable="true"
+        :retrying="loading"
+        @dismiss="error = null"
+        @retry="refresh()"
+      />
 
       <form class="mb-2" data-test="annotation-form" @submit.prevent="submit">
         <textarea

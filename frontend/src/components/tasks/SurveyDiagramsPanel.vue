@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { Copy, Download, TriangleAlert } from "lucide-vue-next";
+import { computed, ref, watch } from "vue";
+import { Copy, Download, RefreshCw, TriangleAlert } from "lucide-vue-next";
 
 import { taskApi, type SurveyDiagramItem } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
+import { useTheme } from "@/composables/useTheme";
 import { toastError, toastSuccess } from "@/lib/toast";
 
 /**
@@ -56,11 +57,14 @@ interface HeatmapData {
   empty_hint?: string;
 }
 
+const { isDark } = useTheme();
 const loading = ref(true);
 const error = ref<string | null>(null);
 const diagrams = ref<SurveyDiagramItem[]>([]);
 const taxonomySvg = ref<string | null>(null);
 const taxonomyRenderFailed = ref(false);
+let loadSeq = 0;
+let mermaidSeq = 0;
 
 const timeline = computed(
   () => diagrams.value.find((item) => item.kind === "timeline") ?? null,
@@ -79,8 +83,10 @@ const heatmapData = computed<HeatmapData>(
   () => (heatmap.value?.chart_data ?? {}) as HeatmapData,
 );
 
-const timelineSvg = computed(() => buildTimelineSvg(timelineData.value));
-const heatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value));
+const timelineSvg = computed(() => buildTimelineSvg(timelineData.value, isDark.value));
+const heatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, isDark.value));
+const exportTimelineSvg = computed(() => buildTimelineSvg(timelineData.value, false));
+const exportHeatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, false));
 
 const BUCKET_FILL: Record<string, string> = {
   strong: "#0F4C3A",
@@ -108,28 +114,35 @@ function truncate(value: string, limit: number): string {
   return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
 }
 
-function buildTimelineSvg(data: TimelineData): string {
+function buildTimelineSvg(data: TimelineData, dark = false): string {
   const buckets = data.buckets ?? [];
   if (!data.available || buckets.length === 0) {
     return "";
   }
+  const bg = dark ? "#0F172A" : "#FFFFFF";
+  const titleColor = dark ? "#F8FAFC" : "#111827";
+  const metaColor = dark ? "#94A3B8" : "#64748B";
+  const lineColor = dark ? "#334155" : "#CBD5E1";
+  const accentColor = dark ? "#34D399" : "#0F4C3A";
+  const countColor = dark ? "#E2E8F0" : "#334155";
+  const itemColor = dark ? "#CBD5E1" : "#475569";
   const rowHeight = 58;
   const width = 920;
   const top = 52;
   const height = top + buckets.length * rowHeight + 16;
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="研究演进时间轴">`,
-    `<rect width="${width}" height="${height}" fill="#FFFFFF"/>`,
-    `<text x="24" y="30" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#111827">研究演进时间轴</text>`,
-    `<text x="24" y="48" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="11" fill="#64748B">共 ${data.total ?? 0} 篇文献 · ${data.min_year ?? "—"}–${data.max_year ?? "—"}</text>`,
-    `<line x1="112" y1="${top - 6}" x2="112" y2="${height - 16}" stroke="#CBD5E1" stroke-width="2"/>`,
+    `<rect width="${width}" height="${height}" fill="${bg}"/>`,
+    `<text x="24" y="30" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">研究演进时间轴</text>`,
+    `<text x="24" y="48" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="11" fill="${metaColor}">共 ${data.total ?? 0} 篇文献 · ${data.min_year ?? "—"}–${data.max_year ?? "—"}</text>`,
+    `<line x1="112" y1="${top - 6}" x2="112" y2="${height - 16}" stroke="${lineColor}" stroke-width="2"/>`,
   ];
   buckets.forEach((bucket, index) => {
     const y = top + index * rowHeight;
     parts.push(
-      `<circle cx="112" cy="${y + 18}" r="7" fill="#0F4C3A"/>`,
-      `<text x="24" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="16" font-weight="700" fill="#0F4C3A">${bucket.year}</text>`,
-      `<text x="140" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="#334155">${bucket.count} 篇</text>`,
+      `<circle cx="112" cy="${y + 18}" r="7" fill="${accentColor}"/>`,
+      `<text x="24" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="16" font-weight="700" fill="${accentColor}">${bucket.year}</text>`,
+      `<text x="140" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${countColor}">${bucket.count} 篇</text>`,
     );
     const labels = bucket.items
       .slice(0, 2)
@@ -137,7 +150,7 @@ function buildTimelineSvg(data: TimelineData): string {
       .join("；");
     if (labels) {
       parts.push(
-        `<text x="190" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="#475569">${escapeXml(labels)}</text>`,
+        `<text x="190" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${itemColor}">${escapeXml(labels)}</text>`,
       );
     }
   });
@@ -145,12 +158,18 @@ function buildTimelineSvg(data: TimelineData): string {
   return parts.join("");
 }
 
-function buildHeatmapSvg(data: HeatmapData): string {
+function buildHeatmapSvg(data: HeatmapData, dark = false): string {
   const questions = data.questions ?? [];
   const buckets = data.buckets ?? [];
   if (!data.available || questions.length === 0 || buckets.length === 0) {
     return "";
   }
+  const bg = dark ? "#0F172A" : "#FFFFFF";
+  const titleColor = dark ? "#F8FAFC" : "#111827";
+  const labelColor = dark ? "#CBD5E1" : "#334155";
+  const emptyFill = dark ? "#1E293B" : "#F1F5F9";
+  const emptyText = dark ? "#64748B" : "#94A3B8";
+  const emptyStroke = dark ? "#334155" : "#E2E8F0";
   const labelWidth = 210;
   const cellWidth = 168;
   const headerHeight = 46;
@@ -164,28 +183,28 @@ function buildHeatmapSvg(data: HeatmapData): string {
   const labels = data.bucket_labels ?? {};
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="证据强度与空白热力图">`,
-    `<rect width="${width}" height="${height}" fill="#FFFFFF"/>`,
-    `<text x="24" y="28" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#111827">证据强度与空白热力图</text>`,
+    `<rect width="${width}" height="${height}" fill="${bg}"/>`,
+    `<text x="24" y="28" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">证据强度与空白热力图</text>`,
   ];
   buckets.forEach((bucket, index) => {
     const x = 24 + labelWidth + index * cellWidth;
     parts.push(
-      `<text x="${x + 8}" y="${headerHeight - 10}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700" fill="#334155">${escapeXml(labels[bucket] ?? bucket)}</text>`,
+      `<text x="${x + 8}" y="${headerHeight - 10}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700" fill="${labelColor}">${escapeXml(labels[bucket] ?? bucket)}</text>`,
     );
   });
   questions.forEach((question, row) => {
     const y = headerHeight + row * rowHeight;
     parts.push(
-      `<text x="24" y="${y + 30}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="#334155">${escapeXml(truncate(question, 22))}</text>`,
+      `<text x="24" y="${y + 30}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${labelColor}">${escapeXml(truncate(question, 22))}</text>`,
     );
     buckets.forEach((bucket, column) => {
       const cell = second.get(`${row}:${bucket}`);
       const count = cell?.count ?? 0;
       const x = 24 + labelWidth + column * cellWidth;
-      const fill = count > 0 ? BUCKET_FILL[bucket] ?? "#CBD5E1" : "#F1F5F9";
-      const textColor = count > 0 ? BUCKET_TEXT[bucket] ?? "#FFFFFF" : "#94A3B8";
+      const fill = count > 0 ? BUCKET_FILL[bucket] ?? "#CBD5E1" : emptyFill;
+      const textColor = count > 0 ? BUCKET_TEXT[bucket] ?? "#FFFFFF" : emptyText;
       parts.push(
-        `<rect x="${x + 4}" y="${y + 4}" width="${cellWidth - 8}" height="${rowHeight - 8}" rx="6" fill="${fill}" ${count > 0 ? "" : 'stroke="#E2E8F0"'}/>`,
+        `<rect x="${x + 4}" y="${y + 4}" width="${cellWidth - 8}" height="${rowHeight - 8}" rx="6" fill="${fill}" ${count > 0 ? "" : `stroke="${emptyStroke}"`}/>`,
         `<text x="${x + 16}" y="${y + 32}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="${textColor}">${count > 0 ? `${count} 条` : "—"}</text>`,
       );
     });
@@ -196,38 +215,49 @@ function buildHeatmapSvg(data: HeatmapData): string {
 
 async function renderTaxonomyMermaid(): Promise<void> {
   const code = taxonomy.value?.mermaid_code;
+  const currentSeq = ++mermaidSeq;
   if (!code || props.disableMermaid) {
     return;
   }
+  taxonomyRenderFailed.value = false;
   try {
     const mermaid = (await import("mermaid")).default;
     mermaid.initialize({
       startOnLoad: false,
-      theme: "neutral",
+      theme: isDark.value ? "dark" : "neutral",
       securityLevel: "strict",
       fontFamily: "Arial, 'Microsoft YaHei', sans-serif",
     });
-    const rendered = await mermaid.render(`survey-taxonomy-${Date.now()}`, code);
+    const rendered = await mermaid.render(`survey-taxonomy-${Date.now()}-${currentSeq}`, code);
+    if (currentSeq !== mermaidSeq) return;
     taxonomySvg.value = rendered.svg;
   } catch {
+    if (currentSeq !== mermaidSeq) return;
     taxonomyRenderFailed.value = true;
     taxonomySvg.value = null;
   }
 }
 
 async function load(): Promise<void> {
+  const seq = ++loadSeq;
+  const targetTaskId = props.taskId;
   loading.value = true;
   error.value = null;
+  diagrams.value = [];
   taxonomySvg.value = null;
   taxonomyRenderFailed.value = false;
   try {
-    const response = await taskApi.getSurveyDiagrams(props.taskId);
+    const response = await taskApi.getSurveyDiagrams(targetTaskId);
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     diagrams.value = response.diagrams;
     void renderTaxonomyMermaid();
   } catch (caught) {
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     error.value = (caught as Error).message || "综述配图加载失败";
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -305,8 +335,18 @@ async function copyMermaid(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  void load();
+watch(
+  () => props.taskId,
+  () => {
+    void load();
+  },
+  { immediate: true },
+);
+
+watch(isDark, () => {
+  if (taxonomy.value?.mermaid_code) {
+    void renderTaxonomyMermaid();
+  }
 });
 </script>
 
@@ -336,9 +376,25 @@ onMounted(() => {
         <div class="h-8 w-24 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
       </div>
     </div>
-    <p v-else-if="error" class="flex items-center gap-1.5 text-xs text-destructive" data-test="diagrams-error">
-      <TriangleAlert class="size-3.5" aria-hidden="true" /> {{ error }}
-    </p>
+    <div
+      v-else-if="error"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+      data-test="diagrams-error"
+    >
+      <span class="flex items-center gap-1.5">
+        <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" /> {{ error }}
+      </span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-test="diagrams-retry"
+        @click="load()"
+      >
+        <RefreshCw class="mr-1 size-3.5" aria-hidden="true" />
+        重试
+      </Button>
+    </div>
 
     <div v-else class="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
       <!-- 演进时间轴 -->
@@ -359,8 +415,8 @@ onMounted(() => {
             size="sm"
             type="button"
             data-test="download-diagram-timeline"
-            :disabled="!timelineSvg"
-            @click="downloadSvgAsPng(timelineSvg, 'timeline.png')"
+            :disabled="!exportTimelineSvg"
+            @click="downloadSvgAsPng(exportTimelineSvg, 'timeline.png')"
           >
             <Download :size="14" aria-hidden="true" /> 下载 PNG
           </Button>
@@ -387,8 +443,8 @@ onMounted(() => {
             size="sm"
             type="button"
             data-test="download-diagram-heatmap"
-            :disabled="!heatmapSvg"
-            @click="downloadSvgAsPng(heatmapSvg, 'evidence-heatmap.png')"
+            :disabled="!exportHeatmapSvg"
+            @click="downloadSvgAsPng(exportHeatmapSvg, 'evidence-heatmap.png')"
           >
             <Download :size="14" aria-hidden="true" /> 下载 PNG
           </Button>
@@ -421,7 +477,8 @@ onMounted(() => {
             size="sm"
             type="button"
             data-test="download-diagram-taxonomy"
-            :disabled="!taxonomy?.mermaid_code"
+            :disabled="!taxonomySvg"
+            :title="!taxonomySvg && taxonomy?.mermaid_code ? '图形渲染未成功，请复制 Mermaid 源码使用' : undefined"
             @click="
               downloadSvgAsPng(
                 taxonomySvg ?? '',

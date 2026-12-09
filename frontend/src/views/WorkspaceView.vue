@@ -276,7 +276,14 @@ const summary = computed(() => {
       </Button>
     </PageHeader>
 
-    <ErrorBanner :message="error" testid="workspaces-error" @dismiss="error = null" />
+    <ErrorBanner
+      :message="error"
+      testid="workspaces-error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="error = null"
+      @retry="refresh()"
+    />
 
     <!-- 汇总：机构版**按席位计费**，用户要能一眼看到自己一共占了多少席位。 -->
     <div

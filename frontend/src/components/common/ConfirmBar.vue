@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from "vue";
 import type { HTMLAttributes } from "vue";
 import { AlertTriangle, Loader2 } from "lucide-vue-next";
 
@@ -54,6 +54,8 @@ const emit = defineEmits<{
 
 const barToken = Symbol("ConfirmBar");
 const alertRef = ref<HTMLElement | null>(null);
+const cancelBtnRef = ref<ComponentPublicInstance | HTMLElement | null>(null);
+let previousFocusedEl: HTMLElement | null = null;
 
 const clickLocked = ref(false);
 let lockTimer: ReturnType<typeof setTimeout> | null = null;
@@ -109,18 +111,50 @@ function handleKeydown(event: KeyboardEvent) {
   emit("cancel");
 }
 
+function getCancelButtonEl(): HTMLElement | null {
+  const target = cancelBtnRef.value;
+  if (!target) return null;
+  if (target instanceof HTMLElement) return target;
+  return target.$el instanceof HTMLElement ? target.$el : null;
+}
+
+function focusCancelButton() {
+  void nextTick(() => {
+    if (!isMounted || !props.open || !isTopOverlay(barToken)) return;
+    const cancelEl = getCancelButtonEl();
+    if (!cancelEl || cancelEl.hasAttribute("disabled")) return;
+    if (alertRef.value && document.activeElement instanceof HTMLElement) {
+      if (alertRef.value.contains(document.activeElement)) return;
+    }
+    cancelEl.focus({ preventScroll: true });
+  });
+}
+
 function syncKeyListener(active: boolean) {
   if (typeof window === "undefined") return;
   if (active && !keyListenerBound) {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      if (!alertRef.value?.contains(document.activeElement)) {
+        previousFocusedEl = document.activeElement;
+      }
+    }
     pushOverlay(barToken);
     window.addEventListener("keydown", handleKeydown, { capture: true });
     keyListenerBound = true;
+    focusCancelButton();
   } else if (!active && keyListenerBound) {
     removeOverlay(barToken);
     window.removeEventListener("keydown", handleKeydown, { capture: true });
     keyListenerBound = false;
+    const prevEl = previousFocusedEl;
+    previousFocusedEl = null;
     if (!hasActiveOverlays()) {
-      consumeDeferredFocusRestore()?.focus({ preventScroll: true });
+      const deferred = consumeDeferredFocusRestore();
+      if (deferred && deferred.isConnected) {
+        deferred.focus({ preventScroll: true });
+      } else if (prevEl && prevEl.isConnected && prevEl !== document.body) {
+        prevEl.focus({ preventScroll: true });
+      }
     }
   }
 }
@@ -198,6 +232,7 @@ onBeforeUnmount(() => {
 
       <div class="flex shrink-0 items-center justify-end gap-2">
         <Button
+          ref="cancelBtnRef"
           type="button"
           variant="outline"
           size="sm"
