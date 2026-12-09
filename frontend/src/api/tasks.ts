@@ -1,4 +1,5 @@
 import api from "./client";
+import { saveRejectionDetail } from "./reference-library";
 import type {
   CorpusItemInput,
   CorpusListOut,
@@ -12,6 +13,7 @@ import type {
   TaskRefreshRun,
   TaskRoutine,
   TaskRoutineInput,
+  SaveTaskReferencesOut,
   TaskSnapshot,
   TaskSummary,
   WsTicket,
@@ -275,6 +277,27 @@ export const taskApi = {
         timeout: 180_000,
       })
       .then((response) => response.data),
+
+  /**
+   * 将任务参考文献一键沉淀入「我的引用库」（Issue #99）。
+   *
+   * 后端直接读 `review_report.bibliography`，默认过滤撤稿条目；
+   * 部分失败仍 201，全部失败 400 —— 400 时用 `saveRejectionDetail` 提取可读原因。
+   */
+  async saveReferencesToLibrary(
+    taskId: string,
+    options?: { exclude_retracted?: boolean }
+  ): Promise<SaveTaskReferencesOut> {
+    const response = await api.post<SaveTaskReferencesOut>(
+      `/tasks/${encodeURIComponent(taskId)}/save-to-library`,
+      options ?? { exclude_retracted: true },
+      { validateStatus: (status) => status < 400 || status === 400 }
+    );
+    if (response.status === 400) {
+      throw new Error(saveRejectionDetail(response.data) ?? "存入引用库失败（400）");
+    }
+    return response.data;
+  },
 
   /** 读取当前用户的建任务云端草稿（没有则 null，Issue #68）。 */
   getDraft: () => api.get<TaskDraftOut | null>("/tasks/draft").then((response) => response.data),

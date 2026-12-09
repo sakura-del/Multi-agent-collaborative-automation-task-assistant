@@ -28,6 +28,7 @@ import type {
   QualityFlag,
   ReferenceVerificationSummary,
   ReviewReport,
+  SaveTaskReferencesOut,
   SubtaskSnapshot,
   VerificationStatus,
 } from "@/api/types";
@@ -391,6 +392,59 @@ const retractedEntries = computed(() =>
   bibliography.value.filter(
     (entry) => entry.is_retracted === true || entry.quality_flags?.includes("retracted"),
   )
+);
+
+// ===== 参考文献一键沉淀入引用库（Issue #99）=====
+
+const savingToLibrary = ref(false);
+const librarySaveResult = ref<SaveTaskReferencesOut | null>(null);
+const librarySaveError = ref<string | null>(null);
+
+/** 入库回执的紧凑文案：只列出真实发生的动作，不虚报成功。 */
+const librarySaveSummary = computed(() => {
+  const result = librarySaveResult.value;
+  if (!result) {
+    return "";
+  }
+  const parts = [`已新增 ${result.created} 条`];
+  if (result.skipped) {
+    parts.push(`跳过已存在 ${result.skipped} 条`);
+  }
+  if (result.merged) {
+    parts.push(`合并 ${result.merged} 条`);
+  }
+  if (result.skipped_retracted) {
+    parts.push(`已过滤撤稿 ${result.skipped_retracted} 条`);
+  }
+  if (result.rejected.length) {
+    parts.push(`${result.rejected.length} 条未通过入库校验`);
+  }
+  return parts.join("，");
+});
+
+async function handleSaveToLibrary(): Promise<void> {
+  if (savingToLibrary.value) {
+    return;
+  }
+  savingToLibrary.value = true;
+  librarySaveError.value = null;
+  try {
+    librarySaveResult.value = await taskApi.saveReferencesToLibrary(props.taskId);
+    toastSuccess("参考文献已写入引用库");
+  } catch (error) {
+    librarySaveError.value = (error as Error)?.message || "存入引用库失败，请稍后重试";
+  } finally {
+    savingToLibrary.value = false;
+  }
+}
+
+// 切换任务时清空回执，避免把上一个任务的统计显示在新任务上。
+watch(
+  () => props.taskId,
+  () => {
+    librarySaveResult.value = null;
+    librarySaveError.value = null;
+  },
 );
 
 /** 正文 HTML：在消毒后的产物上把 [En] 换成可点击角标（撤稿文献用红色警示样式）。 */
@@ -985,9 +1039,39 @@ async function confirmThesisTemplateExport() {
       <section class="border-b border-border pb-5">
         <div class="mb-3 flex items-center justify-between gap-2">
           <h3 class="text-sm font-medium">参考文献</h3>
-          <span v-if="bibliography.length" class="text-[9px] tracking-wider text-muted-foreground tabular-nums">
-            共 {{ bibliography.length }} 条
-          </span>
+          <div class="flex items-center gap-2">
+            <span v-if="bibliography.length" class="text-[9px] tracking-wider text-muted-foreground tabular-nums">
+              共 {{ bibliography.length }} 条
+            </span>
+            <Button
+              v-if="bibliography.length"
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-[11px]"
+              data-test="save-bibliography-to-library-btn"
+              :disabled="savingToLibrary"
+              @click="handleSaveToLibrary"
+            >
+              {{ savingToLibrary ? "存入中…" : librarySaveResult ? "已存入引用库" : "存入引用库" }}
+            </Button>
+          </div>
+        </div>
+        <div
+          v-if="librarySaveResult"
+          data-test="save-bibliography-feedback"
+          class="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground"
+        >
+          <span>{{ librarySaveSummary }}</span>
+          <RouterLink to="/reference-library" class="text-primary underline-offset-4 hover:underline">
+            查看引用库
+          </RouterLink>
+        </div>
+        <div
+          v-if="librarySaveError"
+          data-test="save-bibliography-error"
+          class="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-1.5 text-[11px] text-destructive"
+        >
+          {{ librarySaveError }}
         </div>
         <ol v-if="bibliography.length" class="flex flex-col gap-3" data-test="result-bibliography">
           <li
