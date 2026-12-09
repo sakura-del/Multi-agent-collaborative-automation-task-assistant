@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 为 Agent Flow worktree 注入主检出的依赖目录（venv / node_modules），幂等、可重复调用。
 # 主检出默认取 `git worktree list` 的第一项；也可用 AGENT_PRIMARY_CLONE 显式指定。
+# e2e-demo: 2026-12-09
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
