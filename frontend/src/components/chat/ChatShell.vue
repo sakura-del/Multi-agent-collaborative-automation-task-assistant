@@ -10,6 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
+  Archive,
   FileText,
   Loader2,
   Maximize2,
@@ -19,7 +20,9 @@ import {
   Minimize2,
   PanelRight,
   Paperclip,
+  Pencil,
   Plus,
+  RotateCcw,
   Sparkles,
   Square,
   Trash2,
@@ -51,8 +54,6 @@ const props = withDefaults(
   { variant: "floating" },
 );
 
-const OPEN_KEY = "vp:chat:open";
-const VARIANT_KEY = "vp:chat:variant";
 const BIBTEX_TEMPLATE = `@article{example2024,
   title = {请替换为论文标题},
   author = {Author, A.},
@@ -71,17 +72,30 @@ const route = useRoute();
 const store = useChatStore();
 const reduced = useReducedMotion();
 
-const open = ref(props.variant === "full" || localStorage.getItem(OPEN_KEY) === "1");
-// ⚠️ 非 /chat 页绝不采纳持久化的 full（2026-11-19 线上布局事故）
-const storedVariant = localStorage.getItem(VARIANT_KEY);
-const variant = ref<"floating" | "dock" | "full">(
-  props.variant === "full" ? "full" : storedVariant === "dock" ? "dock" : "floating",
+const isFull = computed(() => props.variant === "full");
+const open = computed({
+  get: () => isFull.value || store.shellOpen,
+  set: (value: boolean) => {
+    if (value) store.openShell();
+    else store.closeShell();
+  },
+});
+const activeVariant = computed<"floating" | "dock" | "full">(() =>
+  isFull.value ? "full" : store.shellVariant,
 );
 const showList = ref(false);
-const draft = ref("");
+const draft = computed({
+  get: () => store.draft,
+  set: (value: string) => {
+    store.draft = value;
+  },
+});
 const promptInputRef = ref<{ focus: () => void } | null>(null);
 const confirmDeleteTarget = ref<ChatConversation | null>(null);
 const deletingConversation = ref(false);
+const editingConvId = ref<string | null>(null);
+const editingTitle = ref("");
+const renameInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
 
 // ===== 流式滚底与上滚打断 =====
 const messagesEl = ref<HTMLElement | null>(null);
@@ -143,19 +157,28 @@ watch(
 );
 
 watch(showList, (visible) => {
-  if (!visible) confirmDeleteTarget.value = null;
+  if (!visible) {
+    confirmDeleteTarget.value = null;
+    editingConvId.value = null;
+  }
 });
 
-// 跨路由时收起浮窗与会话列表：全局 Teleport 的浮窗如果留在下一个页面，
-// 会盖住右上角的操作区（issue #77）。dock / full 是用户显式选择的工作区形态，保持。
-watch(
-  () => route.fullPath,
-  () => {
-    showList.value = false;
-    confirmDeleteTarget.value = null;
-    if (variant.value === "floating") open.value = false;
-  },
-);
+// 跨路由时按 pathname 收起浮窗与会话列表（忽略 ?tab= 等同页 query 切换）；
+// dock / full 是用户显式选择的工作区形态，保持。
+const currentPathname = computed(() => {
+  const path = typeof route.path === "string" && route.path ? route.path : "";
+  if (path) return path;
+  const full = typeof route.fullPath === "string" ? route.fullPath : "";
+  return full.split(/[?#]/)[0] ?? "";
+});
+
+watch(currentPathname, (next, prev) => {
+  if (next === prev) return;
+  showList.value = false;
+  confirmDeleteTarget.value = null;
+  editingConvId.value = null;
+  if (activeVariant.value === "floating") store.closeShell();
+});
 
 // 「基于当前需求发起任务」（issue #77）：把当前草稿（或最近一条用户消息）作为 topic
 // 带到 /tasks，由任务页的 ?topic= 预填新建表单——补上会话→任务的显式衔接。
@@ -180,7 +203,12 @@ const DEFAULT_MAX_FILE_MB = 30;
 const DOC_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".txt"];
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
 const capabilities = ref<ConversationCapabilities | null>(null);
-const attachments = ref<ChatAttachment[]>([]);
+const attachments = computed({
+  get: () => store.attachments,
+  set: (value: ChatAttachment[]) => {
+    store.attachments = value;
+  },
+});
 const uploadingCount = ref(0);
 const attachmentError = ref<string | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -322,10 +350,12 @@ function toggleVoice(): void {
   }
 }
 
-watch(variant, (value) => {
-  if (value !== "full") localStorage.setItem(VARIANT_KEY, value);
+watch(open, (value) => {
+  if (value && !store.detail && !store.loading) {
+    const target = store.conversations[0]?.id;
+    if (target) void store.open(target);
+  }
 });
-watch(open, (value) => localStorage.setItem(OPEN_KEY, value ? "1" : "0"));
 
 onMounted(async () => {
   voiceSupported.value = getRecognitionCtor() !== null;
@@ -371,15 +401,28 @@ async function submit(value: string) {
   }
   autoFollow.value = true;
   showScrollBottom.value = false;
+  const pendingText = text;
+  const pendingAttachments = store.attachments.slice();
+  store.draft = "";
+  store.attachments = [];
+  attachmentError.value = null;
   submittingLock.value = true;
   try {
     const conversationId = await ensureConversation();
-    if (!conversationId) return;
-    const sending = attachments.value.slice();
-    draft.value = "";
-    attachments.value = [];
-    attachmentError.value = null;
-    await store.send(text, undefined, sending);
+    if (!conversationId) {
+      store.draft = store.draft.trim() ? `${pendingText}\n${store.draft}` : pendingText;
+      if (!store.attachments.length && pendingAttachments.length) {
+        store.attachments = pendingAttachments;
+      }
+      return;
+    }
+    const ok = await store.send(pendingText, undefined, pendingAttachments);
+    if (ok === false) {
+      store.draft = store.draft.trim() ? `${pendingText}\n${store.draft}` : pendingText;
+      if (!store.attachments.length && pendingAttachments.length) {
+        store.attachments = pendingAttachments;
+      }
+    }
   } finally {
     submittingLock.value = false;
   }
@@ -448,43 +491,100 @@ async function confirmDeleteConversation() {
   }
 }
 
+async function startRename(item: ChatConversation) {
+  editingConvId.value = item.id;
+  editingTitle.value = item.title;
+  await nextTick();
+  const raw = renameInputRef.value;
+  const input = Array.isArray(raw) ? raw[0] : raw;
+  input?.focus();
+  input?.select();
+}
+
+function cancelRename() {
+  editingConvId.value = null;
+  editingTitle.value = "";
+}
+
+async function submitRename(item: ChatConversation) {
+  const next = editingTitle.value.trim();
+  const currentId = editingConvId.value;
+  editingConvId.value = null;
+  if (!currentId || !next || next === item.title) return;
+  await store.rename(item.id, next);
+}
+
+async function archiveConversation(item: ChatConversation) {
+  const ok = await store.archive(item.id);
+  if (ok) toastSuccess("已归档会话");
+}
+
+function retryLastError() {
+  if (store.lastFailedOpenId) {
+    void store.open(store.lastFailedOpenId);
+    return;
+  }
+  const lastFailedAsst = [...store.activePath]
+    .reverse()
+    .find(
+      (m) =>
+        m.role === "assistant" &&
+        (m.status === "failed" || m.status === "interrupted"),
+    );
+  if (lastFailedAsst) {
+    retryAssistant(lastFailedAsst.id);
+    return;
+  }
+  store.error = null;
+}
+
+const canRetryError = computed(() => {
+  if (store.lastFailedOpenId) return true;
+  return store.activePath.some(
+    (m) =>
+      m.role === "assistant" &&
+      (m.status === "failed" || m.status === "interrupted"),
+  );
+});
+
 async function goFullscreen() {
+  store.rememberNonChatRoute(route.fullPath);
   await router.push("/chat");
 }
 
 function toDock() {
-  if (props.variant === "full") {
-    variant.value = "dock";
-    void router.push("/tasks");
-    open.value = true;
+  if (isFull.value) {
+    store.setShellVariant("dock");
+    store.openShell();
+    void router.push(store.lastNonChatRoute || "/tasks");
     return;
   }
-  variant.value = variant.value === "dock" ? "floating" : "dock";
+  store.setShellVariant(store.shellVariant === "dock" ? "floating" : "dock");
 }
 
 const panelClass = computed(() => {
   // ⚠️ 只有 full 需要 `relative` 作为拖放遮罩的定位基准；
   // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative。
-  if (variant.value === "full") return "relative flex min-h-0 h-full w-full flex-1 flex-col";
-  if (variant.value === "dock") {
+  if (activeVariant.value === "full") return "relative flex min-h-0 h-full w-full flex-1 flex-col";
+  if (activeVariant.value === "dock") {
     return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised";
   }
   return "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
 });
 
 const panelInitial = computed(() => {
-  if (variant.value === "full") return false;
+  if (activeVariant.value === "full") return false;
   if (reduced.value) return { opacity: 0 };
-  if (variant.value === "dock") return { opacity: 0, x: "100%" };
+  if (activeVariant.value === "dock") return { opacity: 0, x: "100%" };
   return { opacity: 0, scale: 0.94, y: 12 };
 });
 
 const panelExit = computed(() => {
-  if (variant.value === "full") return undefined;
+  if (activeVariant.value === "full") return undefined;
   if (reduced.value) {
     return { opacity: 0, transition: { duration: DURATION.micro, ease: EASE_IN } };
   }
-  if (variant.value === "dock") {
+  if (activeVariant.value === "dock") {
     return { opacity: 0, x: "100%", transition: { duration: 0.16, ease: EASE_IN } };
   }
   return { opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.16, ease: EASE_IN } };
@@ -492,7 +592,7 @@ const panelExit = computed(() => {
 
 const panelTransition = computed(() => {
   if (reduced.value) return { duration: DURATION.micro, ease: EASE_OUT };
-  if (variant.value === "dock") return { duration: DURATION.panel, ease: EASE_DRAWER };
+  if (activeVariant.value === "dock") return { duration: DURATION.panel, ease: EASE_DRAWER };
   return { duration: 0.22, ease: EASE_OUT };
 });
 </script>
@@ -506,7 +606,7 @@ const panelTransition = computed(() => {
     <!-- FAB（仅 floating 且未打开） -->
     <AnimatePresence :initial="false">
       <Motion
-        v-if="props.variant !== 'full' && variant !== 'full' && !open"
+        v-if="props.variant !== 'full' && activeVariant !== 'full' && !open"
         key="chat-fab"
         as="button"
         type="button"
@@ -556,7 +656,7 @@ const panelTransition = computed(() => {
         <!-- 头部 -->
         <header
           class="flex items-center gap-1.5 border-b border-border px-3 py-2"
-          :class="variant === 'full' ? 'shrink-0' : ''"
+          :class="activeVariant === 'full' ? 'shrink-0' : ''"
         >
           <button
             type="button"
@@ -587,19 +687,22 @@ const panelTransition = computed(() => {
             <Sparkles class="size-3.5" />
           </button>
           <button
-            v-if="variant !== 'full'"
             type="button"
             data-test="chat-variant-toggle"
             class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            :aria-label="variant === 'dock' ? '切回浮窗' : '展开为右侧面板'"
-            :title="variant === 'dock' ? '切回浮窗' : '右侧面板模式'"
+            :aria-label="
+              isFull ? '切回右侧面板' : activeVariant === 'dock' ? '切回浮窗' : '展开为右侧面板'
+            "
+            :title="
+              isFull ? '切回右侧面板' : activeVariant === 'dock' ? '切回浮窗' : '右侧面板模式'
+            "
             @click="toDock"
           >
-            <Minimize2 v-if="variant === 'dock'" class="size-3.5" />
+            <Minimize2 v-if="activeVariant === 'dock'" class="size-3.5" />
             <PanelRight v-else class="size-3.5" />
           </button>
           <button
-            v-if="variant !== 'full'"
+            v-if="activeVariant !== 'full'"
             type="button"
             data-test="chat-fullscreen"
             class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -610,7 +713,7 @@ const panelTransition = computed(() => {
             <Maximize2 class="size-3.5" />
           </button>
           <button
-            v-if="variant !== 'full'"
+            v-if="activeVariant !== 'full'"
             type="button"
             data-test="chat-close"
             class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -629,36 +732,101 @@ const panelTransition = computed(() => {
               <button
                 type="button"
                 data-test="chat-new-conversation"
-                class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-background px-2 py-1.5 text-xs transition-colors hover:bg-muted"
+                class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-background px-2 py-1.5 text-xs transition-colors hover:bg-muted disabled:opacity-50"
+                :disabled="store.creating"
                 @click="newConversation"
               >
                 <Plus class="size-3.5" /> 新会话
               </button>
             </div>
-            <ul class="max-h-[min(40vh,16rem)] overflow-y-auto overscroll-contain">
+            <div
+              v-if="store.listLoading && !store.conversations.length"
+              data-test="chat-list-skeleton"
+              class="space-y-1.5 px-1 py-1"
+              aria-busy="true"
+            >
+              <div
+                v-for="i in 3"
+                :key="i"
+                class="h-6 animate-pulse rounded bg-muted/60 motion-reduce:animate-none"
+              />
+            </div>
+            <div
+              v-else-if="store.listError && !store.conversations.length"
+              data-test="chat-list-error"
+              class="flex items-center justify-between gap-2 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1.5 text-[11px] text-destructive"
+            >
+              <span class="min-w-0 flex-1 break-words">{{ store.listError }}</span>
+              <button
+                type="button"
+                data-test="chat-list-retry"
+                class="inline-flex shrink-0 items-center gap-1 rounded border border-destructive/30 px-1.5 py-0.5 text-[10px] font-medium hover:bg-destructive/10"
+                @click="store.loadConversations()"
+              >
+                <RotateCcw class="size-2.5" /> 重试
+              </button>
+            </div>
+            <ul v-else class="max-h-[min(40vh,16rem)] overflow-y-auto overscroll-contain">
               <li v-for="item in store.conversations" :key="item.id" class="group flex items-center gap-1">
-                <button
-                  type="button"
-                  class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted"
-                  :class="store.detail?.id === item.id ? 'bg-muted font-medium' : ''"
-                  :title="item.title"
-                  @click="openConversation(item.id)"
-                >
-                  {{ item.title }}
-                  <span class="ml-1 font-mono text-[10px] tabular-nums text-muted-foreground">{{
-                    item.message_count
-                  }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
-                  aria-label="删除会话"
-                  @click="confirmDeleteTarget = item"
-                >
-                  <Trash2 class="size-3" />
-                </button>
+                <input
+                  v-if="editingConvId === item.id"
+                  ref="renameInputRef"
+                  v-model="editingTitle"
+                  data-test="chat-rename-input"
+                  type="text"
+                  class="min-w-0 flex-1 rounded-md border border-primary bg-background px-2 py-1 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="会话名称"
+                  @keydown.enter.prevent="submitRename(item)"
+                  @keydown.esc.prevent="cancelRename"
+                  @blur="cancelRename"
+                />
+                <template v-else>
+                  <button
+                    type="button"
+                    class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted"
+                    :class="store.detail?.id === item.id ? 'bg-muted font-medium' : ''"
+                    :title="item.title"
+                    @click="openConversation(item.id)"
+                  >
+                    {{ item.title }}
+                    <span class="ml-1 font-mono text-[10px] tabular-nums text-muted-foreground">{{
+                      item.message_count
+                    }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-test="chat-rename-btn"
+                    class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+                    aria-label="重命名会话"
+                    title="重命名"
+                    @click="startRename(item)"
+                  >
+                    <Pencil class="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-test="chat-archive-btn"
+                    class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+                    aria-label="归档会话"
+                    title="归档"
+                    @click="archiveConversation(item)"
+                  >
+                    <Archive class="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
+                    aria-label="删除会话"
+                    @click="confirmDeleteTarget = item"
+                  >
+                    <Trash2 class="size-3" />
+                  </button>
+                </template>
               </li>
-              <li v-if="!store.conversations.length" class="px-2 py-2 text-xs text-muted-foreground">
+              <li
+                v-if="store.listLoaded && !store.listLoading && !store.conversations.length"
+                class="px-2 py-2 text-xs text-muted-foreground"
+              >
                 还没有会话，说一句开始吧。
               </li>
             </ul>
@@ -727,6 +895,7 @@ const panelTransition = computed(() => {
               :streaming-text="isStreamingMessage(message) ? store.streamingText : null"
               :streaming-tools="isStreamingMessage(message) ? store.streamingTools : null"
               :editable="message.role === 'user' && !isStreaming"
+              :confirming-tool="store.isConfirmingTool(message.id)"
               @switch-branch="store.switchBranch"
               @edit-resend="editResend"
               @retry="retryAssistant"
@@ -760,15 +929,48 @@ const panelTransition = computed(() => {
           </AnimatePresence>
         </div>
 
-        <!-- 错误 -->
+        <!-- 恢复中提示 -->
         <p
+          v-if="store.streamRecovering"
+          data-test="chat-stream-recovering"
+          role="status"
+          class="mx-3 mb-1 flex items-center gap-1.5 rounded-md bg-warning/10 px-2.5 py-1 text-[11px] text-warning"
+        >
+          <Loader2 class="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
+          <span>网络抖动，正在同步最新回复…</span>
+        </p>
+
+        <!-- 错误 -->
+        <div
           v-if="store.error"
           data-test="chat-error"
-          class="mx-3 mb-1 truncate rounded-md bg-destructive/5 px-2 py-1 text-[11px] text-destructive"
-          :title="store.error"
+          role="alert"
+          class="mx-3 mb-1 flex items-start justify-between gap-2 rounded-md border border-destructive/25 bg-destructive/5 px-2.5 py-1.5 text-[11px] leading-4 text-destructive"
         >
-          {{ store.error }}
-        </p>
+          <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="store.error">{{
+            store.error
+          }}</span>
+          <div class="flex shrink-0 items-center gap-1">
+            <button
+              v-if="canRetryError"
+              type="button"
+              data-test="chat-error-retry"
+              class="inline-flex items-center gap-0.5 rounded border border-destructive/30 px-1.5 py-0.5 text-[10px] font-medium hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              @click="retryLastError"
+            >
+              <RotateCcw class="size-2.5" /> 重试
+            </button>
+            <button
+              type="button"
+              data-test="chat-error-dismiss"
+              class="rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="关闭错误提示"
+              @click="store.error = null"
+            >
+              <X class="size-3" />
+            </button>
+          </div>
+        </div>
 
         <!-- 输入区 -->
         <div class="border-t border-border p-2">
@@ -797,14 +999,25 @@ const panelTransition = computed(() => {
                 <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 上传中 {{ uploadingCount }}
               </span>
             </div>
-            <p
+            <div
               v-if="attachmentError"
               data-test="chat-attachment-error"
-              class="mt-1 truncate text-[10px] text-destructive"
-              :title="attachmentError"
+              role="alert"
+              class="mt-1 flex items-start justify-between gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1 text-[10px] leading-4 text-destructive"
             >
-              {{ attachmentError }}
-            </p>
+              <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="attachmentError">{{
+                attachmentError
+              }}</span>
+              <button
+                type="button"
+                data-test="chat-attachment-error-dismiss"
+                class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="关闭附件错误提示"
+                @click="attachmentError = null"
+              >
+                <X class="size-3" />
+              </button>
+            </div>
           </div>
 
           <div class="mb-1 flex items-center gap-1 px-1">

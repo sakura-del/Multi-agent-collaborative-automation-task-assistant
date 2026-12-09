@@ -372,6 +372,71 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     wrapper.unmount();
   });
 
+  it("ChatShell 异步加载失败渲染 data-test='chat-shell-error' 兜底并提供重试与收起（#146 #6）", async () => {
+    let attempts = 0;
+    vi.resetModules();
+    vi.doMock("@/components/chat/ChatShell.vue", () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return Promise.reject(new Error("Chunk 404"));
+      }
+      return Promise.resolve({
+        __esModule: true,
+        default: { name: "ChatShell", template: `<section data-test="chat-shell">recovered</section>` },
+      });
+    });
+
+    const FreshAppLayout = (await import("@/layouts/AppLayout.vue")).default;
+    setActivePinia(createPinia());
+    const router = buildRouter();
+    await router.push("/tasks");
+    await router.isReady();
+
+    const wrapper = mount(FreshAppLayout, {
+      global: { plugins: [router], stubs: { RouterView: true } },
+    });
+    await flushPromises();
+
+    const fab = document.body.querySelector('[data-test="chat-fab"]') as HTMLButtonElement;
+    fab.click();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="chat-shell-error"]').exists()).toBe(true);
+    await wrapper.get('[data-test="chat-shell-retry"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="chat-shell-error"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="chat-shell"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("桌面端 Dock 模式打开时右侧主内容让渡 440px 宽度，避免遮挡页面控件（#142 #1）", async () => {
+    localStorage.setItem("vp:chat:open", "1");
+    localStorage.setItem("vp:chat:variant", "dock");
+    setActivePinia(createPinia());
+    const router = buildRouter();
+    await router.push("/tasks");
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [router],
+        stubs: { RouterView: true, ChatShell: { template: '<div data-test="chat-shell" />' } },
+      },
+    });
+    await flushPromises();
+
+    const contentCol = wrapper.find(".md\\:pr-\\[440px\\]");
+    expect(contentCol.exists()).toBe(true);
+
+    // 切往 /chat 全屏页时取消右侧 pr-[440px] 并锁定视口高度容器
+    await router.push("/chat");
+    await flushPromises();
+    expect(wrapper.find(".md\\:pr-\\[440px\\]").exists()).toBe(false);
+    expect((wrapper.element as HTMLElement).className).toContain("h-dvh");
+    wrapper.unmount();
+  });
+
   it("桌面侧栏消除 transition-all 与 max-w-0；移动端抽屉补齐快速搜索、全局 AI 入口与可折叠分组", async () => {
     const wrapper = await mountLayout();
     const desktopHtml = wrapper.get('[data-test="app-sidebar"]').html();

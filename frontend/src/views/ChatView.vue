@@ -9,7 +9,7 @@ import ChatShell from "@/components/chat/ChatShell.vue";
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-2.75rem)] flex-col overflow-hidden">
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
     <ChatShell variant="full" class="min-h-0 flex-1" />
   </div>
 </template>

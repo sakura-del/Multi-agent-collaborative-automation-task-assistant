@@ -14,8 +14,7 @@ const removeMock = vi.fn();
 const capabilitiesMock = vi.fn();
 const sendMessageMock = vi.fn();
 
-// 必须用 reactive：组件里 watch(() => route.fullPath) 只能追踪响应式对象，
-// 普通对象在用例里改 fullPath 不会触发 watcher，跨路由收起用例会假红（issue #77）。
+// 必须用 reactive：组件按 pathname 监听跨路由收起浮窗，同时忽略 ?tab= 等同页 query 变化。
 const routeState = reactive({ fullPath: "/tasks" });
 
 vi.mock("vue-router", () => ({
@@ -159,7 +158,7 @@ describe("ChatShell 会话内核", () => {
     await flushPromises();
 
     const store = useChatStore();
-    const sendSpy = vi.spyOn(store, "send").mockResolvedValue(undefined);
+    const sendSpy = vi.spyOn(store, "send").mockResolvedValue(true);
 
     const bibBtn = wrapper.findAll("button").find((b) => b.text().includes("导入这篇 BibTeX"));
     expect(bibBtn).toBeDefined();
@@ -365,5 +364,117 @@ describe("ChatShell 会话内核", () => {
     await flushPromises();
 
     expect(wrapper.find("header svg.motion-reduce\\:animate-none").exists()).toBe(true);
+  });
+
+  it("切任务 ?tab= 参数不收起浮窗；/chat 全屏切回 Dock 双向畅通且保留草稿与附件（#142 #1）", async () => {
+    localStorage.setItem("vp:chat:open", "1");
+    routeState.fullPath = "/tasks/task-1?tab=plan";
+    const floatingWrapper = mount(ChatShell, { props: { variant: "floating" } });
+    wrappers.push(floatingWrapper);
+    await flushPromises();
+
+    const store = useChatStore();
+    store.draft = "未发完的综述提问";
+    store.attachments = [{ kind: "document", document_id: "d-1", title: "notes.pdf" }];
+
+    // 仅切换 query 参数（?tab=plan → ?tab=result）不得误关浮窗
+    routeState.fullPath = "/tasks/task-1?tab=result";
+    await nextTick();
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="chat-shell"]')).not.toBeNull();
+
+    // 全屏形态 /chat 点「切回右侧面板」应切至 dock、记录来源路由并保留草稿与附件
+    floatingWrapper.unmount();
+    routeState.fullPath = "/chat";
+    store.rememberNonChatRoute("/tasks/task-1?tab=result");
+    const fullWrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(fullWrapper);
+    await flushPromises();
+
+    expect((fullWrapper.get('[data-test="chat-input"]').element as HTMLTextAreaElement).value).toBe(
+      "未发完的综述提问",
+    );
+    expect(fullWrapper.findAll('[data-test="chat-attachment-chip"]')).toHaveLength(1);
+
+    await fullWrapper.get('[data-test="chat-variant-toggle"]').trigger("click");
+    await flushPromises();
+    expect(store.shellVariant).toBe("dock");
+    expect(store.shellOpen).toBe(true);
+    expect(pushMock).toHaveBeenCalledWith("/tasks/task-1?tab=result");
+  });
+
+  it("发送失败时保留并还原用户输入草稿与附件，支持立即重试（#144 #1）", async () => {
+    sendMessageMock.mockRejectedValueOnce(new Error("网络断开"));
+    const wrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const store = useChatStore();
+    store.draft = "不能丢失的研究问题";
+    store.attachments = [{ kind: "document", document_id: "doc-9", title: "spec.pdf" }];
+    await nextTick();
+
+    const textarea = wrapper.get('[data-test="chat-input"]');
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    expect(store.draft).toBe("不能丢失的研究问题");
+    expect(store.attachments).toHaveLength(1);
+    expect(wrapper.get('[data-test="chat-error"]').text()).toContain("网络断开");
+  });
+
+  it("会话列表支持骨架、失败重试、乐观重命名与归档，错误条不再单行 truncate 截断", async () => {
+    const updateMock = vi.mocked((await import("@/api/conversations")).conversationApi.update);
+    listMock.mockRejectedValueOnce(new Error("会话列表加载失败：很长的上游网关错误详细信息请重试"));
+
+    const wrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    await wrapper.get('[data-test="chat-toggle-list"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="chat-list-error"]').exists()).toBe(true);
+
+    listMock.mockResolvedValueOnce([
+      {
+        id: "conv-rename",
+        title: "待重命名会话",
+        archived: false,
+        message_count: 1,
+        leaf_id: null,
+        last_message_at: null,
+        created_at: "2026-12-09T00:00:00Z",
+        updated_at: "2026-12-09T00:00:00Z",
+      },
+    ]);
+    await wrapper.get('[data-test="chat-list-retry"]').trigger("click");
+    await flushPromises();
+
+    // 就地重命名
+    await wrapper.get('[data-test="chat-rename-btn"]').trigger("click");
+    const renameInput = wrapper.get('[data-test="chat-rename-input"]');
+    await renameInput.setValue("已重命名会话");
+    await renameInput.trigger("keydown.enter");
+    await flushPromises();
+    expect(updateMock).toHaveBeenCalledWith("conv-rename", { title: "已重命名会话" });
+
+    // 归档
+    await wrapper.get('[data-test="chat-archive-btn"]').trigger("click");
+    await flushPromises();
+    expect(updateMock).toHaveBeenCalledWith("conv-rename", { archived: true });
+    expect(toastSuccessMock).toHaveBeenCalledWith("已归档会话");
+
+    // 全局错误条多行换行不 truncate，且可关闭
+    const store = useChatStore();
+    store.error = "这是一段非常详细的失败原因说明，应该允许换行展示而不是被单行截断。";
+    store.streamRecovering = true;
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="chat-stream-recovering"]').exists()).toBe(true);
+    const errBox = wrapper.get('[data-test="chat-error"]');
+    expect(errBox.classes()).not.toContain("truncate");
+    await wrapper.get('[data-test="chat-error-dismiss"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="chat-error"]').exists()).toBe(false);
   });
 });

@@ -437,4 +437,23 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
     expect(stored).toEqual([{ task_id: "tid-race", title: "新会话任务", status: "completed" }]);
     wrapperB.unmount();
   });
+
+  it("错误条不使用单行 truncate 强截断，支持多行换行展示与手动关闭（#146 #6）", async () => {
+    createTaskMock.mockRejectedValueOnce(
+      new Error("当前账户余额或免费额度不足，无法创建新的文献综述任务，请前往套餐页升级。"),
+    );
+    const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    const bePrompt = wrapper.findComponent({ name: "BePromptInput" });
+    await bePrompt.vm.$emit("submit", "新建任务");
+    await flushPromises();
+
+    const errBanner = wrapper.get('[data-test="global-prompt-error"]');
+    expect(errBanner.classes()).not.toContain("truncate");
+    expect(errBanner.html()).toContain("break-words");
+
+    await wrapper.get('[data-test="global-prompt-error-dismiss"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="global-prompt-error"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

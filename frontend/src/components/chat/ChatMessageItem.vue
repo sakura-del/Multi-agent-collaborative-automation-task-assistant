@@ -38,6 +38,8 @@ const props = defineProps<{
   streamingTools?: ChatToolCall[] | null;
   /** 是否可以编辑重发（user 消息且非流式中） */
   editable?: boolean;
+  /** 是否正在服务端执行写工具确认（由 store 真实请求生命周期控制） */
+  confirmingTool?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -71,36 +73,20 @@ function toolLabel(name: string): string {
 const toolRecords = computed<ChatToolCall[]>(
   () => props.streamingTools ?? props.message.tool_calls ?? [],
 );
-const confirming = ref(false);
-let confirmTimer: number | null = null;
 let copyTimer: number | null = null;
 let isUnmounted = false;
 
 onBeforeUnmount(() => {
   isUnmounted = true;
-  if (confirmTimer !== null) {
-    window.clearTimeout(confirmTimer);
-    confirmTimer = null;
-  }
   if (copyTimer !== null) {
     window.clearTimeout(copyTimer);
     copyTimer = null;
   }
 });
 
-async function decideTool(approve: boolean): Promise<void> {
-  if (confirming.value) return;
-  confirming.value = true;
-  try {
-    emit("confirmTool", props.message.id, approve);
-  } finally {
-    // 结果由 store 刷新消息；此处只防重复点击
-    if (confirmTimer !== null) window.clearTimeout(confirmTimer);
-    confirmTimer = window.setTimeout(() => {
-      confirming.value = false;
-      confirmTimer = null;
-    }, 800);
-  }
+function decideTool(approve: boolean): void {
+  if (props.confirmingTool) return;
+  emit("confirmTool", props.message.id, approve);
 }
 
 const root = ref<HTMLElement | null>(null);
@@ -288,16 +274,21 @@ function submitEdit() {
               type="button"
               data-test="chat-tool-approve"
               class="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-medium text-primary-foreground disabled:opacity-50"
-              :disabled="confirming"
+              :disabled="confirmingTool"
               @click="decideTool(true)"
             >
-              <Wrench class="size-3" /> 确认执行
+              <Loader2
+                v-if="confirmingTool"
+                class="size-3 animate-spin motion-reduce:animate-none"
+              />
+              <Wrench v-else class="size-3" />
+              {{ confirmingTool ? `正在执行 ${toolLabel(message.pending_tool.name)}…` : "确认执行" }}
             </button>
             <button
               type="button"
               data-test="chat-tool-reject"
               class="inline-flex h-7 items-center rounded-md border border-border px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-              :disabled="confirming"
+              :disabled="confirmingTool"
               @click="decideTool(false)"
             >
               取消
@@ -335,6 +326,32 @@ function submitEdit() {
           data-test="chat-streaming-cursor"
           class="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-primary align-middle motion-reduce:animate-none"
         />
+        <p
+          v-else-if="!displayContent && !isUser && message.status === 'pending'"
+          data-test="chat-thinking-placeholder"
+          class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 思考中…
+        </p>
+        <div
+          v-else-if="
+            !displayContent &&
+            !isUser &&
+            (message.status === 'failed' || message.status === 'interrupted')
+          "
+          data-test="chat-empty-failed"
+          class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+        >
+          <span>本次回复未完成</span>
+          <button
+            type="button"
+            data-test="chat-empty-retry"
+            class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @click="emit('retry', message.id)"
+          >
+            <RotateCcw class="size-3" /> 重试生成
+          </button>
+        </div>
         <p v-else-if="!displayContent" class="text-xs text-muted-foreground">（空）</p>
       </template>
 
