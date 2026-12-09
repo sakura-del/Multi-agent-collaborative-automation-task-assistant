@@ -20,6 +20,8 @@ function buildRouter() {
       { path: "/", name: "home", component: stub },
       { path: "/login", name: "login", component: stub },
       { path: "/password-reset", name: "password-reset", component: stub },
+      { path: "/privacy", name: "privacy", component: stub },
+      { path: "/terms", name: "terms", component: stub },
     ],
   });
 }
@@ -50,6 +52,13 @@ describe("重置密码页", () => {
     const back = wrapper.get('[data-test="reset-back-to-login"]');
     expect(back.text()).toContain("返回登录");
     expect(back.attributes("href")).toBe("/login");
+  });
+
+  it("页脚补齐隐私政策与用户协议链接，与登录页一致（Issue #101）", async () => {
+    const { wrapper } = await mountReset();
+
+    expect(wrapper.get('[data-test="reset-privacy-link"]').attributes("href")).toBe("/privacy");
+    expect(wrapper.get('[data-test="reset-terms-link"]').attributes("href")).toBe("/terms");
   });
 
   it("点「返回登录」回到登录页", async () => {

@@ -54,6 +54,8 @@ describe("DemoReviewView（免登录只读示例综述页 · Issue #61 P0-2）",
     expect(wrapper.find('[data-test="demo-panel-prisma"]').exists()).toBe(true);
     await wrapper.get('[data-test="demo-tab-matrix"]').trigger("click");
     expect(wrapper.find('[data-test="demo-panel-matrix"]').exists()).toBe(true);
+    // 百分比口径与报告 / PRISMA / 证据面板一致，保留一位小数（Issue #101）
+    expect(wrapper.get('[data-test="demo-panel-matrix"]').text()).toContain("68.2%");
 
     wrapper.unmount();
   });

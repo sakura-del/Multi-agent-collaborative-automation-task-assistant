@@ -208,6 +208,23 @@ async function handleConfirm() {
             <LockKeyhole :size="12" aria-hidden="true" />
             你的研究数据仅对当前工作空间可见
           </p>
+          <p class="mt-2 flex items-center justify-center gap-3 text-[11px] text-muted-foreground">
+            <RouterLink
+              to="/privacy"
+              data-test="reset-privacy-link"
+              class="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              隐私政策
+            </RouterLink>
+            <span aria-hidden="true">·</span>
+            <RouterLink
+              to="/terms"
+              data-test="reset-terms-link"
+              class="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              用户协议
+            </RouterLink>
+          </p>
         </div>
       </div>
     </section>

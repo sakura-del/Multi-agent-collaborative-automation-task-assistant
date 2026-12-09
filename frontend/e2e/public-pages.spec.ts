@@ -13,6 +13,9 @@ test.describe("公开页（Issue #26）", () => {
     // 注册已并入邮箱验证码一体流，/register 明确区分「创建账号」与「已有账号登录」（Issue #61 P1-4）
     await expect(page.locator('[data-test="auth-title"]')).toHaveText("创建 VeriPaper 账号");
     await expect(page.locator('[data-test="auth-hint"]')).toContainText("自动建号");
+    // 免费额度文案只在下方 callout 出现一次，副标题不再重复（Issue #101）
+    await expect(page.locator('[data-test="auth-hint"]')).not.toContainText("体验额度");
+    await expect(page.locator('[data-test="auth-unified-callout"]')).toContainText("获赠 3 篇额度");
     await expect(page.locator('[data-test="auth-switch-login"]')).toBeVisible();
     await expect(page.locator('[data-test="otp-email-input"]')).toBeVisible();
     // 旧的「用户名 + 邮箱 + 密码」注册表单已退役，不能只改文案却留着旧字段
@@ -77,6 +80,9 @@ test.describe("公开页（Issue #26）", () => {
 
     const back = page.locator('[data-test="reset-back-to-login"]');
     await expect(back).toBeVisible();
+    // 页脚与 /login 一致：隐私政策 / 用户协议链接（Issue #101）
+    await expect(page.locator('[data-test="reset-privacy-link"]')).toHaveAttribute("href", "/privacy");
+    await expect(page.locator('[data-test="reset-terms-link"]')).toHaveAttribute("href", "/terms");
     await back.click();
     await expect(page).toHaveURL(/\/login/);
     await expect(page.locator('[data-test="auth-title"]')).toHaveText("登录或创建账号");
@@ -95,6 +101,10 @@ test.describe("公开页（Issue #26）", () => {
     await expect(page.locator('[data-test="demo-report-title"]')).toBeVisible();
     await page.locator('[data-test="demo-page-marker-2"]').click();
     await expect(page.locator('[data-test="demo-page-verifier"]')).toContainText("10.1016/j.jbi.2025.104612");
+
+    // 矩阵视角的百分比口径与报告 / PRISMA 一致（Issue #101）
+    await page.locator('[data-test="demo-tab-matrix"]').click();
+    await expect(page.locator('[data-test="demo-panel-matrix"]')).toContainText("68.2%");
 
     await page.goto("/privacy");
     await expect(page.locator('[data-test="privacy-title"]')).toBeVisible();
