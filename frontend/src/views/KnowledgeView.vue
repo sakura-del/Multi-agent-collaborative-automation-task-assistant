@@ -241,7 +241,13 @@ const isFiltered = computed(() => typeFilter.value !== "all" || keyword.value.tr
       </Button>
     </div>
 
-    <ErrorBanner :message="actionError" @dismiss="actionError = null" />
+    <ErrorBanner
+      :message="actionError"
+      :retryable="true"
+      :retrying="store.loading"
+      @dismiss="actionError = null"
+      @retry="refresh()"
+    />
 
     <!-- 汇总：三张卡。第二张「需要处理」只在 >0 时用警示色 —— 它是唯一
          需要用户动手的信息（索引失败要重新上传）。 -->

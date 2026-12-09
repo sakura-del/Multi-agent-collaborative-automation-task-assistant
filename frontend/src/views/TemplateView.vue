@@ -252,7 +252,14 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
   <section>
     <PageHeader eyebrow="Word 模板" title="Word 模板" :description="hint" />
 
-    <ErrorBanner :message="loadError" testid="template-load-error" @dismiss="loadError = null" />
+    <ErrorBanner
+      :message="loadError"
+      testid="template-load-error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="loadError = null"
+      @retry="refresh()"
+    />
 
     <form
       class="mb-3 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4"

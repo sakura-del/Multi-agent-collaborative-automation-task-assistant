@@ -181,4 +181,28 @@ describe("持续更新面板", () => {
     expect(stale.text()).toContain("old narrow query");
     wrapper.unmount();
   });
+
+  it("切换 taskId 时清空旧数据重拉，且保存排期失败时自动回滚原生勾选态（Wave 1A）", async () => {
+    mocked.routine.mockResolvedValueOnce(routine).mockResolvedValueOnce(null);
+    mocked.refreshes.mockResolvedValueOnce([run()]).mockResolvedValueOnce([]);
+    mocked.saveRoutine.mockRejectedValueOnce(new Error("排期保存失败"));
+
+    const wrapper = mountPanel("completed");
+    await flushPromises();
+    expect(wrapper.findAll('[data-test="refresh-runs"] li')).toHaveLength(1);
+
+    // 保存失败：原生 checkbox 必须恢复回 true
+    await wrapper.get('[data-test="routine-enabled"]').setValue(false);
+    await flushPromises();
+    expect((wrapper.get('[data-test="routine-enabled"]').element as HTMLInputElement).checked).toBe(
+      true,
+    );
+
+    // 切换任务 ID：不串前一个任务的刷新记录
+    await wrapper.setProps({ taskId: "t2", status: "completed" });
+    await flushPromises();
+    expect(mocked.refreshes).toHaveBeenLastCalledWith("t2", 10);
+    expect(wrapper.find('[data-test="refresh-runs"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

@@ -344,14 +344,23 @@ function taskRowClass(status: string): string {
       class="text-xs"
       @submit="submit"
     />
-    <p
+    <div
       v-if="error"
       data-test="global-prompt-error"
-      class="mt-1 truncate px-1 text-[11px] leading-4 text-destructive"
-      :title="error"
+      role="alert"
+      class="mt-1 flex items-start justify-between gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1 text-[11px] leading-4 text-destructive"
     >
-      {{ error }}
-    </p>
+      <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="error">{{ error }}</span>
+      <button
+        type="button"
+        data-test="global-prompt-error-dismiss"
+        class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label="关闭错误提示"
+        @click="error = null"
+      >
+        <X class="size-3" />
+      </button>
+    </div>
 
     <!-- 进行中任务条（P1-2 流式回显） -->
     <ul v-if="activeTasks.length" class="mt-1.5 flex flex-col gap-1">

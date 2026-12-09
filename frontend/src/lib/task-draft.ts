@@ -39,7 +39,10 @@ export interface TaskCreateDraftValues {
   citationStyle: string;
   offlineDataset: boolean;
   useReferenceLibrary: boolean;
+  manualCollect?: boolean;
+  fullText?: boolean;
   verifyReferences: boolean;
+  synthesisStyle?: "thematic" | "consensus_debate";
   modelSource: string;
   selectedCredential: string;
   selectedDocuments: string[];
@@ -135,7 +138,11 @@ function sanitizeValues(raw: unknown): TaskCreateDraftValues {
     citationStyle: text(source.citationStyle),
     offlineDataset: bool(source.offlineDataset),
     useReferenceLibrary: bool(source.useReferenceLibrary),
+    manualCollect: bool(source.manualCollect),
+    fullText: source.fullText === false ? false : true,
     verifyReferences: bool(source.verifyReferences),
+    synthesisStyle:
+      source.synthesisStyle === "consensus_debate" ? "consensus_debate" : "thematic",
     modelSource: text(source.modelSource),
     selectedCredential: text(source.selectedCredential),
     selectedDocuments: stringList(source.selectedDocuments),
@@ -235,7 +242,10 @@ export function toCloudDraftPayload(values: TaskCreateDraftValues): TaskDraftPay
     citation_style: values.citationStyle ? values.citationStyle.slice(0, 64) : null,
     offline_dataset: values.offlineDataset,
     reference_library: values.useReferenceLibrary,
+    manual_collect: values.manualCollect ?? false,
+    full_text: values.fullText ?? true,
     verify_references: values.verifyReferences,
+    synthesis_style: values.synthesisStyle ?? "thematic",
     document_ids: values.selectedDocuments.slice(0, 50),
     literature_sources: values.literatureSources.slice(0, 6),
     model_source: modelSrc,
@@ -264,7 +274,10 @@ export function fromCloudDraftPayload(raw: Record<string, unknown>): TaskCreateD
     citationStyle: raw.citation_style ?? "",
     offlineDataset: raw.offline_dataset,
     useReferenceLibrary: raw.reference_library,
+    manualCollect: raw.manual_collect,
+    fullText: raw.full_text,
     verifyReferences: raw.verify_references,
+    synthesisStyle: raw.synthesis_style,
     modelSource: raw.model_source ?? "platform",
     selectedCredential: raw.llm_credential_id ?? "",
     selectedDocuments: raw.document_ids,

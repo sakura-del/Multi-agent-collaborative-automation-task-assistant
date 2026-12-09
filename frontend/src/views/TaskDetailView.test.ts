@@ -546,4 +546,62 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     expect(taskApi.approve).toHaveBeenCalledTimes(1);
     expect(taskApi.get).toHaveBeenCalledTimes(2);
   });
+
+  it("waiting_human 状态自动预选失败节点并在顶部提示条直显重试入口；首屏加载失败显示恢复卡片（Wave 1A）", async () => {
+    const failedSnapshot: TaskSnapshot = {
+      ...COMPLETED_SNAPSHOT,
+      status: "waiting_human",
+      review_report: null,
+      waiting_reason: "撰写节点模型超时",
+      error: null,
+      subtasks: [
+        COMPLETED_SNAPSHOT.subtasks[0],
+        {
+          ...COMPLETED_SNAPSHOT.subtasks[1],
+          status: "failed",
+          error: "节点检索超时",
+        },
+      ],
+    };
+    vi.mocked(taskApi.get)
+      .mockRejectedValueOnce(new Error("网关 502"))
+      .mockResolvedValueOnce(failedSnapshot);
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks", name: "tasks", component: { template: "<div />" } },
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        { path: "/tasks/:taskId/screening", name: "task-screening", component: { template: "<div />" } },
+      ],
+    });
+    await router.push({
+      name: "task-detail",
+      params: { taskId: "task-done-1" },
+      query: { tab: "plan" },
+    });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    // 首屏失败时不显示伪 created 工具栏，显示恢复卡片并可点击重新加载
+    expect(wrapper.find('[data-test="task-detail-load-error"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="tab-plan"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="task-detail-retry"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="task-detail-load-error"]').exists()).toBe(false);
+    expect(wrapper.get('[data-test="action-hint"]').text()).toContain("撰写综述正文");
+    expect(wrapper.find('[data-test="hint-retry-node"]').exists()).toBe(true);
+    // 自动预选失败节点后，工具栏上的「重试节点」立即可见
+    expect(wrapper.find('[data-test="control-retry-node"]').exists()).toBe(true);
+  });
 });

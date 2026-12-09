@@ -192,6 +192,40 @@ export interface StreamHandlers {
   onError?: (data: { code: string; message: string }) => void;
 }
 
+export const SSE_IDLE_TIMEOUT_MS = 45_000;
+
+function createIdleTimeoutError(): Error {
+  const err = new Error("流式连接长时间无响应，正在尝试同步最新结果");
+  err.name = "StreamIdleTimeoutError";
+  return err;
+}
+
+async function readChunkWithIdleTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleTimeoutMs: number,
+  signal: AbortSignal,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (idleTimeoutMs <= 0) {
+    return reader.read();
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      if (signal.aborted) return;
+      void reader.cancel().catch(() => undefined);
+      reject(createIdleTimeoutError());
+    }, idleTimeoutMs);
+  });
+  try {
+    return await Promise.race([reader.read(), timeoutPromise]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+}
+
 /**
  * 手写 SSE 消费（fetch + ReadableStream）。
  *
@@ -205,7 +239,8 @@ export async function streamChatMessage(
   handlers: StreamHandlers,
   signal: AbortSignal,
   tools = false,
-  resume = false
+  resume = false,
+  idleTimeoutMs = SSE_IDLE_TIMEOUT_MS,
 ): Promise<void> {
   // 原生 fetch（不走 axios）：只有它能拿到 ReadableStream 做增量解析。
   // axios 的 fetch adapter 在 responseType=text 时会把整个响应读完才 resolve，
@@ -238,7 +273,7 @@ export async function streamChatMessage(
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readChunkWithIdleTimeout(reader, idleTimeoutMs, signal);
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     buffer = parseSseChunk(buffer, handlers, true);

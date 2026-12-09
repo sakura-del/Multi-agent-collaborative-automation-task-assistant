@@ -1747,24 +1747,33 @@ describe("任务创建草稿跨设备云端同步（Issue #68）", () => {
         );
 
         vi.useFakeTimers();
-        vi.mocked(api.get).mockRejectedValue(new Error("unavailable"));
-        vi.mocked(api.delete).mockResolvedValueOnce({});
+        let wrapper: ReturnType<typeof mountForm> | null = null;
+        try {
+            vi.mocked(api.get).mockRejectedValue(new Error("unavailable"));
+            vi.mocked(api.delete).mockResolvedValueOnce({});
 
-        const wrapper = mountForm({
-            draftUserId: "user-prune-delete",
-            documents: [{ id: "doc-valid", title: "有效文档" }],
-        });
-        await flushPromises();
+            wrapper = mountForm({
+                draftUserId: "user-prune-delete",
+                documents: [{ id: "doc-valid", title: "有效文档" }],
+            });
+            await flushPromises();
 
-        // 验证已失效文档 doc-deleted 已被清洗：提交时只剩 doc-valid
-        await wrapper.get('[data-test="submit"]').trigger("click");
-        const submitted = wrapper.emitted("submit")?.[0]?.[0] as { document_ids?: string[] };
-        expect(submitted.document_ids).toEqual(["doc-valid"]);
+            // 验证已失效文档 doc-deleted 已被清洗：提交时只剩 doc-valid
+            await wrapper.get('[data-test="submit"]').trigger("click");
+            const submitted = wrapper.emitted("submit")?.[0]?.[0] as { document_ids?: string[] };
+            expect(submitted.document_ids).toEqual(["doc-valid"]);
 
-        // 主动清除草稿或清空全部核心内容后触发 DELETE /tasks/draft
-        await wrapper.get('[data-test="draft-discard"]').trigger("click");
-        await flushPromises();
-        expect(api.delete).toHaveBeenCalledWith("/tasks/draft");
+            // 主动清除草稿后延迟 5 秒才触发 DELETE /tasks/draft（支持 5 秒内撤回）
+            await wrapper.get('[data-test="draft-discard"]').trigger("click");
+            await flushPromises();
+            expect(api.delete).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(5000);
+            await flushPromises();
+            expect(api.delete).toHaveBeenCalledWith("/tasks/draft");
+        } finally {
+            wrapper?.unmount();
+            vi.useRealTimers();
+        }
     });
 });
 
@@ -1919,5 +1928,176 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
         expect(
             wrapper.find('[data-test="manual-collect-exclusive-hint"]').exists(),
         ).toBe(false);
+    });
+
+    it("草稿恢复后知识库复选框视觉同步勾选，且保留 manualCollect/fullText/synthesisStyle（Wave 1A）", async () => {
+        localStorage.clear();
+        saveTaskDraft("user-wave1a-fields", {
+            workflowPreset: "literature_review",
+            topic: "完整草稿字段回填测试",
+            draftText: "",
+            seedDois: [],
+            seedDraft: "",
+            snowballDirection: "both",
+            keywords: ["LLM"],
+            keywordDraft: "",
+            maxDocuments: 15,
+            dateFrom: "",
+            dateTo: "",
+            language: "zh",
+            citationStyle: "gbt7714",
+            offlineDataset: false,
+            useReferenceLibrary: false,
+            manualCollect: true,
+            fullText: false,
+            verifyReferences: false,
+            synthesisStyle: "consensus_debate",
+            modelSource: "platform",
+            selectedCredential: "",
+            selectedDocuments: ["doc-a"],
+            literatureSources: [],
+        });
+
+        const wrapper = mountForm({
+            draftUserId: "user-wave1a-fields",
+            documents: [
+                { id: "doc-a", title: "已选中 PDF" },
+                { id: "doc-b", title: "未选中 PDF" },
+            ],
+        });
+        await flushPromises();
+
+        expect((wrapper.get('[data-test="doc-doc-a"]').element as HTMLInputElement).checked).toBe(
+            true,
+        );
+        expect((wrapper.get('[data-test="doc-doc-b"]').element as HTMLInputElement).checked).toBe(
+            false,
+        );
+        expect(
+            (wrapper.get('[data-test="manual-collect"]').element as HTMLInputElement).checked,
+        ).toBe(true);
+        expect(
+            wrapper.get('[data-test="full-text-toggle"]').attributes("aria-checked"),
+        ).toBe("false");
+        expect(
+            wrapper.get('[data-test="task-synthesis-style-consensus_debate"]').attributes("aria-pressed"),
+        ).toBe("true");
+        wrapper.unmount();
+    });
+
+    it("外部开题跳转撞上旧草稿时不发生参数缝合，且支持点击恢复旧草稿（Wave 1A）", async () => {
+        localStorage.clear();
+        saveTaskDraft("user-stash", {
+            workflowPreset: "literature_review",
+            topic: "用户之前的普通综述草稿",
+            draftText: "",
+            seedDois: [],
+            seedDraft: "",
+            snowballDirection: "both",
+            keywords: ["RAG"],
+            keywordDraft: "",
+            maxDocuments: 15,
+            dateFrom: "",
+            dateTo: "",
+            language: "zh",
+            citationStyle: "gbt7714",
+            offlineDataset: false,
+            useReferenceLibrary: false,
+            verifyReferences: false,
+            modelSource: "platform",
+            selectedCredential: "",
+            selectedDocuments: [],
+            literatureSources: [],
+        });
+
+        const wrapper = mountForm({
+            draftUserId: "user-stash",
+            initialPreset: "thesis_proposal",
+            initialTopic: "新选题构思开题主题",
+            initialSourceTaskId: "task-src-1",
+            initialIdeaSummary: "痛点：旧综述存在盲区",
+        });
+        await flushPromises();
+
+        expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe(
+            "新选题构思开题主题",
+        );
+        expect(wrapper.find('[data-test="draft-stashed-notice"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="proposal-inherit-hint"]').exists()).toBe(true);
+
+        await wrapper.get('[data-test="draft-restore-stashed"]').trigger("click");
+        await flushPromises();
+
+        expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe(
+            "用户之前的普通综述草稿",
+        );
+        expect(wrapper.find('[data-test="proposal-inherit-hint"]').exists()).toBe(false);
+        expect(wrapper.find('[data-test="draft-restored"]').exists()).toBe(true);
+        wrapper.unmount();
+    });
+
+    it("点「清除草稿」延迟 5 秒删除云端，5 秒内点撤回完整恢复表单与本地缓存（Wave 1A）", async () => {
+        localStorage.clear();
+        vi.useFakeTimers();
+        const toastLib = await import("@/lib/toast");
+        const toastSpy = vi.spyOn(toastLib, "toastInfo");
+        let wrapper: ReturnType<typeof mountForm> | null = null;
+        try {
+            saveTaskDraft("user-undo-discard", {
+                workflowPreset: "literature_review",
+                topic: "待撤回的高价值草稿",
+                draftText: "",
+                seedDois: [],
+                seedDraft: "",
+                snowballDirection: "both",
+                keywords: ["Agent"],
+                keywordDraft: "",
+                maxDocuments: 15,
+                dateFrom: "",
+                dateTo: "",
+                language: "zh",
+                citationStyle: "gbt7714",
+                offlineDataset: false,
+                useReferenceLibrary: false,
+                verifyReferences: false,
+                modelSource: "platform",
+                selectedCredential: "",
+                selectedDocuments: [],
+                literatureSources: [],
+            });
+            vi.mocked(api.delete).mockResolvedValue({ data: null } as never);
+
+            wrapper = mountForm({ draftUserId: "user-undo-discard" });
+            await flushPromises();
+            vi.mocked(api.delete).mockClear();
+
+            await wrapper.get('[data-test="draft-discard"]').trigger("click");
+            await flushPromises();
+
+            expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe("");
+            expect(api.delete).not.toHaveBeenCalled();
+
+            const toastOpts = toastSpy.mock.calls.at(-1)?.[1] as {
+                duration?: number;
+                action?: { label: string; onClick: () => void };
+            };
+            expect(toastOpts?.duration).toBe(5000);
+            expect(toastOpts?.action?.label).toBe("撤回");
+
+            toastOpts.action?.onClick();
+            await flushPromises();
+            vi.advanceTimersByTime(6000);
+            await flushPromises();
+
+            expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe(
+                "待撤回的高价值草稿",
+            );
+            expect(api.delete).not.toHaveBeenCalled();
+            expect(localStorage.getItem(taskDraftStorageKey("user-undo-discard"))).not.toBeNull();
+        } finally {
+            wrapper?.unmount();
+            toastSpy.mockRestore();
+            vi.useRealTimers();
+        }
     });
 });

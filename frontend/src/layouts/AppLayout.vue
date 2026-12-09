@@ -15,6 +15,7 @@ import {
   Loader2,
   MessageSquare,
   Palette,
+  RotateCcw,
   Settings2,
   Users,
   X,
@@ -39,13 +40,25 @@ import TopBar from "@/components/layout/TopBar.vue";
 import { DURATION, EASE_IN, EASE_OUT, OFFSET } from "@/lib/ease";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { useAuthStore } from "@/stores/auth";
+import { useChatStore } from "@/stores/chat";
 
 const auth = useAuthStore();
+const chat = useChatStore();
 const router = useRouter();
 const route = useRoute();
 const reduced = useReducedMotion();
 
-const chatOpenStored = ref(localStorage.getItem("vp:chat:open") === "1");
+const chatShellRetryKey = ref(0);
+
+function chatPanelCls(): string {
+  return chat.shellVariant === "dock"
+    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised"
+    : "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
+}
+
+function retryChatShell() {
+  chatShellRetryKey.value += 1;
+}
 
 /**
  * 异步加载 ChatShell 期间的轻量化过渡骨架壳层：
@@ -54,19 +67,13 @@ const chatOpenStored = ref(localStorage.getItem("vp:chat:open") === "1");
 const ChatShellLoading = defineComponent({
   name: "ChatShellLoading",
   setup() {
-    const isDock =
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem("vp:chat:variant") === "dock";
-    const panelCls = isDock
-      ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised"
-      : "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
     return () =>
       h(
         "section",
         {
           "data-test": "chat-shell-loading",
           "aria-label": "AI 助手加载中",
-          class: panelCls,
+          class: chatPanelCls(),
         },
         [
           h(
@@ -87,10 +94,7 @@ const ChatShellLoading = defineComponent({
                   "aria-label": "收起加载占位",
                   class:
                     "inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                  onClick: () => {
-                    localStorage.setItem("vp:chat:open", "0");
-                    chatOpenStored.value = false;
-                  },
+                  onClick: () => chat.resetShellHydration(),
                 },
                 [h(X, { class: "size-3.5", "aria-hidden": "true" })],
               ),
@@ -112,11 +116,93 @@ const ChatShellLoading = defineComponent({
   },
 });
 
+/**
+ * 异步加载 ChatShell 失败/超时时的兜底恢复壳层（#146 #6）：
+ * 同样不占用 data-test="chat-shell"，提供重试与收起入口。
+ */
+const ChatShellError = defineComponent({
+  name: "ChatShellError",
+  setup() {
+    return () =>
+      h(
+        "section",
+        {
+          "data-test": "chat-shell-error",
+          role: "alert",
+          "aria-label": "AI 助手加载失败",
+          class: chatPanelCls(),
+        },
+        [
+          h(
+            "header",
+            { class: "flex items-center justify-between gap-2 border-b border-border px-3 py-2.5" },
+            [
+              h("span", { class: "text-sm font-medium text-foreground" }, "AI 助手"),
+              h(
+                "button",
+                {
+                  type: "button",
+                  "data-test": "chat-shell-error-close",
+                  "aria-label": "收起 AI 助手",
+                  class:
+                    "inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                  onClick: () => chat.resetShellHydration(),
+                },
+                [h(X, { class: "size-3.5", "aria-hidden": "true" })],
+              ),
+            ],
+          ),
+          h(
+            "div",
+            { class: "flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" },
+            [
+              h(
+                "p",
+                { class: "text-sm font-medium text-foreground" },
+                "AI 助手加载失败",
+              ),
+              h(
+                "p",
+                { class: "text-xs leading-5 text-muted-foreground" },
+                "资源加载超时或网络异常，请检查网络后重试。",
+              ),
+              h("div", { class: "flex items-center gap-2" }, [
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "data-test": "chat-shell-retry",
+                    class:
+                      "inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90",
+                    onClick: retryChatShell,
+                  },
+                  [h(RotateCcw, { class: "size-3.5", "aria-hidden": "true" }), "重试加载"],
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class:
+                      "inline-flex items-center rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                    onClick: () => chat.resetShellHydration(),
+                  },
+                  "收起",
+                ),
+              ]),
+            ],
+          ),
+        ],
+      );
+  },
+});
+
 // 异步加载：聊天模块（marked 扩展/katex/mermaid）任何加载期异常不得拖垮全站
 const ChatShell = defineAsyncComponent({
   loader: () => import("@/components/chat/ChatShell.vue"),
   loadingComponent: ChatShellLoading,
+  errorComponent: ChatShellError,
   delay: 0,
+  timeout: 15_000,
 });
 
 // ===== 侧栏折叠 =====
@@ -239,9 +325,13 @@ function visibleItems(items: NavItem[]): NavItem[] {
   return items.filter((item) => !item.adminOnly || auth.user?.role === "admin");
 }
 
+const isChatPage = computed(() => route.name === "chat");
+const isDockActive = computed(
+  () => !isChatPage.value && chat.shellOpen && chat.shellVariant === "dock",
+);
+
 function openChatShell() {
-  localStorage.setItem("vp:chat:open", "1");
-  chatOpenStored.value = true;
+  chat.openShell();
 }
 
 function handleLogout() {
@@ -251,7 +341,10 @@ function handleLogout() {
 </script>
 
 <template>
-  <div class="flex min-h-dvh bg-background text-foreground">
+  <div
+    class="flex bg-background text-foreground"
+    :class="isChatPage ? 'h-dvh overflow-hidden' : 'min-h-dvh'"
+  >
     <AppSidebar
       :leaves="leafItems"
       :groups="sidebarGroups"
@@ -267,7 +360,10 @@ function handleLogout() {
       @logout="handleLogout"
     />
 
-    <div class="flex min-w-0 flex-1 flex-col bg-background">
+    <div
+      class="flex min-w-0 flex-1 flex-col bg-background transition-[padding] duration-200 motion-reduce:transition-none"
+      :class="isDockActive ? 'md:pr-[440px]' : ''"
+    >
       <TopBar
         @open-mobile="mobileOpen = true"
         @open-command="commandOpen = true"
@@ -275,17 +371,21 @@ function handleLogout() {
       <main
         class="min-w-0 flex-1"
         :class="
-          route.name === 'chat'
-            ? 'px-4 py-0 md:px-8'
+          isChatPage
+            ? 'flex min-h-0 flex-col px-4 py-0 md:px-8'
             : 'px-4 pt-5 pb-24 md:px-8 md:pt-6 md:pb-24'
         "
       >
-        <div class="mx-auto w-full max-w-[1440px]">
+        <div
+          class="mx-auto w-full max-w-[1440px]"
+          :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
+        >
           <RouterView v-slot="{ Component, route: childRoute }">
             <AnimatePresence mode="wait" :initial="false">
               <Motion
                 v-if="Component"
                 :key="childRoute.path"
+                :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
                 :initial="{ opacity: 0, y: reduced ? 0 : OFFSET.microY }"
                 :animate="{
                   opacity: 1,
@@ -312,8 +412,8 @@ function handleLogout() {
     <FeedbackDialog v-model:open="feedbackOpen" />
 
     <!-- 全局会话小窗（Issue #8 P0）：默认收起时仅渲染轻量 FAB，避免首屏加载 292KB ChatShell 并抢占并发带宽 -->
-    <template v-if="$route.name !== 'chat'">
-      <ChatShell v-if="chatOpenStored" />
+    <template v-if="!isChatPage">
+      <ChatShell v-if="chat.shellHydrated" :key="chatShellRetryKey" />
       <Teleport v-else to="body">
         <button
           type="button"

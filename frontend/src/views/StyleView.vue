@@ -236,7 +236,14 @@ async function confirmDelete(styleId: string) {
   <section>
     <PageHeader eyebrow="引用样式" title="引用样式" :description="hint" />
 
-    <ErrorBanner :message="loadError" testid="style-load-error" @dismiss="loadError = null" />
+    <ErrorBanner
+      :message="loadError"
+      testid="style-load-error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="loadError = null"
+      @retry="refresh()"
+    />
 
     <form
       class="mb-3 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4"

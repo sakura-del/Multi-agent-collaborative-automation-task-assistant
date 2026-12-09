@@ -1092,4 +1092,33 @@ describe("ScreeningView", () => {
       vi.useRealTimers();
     }
   });
+
+  it("支持长摘要展开全文/收起，且非空阶段筛选无结果时展示准确空态与重置按钮（Wave 1A）", async () => {
+    const longAbstract = "基于多智能体协作的文献综述方法研究与实证验证。".repeat(12);
+    vi.mocked(listScreeningRecords)
+      .mockResolvedValueOnce([recordRow({ record_id: "r1", abstract: longAbstract })])
+      .mockResolvedValueOnce([]);
+
+    const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+    await flushPromises();
+
+    const abs = wrapper.get('[data-test="screening-abstract"]');
+    expect(abs.classes()).toContain("line-clamp-3");
+    const toggleBtn = wrapper.get('[data-test="screening-abstract-toggle-r1"]');
+    expect(toggleBtn.text()).toContain("展开全文");
+
+    await toggleBtn.trigger("click");
+    expect(abs.classes()).not.toContain("line-clamp-3");
+    expect(toggleBtn.text()).toContain("收起摘要");
+
+    // 切换到「全文」筛选，返回空数组
+    await wrapper.get('[data-test="screening-stage-filter"]').setValue("fulltext");
+    await flushPromises();
+
+    const empty = wrapper.get('[data-test="screening-empty"]');
+    expect(empty.text()).toContain("当前阶段暂无候选记录");
+    await wrapper.get('[data-test="screening-reset-stage"]').trigger("click");
+    await flushPromises();
+    expect(listScreeningRecords).toHaveBeenLastCalledWith("task-1", undefined);
+  });
 });

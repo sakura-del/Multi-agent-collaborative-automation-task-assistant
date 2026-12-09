@@ -5,12 +5,12 @@ import {
   conversationApi,
   streamChatMessage,
   type ChatAttachment,
-  type ChatPendingTool,
   type ChatConversation,
   type ChatConversationDetail,
   type ChatMessage,
   type ChatToolCall,
 } from "@/api/conversations";
+import { toastError } from "@/lib/toast";
 
 /**
  * 会话内核状态（Issue #8 P0）。
@@ -33,6 +33,69 @@ export const useChatStore = defineStore("chat", () => {
   const activeLeafId = ref<string | null>(null);
   const loading = ref(false);
   const error = ref<string | null>(null);
+  const lastFailedOpenId = ref<string | null>(null);
+  const listLoading = ref(false);
+  const listLoaded = ref(false);
+  const listError = ref<string | null>(null);
+  const creating = ref(false);
+  const streamRecovering = ref(false);
+  const confirmingMessageIds = ref<Set<string>>(new Set());
+
+  // ===== 三形态壳层与草稿单一真源（#142 #1）=====
+  const OPEN_KEY = "vp:chat:open";
+  const VARIANT_KEY = "vp:chat:variant";
+  const shellOpen = ref(typeof localStorage !== "undefined" && localStorage.getItem(OPEN_KEY) === "1");
+  const shellVariant = ref<"floating" | "dock">(
+    typeof localStorage !== "undefined" && localStorage.getItem(VARIANT_KEY) === "dock"
+      ? "dock"
+      : "floating",
+  );
+  const shellHydrated = ref(shellOpen.value);
+  const lastNonChatRoute = ref<string>("/tasks");
+  const draft = ref("");
+  const attachments = ref<ChatAttachment[]>([]);
+
+  watch(shellOpen, (value) => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(OPEN_KEY, value ? "1" : "0");
+    }
+  });
+  watch(shellVariant, (value) => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(VARIANT_KEY, value);
+    }
+  });
+
+  function openShell() {
+    shellOpen.value = true;
+    shellHydrated.value = true;
+  }
+
+  function closeShell() {
+    shellOpen.value = false;
+  }
+
+  function resetShellHydration() {
+    shellOpen.value = false;
+    shellHydrated.value = false;
+  }
+
+  function setShellVariant(next: "floating" | "dock") {
+    shellVariant.value = next;
+  }
+
+  function rememberNonChatRoute(fullPath: string) {
+    if (fullPath && !fullPath.startsWith("/chat")) {
+      lastNonChatRoute.value = fullPath;
+    }
+  }
+
+  function isConfirmingTool(messageId: string): boolean {
+    return confirmingMessageIds.value.has(messageId);
+  }
+
+  let openReqSeq = 0;
+  let optimisticSeq = 0;
 
   /** 正在流式生成的消息与累计文本 */
   // ===== 工具（P3）：默认开启；关闭后回到纯聊天（更快、不调工具）=====
@@ -87,37 +150,116 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function loadConversations() {
+    listLoading.value = true;
+    listError.value = null;
     try {
       conversations.value = await conversationApi.list();
+      listLoaded.value = true;
     } catch (err) {
-      error.value = (err as Error).message;
+      listError.value = (err as Error).message || "加载会话列表失败";
+    } finally {
+      listLoading.value = false;
     }
   }
 
   async function open(conversationId: string) {
+    const seq = ++openReqSeq;
+    if (detail.value?.id !== conversationId) {
+      controller?.abort();
+      detail.value = null;
+      activeLeafId.value = null;
+    }
     loading.value = true;
     error.value = null;
+    lastFailedOpenId.value = null;
     try {
-      detail.value = await conversationApi.get(conversationId);
-      activeLeafId.value = detail.value.leaf_id ?? latestLeafOf(detail.value.messages);
+      const snapshot = await conversationApi.get(conversationId);
+      if (seq !== openReqSeq) return;
+      detail.value = snapshot;
+      activeLeafId.value = snapshot.leaf_id ?? latestLeafOf(snapshot.messages);
     } catch (err) {
-      error.value = (err as Error).message;
+      if (seq !== openReqSeq) return;
+      error.value = (err as Error).message || "加载会话失败";
+      lastFailedOpenId.value = conversationId;
       detail.value = null;
     } finally {
-      loading.value = false;
+      if (seq === openReqSeq) {
+        loading.value = false;
+      }
     }
   }
 
   async function create(title?: string): Promise<string | null> {
+    if (creating.value) return null;
+    creating.value = true;
+    error.value = null;
     try {
       const created = await conversationApi.create(title);
       conversations.value.unshift(created);
       detail.value = { ...created, messages: [] };
       activeLeafId.value = null;
+      listLoaded.value = true;
       return created.id;
     } catch (err) {
-      error.value = (err as Error).message;
+      error.value = (err as Error).message || "创建会话失败";
       return null;
+    } finally {
+      creating.value = false;
+    }
+  }
+
+  async function rename(conversationId: string, nextTitle: string): Promise<boolean> {
+    const clean = nextTitle.trim();
+    if (!clean) return false;
+    const item = conversations.value.find((c) => c.id === conversationId);
+    const prevListTitle = item?.title;
+    const prevDetailTitle = detail.value?.id === conversationId ? detail.value.title : undefined;
+    if (item) item.title = clean;
+    if (detail.value?.id === conversationId) detail.value.title = clean;
+    try {
+      const updated = await conversationApi.update(conversationId, { title: clean });
+      if (item && updated?.title) item.title = updated.title;
+      if (detail.value?.id === conversationId && updated?.title) {
+        detail.value.title = updated.title;
+      }
+      return true;
+    } catch (err) {
+      if (item && prevListTitle !== undefined) item.title = prevListTitle;
+      if (detail.value?.id === conversationId && prevDetailTitle !== undefined) {
+        detail.value.title = prevDetailTitle;
+      }
+      toastError((err as Error).message || "重命名会话失败");
+      return false;
+    }
+  }
+
+  async function archive(conversationId: string): Promise<boolean> {
+    const idx = conversations.value.findIndex((c) => c.id === conversationId);
+    const snapshotItem = idx >= 0 ? conversations.value[idx] : null;
+    const wasActiveDetail = detail.value?.id === conversationId ? detail.value : null;
+    const prevLeaf = wasActiveDetail ? activeLeafId.value : null;
+    if (idx >= 0) {
+      conversations.value.splice(idx, 1);
+    }
+    if (wasActiveDetail) {
+      detail.value = null;
+      activeLeafId.value = null;
+    }
+    try {
+      await conversationApi.update(conversationId, { archived: true });
+      return true;
+    } catch (err) {
+      if (snapshotItem && idx >= 0) {
+        const nextList = conversations.value.slice();
+        nextList.splice(Math.min(idx, nextList.length), 0, snapshotItem);
+        conversations.value = nextList;
+      }
+      if (wasActiveDetail && !detail.value) {
+        detail.value = wasActiveDetail;
+        activeLeafId.value = prevLeaf;
+      }
+      toastError((err as Error).message || "归档会话失败");
+      return false;
     }
   }
 
@@ -142,22 +284,69 @@ export const useChatStore = defineStore("chat", () => {
   async function send(
     content: string,
     parentId?: string | null,
-    attachments?: ChatAttachment[],
-  ) {
+    outgoingAttachments?: ChatAttachment[],
+  ): Promise<boolean> {
     const conversationId = detail.value?.id;
-    if (!conversationId || sending.value || streamingMessageId.value) return;
+    if (!conversationId || sending.value || streamingMessageId.value) return false;
     sending.value = true;
     error.value = null;
+    lastFailedOpenId.value = null;
     // undefined = 接当前分支末端；null = 明确挂回根（编辑首条消息的分支）
     const effectiveParent =
       parentId === undefined ? (activeLeafId.value ?? undefined) : parentId;
+
+    const seq = ++optimisticSeq;
+    const optUserId = `optimistic-user-${seq}`;
+    const optAsstId = `optimistic-assistant-${seq}`;
+    const prevLeafId = activeLeafId.value;
+    const nowIso = new Date().toISOString();
+    const optimisticUser: ChatMessage = {
+      id: optUserId,
+      conversation_id: conversationId,
+      parent_id: effectiveParent ?? null,
+      role: "user",
+      content,
+      status: "completed",
+      model: null,
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      error: null,
+      created_at: nowIso,
+      attachments: outgoingAttachments ? outgoingAttachments.slice() : [],
+    };
+    const optimisticAsst: ChatMessage = {
+      id: optAsstId,
+      conversation_id: conversationId,
+      parent_id: optUserId,
+      role: "assistant",
+      content: "",
+      status: "pending",
+      model: null,
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      error: null,
+      created_at: nowIso,
+    };
+
+    if (detail.value) {
+      detail.value.messages.push(optimisticUser, optimisticAsst);
+      activeLeafId.value = optAsstId;
+    }
+
     let assistantMessageId: string | null = null;
+    let succeeded = false;
     try {
       const pair = await conversationApi.sendMessage(
         conversationId,
         content,
         effectiveParent,
-        attachments
+        outgoingAttachments,
+      );
+      if (detail.value?.id !== conversationId) {
+        return true;
+      }
+      detail.value.messages = detail.value.messages.filter(
+        (m) => m.id !== optUserId && m.id !== optAsstId,
       );
       const addedUser = upsertMessage(pair.user_message);
       const addedAssistant = upsertMessage(pair.assistant_message);
@@ -166,18 +355,29 @@ export const useChatStore = defineStore("chat", () => {
       }
       activeLeafId.value = pair.assistant_message.id;
       assistantMessageId = pair.assistant_message.id;
+      succeeded = true;
       // 分支切换/新消息都回写服务端 leaf（下次打开会话停在这里）
       void conversationApi
         .update(conversationId, { leaf_id: pair.assistant_message.id })
         .catch(() => undefined);
     } catch (err) {
-      error.value = (err as Error).message;
+      if (detail.value?.id === conversationId) {
+        detail.value.messages = detail.value.messages.filter(
+          (m) => m.id !== optUserId && m.id !== optAsstId,
+        );
+        if (activeLeafId.value === optAsstId) {
+          activeLeafId.value = prevLeafId;
+        }
+      }
+      error.value = (err as Error).message || "发送失败，请重试";
+      return false;
     } finally {
       sending.value = false;
     }
-    if (assistantMessageId) {
+    if (assistantMessageId && detail.value?.id === conversationId) {
       await runStream(assistantMessageId);
     }
+    return succeeded;
   }
 
   /**
@@ -215,8 +415,11 @@ export const useChatStore = defineStore("chat", () => {
     return latestMessage;
   }
 
-  function formatStreamError(raw: string): string {
+  function formatStreamError(raw: string, errorName?: string): string {
     const text = raw.trim();
+    if (errorName === "StreamIdleTimeoutError" || /长时间无响应|idle timeout/i.test(text)) {
+      return "流式连接长时间无响应，请稍后重试或刷新查看";
+    }
     if (!text || /network error|failed to fetch|load failed|connection closed/i.test(text)) {
       return "流式连接中断，请稍后重试或刷新查看";
     }
@@ -251,6 +454,7 @@ export const useChatStore = defineStore("chat", () => {
     }
 
     let streamFailedMessage: string | null = null;
+    let streamFailedName: string | undefined;
     let receivedTerminalEvent = false;
     let receivedServerError = false;
 
@@ -291,7 +495,10 @@ export const useChatStore = defineStore("chat", () => {
             record.arguments = data.arguments;
             record.status = "pending_approval";
           }
-          const target = detail.value?.messages.find((m) => m.id === assistantMessageId);
+          const target =
+            detail.value?.id === conversationId
+              ? detail.value.messages.find((m) => m.id === assistantMessageId)
+              : undefined;
           if (target) {
             target.status = "waiting_approval";
             target.pending_tool = {
@@ -308,53 +515,69 @@ export const useChatStore = defineStore("chat", () => {
         onError: (data) => {
           receivedTerminalEvent = true;
           receivedServerError = true;
-          error.value = data.message;
+          if (detail.value?.id === conversationId) {
+            error.value = data.message;
+          }
         },
       },
       controller.signal,
       toolsEnabled.value,
-      resume
+      resume,
     ).catch((err: unknown) => {
       // AbortError 是「用户点了停止」的正常路径，不报错
       const name = (err as Error)?.name;
       if (name !== "AbortError") {
+        streamFailedName = name;
         streamFailedMessage = (err as Error)?.message || "流式生成中断";
       }
     });
 
     const aborted = controller?.signal.aborted === true;
     const finalText = streamingText.value;
+    const sameConversation = detail.value?.id === conversationId;
     const needsFallbackSync =
+      sameConversation &&
       !aborted &&
       !receivedServerError &&
       (streamFailedMessage !== null || (!receivedTerminalEvent && !finalText.trim()));
 
     if (needsFallbackSync) {
-      const recovered = await syncMessageAfterStreamDrop(conversationId, assistantMessageId);
-      if (
-        recovered &&
-        recovered.status !== "failed" &&
-        (recovered.content.trim().length > 0 || recovered.status === "waiting_approval")
-      ) {
-        // 服务端已正常落库：直接展示服务端正文并清除断连报错
-        error.value = null;
-      } else {
-        const target = detail.value?.messages.find((m) => m.id === assistantMessageId);
-        if (target) {
-          target.content = finalText || recovered?.content || target.content;
-          target.tool_calls =
-            recovered?.tool_calls?.length ? recovered.tool_calls : streamingTools.value.slice();
-          target.status =
-            recovered && recovered.status !== "streaming" && recovered.status !== "pending"
-              ? recovered.status
-              : "interrupted";
-        }
-        error.value =
-          recovered?.error ||
-          formatStreamError(streamFailedMessage ?? "流式连接中断，请稍后重试或刷新查看");
+      streamRecovering.value = true;
+      let recovered: ChatMessage | null = null;
+      try {
+        recovered = await syncMessageAfterStreamDrop(conversationId, assistantMessageId);
+      } finally {
+        streamRecovering.value = false;
       }
-    } else {
-      const target = detail.value?.messages.find((m) => m.id === assistantMessageId);
+      if (detail.value?.id === conversationId) {
+        if (
+          recovered &&
+          recovered.status !== "failed" &&
+          (recovered.content.trim().length > 0 || recovered.status === "waiting_approval")
+        ) {
+          // 服务端已正常落库：直接展示服务端正文并清除断连报错
+          error.value = null;
+        } else {
+          const target = detail.value.messages.find((m) => m.id === assistantMessageId);
+          if (target) {
+            target.content = finalText || recovered?.content || target.content;
+            target.tool_calls =
+              recovered?.tool_calls?.length ? recovered.tool_calls : streamingTools.value.slice();
+            target.status =
+              recovered && recovered.status !== "streaming" && recovered.status !== "pending"
+                ? recovered.status
+                : "interrupted";
+          }
+          error.value =
+            recovered?.error ||
+            formatStreamError(
+              streamFailedMessage ?? "流式连接中断，请稍后重试或刷新查看",
+              streamFailedName,
+            );
+        }
+      }
+    } else if (sameConversation && detail.value) {
+      const target = detail.value.messages.find((m) => m.id === assistantMessageId);
       if (target) {
         target.content = finalText || target.content;
         target.tool_calls = streamingTools.value.slice();
@@ -379,18 +602,40 @@ export const useChatStore = defineStore("chat", () => {
    */
   async function confirmTool(messageId: string, approve: boolean) {
     const conversationId = detail.value?.id;
-    if (!conversationId) return;
-    const updated = await conversationApi.confirmTool(conversationId, messageId, approve);
-    const index = detail.value?.messages.findIndex((m) => m.id === messageId) ?? -1;
-    if (index >= 0 && detail.value) {
-      detail.value.messages[index] = updated;
+    if (!conversationId || confirmingMessageIds.value.has(messageId)) return;
+    const locked = new Set(confirmingMessageIds.value);
+    locked.add(messageId);
+    confirmingMessageIds.value = locked;
+    let updated: ChatMessage | null = null;
+    try {
+      updated = await conversationApi.confirmTool(conversationId, messageId, approve);
+      if (detail.value?.id === conversationId) {
+        const index = detail.value.messages.findIndex((m) => m.id === messageId);
+        if (index >= 0) {
+          detail.value.messages[index] = updated;
+        }
+      }
+      void loadConversations();
+    } catch (err) {
+      const message = (err as Error).message || "工具执行失败，请重试";
+      error.value = message;
+      toastError(message);
+      return;
+    } finally {
+      const next = new Set(confirmingMessageIds.value);
+      next.delete(messageId);
+      confirmingMessageIds.value = next;
     }
-    void loadConversations();
     // 确认执行后**自动续跑**同一轮生成：服务端已把工具结果写进轨迹，
     // resume 流会把结果回灌给模型继续——多步写链（建任务 → 确认规划 →
     // 重试节点）每步都这样衔接，用户只管逐张确认卡。
     // 拒绝不续跑：操作没有发生，模型无需再对结果发表意见。
-    if (approve && (updated.tool_calls?.length ?? 0) > 0) {
+    if (
+      approve &&
+      updated &&
+      (updated.tool_calls?.length ?? 0) > 0 &&
+      detail.value?.id === conversationId
+    ) {
       await runStream(messageId, { resume: true });
     }
   }
@@ -436,13 +681,19 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   function switchBranch(messageId: string) {
+    const conversationId = detail.value?.id;
+    const prevLeaf = activeLeafId.value;
     const leaf = deepestLeaf(messageId);
     activeLeafId.value = leaf;
-    const conversationId = detail.value?.id;
     if (conversationId) {
       void conversationApi
         .update(conversationId, { leaf_id: leaf })
-        .catch(() => undefined);
+        .catch(() => {
+          if (detail.value?.id === conversationId && activeLeafId.value === leaf) {
+            activeLeafId.value = prevLeaf;
+          }
+          toastError("分支切换同步失败，已恢复原分支");
+        });
     }
   }
 
@@ -469,7 +720,26 @@ export const useChatStore = defineStore("chat", () => {
     activePath,
     loading,
     sending,
+    creating,
     error,
+    lastFailedOpenId,
+    listLoading,
+    listLoaded,
+    listError,
+    streamRecovering,
+    confirmingMessageIds,
+    isConfirmingTool,
+    shellOpen,
+    shellVariant,
+    shellHydrated,
+    lastNonChatRoute,
+    draft,
+    attachments,
+    openShell,
+    closeShell,
+    resetShellHydration,
+    setShellVariant,
+    rememberNonChatRoute,
     streamingMessageId,
     streamingText,
     streamingTools,
@@ -478,6 +748,8 @@ export const useChatStore = defineStore("chat", () => {
     loadConversations,
     open,
     create,
+    rename,
+    archive,
     send,
     stopStream,
     switchBranch,

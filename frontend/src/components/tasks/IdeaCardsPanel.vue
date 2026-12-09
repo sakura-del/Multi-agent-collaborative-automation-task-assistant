@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Lightbulb, Loader2, Sparkles } from "lucide-vue-next";
 
 import { taskApi, type IdeaCard } from "@/api/tasks";
@@ -28,41 +28,65 @@ const generating = ref(false);
 const errorMessage = ref<string | null>(null);
 const generatedAt = ref<string | null>(null);
 
+let loadSeq = 0;
+
 const hasCards = computed(() => cards.value.length > 0);
 const buttonLabel = computed(() => {
   if (generating.value) return "生成中…";
   return hasCards.value ? "重新生成" : "生成选题构思";
 });
 
-/** 首次挂载只读缓存：未生成过时不消耗任何模型调用。 */
-onMounted(async () => {
+async function loadCards(): Promise<void> {
+  const seq = ++loadSeq;
+  const targetTaskId = props.taskId;
+  loading.value = true;
+  cards.value = [];
+  generatedAt.value = null;
+  errorMessage.value = null;
+  generating.value = false;
   try {
-    const response = await taskApi.getIdeaCards(props.taskId);
+    const response = await taskApi.getIdeaCards(targetTaskId);
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     cards.value = response.cards;
     generatedAt.value = response.generated_at ?? null;
   } catch {
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     // 旧任务/无权限等情况静默降级为「未生成」，不打断结果页主内容。
     cards.value = [];
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
-});
+}
+
+watch(
+  () => props.taskId,
+  () => {
+    void loadCards();
+  },
+  { immediate: true },
+);
 
 async function generate(): Promise<void> {
   if (generating.value) return;
+  const targetTaskId = props.taskId;
   generating.value = true;
   errorMessage.value = null;
   try {
-    const response = await taskApi.generateIdeaCards(props.taskId, hasCards.value);
+    const response = await taskApi.generateIdeaCards(targetTaskId, hasCards.value);
+    if (targetTaskId !== props.taskId) return;
     cards.value = response.cards;
     generatedAt.value = response.generated_at ?? null;
     toastSuccess(response.cards.length ? "已生成选题构思卡片" : "暂未生成有效卡片");
   } catch (error) {
+    if (targetTaskId !== props.taskId) return;
     // 思考型模型单次生成可达 60–90s，可能被网关（如 Cloudflare 100s 上限）
     // 提前断开连接，而此时后端往往已经生成成功并落库。这里先回读缓存：
     // 有卡片就当作成功展示，避免「服务端成功、用户却看到报错」的假失败。
     try {
-      const cached = await taskApi.getIdeaCards(props.taskId);
+      const cached = await taskApi.getIdeaCards(targetTaskId);
+      if (targetTaskId !== props.taskId) return;
       if (cached.cards.length > 0) {
         cards.value = cached.cards;
         generatedAt.value = cached.generated_at ?? null;
@@ -72,11 +96,14 @@ async function generate(): Promise<void> {
     } catch {
       // 缓存回读也失败时，退回展示原始错误。
     }
+    if (targetTaskId !== props.taskId) return;
     errorMessage.value =
       error instanceof Error && error.message ? error.message : "选题构思卡片生成失败，请稍后重试";
     toastError(errorMessage.value);
   } finally {
-    generating.value = false;
+    if (targetTaskId === props.taskId) {
+      generating.value = false;
+    }
   }
 }
 

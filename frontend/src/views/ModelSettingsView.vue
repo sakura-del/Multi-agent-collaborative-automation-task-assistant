@@ -5,7 +5,8 @@ import {
   listNodeRouting,
   updateNodeRouting,
 } from "@/api/llm-routing";
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useReducedMotion } from "motion-v";
 import { Cpu, FileJson, Pencil, Plus, Star, Trash2, Wifi, X } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
@@ -131,6 +132,27 @@ const error = ref<string | null>(null);
 const showForm = ref(false);
 const editingId = ref<string | null>(null);
 const submitting = ref(false);
+const formElRef = ref<HTMLFormElement | null>(null);
+const reducedMotion = useReducedMotion();
+let skipProviderWatch = false;
+
+const PROVIDER_MODEL_PLACEHOLDERS: Partial<Record<LLMProviderKey, string>> = {
+    deepseek: "例如：deepseek-chat / deepseek-reasoner",
+    openai: "例如：gpt-4o-mini / gpt-4.1",
+    moonshot: "例如：kimi-k2-0905-preview",
+    siliconflow: "例如：Qwen/Qwen3-32B",
+    glm: "例如：glm-4.6",
+    qwen: "例如：qwen-plus",
+    custom: "输入 OpenAI 兼容模型 ID",
+};
+
+const modelPlaceholder = computed(
+    () =>
+        PROVIDER_MODEL_PLACEHOLDERS[formProvider.value] ??
+        "例如：deepseek-chat / gpt-4o-mini",
+);
+
+const rowFeedback = ref<Record<string, { ok: boolean; message: string }>>({});
 
 const formName = ref("");
 const formProvider = ref<LLMProviderKey>("deepseek");
@@ -294,7 +316,9 @@ async function refresh() {
 function resetForm() {
     editingId.value = null;
     formName.value = "";
+    skipProviderWatch = true;
     formProvider.value = "deepseek";
+    skipProviderWatch = false;
     formModel.value = "";
     formApiKey.value = "";
     formBaseUrl.value = "";
@@ -303,6 +327,8 @@ function resetForm() {
     formMaxOutput.value = "";
     formSupportsText.value = true;
     formSupportsImage.value = false;
+    formAllowFallback.value = false;
+    formJsonMode.value = false;
     formTiers.value = [];
     probeResult.value = null;
     probeError.value = null;
@@ -310,10 +336,20 @@ function resetForm() {
     customModel.value = false;
 }
 
+watch(formProvider, () => {
+    if (skipProviderWatch || isEditing.value) return;
+    modelOptions.value = [];
+    probeResult.value = null;
+    probeError.value = null;
+    customModel.value = false;
+});
+
 function openCreate() {
     resetForm();
     if (providers.value.length > 0) {
+        skipProviderWatch = true;
         formProvider.value = providers.value[0].provider;
+        skipProviderWatch = false;
     }
     formDefault.value = credentials.value.length === 0;
     showForm.value = true;
@@ -322,7 +358,9 @@ function openCreate() {
 function openEdit(credential: LLMCredentialInfo) {
     editingId.value = credential.credential_id;
     formName.value = credential.name;
+    skipProviderWatch = true;
     formProvider.value = credential.provider;
+    skipProviderWatch = false;
     formModel.value = credential.model;
     formApiKey.value = "";
     formBaseUrl.value =
@@ -351,6 +389,12 @@ function openEdit(credential: LLMCredentialInfo) {
     modelOptions.value = [];
     customModel.value = false;
     showForm.value = true;
+    void nextTick(() => {
+        formElRef.value?.scrollIntoView?.({
+            behavior: reducedMotion.value ? "auto" : "smooth",
+            block: "nearest",
+        });
+    });
 }
 
 function closeForm() {
@@ -454,16 +498,31 @@ async function probeSaved(credential: LLMCredentialInfo) {
         // 必须先刷新再写消息：refresh() 会清空 error，顺序反了消息就没了
         await refresh();
         if (result.ok) {
+            const msg = `连接正常（${result.latency_ms}ms，${result.models.length} 个模型）`;
+            rowFeedback.value = {
+                ...rowFeedback.value,
+                [credential.credential_id]: { ok: true, message: msg },
+            };
             toastSuccess(
                 `「${credential.name}」连接正常（${result.latency_ms}ms，${
                     result.models.length
                 } 个模型）`,
             );
         } else {
-            error.value = `「${credential.name}」测试失败：${result.error ?? "未知错误"}`;
+            const msg = `测试失败：${result.error ?? "未知错误"}`;
+            rowFeedback.value = {
+                ...rowFeedback.value,
+                [credential.credential_id]: { ok: false, message: msg },
+            };
+            error.value = `「${credential.name}」${msg}`;
         }
     } catch (err) {
-        error.value = (err as Error).message || "测试失败";
+        const msg = (err as Error).message || "测试失败";
+        rowFeedback.value = {
+            ...rowFeedback.value,
+            [credential.credential_id]: { ok: false, message: msg },
+        };
+        error.value = msg;
     } finally {
         testingId.value = null;
     }
@@ -485,14 +544,31 @@ async function probeGenerationFor(credential: LLMCredentialInfo) {
         await refresh();
         genProbeResult.value = { ok: result.ok, error: result.error };
         if (result.ok) {
+            rowFeedback.value = {
+                ...rowFeedback.value,
+                [credential.credential_id]: {
+                    ok: true,
+                    message: `结构化输出探测通过（${result.latency_ms}ms）`,
+                },
+            };
             toastSuccess(
                 `「${credential.name}」通过结构化输出探测（${result.latency_ms}ms），可固定为规划模型`,
             );
         } else {
-            error.value = `「${credential.name}」生成探测未通过：${result.error ?? "未知错误"}`;
+            const msg = `生成探测未通过：${result.error ?? "未知错误"}`;
+            rowFeedback.value = {
+                ...rowFeedback.value,
+                [credential.credential_id]: { ok: false, message: msg },
+            };
+            error.value = `「${credential.name}」${msg}`;
         }
     } catch (err) {
-        error.value = (err as Error).message || "生成探测失败";
+        const msg = (err as Error).message || "生成探测失败";
+        rowFeedback.value = {
+            ...rowFeedback.value,
+            [credential.credential_id]: { ok: false, message: msg },
+        };
+        error.value = msg;
     } finally {
         probingGenId.value = null;
     }
@@ -707,11 +783,19 @@ function statusOf(credential: LLMCredentialInfo): {
             </Button>
         </PageHeader>
 
-        <ErrorBanner :message="error" testid="models-error" @dismiss="error = null" />
+        <ErrorBanner
+            :message="error"
+            testid="models-error"
+            :retryable="true"
+            :retrying="loading"
+            @dismiss="error = null"
+            @retry="refresh()"
+        />
 
         <!-- 新增 / 编辑表单（平滑折叠展开） -->
         <AnimatedCollapse :open="showForm">
             <form
+                ref="formElRef"
                 class="mb-4 grid gap-3 rounded-lg border border-border bg-card p-3"
                 data-test="model-form"
                 @submit.prevent="submitForm"
@@ -795,7 +879,7 @@ function statusOf(credential: LLMCredentialInfo): {
                                 id="model-id"
                                 v-model="formModel"
                                 data-test="model-id"
-                                placeholder="例如：deepseek-chat / gpt-4o-mini"
+                                :placeholder="modelPlaceholder"
                                 maxlength="160"
                             />
                             <Button
@@ -1125,7 +1209,12 @@ function statusOf(credential: LLMCredentialInfo): {
                 <li
                     v-for="credential in filteredCredentials"
                     :key="credential.credential_id"
-                    class="flex flex-col gap-2.5 px-3.5 py-3 text-sm"
+                    :class="[
+                        'flex flex-col gap-2.5 px-3.5 py-3 text-sm transition-colors',
+                        showForm && editingId === credential.credential_id
+                            ? 'bg-primary/5 ring-1 ring-inset ring-primary/35'
+                            : '',
+                    ]"
                     :data-test="`model-row-${credential.credential_id}`"
                 >
                     <div class="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
@@ -1135,6 +1224,12 @@ function statusOf(credential: LLMCredentialInfo): {
                                 <span class="font-medium">{{
                                     credential.name
                                 }}</span>
+                                <Badge
+                                    v-if="showForm && editingId === credential.credential_id"
+                                    variant="secondary"
+                                    data-test="model-editing-badge"
+                                    >编辑中</Badge
+                                >
                                 <Badge
                                     v-if="credential.is_default"
                                     variant="default"
@@ -1239,6 +1334,19 @@ function statusOf(credential: LLMCredentialInfo): {
                             </Button>
                         </div>
                     </div>
+
+                    <p
+                        v-if="rowFeedback[credential.credential_id]"
+                        :data-test="`model-row-feedback-${credential.credential_id}`"
+                        :class="[
+                            'rounded border px-2.5 py-1.5 text-xs',
+                            rowFeedback[credential.credential_id].ok
+                                ? 'border-success/30 bg-success/10 text-success'
+                                : 'border-destructive/30 bg-destructive/10 text-destructive',
+                        ]"
+                    >
+                        {{ rowFeedback[credential.credential_id].message }}
+                    </p>
 
                     <ConfirmBar
                         v-if="confirmDeleteId === credential.credential_id"

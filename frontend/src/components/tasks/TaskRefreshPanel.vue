@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Clock, Loader2, Mail, RefreshCw } from "lucide-vue-next";
 
 import { taskApi } from "@/api/tasks";
 import type { TaskRefreshRun, TaskRoutine } from "@/api/types";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Button } from "@/components/ui/button";
-import { toastInfo, toastSuccess } from "@/lib/toast";
+import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { formatDateTime } from "@/utils/task-status";
 import { renderMarkdown } from "@/utils/markdown";
 
@@ -34,13 +34,18 @@ const errorMessage = ref<string | null>(null);
 const loading = ref(true);
 const starting = ref(false);
 const savingRoutine = ref(false);
+const pollTimedOut = ref(false);
+const showAllRuns = ref(false);
 const expandedRunId = ref<string | null>(null);
+const enabledInputRef = ref<HTMLInputElement | null>(null);
+const notifyInputRef = ref<HTMLInputElement | null>(null);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let polls = 0;
+let loadSeq = 0;
 
 const isCompleted = computed(() => props.status === "completed");
 const refreshing = computed(() => runs.value.some((run) => run.status === "running"));
-const visibleRuns = computed(() => runs.value.slice(0, 5));
+const visibleRuns = computed(() => (showAllRuns.value ? runs.value : runs.value.slice(0, 5)));
 const hasNew = computed(() => (runs.value[0]?.new_count ?? 0) > 0);
 const memoryBrief = computed(() => routine.value?.memory_brief ?? null);
 const staleQueries = computed(() => memoryBrief.value?.stale_queries ?? []);
@@ -52,18 +57,29 @@ function stopPolling() {
   }
 }
 
-async function loadRuns() {
-  runs.value = await taskApi.refreshes(props.taskId, 10);
+async function loadRuns(targetTaskId = props.taskId, seq = loadSeq) {
+  const list = await taskApi.refreshes(targetTaskId, 10);
+  if (seq === loadSeq && targetTaskId === props.taskId) {
+    runs.value = list;
+  }
 }
 
 async function loadAll() {
+  if (!isCompleted.value) {
+    loading.value = false;
+    return;
+  }
+  const seq = ++loadSeq;
+  const targetTaskId = props.taskId;
   loading.value = true;
   errorMessage.value = null;
+  pollTimedOut.value = false;
   try {
     const [list, saved] = await Promise.all([
-      taskApi.refreshes(props.taskId, 10),
-      taskApi.routine(props.taskId),
+      taskApi.refreshes(targetTaskId, 10),
+      taskApi.routine(targetTaskId),
     ]);
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     runs.value = list;
     routine.value = saved;
     if (list.some((run) => run.status === "running")) {
@@ -71,30 +87,43 @@ async function loadAll() {
       schedulePoll();
     }
   } catch (error) {
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     errorMessage.value = (error as Error).message;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
 function schedulePoll() {
   stopPolling();
-  if (polls >= MAX_POLLS) return;
+  if (polls >= MAX_POLLS) {
+    pollTimedOut.value = true;
+    return;
+  }
+  const seq = loadSeq;
+  const targetTaskId = props.taskId;
   pollTimer = setTimeout(async () => {
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     polls += 1;
     try {
-      await loadRuns();
+      await loadRuns(targetTaskId, seq);
     } catch {
       // 轮询失败不打扰用户：下一轮再试
     }
+    if (seq !== loadSeq || targetTaskId !== props.taskId) return;
     if (refreshing.value) {
       schedulePoll();
     } else {
+      pollTimedOut.value = false;
       // 刷新结束后把排期的「下次运行」也刷新一下（last_run_at 变了）
       taskApi
-        .routine(props.taskId)
+        .routine(targetTaskId)
         .then((value) => {
-          routine.value = value;
+          if (seq === loadSeq && targetTaskId === props.taskId) {
+            routine.value = value;
+          }
         })
         .catch(() => undefined);
     }
@@ -104,6 +133,7 @@ function schedulePoll() {
 async function startRefresh() {
   starting.value = true;
   errorMessage.value = null;
+  pollTimedOut.value = false;
   try {
     const created = await taskApi.startRefresh(props.taskId);
     runs.value = [created, ...runs.value];
@@ -121,15 +151,34 @@ async function saveRoutine(patch: Partial<Pick<TaskRoutine, "enabled" | "cadence
   savingRoutine.value = true;
   errorMessage.value = null;
   const current = routine.value;
+  const optimistic: TaskRoutine = {
+    task_id: props.taskId,
+    enabled: patch.enabled ?? current?.enabled ?? true,
+    cadence: patch.cadence ?? current?.cadence ?? "weekly",
+    notify: patch.notify ?? current?.notify ?? "email",
+    next_run_at: current?.next_run_at ?? "",
+    last_run_at: current?.last_run_at ?? null,
+    memory_brief: current?.memory_brief ?? null,
+  };
+  routine.value = optimistic;
   try {
     routine.value = await taskApi.saveRoutine(props.taskId, {
-      enabled: patch.enabled ?? current?.enabled ?? true,
-      cadence: patch.cadence ?? current?.cadence ?? "weekly",
-      notify: patch.notify ?? current?.notify ?? "email",
+      enabled: optimistic.enabled,
+      cadence: optimistic.cadence,
+      notify: optimistic.notify,
     });
     toastSuccess("已保存定时排期");
   } catch (error) {
-    errorMessage.value = (error as Error).message;
+    routine.value = current ? { ...current } : null;
+    await nextTick();
+    if (enabledInputRef.value) {
+      enabledInputRef.value.checked = current?.enabled ?? false;
+    }
+    if (notifyInputRef.value) {
+      notifyInputRef.value.checked = current?.notify === "email";
+    }
+    errorMessage.value = (error as Error).message || "定时排期保存失败";
+    toastError(errorMessage.value);
   } finally {
     savingRoutine.value = false;
   }
@@ -171,7 +220,34 @@ function runSummary(run: TaskRefreshRun): string {
   return `新增 ${run.new_count} 篇（命中 ${run.hits_total}，重复 ${run.duplicate_count}）`;
 }
 
-onMounted(loadAll);
+watch(
+  () => [props.taskId, isCompleted.value] as const,
+  ([nextTaskId, completed], prev) => {
+    const prevTaskId = prev?.[0];
+    const prevCompleted = prev?.[1];
+    if (nextTaskId !== prevTaskId) {
+      stopPolling();
+      loadSeq += 1;
+      runs.value = [];
+      routine.value = null;
+      errorMessage.value = null;
+      pollTimedOut.value = false;
+      showAllRuns.value = false;
+      expandedRunId.value = null;
+      if (completed) {
+        void loadAll();
+      } else {
+        loading.value = false;
+      }
+      return;
+    }
+    if (completed && !prevCompleted) {
+      void loadAll();
+    }
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(stopPolling);
 </script>
 
@@ -203,7 +279,43 @@ onBeforeUnmount(stopPolling);
       </Button>
     </div>
 
-    <ErrorBanner :message="errorMessage" class="mt-3" @dismiss="errorMessage = null" />
+    <ErrorBanner
+      :message="errorMessage"
+      class="mt-3"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="errorMessage = null"
+      @retry="loadAll()"
+    />
+
+    <div
+      v-if="loading && !runs.length && !routine"
+      data-test="refresh-skeleton"
+      role="status"
+      aria-busy="true"
+      class="mt-3 space-y-2"
+    >
+      <div class="h-10 animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none" />
+      <div class="h-12 animate-pulse rounded-lg bg-muted/30 motion-reduce:animate-none" />
+    </div>
+
+    <div
+      v-else-if="pollTimedOut && refreshing"
+      data-test="refresh-poll-timeout"
+      class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
+    >
+      <span>后台仍在检索中，已暂停自动轮询。</span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-test="refresh-manual-check"
+        :disabled="loading"
+        @click="loadAll()"
+      >
+        刷新状态
+      </Button>
+    </div>
 
     <!-- 排期：开关 + 频率 + 是否邮件汇报 -->
     <div
@@ -212,6 +324,7 @@ onBeforeUnmount(stopPolling);
     >
       <label class="inline-flex items-center gap-2">
         <input
+          ref="enabledInputRef"
           type="checkbox"
           data-test="routine-enabled"
           class="size-3.5 accent-primary"
@@ -239,6 +352,7 @@ onBeforeUnmount(stopPolling);
 
       <label class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
         <input
+          ref="notifyInputRef"
           type="checkbox"
           data-test="routine-notify"
           class="size-3.5 accent-primary"
@@ -313,5 +427,15 @@ onBeforeUnmount(stopPolling);
         />
       </li>
     </ul>
+    <div v-if="runs.length > 5" class="mt-2">
+      <button
+        type="button"
+        data-test="refresh-toggle-all"
+        class="text-xs text-primary underline underline-offset-2 hover:opacity-85"
+        @click="showAllRuns = !showAllRuns"
+      >
+        {{ showAllRuns ? "仅看最近 5 条" : `展开全部 ${runs.length} 条记录` }}
+      </button>
+    </div>
   </section>
 </template>

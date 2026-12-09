@@ -325,7 +325,13 @@ onMounted(load);
       description="当前套餐、本月用量与可选套餐对比。"
     />
 
-    <ErrorBanner :message="error" @dismiss="error = ''" />
+    <ErrorBanner
+      :message="error"
+      :retryable="true"
+      :retrying="loading"
+      @dismiss="error = ''"
+      @retry="load()"
+    />
 
     <!-- 加载态：0ms 即刻占位且不用 useDelayedLoading（守卫 PlanView.test.ts:473-482），结构匹配当前套餐卡 + 4 张对比卡 -->
     <div

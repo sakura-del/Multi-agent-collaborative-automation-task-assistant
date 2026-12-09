@@ -70,7 +70,7 @@ describe("ChatMessageItem 单条消息", () => {
     expect(userBody.classes()).toContain("chat-markdown--user");
   });
 
-  it("使用语义化状态色 token 与减动效类（无裸 amber/emerald）", () => {
+  it("使用语义化状态色 token 与减动效类（无裸 amber/emerald）", async () => {
     const interrupted = mount(ChatMessageItem, {
       props: { message: makeMessage({ status: "interrupted" }) },
     });
@@ -114,6 +114,46 @@ describe("ChatMessageItem 单条消息", () => {
     expect(timeline.find("svg.motion-reduce\\:animate-none").exists()).toBe(true);
     expect(approval.html()).not.toContain("text-amber-600");
     expect(approval.html()).not.toContain("text-amber-700");
+    await approval.get('[data-test="chat-tool-approve"]').trigger("click");
+    expect(approval.emitted("confirmTool")?.[0]).toEqual(["msg-1", true]);
+  });
+
+  it("confirmingTool=true 时锁定确认/取消按钮并显示「正在执行 …」，不依赖 800ms 假定时器", () => {
+    const wrapper = mount(ChatMessageItem, {
+      props: {
+        confirmingTool: true,
+        message: makeMessage({
+          status: "waiting_approval",
+          pending_tool: {
+            id: "t1",
+            name: "create_task",
+            summary: "创建综述任务",
+            arguments: {},
+          },
+        }),
+      },
+    });
+    const approve = wrapper.get('[data-test="chat-tool-approve"]');
+    const reject = wrapper.get('[data-test="chat-tool-reject"]');
+    expect(approve.attributes("disabled")).toBeDefined();
+    expect(reject.attributes("disabled")).toBeDefined();
+    expect(approve.text()).toContain("正在执行 创建综述任务…");
+  });
+
+  it("空正文 pending 展示「思考中…」，空正文 failed 展示可点击重试提示而非冷冰冰的「（空）」", async () => {
+    const thinking = mount(ChatMessageItem, {
+      props: { message: makeMessage({ content: "", status: "pending" }) },
+    });
+    expect(thinking.find('[data-test="chat-thinking-placeholder"]').exists()).toBe(true);
+    expect(thinking.text()).toContain("思考中");
+
+    const failed = mount(ChatMessageItem, {
+      props: { message: makeMessage({ id: "msg-fail", content: "", status: "failed" }) },
+    });
+    expect(failed.find('[data-test="chat-empty-failed"]').exists()).toBe(true);
+    expect(failed.text()).toContain("本次回复未完成");
+    await failed.get('[data-test="chat-empty-retry"]').trigger("click");
+    expect(failed.emitted("retry")?.[0]).toEqual(["msg-fail"]);
   });
 
   it("消息操作条触屏可达（opacity-75 + [@media(hover:hover)] 悬停显隐门控）", () => {

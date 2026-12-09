@@ -88,7 +88,10 @@ export interface TaskDraftPayload {
   citation_style?: string | null;
   offline_dataset?: boolean | null;
   reference_library?: boolean | null;
+  manual_collect?: boolean | null;
+  full_text?: boolean | null;
   verify_references?: boolean | null;
+  synthesis_style?: "thematic" | "consensus_debate" | null;
   document_ids?: string[];
   literature_sources?: string[];
   model_source?: "platform" | "byok" | null;

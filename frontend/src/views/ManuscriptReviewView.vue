@@ -11,12 +11,12 @@ import {
   X,
 } from "lucide-vue-next";
 
+import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { toastError, toastSuccess } from "@/lib/toast";
+import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import {
   exportManuscriptReviewMarkdown,
   reviewManuscript,
@@ -48,17 +48,17 @@ const SEVERITY_META: Record<
   critical: {
     label: "Critical",
     description: "必须修改",
-    className: "border-red-200 bg-red-50 text-red-700",
+    className: "border-destructive/30 bg-destructive/10 text-destructive",
   },
   major: {
     label: "Major",
     description: "建议修改",
-    className: "border-amber-200 bg-amber-50 text-amber-700",
+    className: "border-warning/30 bg-warning/10 text-warning",
   },
   minor: {
     label: "Minor",
     description: "可选优化",
-    className: "border-sky-200 bg-sky-50 text-sky-700",
+    className: "border-primary/30 bg-primary/10 text-primary",
   },
 };
 
@@ -66,12 +66,15 @@ const READINESS_META: Record<
   ManuscriptReviewReport["overall_readiness"],
   { label: string; className: string }
 > = {
-  ready: { label: "可提交", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  ready: { label: "可提交", className: "border-success/30 bg-success/10 text-success" },
   minor_revision: {
     label: "小修后提交",
-    className: "border-amber-200 bg-amber-50 text-amber-700",
+    className: "border-warning/30 bg-warning/10 text-warning",
   },
-  major_revision: { label: "大修后提交", className: "border-red-200 bg-red-50 text-red-700" },
+  major_revision: {
+    label: "大修后提交",
+    className: "border-destructive/30 bg-destructive/10 text-destructive",
+  },
 };
 
 const file = ref<File | null>(null);
@@ -134,10 +137,45 @@ function onDrop(event: DragEvent): void {
   pickFile(event.dataTransfer?.files?.[0]);
 }
 
+const CLEAR_UNDO_MS = 5000;
+let clearedSnapshot: {
+  file: File | null;
+  report: ManuscriptReviewReport | null;
+  activeSeverity: ManuscriptReviewSeverity | "all";
+} | null = null;
+
+function undoClearFile(): void {
+  if (!clearedSnapshot) {
+    return;
+  }
+  file.value = clearedSnapshot.file;
+  report.value = clearedSnapshot.report;
+  activeSeverity.value = clearedSnapshot.activeSeverity;
+  clearedSnapshot = null;
+  error.value = null;
+  toastInfo("已撤回，原文件与预审结果已恢复");
+}
+
 function clearFile(): void {
+  if (!file.value && !report.value) {
+    return;
+  }
+  const hadReport = Boolean(report.value);
+  clearedSnapshot = {
+    file: file.value,
+    report: report.value,
+    activeSeverity: activeSeverity.value,
+  };
   file.value = null;
   report.value = null;
   error.value = null;
+  toastInfo(hadReport ? "已移除草稿与预审报告" : "已移除已选文件", {
+    duration: CLEAR_UNDO_MS,
+    action: {
+      label: "撤回",
+      onClick: undoClearFile,
+    },
+  });
 }
 
 async function submitReview(): Promise<void> {
@@ -258,7 +296,7 @@ const referenceSummary = computed(() => {
         :disabled="exporting || reviewing || !report"
         @click="exportMarkdown"
       >
-        <Loader2 v-if="exporting" class="mr-1.5 size-4 animate-spin" />
+        <Loader2 v-if="exporting" class="mr-1.5 size-4 animate-spin motion-reduce:animate-none" />
         <Download v-else class="mr-1.5 size-4" />
         导出 Markdown
       </Button>
@@ -361,14 +399,12 @@ const referenceSummary = computed(() => {
             :disabled="!file || reviewing"
             @click="submitReview"
           >
-            <Loader2 v-if="reviewing" class="mr-1.5 size-4 animate-spin" />
+            <Loader2 v-if="reviewing" class="mr-1.5 size-4 animate-spin motion-reduce:animate-none" />
             <CheckCircle2 v-else class="mr-1.5 size-4" />
             {{ reviewing ? "预审中（约 1–2 分钟）…" : "开始预审" }}
           </Button>
 
-          <p v-if="error" class="text-sm text-destructive" data-test="manuscript-error">
-            {{ error }}
-          </p>
+          <ErrorBanner :message="error" testid="manuscript-error" class="mb-0" @dismiss="error = null" />
         </div>
       </Card>
 
@@ -378,9 +414,9 @@ const referenceSummary = computed(() => {
           class="flex flex-col gap-3 rounded-lg border border-border p-4"
           data-test="manuscript-review-loading"
         >
-          <div class="h-5 w-40 animate-pulse rounded bg-muted" />
-          <div class="h-24 animate-pulse rounded bg-muted" />
-          <div class="h-24 animate-pulse rounded bg-muted" />
+          <div class="h-5 w-40 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <div class="h-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <div class="h-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
         </div>
 
         <Card
@@ -439,13 +475,13 @@ const referenceSummary = computed(() => {
 
             <div
               v-if="referenceSummary"
-              class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground"
+              class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums"
               data-test="manuscript-reference-summary"
             >
               <span>书目核验 {{ referenceSummary.total }} 条</span>
-              <span class="text-emerald-700">已验证 {{ referenceSummary.verified }}</span>
-              <span class="text-amber-700">元数据不符 {{ referenceSummary.mismatch }}</span>
-              <span class="text-red-700">查无 {{ referenceSummary.notFound }}</span>
+              <span class="text-success">已验证 {{ referenceSummary.verified }}</span>
+              <span class="text-warning">元数据不符 {{ referenceSummary.mismatch }}</span>
+              <span class="text-destructive">查无 {{ referenceSummary.notFound }}</span>
               <span>无法判定 {{ referenceSummary.unverified }}</span>
             </div>
           </Card>
@@ -516,7 +552,7 @@ const referenceSummary = computed(() => {
               class="flex items-center gap-2 p-6 text-sm text-muted-foreground"
               data-test="manuscript-findings-empty"
             >
-              <CheckCircle2 class="size-4 text-emerald-600" />
+              <CheckCircle2 class="size-4 text-success" />
               该严重度下没有问题。
             </Card>
           </div>
@@ -532,7 +568,7 @@ const referenceSummary = computed(() => {
 
           <div
             v-else-if="report.llm_degraded"
-            class="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+            class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning"
           >
             <AlertTriangle class="mt-0.5 size-4 shrink-0" />
             审稿人模型暂不可用，本次仅返回确定性审计结果；稍后可重新预审获取完整意见。

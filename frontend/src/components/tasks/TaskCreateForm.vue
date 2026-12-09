@@ -21,6 +21,7 @@ import {
     saveTaskDraft,
     taskDraftStorageKey,
     toCloudDraftPayload,
+    type TaskCreateDraft,
     type TaskCreateDraftValues,
 } from "@/lib/task-draft";
 import { getBillingUsage } from "@/api/billing";
@@ -243,7 +244,10 @@ function draftValues(): TaskCreateDraftValues {
         citationStyle: citationStyle.value,
         offlineDataset: offlineDataset.value,
         useReferenceLibrary: useReferenceLibrary.value,
+        manualCollect: manualCollect.value,
+        fullText: fullText.value,
         verifyReferences: verifyReferences.value,
+        synthesisStyle: synthesisStyle.value,
         modelSource: modelSource.value,
         selectedCredential: selectedCredential.value,
         selectedDocuments: [...selectedDocuments.value],
@@ -284,7 +288,11 @@ function applyDraft(values: TaskCreateDraftValues) {
     }
     offlineDataset.value = values.offlineDataset;
     useReferenceLibrary.value = values.useReferenceLibrary;
+    manualCollect.value = Boolean(values.manualCollect);
+    fullText.value = values.fullText !== false;
     verifyReferences.value = values.verifyReferences;
+    synthesisStyle.value =
+        values.synthesisStyle === "consensus_debate" ? "consensus_debate" : "thematic";
     if (values.modelSource === "platform" || values.modelSource === "byok") {
         modelSource.value = values.modelSource;
     }
@@ -299,17 +307,34 @@ function applyDraft(values: TaskCreateDraftValues) {
 // 挂载即恢复：恢复过程本身不标记 dirty（onMounted 里的接口默认值调整也不会
 // 把草稿改成「用户没写过」的内容）。
 const CLOUD_SYNC_DEBOUNCE_MS = 1500;
+const DISCARD_UNDO_MS = 5000;
 const restoredSource = ref<"local" | "cloud">("local");
 const syncedRevision = ref<number>(0);
 const lastSyncedFingerprint = ref<string>("");
 const draftConflict = ref<TaskDraftOut | null>(null);
+const stashedDraft = ref<TaskCreateDraft | null>(null);
 let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingDiscardTimer: ReturnType<typeof setTimeout> | null = null;
+let discardedSnapshot: {
+    values: TaskCreateDraftValues;
+    restoredFromDraft: boolean;
+    restoredSource: "local" | "cloud";
+    syncedRevision: number;
+    lastSyncedFingerprint: string;
+} | null = null;
 let formUnmounted = false;
 let cloudSyncInFlight = false;
 let draftEpoch = 0;
 
+// 外部显式跳转意图（如「以此选题生成开题报告」）：不得与本地旧草稿参数缝合。
+const hasExternalIntent = Boolean(
+    props.initialPreset?.trim() ||
+    props.initialSourceTaskId?.trim() ||
+    props.initialIdeaSummary?.trim(),
+);
+
 const initialDraft = loadTaskDraft(props.draftUserId);
-if (initialDraft) {
+if (initialDraft && !hasExternalIntent) {
     applyDraft(initialDraft.values);
     restoredFromDraft.value = true;
     restoredSource.value = "local";
@@ -317,11 +342,10 @@ if (initialDraft) {
     if (!initialDraft.dirty) {
         lastSyncedFingerprint.value = draftFingerprint(initialDraft.values);
     }
-}
-
-// Phase 2：从结果页「生成开题报告」跳转时预填工作流与主题；
-// 已有草稿时以草稿为准（不覆盖用户正在编辑的内容）。
-if (!initialDraft) {
+} else {
+    if (initialDraft && hasExternalIntent) {
+        stashedDraft.value = initialDraft;
+    }
     if (props.initialPreset) {
         const presetIds = WORKFLOW_PRESETS.map((preset) => preset.id);
         if (presetIds.includes(props.initialPreset as WorkflowPreset)) {
@@ -453,8 +477,36 @@ function scheduleCloudSync() {
 }
 
 /** 只有真实交互才算「有草稿」：避免打开表单就被保存一份空草稿 */
-function markDraftDirty() {
+function markDraftDirty(event?: Event) {
+    // 草稿管理条（暂存提示/跨设备冲突/恢复提示）及清除按钮本身的点击不算编辑表单内容，
+    // 否则捕获阶段会先清空 stashedDraft 或提前 flush 待决删除，导致「恢复旧草稿」失效
+    if (
+        event?.target instanceof Element &&
+        event.target.closest(
+            '[data-test="draft-stashed-notice"], [data-test="draft-conflict-banner"], [data-test="draft-restored"], [data-test="draft-discard"]',
+        )
+    ) {
+        return;
+    }
+    flushPendingDiscardIfAny();
+    stashedDraft.value = null;
     draftDirty.value = true;
+}
+
+/** 恢复被外部跳转暂存的本地旧草稿，同时清掉新意图注入的继承上下文，避免参数缝合。 */
+function restoreStashedDraft() {
+    if (!stashedDraft.value) return;
+    const saved = stashedDraft.value;
+    stashedDraft.value = null;
+    sourceTaskId.value = null;
+    ideaSummary.value = null;
+    applyDraft(saved.values);
+    restoredFromDraft.value = true;
+    restoredSource.value = "local";
+    syncedRevision.value = saved.syncedRevision;
+    lastSyncedFingerprint.value = saved.dirty ? "" : draftFingerprint(saved.values);
+    draftDirty.value = saved.dirty;
+    toastInfo("已恢复上次未提交的草稿");
 }
 
 function persistDraft() {
@@ -599,8 +651,51 @@ function resetToDefaults() {
     validationErrorFields.value = new Set();
 }
 
-/** 放弃草稿：清存储与云端并回到默认表单（提示由这里负责） */
+function flushPendingDiscardIfAny() {
+    if (pendingDiscardTimer !== null) {
+        clearTimeout(pendingDiscardTimer);
+        pendingDiscardTimer = null;
+        discardedSnapshot = null;
+        void safeDeleteCloudDraft();
+    }
+}
+
+function undoDiscardDraft() {
+    if (!discardedSnapshot) return;
+    if (pendingDiscardTimer !== null) {
+        clearTimeout(pendingDiscardTimer);
+        pendingDiscardTimer = null;
+    }
+    const snap = discardedSnapshot;
+    discardedSnapshot = null;
+    draftEpoch += 1;
+    applyDraft(snap.values);
+    restoredFromDraft.value = snap.restoredFromDraft;
+    restoredSource.value = snap.restoredSource;
+    syncedRevision.value = snap.syncedRevision;
+    lastSyncedFingerprint.value = snap.lastSyncedFingerprint;
+    draftDirty.value = true;
+    saveTaskDraft(props.draftUserId, snap.values, {
+        syncedRevision: snap.syncedRevision,
+        dirty: true,
+    });
+    scheduleCloudSync();
+    toastInfo("已撤回，草稿内容已恢复");
+}
+
+/** 放弃草稿：先清表单与本地缓存，延迟 5 秒执行云端删除并提供一键撤回 */
 function discardDraft() {
+    if (pendingDiscardTimer !== null) {
+        clearTimeout(pendingDiscardTimer);
+        pendingDiscardTimer = null;
+    }
+    discardedSnapshot = {
+        values: draftValues(),
+        restoredFromDraft: restoredFromDraft.value,
+        restoredSource: restoredSource.value,
+        syncedRevision: syncedRevision.value,
+        lastSyncedFingerprint: lastSyncedFingerprint.value,
+    };
     draftEpoch += 1;
     stopCloudSyncTimer();
     draftDirty.value = false;
@@ -611,12 +706,27 @@ function discardDraft() {
     lastSyncedFingerprint.value = "";
     clearTaskDraft(props.draftUserId);
     resetToDefaults();
-    void safeDeleteCloudDraft();
-    toastInfo("草稿已清除");
+    pendingDiscardTimer = setTimeout(() => {
+        pendingDiscardTimer = null;
+        discardedSnapshot = null;
+        void safeDeleteCloudDraft();
+    }, DISCARD_UNDO_MS);
+    toastInfo("草稿已清除", {
+        duration: DISCARD_UNDO_MS,
+        action: {
+            label: "撤回",
+            onClick: undoDiscardDraft,
+        },
+    });
 }
 
 /** 提交成功后由父组件调用：清掉已提交的草稿，避免下次进来回填旧内容 */
 function clearDraft() {
+    if (pendingDiscardTimer !== null) {
+        clearTimeout(pendingDiscardTimer);
+        pendingDiscardTimer = null;
+        discardedSnapshot = null;
+    }
     draftEpoch += 1;
     stopCloudSyncTimer();
     draftDirty.value = false;
@@ -676,8 +786,11 @@ onMounted(async () => {
     window.addEventListener("storage", handleWindowStorage);
 
     // 云端草稿合并独立并行执行，避免等待样式/额度等较慢接口
+    // 若当前由外部选题/开题跳转进入，跳过静默覆盖表单（保留 stashedDraft 提示供用户手动恢复）。
     const mountEpoch = draftEpoch;
-    void syncCloudDraftOnMount(mountEpoch);
+    if (!hasExternalIntent) {
+        void syncCloudDraftOnMount(mountEpoch);
+    }
 
     // 四个初始化接口彼此独立，并行加载并单独容错：
     // 避免引用样式列表慢或为空时阻塞/跳过引用库条数与自带模型列表（Issue #55）
@@ -798,6 +911,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
     formUnmounted = true;
     stopCloudSyncTimer();
+    flushPendingDiscardIfAny();
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("storage", handleWindowStorage);
 });
@@ -1320,6 +1434,33 @@ async function handleSubmit() {
                     @click="resolveConflictUseLocal"
                 >
                     用当前覆盖云端
+                </button>
+            </div>
+        </div>
+        <!-- 外部选题/开题意图进入时暂存旧草稿提示（避免参数缝合污染） -->
+        <div
+            v-if="stashedDraft"
+            data-test="draft-stashed-notice"
+            role="status"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+        >
+            <span>已按新选题预填；你还有一份上次未提交的草稿。</span>
+            <div class="flex items-center gap-3">
+                <button
+                    type="button"
+                    data-test="draft-restore-stashed"
+                    class="text-primary underline underline-offset-2 hover:opacity-85"
+                    @click="restoreStashedDraft"
+                >
+                    恢复旧草稿
+                </button>
+                <button
+                    type="button"
+                    data-test="draft-dismiss-stashed"
+                    class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                    @click="stashedDraft = null"
+                >
+                    忽略
                 </button>
             </div>
         </div>
@@ -1958,6 +2099,7 @@ async function handleSubmit() {
             >
                 <input
                     type="checkbox"
+                    :checked="selectedDocuments.includes(document.id)"
                     :data-test="`doc-${document.id}`"
                     class="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
                     @change="
