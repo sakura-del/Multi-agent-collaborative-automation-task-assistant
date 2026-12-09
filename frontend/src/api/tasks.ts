@@ -238,6 +238,20 @@ export const taskApi = {
         filename: filenameFromDisposition(response.headers?.["content-disposition"]),
       })),
 
+  /** 导出可审计溯源包（Issue #74）：JSON / Markdown blob，文件名取 Content-Disposition */
+  downloadProvenance: (taskId: string, format: "markdown" | "json") =>
+    api
+      .get<Blob>(`/tasks/${taskId}/export/provenance`, {
+        params: { format },
+        responseType: "blob",
+      })
+      .then((response) => ({
+        blob: response.data,
+        filename:
+          filenameFromDisposition(response.headers?.["content-disposition"]) ??
+          `provenance.${format === "json" ? "json" : "md"}`,
+      })),
+
   /** Overleaf-ready LaTeX 工程包（Issue #106 Phase 1）：zip 直出。 */
   downloadLatexBundle: (
     taskId: string,

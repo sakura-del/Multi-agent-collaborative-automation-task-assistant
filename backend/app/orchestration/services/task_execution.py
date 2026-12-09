@@ -2963,6 +2963,89 @@ class TaskExecution:
             raise ValidationException("该任务暂无可保存的参考文献")
         return [dict(item) for item in raw_bib if isinstance(item, Mapping)]
 
+    async def export_provenance(
+        self,
+        user_id: UUID,
+        task_id: UUID,
+        *,
+        fmt: Literal["json", "markdown"],
+    ) -> tuple[str, str]:
+        """聚合既有持久化记录导出可审计溯源包（Issue #74，零 DB 迁移）。
+
+        只读 ``search_log`` / ``screening_record`` / ``task.review_report``，不重跑检索，
+        也不透传任何凭据字段。允许 ``completed`` 与 ``waiting_human`` 两类任务：
+        待人工裁定时同样需要导出供导师/审计排障（此时 JSON 标记 ``partial=True``）。
+        """
+        from app.db.models.screening import ScreeningRecord, SearchLog
+        from app.tools.literature.provenance_exporter import (
+            build_provenance_bundle,
+            render_provenance_json,
+            render_provenance_markdown,
+        )
+
+        async with self._session_factory() as session:
+            task = await TaskRepository(session).get_for_user(user_id, task_id)
+            if task is None:
+                raise NotFoundException("任务不存在")
+            if task.status not in {
+                TaskStatus.COMPLETED.value,
+                TaskStatus.WAITING_HUMAN.value,
+            }:
+                raise ValidationException("仅支持已完结或待人工裁定任务导出溯源包")
+            search_rows = (
+                (
+                    await session.execute(
+                        select(SearchLog)
+                        .where(SearchLog.task_id == task_id)
+                        .order_by(SearchLog.executed_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            stage_rows = (
+                await session.execute(
+                    select(ScreeningRecord.current_stage, func.count(ScreeningRecord.id))
+                    .where(ScreeningRecord.task_id == task_id)
+                    .group_by(ScreeningRecord.current_stage)
+                )
+            ).all()
+            config = task.config if isinstance(task.config, dict) else {}
+            bundle = build_provenance_bundle(
+                task_id=str(task.id),
+                title=task.title,
+                status=task.status,
+                workflow_preset=str(config.get("workflow_preset") or "") or None,
+                model_snapshot=(
+                    task.model_snapshot if isinstance(task.model_snapshot, dict) else None
+                ),
+                started_at=task.started_at,
+                completed_at=task.completed_at,
+                used_tokens=task.used_tokens or 0,
+                search_logs=[
+                    {
+                        "query": row.query,
+                        "sources": row.sources,
+                        "hits_total": row.hits_total,
+                        "hits_by_source": row.hits_by_source,
+                        "hits_deduped": row.hits_deduped,
+                        "executed_at": row.executed_at,
+                    }
+                    for row in search_rows
+                ],
+                screening_by_stage={
+                    str(stage): int(count) for stage, count in stage_rows if count is not None
+                },
+                review_report=(
+                    task.review_report if isinstance(task.review_report, dict) else None
+                ),
+            )
+            stem = _safe_download_stem(task.title)
+
+        if fmt == "json":
+            return render_provenance_json(bundle), f"{stem}-provenance.json"
+        return render_provenance_markdown(bundle), f"{stem}-provenance.md"
+
     async def export_latex_bundle(
         self,
         user_id: UUID,
