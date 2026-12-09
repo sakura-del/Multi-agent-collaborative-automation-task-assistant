@@ -39,8 +39,9 @@ export const useTaskStore = defineStore("tasks", () => {
 
   let session: TaskEventSession | null = null;
   let watchedTaskId: string | null = null;
-  const inFlightList = new Map<string, Promise<void>>();
-  const inFlightCounts = new Map<string, Promise<void>>();
+  type InFlightEntry = { reqId: number; promise: Promise<void> };
+  const inFlightList = new Map<string, InFlightEntry>();
+  const inFlightCounts = new Map<string, InFlightEntry>();
   const inFlightDetail = new Map<string, Promise<TaskSnapshot>>();
   // 单调请求序号（Issue #94）：快速切换筛选/搜索时丢弃先发后到的过期响应，
   // 且 listLoading 仅在最新一次请求落定后才复位，避免假空态与旧页脚残留。
@@ -66,7 +67,7 @@ export const useTaskStore = defineStore("tasks", () => {
     const key = `${target}|${group}|${query}`;
     if (key === latestListKey) {
       const existing = inFlightList.get(key);
-      if (existing) return existing;
+      if (existing) return existing.promise;
     }
 
     const reqId = ++listReqSeq;
@@ -88,7 +89,7 @@ export const useTaskStore = defineStore("tasks", () => {
         listGroup.value = group;
         listQuery.value = query;
       } finally {
-        if (inFlightList.get(key) === job) {
+        if (inFlightList.get(key)?.reqId === reqId) {
           inFlightList.delete(key);
         }
         if (reqId === listReqSeq) {
@@ -96,7 +97,7 @@ export const useTaskStore = defineStore("tasks", () => {
         }
       }
     })();
-    inFlightList.set(key, job);
+    inFlightList.set(key, { reqId, promise: job });
     return job;
   }
 
@@ -105,7 +106,7 @@ export const useTaskStore = defineStore("tasks", () => {
     const clean = query.trim();
     if (clean === latestCountsKey) {
       const existing = inFlightCounts.get(clean);
-      if (existing) return existing;
+      if (existing) return existing.promise;
     }
 
     const reqId = ++countsReqSeq;
@@ -116,12 +117,12 @@ export const useTaskStore = defineStore("tasks", () => {
         if (reqId !== countsReqSeq) return;
         counts.value = result;
       } finally {
-        if (inFlightCounts.get(clean) === job) {
+        if (inFlightCounts.get(clean)?.reqId === reqId) {
           inFlightCounts.delete(clean);
         }
       }
     })();
-    inFlightCounts.set(clean, job);
+    inFlightCounts.set(clean, { reqId, promise: job });
     return job;
   }
 
