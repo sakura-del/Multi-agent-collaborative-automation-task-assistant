@@ -23,12 +23,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -36,6 +38,7 @@ from app.api.deps import (
     get_current_user_or_api_key,
     require_scope,
 )
+from app.api.v1.endpoints.reference_library import MAX_SAVE_ITEMS, RejectedItemOut
 from app.billing.services.plan_service import PlanService
 from app.core.config import get_settings
 from app.core.exceptions import ValidationException
@@ -43,6 +46,7 @@ from app.core.logging import get_logger
 from app.core.quota import QuotaService
 from app.db.models.user import User
 from app.db.session import get_db
+from app.knowledge.services.reference_library_service import ReferenceLibraryService
 from app.orchestration.contracts import STATUS_GROUPS, TaskSnapshot, TaskStatus
 from app.orchestration.services.task_corpus import TaskCorpusService
 from app.orchestration.services.task_execution import TaskExecution
@@ -68,6 +72,7 @@ from app.schemas.task import (
 )
 from app.schemas.task_draft import TaskDraftOut, TaskDraftPut
 from app.services.task_draft_service import DraftConflictError, TaskDraftService
+from app.tools.csl.models import CslItem, csl_item_from_bibliography_entry
 from app.tools.literature.diagram_builder import SurveyDiagramsResponse
 from app.tools.literature.idea_card_builder import IdeaCardsResponse
 
@@ -81,6 +86,44 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 StatusGroup = Literal["all", "needs_me", "active", "done"]
 
 _STATUS_GROUP_STATUSES = STATUS_GROUPS
+
+
+# ===== 任务参考文献沉淀入引用库（Issue #99） =====
+
+
+class SaveTaskReferencesRequest(BaseModel):
+    """将任务参考文献沉淀入引用库的请求参数（Issue #99）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclude_retracted: bool = Field(
+        default=True,
+        description="是否默认跳过已标记撤稿的参考文献，避免污染用户引用库",
+    )
+
+
+class SaveTaskReferencesOut(BaseModel):
+    """任务参考文献沉淀入库回执（Issue #99）。
+
+    字段语义与 `POST /api/v1/reference-library` 的 `SaveResponse` 一致，
+    额外补充 `skipped_retracted`，让前端如实告知用户「跳过了几条已撤稿文献」。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    created: int
+    skipped: int
+    merged: int = 0
+    skipped_retracted: int = 0
+    rejected: list[RejectedItemOut] = Field(default_factory=list)
+
+
+def _is_retracted_entry(entry: Mapping[str, Any]) -> bool:
+    """判定参考文献条目是否已标记撤稿（Issue #31 的质量标记）。"""
+    if entry.get("is_retracted") is True:
+        return True
+    flags = entry.get("quality_flags")
+    return isinstance(flags, list) and "retracted" in flags
 
 
 def get_task_execution(request: Request) -> TaskExecution:
@@ -720,6 +763,99 @@ async def download_references_ris(
     except ValidationException as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
     return _reference_response(body, filename, "application/x-research-info-systems; charset=utf-8")
+
+
+@router.post(
+    "/{task_id}/save-to-library",
+    response_model=SaveTaskReferencesOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="将任务参考文献一键沉淀入我的引用库（Issue #99）",
+)
+async def save_task_references_to_library(
+    task_id: UUID,
+    execution: ExecutionDep,
+    current_user: CurrentUserDep,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    payload: SaveTaskReferencesRequest | None = None,
+) -> SaveTaskReferencesOut:
+    """读取已持久化的 `review_report.bibliography` 并批量写入当前用户引用库。
+
+    - 复用 CSL 转换与 `ReferenceLibraryService.save()` 的四态回执（零 LLM、零迁移）；
+    - 默认跳过撤稿条目，避免污染用户长期引用库；
+    - owner-scoped：跨用户/不存在一律 404；无报告/全被拒 → 400 并说明原因。
+    """
+    req = payload or SaveTaskReferencesRequest()
+    try:
+        entries = await execution.get_task_bibliography(current_user.id, task_id)
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+    if len(entries) > MAX_SAVE_ITEMS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"单次最多保存 {MAX_SAVE_ITEMS} 条（当前任务包含 {len(entries)} 条）",
+        )
+
+    csl_items: list[CslItem] = []
+    pre_rejected: list[RejectedItemOut] = []
+    skipped_retracted = 0
+
+    for idx, entry in enumerate(entries, start=1):
+        if req.exclude_retracted and _is_retracted_entry(entry):
+            skipped_retracted += 1
+            continue
+        try:
+            item = csl_item_from_bibliography_entry(entry)
+        except ValidationException as exc:
+            pre_rejected.append(
+                RejectedItemOut(
+                    ref_id=str(entry.get("ref_id") or f"entry-{idx}"),
+                    title=str(entry.get("title") or ""),
+                    reason=exc.message,
+                )
+            )
+            continue
+        if item is None:
+            pre_rejected.append(
+                RejectedItemOut(
+                    ref_id=str(entry.get("ref_id") or f"entry-{idx}"),
+                    title=str(entry.get("title") or ""),
+                    reason="缺少标题，无法入库",
+                )
+            )
+            continue
+        csl_items.append(item)
+
+    if not csl_items:
+        if skipped_retracted and not pre_rejected:
+            raise HTTPException(
+                status_code=400,
+                detail=f"全部 {skipped_retracted} 条参考文献均标记为已撤稿，已自动跳过",
+            )
+        reasons = "；".join(f"{r.title or r.ref_id}：{r.reason}" for r in pre_rejected)
+        raise HTTPException(status_code=400, detail=f"全部条目都无法入库：{reasons}")
+
+    service = ReferenceLibraryService(db)
+    result = await service.save(current_user.id, csl_items)
+    all_rejected = [
+        *pre_rejected,
+        *[
+            RejectedItemOut(ref_id=r.ref_id, title=r.title, reason=r.reason)
+            for r in result.rejected
+        ],
+    ]
+
+    if result.created == 0 and result.skipped == 0 and result.merged == 0 and all_rejected:
+        reasons = "；".join(f"{r.title or r.ref_id}：{r.reason}" for r in all_rejected)
+        raise HTTPException(status_code=400, detail=f"全部条目都无法入库：{reasons}")
+
+    return SaveTaskReferencesOut(
+        created=result.created,
+        skipped=result.skipped,
+        merged=result.merged,
+        skipped_retracted=skipped_retracted,
+        rejected=all_rejected,
+    )
 
 
 @router.get(

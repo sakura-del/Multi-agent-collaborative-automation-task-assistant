@@ -1399,3 +1399,16 @@ export interface ManuscriptReviewReport {
   revision_checklist: string[];
   llm_degraded: boolean;
 }
+
+/** 任务参考文献沉淀入引用库的回执（Issue #99）。 */
+export interface SaveTaskReferencesOut {
+  created: number;
+  skipped: number;
+  merged: number;
+  skipped_retracted: number;
+  rejected: {
+    ref_id: string;
+    title: string;
+    reason: string;
+  }[];
+}

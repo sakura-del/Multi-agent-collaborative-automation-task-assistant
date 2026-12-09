@@ -19,6 +19,7 @@ const downloadLatexBundle = vi.fn();
 const getSurveyDiagrams = vi.fn();
 const getIdeaCards = vi.fn();
 const generateIdeaCards = vi.fn();
+const saveReferencesToLibrary = vi.fn();
 vi.mock("@/api/tasks", () => ({
   taskApi: {
     list: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@/api/tasks", () => ({
     getSurveyDiagrams: (...args: unknown[]) => getSurveyDiagrams(...args),
     getIdeaCards: (...args: unknown[]) => getIdeaCards(...args),
     generateIdeaCards: (...args: unknown[]) => generateIdeaCards(...args),
+    saveReferencesToLibrary: (...args: unknown[]) => saveReferencesToLibrary(...args),
   },
 }));
 vi.mock("@/api/templates", () => ({
@@ -89,6 +91,7 @@ describe("TaskResult", () => {
     getIdeaCards.mockReset();
     getIdeaCards.mockResolvedValue({ task_id: "task-1", cards: [], generated_at: "" });
     generateIdeaCards.mockReset();
+    saveReferencesToLibrary.mockReset();
   });
 
   it("renders the final markdown as text, never as HTML", () => {
@@ -973,5 +976,73 @@ describe("TaskResult · LaTeX 工程包与声明式配图（Issue #106）", () =
     expect(widePanels.classes()).toContain("lg:col-span-2");
     expect(widePanels.find('[data-test="survey-diagrams"]').exists()).toBe(true);
     expect(widePanels.find('[data-test="idea-cards-panel"]').exists()).toBe(true);
+  });
+});
+
+describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
+  function mountWithRouter(overrides: Record<string, unknown> = {}) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks", name: "tasks", component: { template: "<div />" } },
+        { path: "/reference-library", name: "reference-library", component: { template: "<div />" } },
+      ],
+    });
+    const wrapper = mount(TaskResult, {
+      props: { taskId: "task-1", report: report(), ...overrides },
+      global: { plugins: [router] },
+    });
+    return wrapper;
+  }
+
+  it("有参考文献时渲染「存入引用库」按钮，无参考文献时不渲染", () => {
+    const withBib = mountWithRouter();
+    expect(withBib.find('[data-test="save-bibliography-to-library-btn"]').exists()).toBe(true);
+    withBib.unmount();
+
+    const withoutBib = mountWithRouter({ report: report({ bibliography: [] }) });
+    expect(withoutBib.find('[data-test="save-bibliography-to-library-btn"]').exists()).toBe(false);
+    withoutBib.unmount();
+  });
+
+  it("点击后调用接口并展示统计回执与引用库链接", async () => {
+    saveReferencesToLibrary.mockResolvedValue({
+      created: 2,
+      skipped: 1,
+      merged: 1,
+      skipped_retracted: 1,
+      rejected: [{ ref_id: "r-1", title: "缺年份", reason: "缺少年份" }],
+    });
+    const wrapper = mountWithRouter();
+
+    await wrapper.get('[data-test="save-bibliography-to-library-btn"]').trigger("click");
+    await flushPromises();
+
+    expect(saveReferencesToLibrary).toHaveBeenCalledWith("task-1");
+    const feedback = wrapper.get('[data-test="save-bibliography-feedback"]');
+    expect(feedback.text()).toContain("已新增 2 条");
+    expect(feedback.text()).toContain("跳过已存在 1 条");
+    expect(feedback.text()).toContain("合并 1 条");
+    expect(feedback.text()).toContain("已过滤撤稿 1 条");
+    expect(feedback.text()).toContain("1 条未通过入库校验");
+    expect(feedback.find('a[href="/reference-library"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="save-bibliography-to-library-btn"]').text()).toContain(
+      "已存入引用库",
+    );
+    wrapper.unmount();
+  });
+
+  it("接口 400 时展示错误提示并恢复按钮可点击", async () => {
+    saveReferencesToLibrary.mockRejectedValue(new Error("全部条目都无法入库：缺年份"));
+    const wrapper = mountWithRouter();
+
+    const button = wrapper.get('[data-test="save-bibliography-to-library-btn"]');
+    await button.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="save-bibliography-error"]').text()).toContain("全部条目都无法入库");
+    expect(wrapper.find('[data-test="save-bibliography-feedback"]').exists()).toBe(false);
+    expect(wrapper.get('[data-test="save-bibliography-to-library-btn"]').attributes("disabled")).toBeUndefined();
+    wrapper.unmount();
   });
 });

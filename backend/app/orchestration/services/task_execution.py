@@ -2941,6 +2941,28 @@ class TaskExecution:
         suffix = "bib" if fmt == "bibtex" else "ris"
         return body, f"{stem}-references.{suffix}"
 
+    async def get_task_bibliography(self, user_id: UUID, task_id: UUID) -> list[dict[str, Any]]:
+        """读取任务已持久化的参考文献列表（Issue #99）。
+
+        owner-scoped：跨用户/不存在一律 404；无 `review_report` 或 bibliography
+        为空时 400 —— 与 `export_references()` 保持同一段加载与校验语义，
+        供「沉淀入引用库」端点复用，**不重新跑检索、不调用 LLM**。
+        """
+        from app.core.exceptions import ValidationException
+
+        async with self._session_factory() as session:
+            task = await TaskRepository(session).get_for_user(user_id, task_id)
+            if task is None:
+                raise NotFoundException("任务不存在")
+            report = task.review_report if isinstance(task.review_report, Mapping) else None
+
+        if not isinstance(report, Mapping):
+            raise ValidationException("该任务尚未生成综述报告，暂无可保存的参考文献")
+        raw_bib = report.get("bibliography")
+        if not isinstance(raw_bib, list) or not raw_bib:
+            raise ValidationException("该任务暂无可保存的参考文献")
+        return [dict(item) for item in raw_bib if isinstance(item, Mapping)]
+
     async def export_latex_bundle(
         self,
         user_id: UUID,
