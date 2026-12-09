@@ -14,8 +14,12 @@ STATUS_LABELS = {
     "status:warned",
     "status:pr-opened",
     "status:needs-decision",
+    "status:blocked-ci",
+    "status:failed",
+    "status:released",
 }
 
+# 必须在任何 tick 之前确保存在：daemon 开单 / 认领 / 升级都会用到。
 REQUIRED_LABELS = {
     "status:triage": "D4C5F9",
     "status:claim-ready": "0E8A16",
@@ -23,10 +27,15 @@ REQUIRED_LABELS = {
     "status:warned": "FBCA04",
     "status:pr-opened": "5319E7",
     "status:needs-decision": "D93F0B",
+    "status:blocked-ci": "FBCA04",
+    "status:failed": "B60205",
+    "status:released": "BFD4F2",
+    "bug": "D73A4A",
     "ci-broken": "B60205",
+    "needs_proposal": "EDEDED",
     "allow:large-diff": "C2E0C6",
     "allow:docs": "C2E0C6",
-    "allow:nix": "C2E0C6",
+    "allow:deps": "C2E0C6",
 }
 
 
