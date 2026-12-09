@@ -59,7 +59,7 @@ const heading = computed(() => {
   if (isRegisterRoute.value) {
     return {
       title: "创建 VeriPaper 账号",
-      hint: "输入邮箱获取验证码或一键登录，新邮箱验证后即自动建号（每月赠 3 篇体验额度）",
+      hint: "输入邮箱获取验证码或一键登录，新邮箱验证后即自动建号",
     };
   }
   return {

@@ -133,7 +133,7 @@ export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
       section: "Materials · Datasets",
     },
     finding: {
-      text: "达到 97.4% 召回率，节省 68% 审阅工时",
+      text: "达到 97.4% 召回率，节省 68.2% 审阅工时",
       quote: "At the 95% recall target, human workload decreased by 68.2% while achieving an empirical recall of 97.4%.",
       section: "Results · Screening Efficiency",
     },
