@@ -41,9 +41,9 @@ class TaskStatus(StrEnum):
 #: 「待我确认 3」与筛出来的条数对不上（历史真实缺陷）。
 STATUS_GROUPS: dict[str, tuple[str, ...] | None] = {
     "all": None,
-    "needs_me": ("waiting_approval", "waiting_human"),
+    "needs_me": ("waiting_approval", "waiting_human", "paused"),
     # active = 非终态且不需要用户操作（与前端 isActive 同义）
-    "active": ("created", "planning", "running", "reviewing", "paused", "retrying"),
+    "active": ("created", "planning", "running", "reviewing", "retrying"),
     "done": ("completed",),
 }
 
@@ -587,7 +587,7 @@ class TaskSnapshot(BaseModel):
     actual_provider: str | None = None
     """回退平台后实际使用的厂商（Issue #28）；None = 未发生过回退。"""
     actual_model: str | None = None
-    """回退平台后实际使用的模型名；None = 未发生过回退。"""
+    """回退平台后实际使用的模型名（Issue #28）；None = 未发生过回退。"""
     #: 综述正文（Markdown）。**必须随快照下发** —— 开放 API / MCP 直接消费它：
     #: `app/mcp/tools.py::get_task_output` 读 `snapshot["final_output"]`，
     #: `get_task_status` 用 `bool(final_output)` 判断「有没有产出」。

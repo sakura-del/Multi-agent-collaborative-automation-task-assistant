@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 
 import { taskApi } from "@/api/tasks";
-import type { TaskCreate, TaskEvent, TaskSnapshot } from "@/api/types";
+import type { TaskCreate, TaskEvent, TaskSnapshot, TaskSummary } from "@/api/types";
 import { useTaskStore } from "@/stores/tasks";
 
 vi.mock("@/api/tasks", () => ({
@@ -271,5 +271,61 @@ describe("task store", () => {
     // 总数来自服务端，不是本页条数——否则「全部任务」会显示 1
     expect(store.listTotal).toBe(41);
     expect(store.listPage).toBe(3);
+  });
+
+  it("快速切换筛选时丢弃先发后到的过期响应，且 listLoading 保持到最新请求完成（Issue #94）", async () => {
+    const store = useTaskStore();
+    let resolveFirst!: (value: { items: TaskSummary[]; total: number }) => void;
+    let resolveSecond!: (value: { items: TaskSummary[]; total: number }) => void;
+
+    vi.mocked(taskApi.list)
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+
+    const firstJob = store.loadList(1, { group: "needs_me", query: "" });
+    const secondJob = store.loadList(1, { group: "done", query: "" });
+
+    // 第二次请求先返回
+    resolveSecond({
+      items: [
+        {
+          task_id: "done-1",
+          status: "completed",
+          title: "已完成综述",
+          plan_version: 1,
+          revision: 1,
+          created_at: null,
+          updated_at: null,
+        },
+      ],
+      total: 113,
+    });
+    await secondJob;
+
+    expect(store.listGroup).toBe("done");
+    expect(store.listTotal).toBe(113);
+    expect(store.items.map((item) => item.task_id)).toEqual(["done-1"]);
+    expect(store.listLoading).toBe(false);
+
+    // 第一次请求后返回：不得覆盖最新结果
+    resolveFirst({
+      items: [
+        {
+          task_id: "stale-1",
+          status: "waiting_approval",
+          title: "过期待办",
+          plan_version: 1,
+          revision: 1,
+          created_at: null,
+          updated_at: null,
+        },
+      ],
+      total: 23,
+    });
+    await firstJob;
+
+    expect(store.listGroup).toBe("done");
+    expect(store.listTotal).toBe(113);
+    expect(store.items.map((item) => item.task_id)).toEqual(["done-1"]);
   });
 });
