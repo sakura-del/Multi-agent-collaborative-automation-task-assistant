@@ -158,3 +158,8 @@ backend/evaluation/reports/
 docs/evidence/
 docs/thesis/
 
+
+# Agent Flow runtime artifacts
+.agent-flow/
+.agent-handoff.md
+.agent-feedback.md
