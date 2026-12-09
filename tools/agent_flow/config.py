@@ -51,9 +51,15 @@ class Config:
     claude_timeout_sec: int = field(default_factory=lambda: _env_int("AGENT_CLAUDE_TIMEOUT", 5100))   # 85 min
     claude_max_turns: int = field(default_factory=lambda: _env_int("AGENT_CLAUDE_MAX_TURNS", 45))
     claude_model: str = field(default_factory=lambda: os.environ.get("AGENT_CLAUDE_MODEL", ""))       # 留空使用默认模型
+    # 网关经共享代理，长会话偶发 ECONNRESET：claude 退出后按整次调用重试
+    claude_invoke_retries: int = field(default_factory=lambda: _env_int("AGENT_CLAUDE_INVOKE_RETRIES", 2))
+    claude_retry_backoff_sec: int = field(default_factory=lambda: _env_int("AGENT_CLAUDE_RETRY_BACKOFF", 30))
 
     max_local_gate_retries: int = field(default_factory=lambda: _env_int("AGENT_LOCAL_RETRIES", 2))
     max_pr_fix_rounds: int = field(default_factory=lambda: _env_int("AGENT_MAX_PR_FIX_ROUNDS", 3))
+    # 连续失败熔断：同一 Issue 在窗口期内失败达到次数上限后不再退回待认领池，直接置 status:failed
+    max_failed_attempts: int = field(default_factory=lambda: _env_int("AGENT_MAX_FAILED_ATTEMPTS", 3))
+    failure_window_hours: int = field(default_factory=lambda: _env_int("AGENT_FAILURE_WINDOW_HOURS", 6))
     pr_debounce_sec: int = field(default_factory=lambda: _env_int("AGENT_PR_DEBOUNCE_SEC", 240))
     max_open_ci_issues: int = field(default_factory=lambda: _env_int("AGENT_MAX_OPEN_CI_ISSUES", 3))
     # 只处理该时间窗内产生的 main CI 失败，避免历史陈旧失败被批量开单
