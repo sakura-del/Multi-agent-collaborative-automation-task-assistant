@@ -1,0 +1,21 @@
+[Unit]
+Description=Agent Flow orchestrator (Claude Code 无头自动修复编排)
+Documentation=file:///home/ylin/dev/multi-agent-collaborative-automation-task-assistant/AGENT_WORKFLOW_PLAN.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ylin/dev/multi-agent-collaborative-automation-task-assistant
+EnvironmentFile=-/home/ylin/.config/agent-flow/env
+Environment=PATH=/home/ylin/env/node/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AGENT_RUNTIME_DIR=/home/ylin/.agent-flow
+Environment=AGENT_WORKTREE_ROOT=/home/ylin/dev/agent-worktrees
+ExecStart=/usr/bin/python3 -m tools.agent_flow.daemon
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/ylin/.agent-flow/logs/daemon.log
+StandardError=append:/home/ylin/.agent-flow/logs/daemon.log
+
+[Install]
+WantedBy=default.target
