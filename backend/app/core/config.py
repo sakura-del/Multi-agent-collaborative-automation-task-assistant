@@ -280,6 +280,12 @@ class LLMConfig(BaseModel):
     # DeepSeek：OpenAI 兼容协议，作为主模型 5xx 时的保底通道（Plan 5 答辩保障）
     deepseek_api_key: str | None = None
     deepseek_base_url: str = "https://api.deepseek.com/v1"
+    # SiliconFlow（Issue #165）：跨厂商备用通道。2026-12-10 生产实测其
+    # /chat/completions 无特殊请求头要求，Qwen/Qwen2.5-72B-Instruct 首 token
+    # 约 2s，可作 deepseek 平台网关的异构兜底（fallback_chain 里显式声明
+    # provider=siliconflow 时使用这里的 key/base_url）。
+    siliconflow_api_key: str | None = None
+    siliconflow_base_url: str = "https://api.siliconflow.cn/v1"
 
     # ===== BYOK（用户自带模型密钥，Issue #15）=====
     byok_allow_insecure_base_url: bool = False
