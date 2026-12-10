@@ -132,6 +132,9 @@ async function handlePasswordLogin() {
   errorMessage.value = "";
   try {
     await auth.login({ account: account.value, password: password.value });
+    // Issue #168 渠道漏斗：账号密码是主要登录路径，必须上报 auth_success，
+    // 否则 /admin/console 渠道拆分里的「注册用户」列恒为 0（实测发现）。
+    trackEvent("auth_success", { method: "password", is_new_user: auth.justRegistered });
     await redirectAfterAuth();
   } catch (error) {
     errorMessage.value = (error as Error).message || "账号或密码错误";
