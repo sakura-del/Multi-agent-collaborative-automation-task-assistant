@@ -59,7 +59,7 @@ const heading = computed(() => {
   if (isRegisterRoute.value) {
     return {
       title: "创建 VeriPaper 账号",
-      hint: "输入邮箱获取验证码或一键登录，新邮箱验证后即自动建号",
+      hint: "输入邮箱获取验证码或一键登录链接",
     };
   }
   return {
@@ -217,8 +217,8 @@ onBeforeUnmount(() => {
             <span>
               {{
                 isRegisterRoute
-                  ? "新邮箱验证后自动建号并获赠 3 篇额度"
-                  : "免填注册表：新邮箱首次验证即自动建号"
+                  ? "新邮箱验证后自动建号，每月免费获得 3 篇额度"
+                  : "免填注册表，验证后直接进入工作台"
               }}
             </span>
             <RouterLink

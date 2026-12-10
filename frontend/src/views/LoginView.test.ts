@@ -250,6 +250,9 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(wrapper.get('[data-test="login-terms-link"]').attributes("href")).toBe("/terms");
     // 免费额度文案只保留一处（副标题不再重复额度），避免同屏重复（Issue #101）
     expect(wrapper.get('[data-test="auth-hint"]').text()).not.toContain("体验额度");
-    expect(wrapper.get('[data-test="auth-unified-callout"]').text()).toContain("获赠 3 篇额度");
+    // 「自动建号」与额度口径只在 callout 出现一次，副标题不再重复（Issue #153）
+    expect(wrapper.get('[data-test="auth-hint"]').text()).not.toContain("自动建号");
+    expect(wrapper.get('[data-test="auth-unified-callout"]').text()).toContain("自动建号");
+    expect(wrapper.get('[data-test="auth-unified-callout"]').text()).toContain("每月免费获得 3 篇额度");
   });
 });
