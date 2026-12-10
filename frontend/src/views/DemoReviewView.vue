@@ -131,7 +131,7 @@ onMounted(() => {
             完整成品示例（只读预览 · 免注册查看）
           </p>
           <p class="mt-0.5 text-[#4B5563] dark:text-muted-foreground">
-            以下展示了 VeriPaper 从多库检索、PRISMA 初筛、矩阵提取到句级引文核验的真实成品结构，注册后新号每月赠送 3 次免费额度。
+            以下展示了 VeriPaper 从多库检索、PRISMA 初筛、矩阵提取到句级引文核验的真实成品结构，注册后新号每月免费获得 3 篇额度。
           </p>
         </div>
         <RouterLink

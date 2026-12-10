@@ -12,10 +12,11 @@ test.describe("公开页（Issue #26）", () => {
     await expect(page).toHaveURL(/\/register$/);
     // 注册已并入邮箱验证码一体流，/register 明确区分「创建账号」与「已有账号登录」（Issue #61 P1-4）
     await expect(page.locator('[data-test="auth-title"]')).toHaveText("创建 VeriPaper 账号");
-    await expect(page.locator('[data-test="auth-hint"]')).toContainText("自动建号");
-    // 免费额度文案只在下方 callout 出现一次，副标题不再重复（Issue #101）
+    // 「自动建号」与额度口径只在下方 callout 出现一次，副标题不再重复（Issue #153）
+    await expect(page.locator('[data-test="auth-hint"]')).not.toContainText("自动建号");
     await expect(page.locator('[data-test="auth-hint"]')).not.toContainText("体验额度");
-    await expect(page.locator('[data-test="auth-unified-callout"]')).toContainText("获赠 3 篇额度");
+    await expect(page.locator('[data-test="auth-unified-callout"]')).toContainText("自动建号");
+    await expect(page.locator('[data-test="auth-unified-callout"]')).toContainText("每月免费获得 3 篇额度");
     await expect(page.locator('[data-test="auth-switch-login"]')).toBeVisible();
     await expect(page.locator('[data-test="otp-email-input"]')).toBeVisible();
     // 旧的「用户名 + 邮箱 + 密码」注册表单已退役，不能只改文案却留着旧字段
