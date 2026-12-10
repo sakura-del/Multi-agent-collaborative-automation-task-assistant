@@ -67,6 +67,17 @@ def extract_allow_flags(labels: list[str]) -> list[str]:
     return sorted(lb for lb in labels if lb.startswith("allow:"))
 
 
+def has_human_assignee(issue_data: dict[str, Any], bot_login: str) -> list[str]:
+    """返回除机器人账号以外的人工 Assignee 登录名列表。"""
+    bot = bot_login.strip().lower()
+    humans: list[str] = []
+    for user in issue_data.get("assignees") or []:
+        login = (user.get("login") or "").strip()
+        if login and login.lower() != bot:
+            humans.append(login)
+    return humans
+
+
 def set_issue_status_label(repo_root: Path, issue_number: int, target_label: str | None, current_labels: list[str] | None = None) -> None:
     if current_labels is None:
         info = get_issue_detail(repo_root, issue_number)
@@ -95,7 +106,7 @@ def list_claim_ready_issues(repo_root: Path) -> list[dict[str, Any]]:
             "--state", "open",
             "--label", "status:claim-ready",
             "--limit", "20",
-            "--json", "number,title,body,labels,createdAt",
+            "--json", "number,title,body,labels,assignees,createdAt",
         ],
         cwd=repo_root,
     )
@@ -113,7 +124,7 @@ def get_issue_detail(repo_root: Path, issue_number: int) -> dict[str, Any]:
     res = run_gh(
         [
             "issue", "view", str(issue_number),
-            "--json", "number,state,title,body,labels,comments,updatedAt",
+            "--json", "number,state,title,body,labels,assignees,comments,updatedAt",
         ],
         cwd=repo_root,
     )

@@ -48,10 +48,18 @@ CREATE TABLE IF NOT EXISTS worker_failures (
 """
 
 
+def ensure_migrations(conn: sqlite3.Connection) -> None:
+    """既有 state.db 只做幂等列迁移，绝不删表或重建数据。"""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(issue_tasks)").fetchall()}
+    if "worker_slot" not in cols:
+        conn.execute("ALTER TABLE issue_tasks ADD COLUMN worker_slot INTEGER DEFAULT 0")
+
+
 def connect_db(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path), timeout=10.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
+    ensure_migrations(conn)
     return conn
 
 
@@ -119,6 +127,21 @@ class TaskStore:
                 )
         return alive
 
+    def allocate_worker_slot(self, max_workers: int) -> int:
+        """分配未被存活 Worker 占用的槽位；历史缺失值按槽位 0 兼容。"""
+        rows = self.conn.execute(
+            "SELECT worker_pgid, worker_slot FROM issue_tasks WHERE worker_pgid IS NOT NULL"
+        ).fetchall()
+        used = {
+            int(r["worker_slot"])
+            for r in rows
+            if r["worker_slot"] is not None and is_pgid_alive(r["worker_pgid"])
+        }
+        for slot in range(max_workers):
+            if slot not in used:
+                return slot
+        return 0
+
     def try_claim_issue(
         self,
         issue_number: int,
@@ -136,7 +159,7 @@ class TaskStore:
                 return None
 
             epoch = (existing["epoch"] + 1) if existing else 1
-            branch = f"fix/issue-{issue_number}"
+            branch = f"agent/issue-{issue_number}"
             wt_path = str((worktree_root / f"issue-{issue_number}-e{epoch}").resolve())
 
             self.conn.execute(
