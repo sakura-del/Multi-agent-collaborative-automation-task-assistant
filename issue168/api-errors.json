@@ -1,0 +1,31 @@
+{
+  "status": 200,
+  "body": {
+    "days": 7,
+    "total_reports": 6,
+    "groups": [
+      {
+        "fingerprint": "1a7206ec02d86781048ce3f91810d218",
+        "source": "frontend",
+        "error_type": "Error",
+        "message": "Issue #168 验收用未处理异常（验证后删除）",
+        "route": "task-detail",
+        "app_version": "0.6.0",
+        "count": 3,
+        "first_seen": "2026-12-10T15:27:08.051353Z",
+        "last_seen": "2026-12-10T15:27:08.051353Z"
+      },
+      {
+        "fingerprint": "8cc27a32bad1cbcba19926f8782605f7",
+        "source": "frontend",
+        "error_type": "Error",
+        "message": "Issue #168 验收用前端异常（验证后删除）",
+        "route": "task-detail",
+        "app_version": "0.6.0",
+        "count": 3,
+        "first_seen": "2026-12-10T15:27:07.123428Z",
+        "last_seen": "2026-12-10T15:27:07.123428Z"
+      }
+    ]
+  }
+}

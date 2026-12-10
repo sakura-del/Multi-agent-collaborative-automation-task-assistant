@@ -1,0 +1,178 @@
+{
+  "base": "https://veripaper.me",
+  "startedAt": "2026-12-10T15:26:54.441Z",
+  "checks": [
+    {
+      "name": "landing:utm_persisted",
+      "ok": true,
+      "detail": {
+        "utm_source": "zhihu",
+        "utm_medium": "social",
+        "utm_campaign": "launch_issue168"
+      }
+    },
+    {
+      "name": "auth:logged_in",
+      "ok": true,
+      "detail": "https://veripaper.me/tasks"
+    },
+    {
+      "name": "task:created",
+      "ok": true,
+      "detail": "00c174ac-7fe3-4b9d-b704-6f9f9a498840"
+    },
+    {
+      "name": "task:cancel_request",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "analytics:events_carry_utm",
+      "ok": true,
+      "detail": [
+        "landing_view",
+        "auth_success",
+        "task_created"
+      ]
+    },
+    {
+      "name": "analytics:task_created_carries_utm",
+      "ok": true,
+      "detail": [
+        "landing_view",
+        "auth_success",
+        "task_created"
+      ]
+    },
+    {
+      "name": "admin:logged_in",
+      "ok": true,
+      "detail": "https://veripaper.me/tasks"
+    },
+    {
+      "name": "api:funnel_200",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "api:funnel_zhihu_chain",
+      "ok": true,
+      "detail": {
+        "utm_source": "zhihu",
+        "visitors": 8,
+        "registered_users": 1,
+        "task_creators": 1,
+        "task_completed_users": 0
+      }
+    },
+    {
+      "name": "api:funnel_direct_visible",
+      "ok": true,
+      "detail": [
+        "direct",
+        "zhihu"
+      ]
+    },
+    {
+      "name": "api:errors_200",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "api:errors_frontend_group",
+      "ok": true,
+      "detail": {
+        "fingerprint": "8cc27a32bad1cbcba19926f8782605f7",
+        "source": "frontend",
+        "error_type": "Error",
+        "message": "Issue #168 验收用前端异常（验证后删除）",
+        "route": "task-detail",
+        "app_version": "0.6.0",
+        "count": 3,
+        "first_seen": "2026-12-10T15:27:07.123428Z",
+        "last_seen": "2026-12-10T15:27:07.123428Z"
+      }
+    },
+    {
+      "name": "api:errors_frontend_filter",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "api:errors_scrubbed",
+      "ok": true,
+      "detail": [
+        "sk-[A-Za-z0-9]{10,}",
+        "ghp_[A-Za-z0-9]{10,}",
+        "AIza[0-9A-Za-z_-]{20,}",
+        "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+      ]
+    },
+    {
+      "name": "api:errors_no_local_path",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "ui:error_rows_visible",
+      "ok": true,
+      "detail": 2
+    },
+    {
+      "name": "ui:channel_rows_visible",
+      "ok": true,
+      "detail": 2
+    }
+  ],
+  "analyticsEvents": [
+    {
+      "event_name": "landing_view",
+      "visitor_id": "45b6dbab-b0ff-4234-9b56-4216e528dbfd",
+      "path": "/",
+      "meta": {
+        "utm_source": "zhihu",
+        "utm_medium": "social",
+        "utm_campaign": "launch_issue168"
+      }
+    },
+    {
+      "event_name": "auth_success",
+      "visitor_id": "45b6dbab-b0ff-4234-9b56-4216e528dbfd",
+      "path": "/login",
+      "meta": {
+        "utm_source": "zhihu",
+        "utm_medium": "social",
+        "utm_campaign": "launch_issue168",
+        "method": "password",
+        "is_new_user": false
+      }
+    },
+    {
+      "event_name": "task_created",
+      "visitor_id": "45b6dbab-b0ff-4234-9b56-4216e528dbfd",
+      "path": "/tasks",
+      "meta": {
+        "utm_source": "zhihu",
+        "utm_medium": "social",
+        "utm_campaign": "launch_issue168",
+        "is_demo": false
+      }
+    }
+  ],
+  "consoleErrors": [],
+  "visitorIds": {
+    "A": "45b6dbab-b0ff-4234-9b56-4216e528dbfd",
+    "B": "027ce243-18ad-40fb-bf9d-460b6f271252"
+  },
+  "taskId": "00c174ac-7fe3-4b9d-b704-6f9f9a498840",
+  "finishedAt": "2026-12-10T15:27:21.544Z",
+  "shots": [
+    "01-landing-with-utm.png",
+    "02-probe-task-detail.png",
+    "03-admin-growth-overview.png",
+    "04-admin-funnel-channels.png",
+    "05-admin-errors-panel.png",
+    "06-admin-errors-frontend-filter.png"
+  ],
+  "failed": 0
+}

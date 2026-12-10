@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "body": {
+    "days": 7,
+    "landing_visitors": 29,
+    "demo_views": 6,
+    "register_views": 4,
+    "registered_users": 0,
+    "task_creators": 1,
+    "task_completed_users": 0,
+    "demo_task_clicks": 0,
+    "channels": [
+      {
+        "utm_source": "",
+        "visitors": 21,
+        "registered_users": 1,
+        "task_creators": 0,
+        "task_completed_users": 0
+      },
+      {
+        "utm_source": "zhihu",
+        "visitors": 8,
+        "registered_users": 1,
+        "task_creators": 1,
+        "task_completed_users": 0
+      }
+    ]
+  }
+}
