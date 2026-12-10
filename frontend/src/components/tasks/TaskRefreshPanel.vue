@@ -38,6 +38,7 @@ const pollTimedOut = ref(false);
 const showAllRuns = ref(false);
 const expandedRunId = ref<string | null>(null);
 const enabledInputRef = ref<HTMLInputElement | null>(null);
+const cadenceSelectRef = ref<HTMLSelectElement | null>(null);
 const notifyInputRef = ref<HTMLInputElement | null>(null);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let polls = 0;
@@ -173,6 +174,9 @@ async function saveRoutine(patch: Partial<Pick<TaskRoutine, "enabled" | "cadence
     await nextTick();
     if (enabledInputRef.value) {
       enabledInputRef.value.checked = current?.enabled ?? false;
+    }
+    if (cadenceSelectRef.value) {
+      cadenceSelectRef.value.value = current?.cadence ?? "weekly";
     }
     if (notifyInputRef.value) {
       notifyInputRef.value.checked = current?.notify === "email";
@@ -338,6 +342,7 @@ onBeforeUnmount(stopPolling);
       <label class="inline-flex items-center gap-2 text-xs text-muted-foreground">
         频率
         <select
+          ref="cadenceSelectRef"
           data-test="routine-cadence"
           class="h-7 rounded-md border border-border bg-card px-1.5 text-xs"
           :value="routine?.cadence ?? 'weekly'"

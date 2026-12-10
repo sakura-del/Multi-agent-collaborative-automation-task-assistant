@@ -136,6 +136,7 @@ let dragDepth = 0;
 /** 本会话刚上传的文档（供「手动关联 PDF」下拉即时可选） */
 const uploadedDocs = ref<Array<{ id: string; title: string }>>([]);
 const bindingItemId = ref<string | null>(null);
+const bindingDocTitle = ref<string>("");
 const bindingError = ref<string | null>(null);
 
 // ===== 确认锁定 =====
@@ -650,11 +651,17 @@ async function uploadFiles(rawFiles: File[]) {
 
 // ===== 逐条操作 =====
 
-/** 状态徽标：本地暂存优先于服务端状态 */
+/** 状态徽标：绑定中 / 本地暂存优先于服务端状态 */
 function statusMeta(item: CorpusItem): {
   label: string;
   variant: "success" | "warning" | "secondary" | "muted";
 } {
+  if (bindingItemId.value === item.item_id) {
+    return {
+      label: bindingDocTitle.value ? `关联中（${bindingDocTitle.value}）` : "关联中…",
+      variant: "secondary",
+    };
+  }
   if (removedIds.value.has(item.item_id)) return { label: "已移除", variant: "muted" };
   if (item.status === "fulltext_ready") return { label: "✓ 全文就绪", variant: "success" };
   if (item.status === "abstract_only" || abstractIds.value.has(item.item_id)) {
@@ -700,7 +707,9 @@ async function onBindDocument(item: CorpusItem, event: Event) {
   const documentId = select.value;
   select.value = "";
   if (!documentId) return;
+  const matchedDoc = docOptions.value.find((doc) => doc.id === documentId);
   bindingItemId.value = item.item_id;
+  bindingDocTitle.value = matchedDoc?.title ?? "";
   bindingError.value = null;
   try {
     await taskApi.matchTaskCorpusDocs(props.taskId, [documentId], {
@@ -712,6 +721,7 @@ async function onBindDocument(item: CorpusItem, event: Event) {
     bindingError.value = (error as Error).message || "关联 PDF 失败";
   } finally {
     bindingItemId.value = null;
+    bindingDocTitle.value = "";
   }
 }
 
@@ -1148,6 +1158,12 @@ async function confirmCorpus() {
                 </td>
                 <td class="py-2 pr-3">
                   <Badge :variant="statusMeta(item).variant" data-test="corpus-status">
+                    <Loader2
+                      v-if="bindingItemId === item.item_id"
+                      :size="11"
+                      class="mr-1 animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
                     {{ statusMeta(item).label }}
                   </Badge>
                 </td>

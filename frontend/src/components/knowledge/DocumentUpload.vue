@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { toastSuccess } from "@/lib/toast";
+import { toastInfo, toastSuccess } from "@/lib/toast";
 import { useKnowledgeStore } from "@/stores/knowledge";
 import type { ChunkStrategy } from "@/api/types";
 import {
@@ -208,6 +208,10 @@ async function onDrop(event: DragEvent) {
 }
 
 function removeQueueItem(id: string) {
+  const index = queue.value.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  const removed = queue.value[index]!;
+  const prevTitle = title.value;
   queue.value = queue.value.filter((item) => item.id !== id);
   if (queue.value.length === 0) {
     title.value = "";
@@ -215,15 +219,52 @@ function removeQueueItem(id: string) {
   } else if (queue.value.length === 1) {
     title.value = queue.value[0].title;
   }
+  toastInfo(`已从队列移除「${removed.file.name}」`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        if (queue.value.some((item) => item.id === removed.id)) return;
+        const next = queue.value.slice();
+        next.splice(Math.min(index, next.length), 0, removed);
+        queue.value = next;
+        if (next.length === 1) {
+          title.value = prevTitle || removed.title;
+        }
+      },
+    },
+  });
 }
 
-function clearQueue() {
+function resetQueueState() {
   queue.value = [];
   skippedFiles.value = [];
   singleInvalidFile.value = null;
   localError.value = null;
   title.value = "";
   filePicker.value?.reset?.();
+}
+
+function clearQueueWithUndo() {
+  if (!queue.value.length) {
+    resetQueueState();
+    return;
+  }
+  const snapItems = [...queue.value];
+  const snapSkipped = [...skippedFiles.value];
+  const snapTitle = title.value;
+  resetQueueState();
+  toastInfo(`已清空 ${snapItems.length} 个待上传文件`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        queue.value = snapItems;
+        skippedFiles.value = snapSkipped;
+        title.value = snapTitle;
+      },
+    },
+  });
 }
 
 async function handleSubmit() {
@@ -251,7 +292,7 @@ async function handleSubmit() {
       const uploaded = (await store.upload(single.file, title.value.trim(), strategy.value)) as
         | { index_status?: string }
         | undefined;
-      clearQueue();
+      resetQueueState();
       toastSuccess(
         uploaded?.index_status === "ready"
           ? "文档已上传并完成索引"
@@ -441,8 +482,9 @@ defineExpose({
         <button
           v-if="!store.uploading"
           type="button"
+          data-test="upload-queue-clear"
           class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          @click="clearQueue"
+          @click="clearQueueWithUndo"
         >
           <Trash2 :size="12" aria-hidden="true" />
           清空队列

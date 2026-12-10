@@ -1192,4 +1192,41 @@ describe("ScreeningView", () => {
     expect(details.attributes("open")).toBeUndefined();
     expect(wrapper.find('[data-test="screening-mermaid"]').exists()).toBe(true);
   });
+
+  it("Wave 3B：筛选过滤态下点击撤回原地乐观还原，不再整表重刷引发滚动跳位", async () => {
+    vi.mocked(listScreeningRecords).mockResolvedValue([
+      recordRow({ record_id: "r1", title: "筛选文献", current_stage: "title_abstract" }),
+    ]);
+    vi.mocked(createDecision).mockResolvedValue({
+      record_id: "r1",
+      current_stage: "fulltext",
+    });
+    let resolveUndo!: (v: unknown) => void;
+    vi.mocked(undoLatestDecision).mockImplementationOnce(
+      () => new Promise((r) => { resolveUndo = r; }) as never,
+    );
+
+    const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+    await flushPromises();
+    await wrapper.get('[data-test="screening-stage-filter"]').setValue("title_abstract");
+    await flushPromises();
+    const listCallsBefore = vi.mocked(listScreeningRecords).mock.calls.length;
+
+    await wrapper.get('[data-test="screening-include-r1"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-test="screening-row-r1"]').text()).toContain("全文");
+
+    // 撤回刚点击（接口尚未返回）即刻 0ms 乐观还原
+    await wrapper.get('[data-test="screening-undo"]').trigger("click");
+    expect(wrapper.get('[data-test="screening-row-r1"]').text()).toContain("标题/摘要");
+
+    resolveUndo({
+      record_id: "r1",
+      current_stage: "title_abstract",
+      current_verdict: null,
+      current_exclusion_reason: null,
+    });
+    await flushPromises();
+    expect(vi.mocked(listScreeningRecords).mock.calls.length).toBe(listCallsBefore);
+  });
 });

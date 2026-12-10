@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { routerKey } from "vue-router";
 
+import * as toastLib from "@/lib/toast";
 import ExtractionTableView from "@/views/ExtractionTableView.vue";
 import type { ExtractionTableOut } from "@/api/extractions";
 
@@ -213,66 +214,74 @@ describe("ExtractionTableView（Issue #36）", () => {
     expect(className).not.toContain("backdrop-blur");
   });
 
-  it("列表模式卡片操作栏在移动端左对齐避让右下角悬浮会话球，并支持删除（Issue #63）", async () => {
-    vi.mocked(listExtractionTables).mockResolvedValue([
-      {
-        id: "tbl-1",
-        task_id: null,
-        title: "RAG 论文对比表",
-        status: "completed",
-        column_count: 2,
-        source_count: 3,
-        created_at: "2026-11-24T05:00:00Z",
-        updated_at: "2026-11-24T05:05:00Z",
-      },
-      {
-        id: "tbl-2",
-        task_id: null,
-        title: "多智能体评测表",
-        status: "draft",
-        column_count: 4,
-        source_count: 5,
-        created_at: "2026-11-24T06:00:00Z",
-        updated_at: "2026-11-24T06:05:00Z",
-      },
-    ]);
-    vi.mocked(deleteExtractionTable).mockResolvedValue(undefined);
+  it("列表模式卡片操作栏在移动端左对齐避让右下角悬浮会话球，并支持 5 秒撤回删除（Issue #63 / Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      const toastSpy = vi.spyOn(toastLib, "toastInfo");
+      vi.mocked(listExtractionTables).mockResolvedValue([
+        {
+          id: "tbl-1",
+          task_id: null,
+          title: "RAG 论文对比表",
+          status: "completed",
+          column_count: 2,
+          source_count: 3,
+          created_at: "2026-11-24T05:00:00Z",
+          updated_at: "2026-11-24T05:05:00Z",
+        },
+        {
+          id: "tbl-2",
+          task_id: null,
+          title: "多智能体评测表",
+          status: "draft",
+          column_count: 4,
+          source_count: 5,
+          created_at: "2026-11-24T06:00:00Z",
+          updated_at: "2026-11-24T06:05:00Z",
+        },
+      ]);
+      vi.mocked(deleteExtractionTable).mockResolvedValue(undefined);
 
-    const wrapper = mount(ExtractionTableView, {
-      global: { stubs: { Teleport: true } },
-    });
-    await flushPromises();
+      const wrapper = mount(ExtractionTableView, {
+        global: { stubs: { Teleport: true } },
+      });
+      await flushPromises();
 
-    expect(wrapper.find('[data-test="extraction-table-list"]').exists()).toBe(true);
-    const actions = wrapper.findAll('[data-test="extraction-card-actions"]');
-    expect(actions).toHaveLength(2);
+      expect(wrapper.find('[data-test="extraction-table-list"]').exists()).toBe(true);
+      const actions = wrapper.findAll('[data-test="extraction-card-actions"]');
+      expect(actions).toHaveLength(2);
 
-    const actionClasses = (actions[0].attributes("class") ?? "").split(/\s+/);
-    // 移动端使用左对齐，桌面端（sm 及以上）保持两端对齐，避免删除按钮落入右下角 FAB 区域
-    expect(actionClasses).toContain("justify-start");
-    expect(actionClasses).toContain("sm:justify-between");
-    expect(actionClasses).not.toContain("justify-between");
+      const actionClasses = (actions[0].attributes("class") ?? "").split(/\s+/);
+      expect(actionClasses).toContain("justify-start");
+      expect(actionClasses).toContain("sm:justify-between");
+      expect(actionClasses).not.toContain("justify-between");
 
-    // 先点删除按钮只弹出 ConfirmBar，不立即删除
-    await wrapper.get('[data-test="extraction-delete-tbl-1"]').trigger("click");
-    await flushPromises();
-    expect(deleteExtractionTable).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="extraction-delete-confirm-tbl-1"]').exists()).toBe(true);
+      // 点击删除立即乐观移除，5 秒内点撤回原位恢复且不发请求
+      await wrapper.get('[data-test="extraction-delete-tbl-1"]').trigger("click");
+      expect(wrapper.find('[data-test="extraction-list-item-tbl-1"]').exists()).toBe(false);
+      expect(deleteExtractionTable).not.toHaveBeenCalled();
 
-    // 点取消可安全收回
-    await wrapper.get('[data-test="extraction-delete-cancel-tbl-1"]').trigger("click");
-    await flushPromises();
-    expect(deleteExtractionTable).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="extraction-delete-confirm-tbl-1"]').exists()).toBe(false);
+      const undoAction = toastSpy.mock.calls.at(-1)?.[1]?.action as
+        | { label: string; onClick: () => void }
+        | undefined;
+      expect(undoAction?.label).toBe("撤回");
+      undoAction?.onClick();
+      await flushPromises();
+      expect(wrapper.find('[data-test="extraction-list-item-tbl-1"]').exists()).toBe(true);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(deleteExtractionTable).not.toHaveBeenCalled();
 
-    // 再次点击并确认后真正删除
-    await wrapper.get('[data-test="extraction-delete-tbl-1"]').trigger("click");
-    await flushPromises();
-    await wrapper.get('[data-test="extraction-delete-confirm-tbl-1"]').trigger("click");
-    await flushPromises();
-    expect(deleteExtractionTable).toHaveBeenCalledWith("tbl-1");
-    expect(wrapper.find('[data-test="extraction-list-item-tbl-1"]').exists()).toBe(false);
-    expect(wrapper.find('[data-test="extraction-list-item-tbl-2"]').exists()).toBe(true);
+      // 再次删除并等待 5 秒真正调用后端删除
+      await wrapper.get('[data-test="extraction-delete-tbl-1"]').trigger("click");
+      expect(wrapper.find('[data-test="extraction-list-item-tbl-1"]').exists()).toBe(false);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(deleteExtractionTable).toHaveBeenCalledWith("tbl-1");
+      expect(wrapper.find('[data-test="extraction-list-item-tbl-2"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("列表页可新建抽取表：选模板与已就绪文档后提交（issue #77）", async () => {
@@ -521,5 +530,78 @@ describe("ExtractionTableView（Issue #36）", () => {
       name: "task-detail",
       params: { taskId: "task-9" },
     });
+  });
+
+  it("Wave 3B：支持精准补抽失败/待抽格而不重跑已成功格，重跑全部有轻确认弹窗且 12 列给提示", async () => {
+    const partialErrorTable: ExtractionTableOut = {
+      ...SAMPLE_TABLE,
+      columns: Array.from({ length: 12 }, (_, idx) => ({
+        key: idx === 0 ? "sample_size" : idx === 1 ? "limitations" : `col_${idx}`,
+        label: idx === 0 ? "样本量" : idx === 1 ? "局限性" : `字段${idx}`,
+        prompt: "提取内容",
+      })),
+      cells: [
+        ...SAMPLE_TABLE.cells.filter((c) => c.column_key !== "limitations" || c.source_id !== "rec-1"),
+        {
+          source_type: "screening_record",
+          source_id: "rec-1",
+          column_key: "limitations",
+          status: "error",
+          value: null,
+          quote: null,
+          passage: null,
+          locator: null,
+          evidence_scope: "abstract_only",
+          confidence: null,
+        },
+      ],
+    };
+    vi.mocked(getExtractionTable).mockResolvedValueOnce(partialErrorTable);
+    vi.mocked(runExtractionTable).mockResolvedValue({ ...partialErrorTable, status: "running" });
+
+    const wrapper = mount(ExtractionTableView, {
+      props: { tableId: "tbl-1" },
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    // 1) 12 列禁用加显式原因提示
+    const addColBtn = wrapper.get('[data-test="extraction-add-col-toggle"]');
+    expect(addColBtn.attributes("disabled")).toBeDefined();
+    expect(addColBtn.attributes("title")).toContain("12 列");
+
+    // 2) 精准补抽按钮只针对失败与缺失格，不触发整表空参数重跑
+    const retryBtn = wrapper.get('[data-test="extraction-retry-failed"]');
+    expect(retryBtn.text()).toContain("补抽失败/待抽项");
+    await retryBtn.trigger("click");
+    await flushPromises();
+    expect(runExtractionTable).toHaveBeenCalledWith("tbl-1", {
+      column_keys: ["limitations"],
+      source_ids: ["rec-1"],
+    });
+    expect(runExtractionTable).not.toHaveBeenCalledWith("tbl-1", {
+      column_keys: ["sample_size"],
+      source_ids: expect.anything(),
+    });
+
+    // 3) 有已完成格时点「重跑全部」弹轻确认弹窗
+    vi.mocked(runExtractionTable).mockClear();
+    await wrapper.setProps({ tableId: "tbl-1" });
+    await flushPromises();
+    vi.mocked(getExtractionTable).mockResolvedValueOnce(SAMPLE_TABLE);
+    // 重新挂载 SAMPLE_TABLE 状态验证重跑弹窗
+    const wrapper2 = mount(ExtractionTableView, {
+      props: { tableId: "tbl-1" },
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper2.get('[data-test="extraction-rerun-all"]').trigger("click");
+    expect(wrapper2.find('[data-test="extraction-rerun-all-dialog"]').exists()).toBe(true);
+    expect(runExtractionTable).not.toHaveBeenCalled();
+
+    await wrapper2.get('[data-test="extraction-rerun-all-confirm"]').trigger("click");
+    await flushPromises();
+    expect(runExtractionTable).toHaveBeenCalledWith("tbl-1", {});
   });
 });

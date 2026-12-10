@@ -353,15 +353,11 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
     await expect(row).toHaveCount(1, { timeout: 20_000 });
 
     await row.getByRole("button", { name: "删除" }).click();
-    const cancelBtn = row.locator('[data-test^="annotation-delete-cancel-"]');
-    const confirmBtn = row.locator('[data-test^="annotation-delete-confirm-"]');
-    await expect(confirmBtn).toBeVisible();
-    await cancelBtn.click();
+    await expect(list.locator("li").filter({ hasText: uniqueNote })).toHaveCount(0);
+    await page.getByRole("button", { name: "撤回" }).click();
     await expect(row).toHaveCount(1);
 
     await row.getByRole("button", { name: "删除" }).click();
-    await expect(confirmBtn).toBeVisible();
-    await confirmBtn.click();
     await expect(list.locator("li").filter({ hasText: uniqueNote })).toHaveCount(0, {
       timeout: 20_000,
     });

@@ -947,4 +947,36 @@ describe("ModelSettingsView", () => {
         await flushPromises();
         expect(wrapper.get('[data-test="model-fallback-notice"]').text()).toContain("已启用失败回退");
     });
+
+    it("Wave 3B：设为默认 0ms 乐观切换，不重复拉取厂商目录，失败可靠回滚原默认", async () => {
+        const c1 = credential({ credential_id: "c1", name: "主力模型", is_default: true });
+        const c2 = credential({ credential_id: "c2", name: "备用模型", is_default: false });
+        vi.mocked(listLLMCredentials).mockResolvedValueOnce([c1, c2] as never);
+
+        let resolveSetDefault!: (v: unknown) => void;
+        vi.mocked(updateLLMCredential)
+            .mockImplementationOnce(() => new Promise((r) => { resolveSetDefault = r; }) as never)
+            .mockRejectedValueOnce(new Error("设置默认失败"));
+
+        const wrapper = mountView();
+        await flushPromises();
+        const providerCallsBefore = vi.mocked(listLLMProviders).mock.calls.length;
+
+        // 1) 点击设为默认：请求未返回前，0ms 即见 c2 切为默认且不再显示「设为默认」按钮
+        await wrapper.get('[data-test="model-set-default-c2"]').trigger("click");
+        expect(wrapper.get('[data-test="model-row-c2"]').text()).toContain("默认");
+        expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
+        expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
+
+        resolveSetDefault({ ...c2, is_default: true });
+        await flushPromises();
+        expect(vi.mocked(listLLMProviders).mock.calls.length).toBe(providerCallsBefore);
+
+        // 2) 切回 c1 失败：回滚为 c2 默认，并展示错误信息
+        await wrapper.get('[data-test="model-set-default-c1"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
+        expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
+        expect(wrapper.get('[data-test="models-error"]').text()).toContain("设置默认失败");
+    });
 });

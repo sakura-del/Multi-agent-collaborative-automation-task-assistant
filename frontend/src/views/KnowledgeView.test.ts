@@ -384,4 +384,30 @@ describe("Issue #71：全页拖拽文件与文件夹导入", () => {
       query: { action: "create", docIds: "doc-ok" },
     });
   });
+
+  it("删除文档进行中给对应行加行级锁定态与加载图标，防止二次误点（Wave 3B）", async () => {
+    let resolveRemove!: () => void;
+    const wrapper = await mountWith([doc({ id: "doc-del", title: "待删论文" })]);
+    const { useKnowledgeStore } = await import("@/stores/knowledge");
+    const store = useKnowledgeStore();
+    store.remove = vi.fn().mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveRemove = resolve; }),
+    );
+
+    await wrapper.get('[data-test="document-delete-doc-del"]').trigger("click");
+    await wrapper.get('[data-test="document-delete-confirm-doc-del"]').trigger("click");
+    await wrapper.vm.$nextTick();
+
+    const row = wrapper.get('[data-test="document-row-doc-del"]');
+    expect(row.attributes("data-deleting")).toBe("true");
+    expect(row.attributes("aria-busy")).toBe("true");
+    expect(row.classes()).toContain("opacity-50");
+    expect(wrapper.get('[data-test="document-delete-doc-del"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="document-delete-doc-del"] svg.animate-spin').exists()).toBe(true);
+
+    resolveRemove();
+    await Promise.resolve();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('[data-test="document-row-doc-del"]').attributes("data-deleting")).toBeUndefined();
+  });
 });

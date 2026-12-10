@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDebouncedRef } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { toastSuccess } from "@/lib/toast";
+import { toastError, toastSuccess } from "@/lib/toast";
 import {
     deleteDataSourceCredential,
     listDataSourceCredentials,
@@ -701,14 +701,33 @@ async function setDefault(credential: LLMCredentialInfo) {
     }
     busyId.value = credential.credential_id;
     error.value = null;
+    const prevDefaults = new Map(
+        credentials.value.map((item) => [item.credential_id, item.is_default]),
+    );
+    credentials.value = credentials.value.map((item) => ({
+        ...item,
+        is_default: item.credential_id === credential.credential_id,
+    }));
     try {
-        await updateLLMCredential(credential.credential_id, {
+        const updated = await updateLLMCredential(credential.credential_id, {
             is_default: true,
         });
+        if (updated && typeof updated === "object" && "credential_id" in updated) {
+            credentials.value = credentials.value.map((item) =>
+                item.credential_id === updated.credential_id
+                    ? { ...updated, is_default: true }
+                    : { ...item, is_default: false },
+            );
+        }
         toastSuccess(`「${credential.name}」已设为默认模型`);
-        await refresh();
     } catch (err) {
-        error.value = (err as Error).message || "设置默认失败";
+        credentials.value = credentials.value.map((item) => ({
+            ...item,
+            is_default: prevDefaults.get(item.credential_id) ?? item.is_default,
+        }));
+        const msg = (err as Error).message || "设置默认失败";
+        error.value = msg;
+        toastError(msg);
     } finally {
         busyId.value = null;
     }

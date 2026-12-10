@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Check, MessageSquare, RotateCcw, Trash2 } from "lucide-vue-next";
 
-import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { toastSuccess } from "@/lib/toast";
+import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import {
   createAnnotation,
   deleteAnnotation,
@@ -61,8 +61,43 @@ const annotations = ref<Annotation[]>([]);
 const loading = ref(false);
 const showSkeleton = useDelayedLoading(loading);
 const error = ref<string | null>(null);
-const busyId = ref<string | null>(null);
-const confirmDeleteId = ref<string | null>(null);
+const busyIds = ref<Set<string>>(new Set());
+const rollbackFlashId = ref<string | null>(null);
+let rollbackTimer: ReturnType<typeof setTimeout> | null = null;
+const deferredUndo = useDeferredUndo();
+
+function isBusy(annotationId: string): boolean {
+  return busyIds.value.has(annotationId);
+}
+
+function setBusy(annotationId: string, busy: boolean) {
+  const next = new Set(busyIds.value);
+  if (busy) {
+    next.add(annotationId);
+  } else {
+    next.delete(annotationId);
+  }
+  busyIds.value = next;
+}
+
+function triggerRollbackFlash(annotationId: string) {
+  if (rollbackTimer !== null) {
+    clearTimeout(rollbackTimer);
+    rollbackTimer = null;
+  }
+  rollbackFlashId.value = annotationId;
+  rollbackTimer = setTimeout(() => {
+    rollbackTimer = null;
+    rollbackFlashId.value = null;
+  }, 800);
+}
+
+onBeforeUnmount(() => {
+  if (rollbackTimer !== null) {
+    clearTimeout(rollbackTimer);
+    rollbackTimer = null;
+  }
+});
 
 const draft = ref("");
 const submitting = ref(false);
@@ -110,37 +145,69 @@ async function submit() {
 }
 
 async function toggleResolved(annotation: Annotation) {
-  busyId.value = annotation.annotation_id;
+  const id = annotation.annotation_id;
+  if (isBusy(id)) return;
+  setBusy(id, true);
   error.value = null;
+  const prevResolvedAt = annotation.resolved_at;
+  // 0ms 乐观切换解决状态与待处理计数，失败时原位回滚并轻红闪烁提醒
+  annotation.resolved_at = prevResolvedAt ? null : new Date().toISOString();
   try {
-    const updated = annotation.resolved_at
-      ? await reopenAnnotation(props.taskId, annotation.annotation_id)
-      : await resolveAnnotation(props.taskId, annotation.annotation_id);
+    const updated = prevResolvedAt
+      ? await reopenAnnotation(props.taskId, id)
+      : await resolveAnnotation(props.taskId, id);
     annotations.value = annotations.value.map((item) =>
       item.annotation_id === updated.annotation_id ? updated : item
     );
   } catch (err) {
-    error.value = (err as Error).message || "状态更新失败";
+    annotation.resolved_at = prevResolvedAt;
+    triggerRollbackFlash(id);
+    const msg = (err as Error).message || "状态更新失败";
+    error.value = msg;
+    toastError(msg);
   } finally {
-    busyId.value = null;
+    setBusy(id, false);
   }
 }
 
-async function remove(annotation: Annotation) {
-  busyId.value = annotation.annotation_id;
+function restoreAt(target: Annotation, index: number) {
+  if (annotations.value.some((item) => item.annotation_id === target.annotation_id)) return;
+  const next = annotations.value.slice();
+  next.splice(Math.min(index, next.length), 0, target);
+  annotations.value = next;
+}
+
+function removeWithUndo(annotation: Annotation) {
+  const id = annotation.annotation_id;
+  if (isBusy(id)) return;
   error.value = null;
-  try {
-    await deleteAnnotation(props.taskId, annotation.annotation_id);
-    annotations.value = annotations.value.filter(
-      (item) => item.annotation_id !== annotation.annotation_id
-    );
-    confirmDeleteId.value = null;
-    toastSuccess("已删除批注");
-  } catch (err) {
-    error.value = (err as Error).message || "删除失败";
-  } finally {
-    busyId.value = null;
-  }
+  const idx = annotations.value.findIndex((item) => item.annotation_id === id);
+  if (idx < 0) return;
+  annotations.value = annotations.value.filter((item) => item.annotation_id !== id);
+  const handle = deferredUndo.schedule({
+    key: id,
+    delayMs: 5000,
+    commit: () => deleteAnnotation(props.taskId, id),
+    onUndo: () => {
+      restoreAt(annotation, idx);
+    },
+    onCommitError: (err) => {
+      restoreAt(annotation, idx);
+      triggerRollbackFlash(id);
+      const msg = (err as Error).message || "删除失败";
+      error.value = msg;
+      toastError(msg);
+    },
+  });
+  toastInfo("已删除批注", {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        handle.undo();
+      },
+    },
+  });
 }
 
 function canDelete(annotation: Annotation): boolean {
@@ -164,13 +231,17 @@ function formatTime(value: string): string {
         <MessageSquare class="size-4" />
         导师批注
       </h2>
-      <Badge v-if="unresolvedCount" variant="warning">{{ unresolvedCount }} 条待处理</Badge>
+      <Badge v-if="unresolvedCount" variant="warning" class="tabular-nums">
+        {{ unresolvedCount }} 条待处理
+      </Badge>
       <Badge v-else-if="annotations.length" variant="success">全部已处理</Badge>
     </header>
 
     <!-- bare 模式下把「待处理」计数放到内容顶部（信息不丢失） -->
     <div v-else-if="unresolvedCount || annotations.length" class="mb-2 flex justify-end">
-      <Badge v-if="unresolvedCount" variant="warning">{{ unresolvedCount }} 条待处理</Badge>
+      <Badge v-if="unresolvedCount" variant="warning" class="tabular-nums">
+        {{ unresolvedCount }} 条待处理
+      </Badge>
       <Badge v-else variant="success">全部已处理</Badge>
     </div>
 
@@ -222,7 +293,12 @@ function formatTime(value: string): string {
         <li
           v-for="annotation in annotations"
           :key="annotation.annotation_id"
-          class="py-2"
+          :class="[
+            'py-2 transition-colors',
+            rollbackFlashId === annotation.annotation_id
+              ? 'rounded-md bg-destructive/5 px-2 ring-1 ring-destructive/60'
+              : '',
+          ]"
           :data-test="`annotation-row-${annotation.annotation_id}`"
         >
           <div class="flex flex-wrap items-start justify-between gap-2">
@@ -251,7 +327,7 @@ function formatTime(value: string): string {
               <Button
                 variant="ghost"
                 size="sm"
-                :disabled="busyId === annotation.annotation_id"
+                :disabled="isBusy(annotation.annotation_id)"
                 :data-test="`annotation-${annotation.resolved_at ? 'reopen' : 'resolve'}-${annotation.annotation_id}`"
                 @click="toggleResolved(annotation)"
               >
@@ -262,28 +338,15 @@ function formatTime(value: string): string {
                 v-if="canDelete(annotation)"
                 variant="ghost"
                 size="sm"
-                :disabled="busyId === annotation.annotation_id"
+                :disabled="isBusy(annotation.annotation_id)"
                 :data-test="`annotation-delete-${annotation.annotation_id}`"
-                @click="confirmDeleteId = annotation.annotation_id"
+                @click="removeWithUndo(annotation)"
               >
                 <Trash2 />
                 删除
               </Button>
             </div>
           </div>
-          <ConfirmBar
-            v-if="confirmDeleteId === annotation.annotation_id"
-            class="mt-2"
-            title="确认删除这条批注？"
-            consequence="删除后无法恢复，历史讨论记录将移除。"
-            confirm-label="确认删除"
-            cancel-label="取消"
-            :confirm-testid="`annotation-delete-confirm-${annotation.annotation_id}`"
-            :cancel-testid="`annotation-delete-cancel-${annotation.annotation_id}`"
-            :loading="busyId === annotation.annotation_id"
-            @confirm="remove(annotation)"
-            @cancel="confirmDeleteId = null"
-          />
         </li>
       </ul>
     </div>

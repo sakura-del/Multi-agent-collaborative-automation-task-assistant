@@ -39,6 +39,8 @@ import CommandPalette from "@/components/layout/CommandPalette.vue";
 import FeedbackDialog from "@/components/common/FeedbackDialog.vue";
 import ShortcutsHelpDialog from "@/components/layout/ShortcutsHelpDialog.vue";
 import TopBar from "@/components/layout/TopBar.vue";
+import { Button } from "@/components/ui/button";
+import { MotionDialog } from "@/components/ui/dialog";
 import { DURATION, EASE_IN, EASE_OUT, OFFSET } from "@/lib/ease";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { useAuthStore } from "@/stores/auth";
@@ -432,9 +434,30 @@ function openChatShell() {
   chat.openShell();
 }
 
-function handleLogout() {
+const logoutConfirmOpen = ref(false);
+const hasActiveChatWork = computed(
+  () =>
+    chat.sending ||
+    Boolean(chat.streamingMessageId) ||
+    chat.draft.trim().length > 0 ||
+    chat.attachments.length > 0,
+);
+
+function executeLogout() {
+  logoutConfirmOpen.value = false;
+  if (chat.streamingMessageId) {
+    void chat.stopStream();
+  }
   auth.logout();
   void router.push({ name: "login" });
+}
+
+function handleLogout() {
+  if (hasActiveChatWork.value) {
+    logoutConfirmOpen.value = true;
+    return;
+  }
+  executeLogout();
 }
 </script>
 
@@ -512,6 +535,40 @@ function handleLogout() {
     />
     <ShortcutsHelpDialog v-model:open="shortcutsOpen" />
     <FeedbackDialog v-model:open="feedbackOpen" />
+    <MotionDialog
+      v-model:open="logoutConfirmOpen"
+      title="仍有进行中的 AI 会话或草稿"
+      aria-label="确认退出登录"
+      :panel-attrs="{ 'data-test': 'logout-confirm-dialog', class: 'p-4' }"
+    >
+      <p class="text-sm leading-relaxed text-muted-foreground">
+        {{
+          chat.streamingMessageId || chat.sending
+            ? "AI 助手正在生成回复，退出登录将立即中断当前输出并清空本地未发草稿。"
+            : "会话草稿箱中仍有未发送的内容或附件，退出登录将清空本地暂存内容。"
+        }}
+      </p>
+      <div class="mt-4 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-test="logout-cancel"
+          @click="logoutConfirmOpen = false"
+        >
+          继续留在当前页
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          data-test="logout-confirm"
+          @click="executeLogout"
+        >
+          仍要退出
+        </Button>
+      </div>
+    </MotionDialog>
 
     <!-- 全局会话小窗（Issue #8 P0）：默认收起时仅渲染轻量 FAB，避免首屏加载 292KB ChatShell 并抢占并发带宽 -->
     <template v-if="!isChatPage">

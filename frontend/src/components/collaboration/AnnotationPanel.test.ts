@@ -11,6 +11,7 @@ vi.mock("@/api/collaboration", () => ({
   deleteAnnotation: vi.fn(),
 }));
 
+import * as toastLib from "@/lib/toast";
 import {
   createAnnotation,
   deleteAnnotation,
@@ -168,30 +169,83 @@ describe("AnnotationPanel", () => {
     expect(wrapper.find('[data-test="annotation-delete-others"]').exists()).toBe(false);
   });
 
-  it("删除需经二次确认（取消不发请求，确认后移除）", async () => {
-    vi.mocked(listAnnotations).mockResolvedValue([annotation()] as never);
-    vi.mocked(deleteAnnotation).mockResolvedValue(undefined as never);
+  it("删除改为 5 秒可撤回：立即乐观移除，撤回恢复且不发请求，满 5 秒真正删除（Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      const toastSpy = vi.spyOn(toastLib, "toastInfo");
+      vi.mocked(listAnnotations).mockResolvedValue([annotation()] as never);
+      vi.mocked(deleteAnnotation).mockResolvedValue(undefined as never);
 
-    const wrapper = mountPanel();
-    await flushPromises();
+      const wrapper = mountPanel();
+      await flushPromises();
 
-    // 第一步点击删除：弹出确认条，尚未发请求
-    await wrapper.get('[data-test="annotation-delete-a1"]').trigger("click");
-    expect(deleteAnnotation).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="annotation-delete-confirm-a1"]').exists()).toBe(true);
+      // 点击删除立即乐观移除，5 秒内未发 DELETE 请求
+      await wrapper.get('[data-test="annotation-delete-a1"]').trigger("click");
+      expect(wrapper.find('[data-test="annotation-row-a1"]').exists()).toBe(false);
+      expect(deleteAnnotation).not.toHaveBeenCalled();
 
-    // 点击取消：收起确认条且未发请求
-    await wrapper.get('[data-test="annotation-delete-cancel-a1"]').trigger("click");
-    expect(deleteAnnotation).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="annotation-delete-confirm-a1"]').exists()).toBe(false);
+      // 5 秒内点 Toast「撤回」恢复原位且不发请求
+      const undoAction = toastSpy.mock.calls.at(-1)?.[1]?.action as
+        | { label: string; onClick: () => void }
+        | undefined;
+      expect(undoAction?.label).toBe("撤回");
+      undoAction?.onClick();
+      await flushPromises();
+      expect(wrapper.find('[data-test="annotation-row-a1"]').exists()).toBe(true);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(deleteAnnotation).not.toHaveBeenCalled();
 
-    // 再次点击删除并确认
-    await wrapper.get('[data-test="annotation-delete-a1"]').trigger("click");
-    await wrapper.get('[data-test="annotation-delete-confirm-a1"]').trigger("click");
-    await flushPromises();
+      // 再次删除并等待 5 秒到期，真正发送 deleteAnnotation
+      await wrapper.get('[data-test="annotation-delete-a1"]').trigger("click");
+      expect(wrapper.find('[data-test="annotation-row-a1"]').exists()).toBe(false);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(deleteAnnotation).toHaveBeenCalledWith("t1", "a1");
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    expect(deleteAnnotation).toHaveBeenCalledWith("t1", "a1");
-    expect(wrapper.find('[data-test="annotation-row-a1"]').exists()).toBe(false);
+  it("并发乐观切换多条批注已解决状态，失败精准回滚并闪烁提醒（Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveFirst!: (v: unknown) => void;
+      let rejectSecond!: (e: Error) => void;
+      vi.mocked(listAnnotations).mockResolvedValue([
+        annotation({ annotation_id: "a1", resolved_at: null }),
+        annotation({ annotation_id: "a2", resolved_at: null, content: "第二条" }),
+      ] as never);
+      vi.mocked(resolveAnnotation)
+        .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }) as never)
+        .mockImplementationOnce(() => new Promise((_, rej) => { rejectSecond = rej; }) as never);
+
+      const wrapper = mountPanel();
+      await flushPromises();
+
+      await wrapper.get('[data-test="annotation-resolve-a1"]').trigger("click");
+      await wrapper.get('[data-test="annotation-resolve-a2"]').trigger("click");
+      // 0ms 即见两条都乐观切换为已解决
+      expect(wrapper.find('[data-test="annotation-resolved-a1"]').exists()).toBe(true);
+      expect(wrapper.find('[data-test="annotation-resolved-a2"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain("全部已处理");
+
+      // a2 失败回滚，a1 不受影响
+      rejectSecond(new Error("权限不足"));
+      await flushPromises();
+      expect(wrapper.find('[data-test="annotation-resolved-a2"]').exists()).toBe(false);
+      expect(wrapper.find('[data-test="annotation-row-a2"]').classes()).toContain("ring-destructive/60");
+      expect(wrapper.find('[data-test="annotation-resolved-a1"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain("1 条待处理");
+
+      resolveFirst(annotation({ annotation_id: "a1", resolved_at: "2026-12-10T00:00:00Z" }));
+      await flushPromises();
+      expect(wrapper.find('[data-test="annotation-resolved-a1"]').exists()).toBe(true);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("支持 Ctrl+Enter 快捷提交批注", async () => {

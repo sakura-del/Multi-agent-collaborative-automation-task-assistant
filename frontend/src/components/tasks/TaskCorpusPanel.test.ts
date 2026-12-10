@@ -736,4 +736,31 @@ describe("TaskCorpusPanel 复制题名（WebVPN 下载用）", () => {
     expect(toggle.attributes("aria-expanded")).toBe("true");
     expect(wrapper.find('[data-test="corpus-step1-summary"]').exists()).toBe(false);
   });
+
+  it("Wave 3B：手动关联 PDF 期间行内即时展现「关联中（文档名）」与加载态", async () => {
+    knowledgeStore.documents = [knowledgeDoc({ id: "doc-9", title: "实验全文.pdf" })];
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({ item_id: "i1", status: "pending_pdf", doc_id: null, doc_title: null }),
+      ]),
+    );
+    let resolveMatch!: (v: unknown) => void;
+    mocked.matchTaskCorpusDocs.mockImplementationOnce(
+      () => new Promise((r) => { resolveMatch = r; }) as never,
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    const select = wrapper.get('[data-test="corpus-bind-i1"]');
+    await select.setValue("doc-9");
+    await wrapper.vm.$nextTick();
+
+    const badge = wrapper.get('[data-test="corpus-status"]');
+    expect(badge.text()).toContain("关联中（实验全文.pdf）");
+    expect(badge.find("svg.animate-spin").exists()).toBe(true);
+
+    resolveMatch({});
+    await flushPromises();
+  });
 });

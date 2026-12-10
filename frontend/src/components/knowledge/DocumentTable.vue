@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Trash2 } from "lucide-vue-next";
+import { Loader2, Trash2 } from "lucide-vue-next";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
@@ -30,6 +30,7 @@ const props = defineProps<{
   documents: KnowledgeDocument[];
   selectable?: boolean;
   selectedIds?: string[];
+  deletingIds?: Set<string> | string[];
 }>();
 const emit = defineEmits<{
   remove: [docId: string];
@@ -43,6 +44,10 @@ const confirming = ref<string | null>(null);
 const showSource = computed(() => shouldShowSourceColumn(props.documents));
 const colSpan = computed(() => 6 + (props.selectable ? 1 : 0) + (showSource.value ? 1 : 0));
 const selectedSet = computed(() => new Set(props.selectedIds ?? []));
+const deletingSet = computed(() => new Set(props.deletingIds ?? []));
+function isDeleting(docId: string): boolean {
+  return deletingSet.value.has(docId);
+}
 const readyDocuments = computed(() =>
   props.documents.filter((doc) => doc.index_status === "ready"),
 );
@@ -53,6 +58,7 @@ const allReadySelected = computed(
 );
 
 function openConfirm(docId: string) {
+  if (isDeleting(docId)) return;
   confirming.value = confirming.value === docId ? null : docId;
 }
 
@@ -113,14 +119,19 @@ function confirmRemove(docId: string) {
         <template v-for="doc in documents" :key="doc.id">
           <tr
             :data-test="`document-row-${doc.id}`"
-            class="border-b border-border align-top last:border-b-0 hover:bg-muted/40"
+            :aria-busy="isDeleting(doc.id) ? 'true' : undefined"
+            :data-deleting="isDeleting(doc.id) ? 'true' : undefined"
+            :class="[
+              'border-b border-border align-top transition-opacity last:border-b-0 hover:bg-muted/40',
+              isDeleting(doc.id) ? 'pointer-events-none opacity-50' : '',
+            ]"
           >
             <td v-if="selectable" class="px-3 py-2.5" data-label="选择">
               <input
                 type="checkbox"
                 :data-test="`document-select-${doc.id}`"
                 :checked="selectedSet.has(doc.id)"
-                :disabled="doc.index_status !== 'ready'"
+                :disabled="doc.index_status !== 'ready' || isDeleting(doc.id)"
                 :aria-label="`选择 ${doc.title}`"
                 :title="doc.index_status === 'ready' ? '勾选加入论文抽取表' : '仅已就绪文档可加入抽取表'"
                 class="accent-foreground"
@@ -173,12 +184,19 @@ function confirmRemove(docId: string) {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  :title="confirming === doc.id ? '收起确认' : '删除文档'"
+                  :disabled="isDeleting(doc.id)"
+                  :title="isDeleting(doc.id) ? '正在删除…' : confirming === doc.id ? '收起确认' : '删除文档'"
                   :aria-label="`删除 ${doc.title}`"
                   :data-test="`document-delete-${doc.id}`"
                   @click="openConfirm(doc.id)"
                 >
-                  <Trash2 :size="15" />
+                  <Loader2
+                    v-if="isDeleting(doc.id)"
+                    :size="15"
+                    class="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <Trash2 v-else :size="15" />
                 </Button>
               </div>
             </td>
