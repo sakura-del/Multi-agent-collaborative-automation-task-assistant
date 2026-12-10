@@ -56,6 +56,15 @@ class TaskCreate(BaseModel):
     创建请求一起提交，manual_collect 任务也能用它在面板上分行展示。
     """
     workflow_preset: WorkflowPreset = "literature_review"
+    synthesis_style: Literal["thematic", "consensus_debate"] = "thematic"
+    """Issue #87 主线 B：写作阶段综合组织模式（Issue #184 补 HTTP 声明）。
+
+    `thematic`（默认）= 按技术流派/主题综合；`consensus_debate` = 每个主题小节按
+    「领域共识 → 核心分歧 → 开放问题与失效边界」三段组织。编排层契约
+    `LiteratureReviewRequest.synthesis_style` 早已支持，但 HTTP 层 `TaskCreate`
+    漏声明导致前端携带该字段时被 `extra="forbid"` 拒绝（线上建任务 422）；
+    补齐后经 `to_contract()` 透传并写入 `task.config`，供 write 节点读取。
+    """
     source_task_id: UUID | None = None
     """开题报告（thesis_proposal）的衍生来源任务（Phase 2）。
 
