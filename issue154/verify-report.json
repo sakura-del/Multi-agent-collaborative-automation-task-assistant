@@ -1,0 +1,64 @@
+{
+  "task": "832fcae3-6921-4f9f-94ae-e88a8231815f",
+  "site": "https://multi-agent-assistant.pages.dev",
+  "normal": {
+    "hasSvg": true,
+    "svgSize": [
+      367,
+      288
+    ],
+    "errorHint": false,
+    "pngDisabled": false,
+    "sourceShown": false
+  },
+  "normalMermaidResources": [
+    "https://multi-agent-assistant.pages.dev/assets/mermaid.core-CXNK8qQd.js"
+  ],
+  "normalConsoleErrors": [],
+  "normalPageErrors": [],
+  "normalFailedRequests": [],
+  "blocked": {
+    "errorText": "图形渲染失败：Failed to fetch dynamically imported module: https://multi-agent-assistant.pages.dev/assets/mermaid.core-CXNK8qQd.js，已展示 Mermaid 源码。",
+    "hasRetryButton": true,
+    "sourceShown": true,
+    "pngDisabled": true,
+    "hasSvg": true
+  },
+  "blockedChunkUrls": [
+    "https://multi-agent-assistant.pages.dev/assets/mermaid.core-CXNK8qQd.js",
+    "https://multi-agent-assistant.pages.dev/assets/mermaid.core-CXNK8qQd.js"
+  ],
+  "recovered": {
+    "hasSvg": true,
+    "svgSize": [
+      367,
+      288
+    ],
+    "errorHint": false,
+    "pngDisabled": false,
+    "pngDownload": "no-download-event",
+    "anchorDownloads": [],
+    "bodyPngLines": [
+      "零代码沙箱 · 可导出 PNG",
+      "下载 PNG",
+      "下载 PNG",
+      "下载 PNG",
+      "洞见：运动伪影与步态周期在时频上高度相关：加速度计可以给出步频与相位参考，从而把PPG伪影建模为以步频为基频的准周期干扰。关键洞察是：与其在PPG单通道上做通用带通滤波（会同时削弱真实心率分量），不如用加速度导出的步频与相位构造自适应参考，做窄带自适应陷波与谱峰校正，这在运算量上适合STM32的定点能力。"
+    ]
+  },
+  "blockedConsoleErrors": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED"
+  ],
+  "blockedFailedRequests": [
+    {
+      "url": "https://multi-agent-assistant.pages.dev/assets/mermaid.core-CXNK8qQd.js",
+      "failure": "net::ERR_FAILED"
+    },
+    {
+      "url": "https://multi-agent-assistant.pages.dev/assets/mermaid.core-CXNK8qQd.js",
+      "failure": "net::ERR_FAILED"
+    }
+  ],
+  "video": "/tmp/issue154-evidence/render-retry-flow.webm"
+}
