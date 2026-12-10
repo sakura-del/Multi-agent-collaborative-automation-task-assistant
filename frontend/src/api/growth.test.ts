@@ -80,7 +80,8 @@ describe("growth UTM 归因与漏斗上报（Issue #168）", () => {
 
     const calls = vi.mocked(api.post).mock.calls;
     expect(calls).toHaveLength(1);
-    const [url, payload] = calls[0]!;
+    const [url, rawPayload] = calls[0]!;
+    const payload = rawPayload as Record<string, unknown>;
     expect(url).toBe("/analytics/events");
     expect(payload).toMatchObject({
       event_name: "landing_view",
