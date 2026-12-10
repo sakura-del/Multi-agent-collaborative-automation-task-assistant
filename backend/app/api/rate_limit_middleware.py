@@ -83,6 +83,8 @@ _ROUTE_RULES: tuple[tuple[str, str, str], ...] = (
     # ===== 推广漏斗埋点与站内反馈（Issue #61 P2）=====
     ("analytics", "POST", "/api/v1/analytics/events"),
     ("feedback", "POST", "/api/v1/feedback"),
+    # ===== 兑换码核销（Issue #167）：登录后写端点，防单账号枚举卡密 =====
+    ("billing_redeem", "POST", "/api/v1/billing/redeem"),
 )
 
 
