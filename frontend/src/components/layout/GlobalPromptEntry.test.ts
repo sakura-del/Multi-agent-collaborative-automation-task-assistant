@@ -556,4 +556,21 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
     expect(wrapper.find('[data-test="global-prompt-error"]').exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it("Wave 3A：展示自动识别提示且 waiting_approval 任务条保留标题", async () => {
+    sessionStorage.setItem(
+      "vp:global-prompt:active-tasks",
+      JSON.stringify([
+        { task_id: "tid-wait", title: "量子计算综述", status: "waiting_approval" },
+      ]),
+    );
+    const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="global-preset-auto-hint"]').text()).toContain("自动识别");
+    const row = wrapper.get('[data-test="global-prompt-task"]');
+    expect(row.text()).toContain("量子计算综述");
+    expect(row.text()).toContain("规划已生成");
+    wrapper.unmount();
+  });
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -39,6 +39,39 @@ import type {
 // → 前端展示 Critical/Major/Minor 统计与逐条修改建议，可导出 Markdown 清单。
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ".docx,.pdf,.md,.markdown,.txt";
+
+const FINDING_CATEGORY_LABELS: Record<string, string> = {
+  structure: "结构组织",
+  methodology: "研究方法",
+  citation: "引用规范",
+  references: "参考文献",
+  evidence: "证据充分性",
+  clarity: "表达清晰度",
+  logic: "论证逻辑",
+  novelty: "创新性",
+  formatting: "格式规范",
+  completeness: "完整性",
+  language: "语言学术性",
+  other: "其他",
+};
+
+function categoryLabel(raw: string): string {
+  return FINDING_CATEGORY_LABELS[raw] ?? raw;
+}
+
+const reviewElapsedSec = ref(0);
+let reviewElapsedTimer: number | null = null;
+
+function stopReviewTimer(): void {
+  if (reviewElapsedTimer !== null) {
+    window.clearInterval(reviewElapsedTimer);
+    reviewElapsedTimer = null;
+  }
+}
+
+onBeforeUnmount(() => {
+  stopReviewTimer();
+});
 
 const FOCUS_OPTIONS: { value: ManuscriptReviewFocus; label: string; hint: string }[] = [
   { value: "thesis", label: "学位论文", hint: "按学位论文评阅标准检查章节结构与方法章节" },
@@ -212,6 +245,11 @@ async function submitReview(): Promise<void> {
     return;
   }
   reviewing.value = true;
+  reviewElapsedSec.value = 0;
+  stopReviewTimer();
+  reviewElapsedTimer = window.setInterval(() => {
+    reviewElapsedSec.value += 1;
+  }, 1000);
   error.value = null;
   try {
     report.value = await reviewManuscript(file.value, options.value);
@@ -222,6 +260,7 @@ async function submitReview(): Promise<void> {
     error.value = extractErrorMessage(exc, "预审失败，请稍后重试");
     toastError(error.value);
   } finally {
+    stopReviewTimer();
     reviewing.value = false;
   }
 }
@@ -448,7 +487,9 @@ const referenceSummary = computed(() => {
           >
             <Loader2 v-if="reviewing" class="mr-1.5 size-4 animate-spin motion-reduce:animate-none" />
             <CheckCircle2 v-else class="mr-1.5 size-4" />
-            {{ reviewing ? "预审中（约 1–2 分钟）…" : "开始预审" }}
+            <span class="tabular-nums">
+              {{ reviewing ? `预审中（已等待 ${reviewElapsedSec}s）…` : "开始预审" }}
+            </span>
           </Button>
 
           <ErrorBanner :message="error" testid="manuscript-error" class="mb-0" @dismiss="error = null" />
@@ -461,6 +502,10 @@ const referenceSummary = computed(() => {
           class="flex flex-col gap-3 rounded-lg border border-border p-4"
           data-test="manuscript-review-loading"
         >
+          <div class="flex items-center justify-between text-xs text-muted-foreground">
+            <span>正在执行结构审计、书目核验与审稿人批注…</span>
+            <span data-test="manuscript-elapsed" class="tabular-nums">已等待 {{ reviewElapsedSec }}s</span>
+          </div>
           <div class="h-5 w-40 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           <div class="h-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           <div class="h-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
@@ -570,7 +615,12 @@ const referenceSummary = computed(() => {
                 >
                   {{ SEVERITY_META[item.severity].label }}
                 </Badge>
-                <Badge variant="outline">{{ item.category }}</Badge>
+                <Badge
+                  variant="outline"
+                  :data-test="`manuscript-finding-category-${item.finding_id}`"
+                >
+                  {{ categoryLabel(item.category) }}
+                </Badge>
                 <span class="text-xs text-muted-foreground">{{ findingLocation(item) }}</span>
                 <span class="ml-auto text-xs text-muted-foreground">
                   {{

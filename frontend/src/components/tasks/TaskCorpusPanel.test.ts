@@ -716,4 +716,24 @@ describe("TaskCorpusPanel 复制题名（WebVPN 下载用）", () => {
 
     expect(wrapper.find('[data-test="corpus-copy-all-titles"]').exists()).toBe(false);
   });
+
+  it("Wave 3A：已有导入题录时步骤 1 自动收折为单行摘要并支持手动重新展开", async () => {
+    mocked.getTaskCorpus.mockResolvedValue(
+      corpusList([
+        corpusItem({ item_id: "i1", title: "文献 A" }),
+        corpusItem({ item_id: "i2", title: "文献 B" }),
+      ]),
+    );
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="corpus-step1-summary"]').text()).toContain("已导入 2 条题录");
+    const toggle = wrapper.get('[data-test="corpus-step1-toggle"]');
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(wrapper.find('[data-test="corpus-step1-summary"]').exists()).toBe(false);
+  });
 });

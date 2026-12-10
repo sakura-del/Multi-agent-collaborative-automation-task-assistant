@@ -2100,4 +2100,31 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
             vi.useRealTimers();
         }
     });
+
+    it("Wave 3A：来源模式总览随选项联动，知识库文档选择器支持折叠展开与标题搜索", async () => {
+        const wrapper = mountForm({
+            documents: [
+                { id: "doc-1", title: "RAG 检索增强综述.pdf" },
+                { id: "doc-2", title: "多智能体规划实验.pdf" },
+            ],
+        });
+        await flushPromises();
+
+        // 来源模式总览随勾选联动
+        expect(wrapper.get('[data-test="source-mode-summary"]').text()).toContain("在线自动检索");
+        await wrapper.get('[data-test="offline"]').setValue(true);
+        expect(wrapper.get('[data-test="source-mode-summary"]').text()).toContain("离线演示语料");
+
+        // 未选文档时默认折叠；展开后按标题搜索实时过滤
+        const toggle = wrapper.get('[data-test="toggle-documents-picker"]');
+        expect(toggle.attributes("aria-expanded")).toBe("false");
+        await toggle.trigger("click");
+        expect(toggle.attributes("aria-expanded")).toBe("true");
+
+        await wrapper.get('[data-test="task-documents-search"]').setValue("多智能体");
+        await flushPromises();
+        expect(wrapper.find('[data-test="doc-doc-1"]').exists()).toBe(false);
+        expect(wrapper.find('[data-test="doc-doc-2"]').exists()).toBe(true);
+        wrapper.unmount();
+    });
 });

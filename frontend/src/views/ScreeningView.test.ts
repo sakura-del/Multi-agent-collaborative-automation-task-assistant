@@ -1182,4 +1182,14 @@ describe("ScreeningView", () => {
     expect(vi.mocked(createDecision).mock.calls.length).toBe(callsBefore);
     wrapper.unmount();
   });
+
+  it("Wave 3A：Mermaid 流程图正常渲染后默认折叠源码，避免长文本挤占", async () => {
+    const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="screening-mermaid-diagram"]').exists()).toBe(true);
+    const details = wrapper.get('[data-test="screening-mermaid-details"]');
+    expect(details.attributes("open")).toBeUndefined();
+    expect(wrapper.find('[data-test="screening-mermaid"]').exists()).toBe(true);
+  });
 });

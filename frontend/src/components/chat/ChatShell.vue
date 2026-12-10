@@ -222,10 +222,27 @@ const lastUserMessage = computed(() =>
   [...store.activePath].reverse().find((message) => message.role === "user"),
 );
 
-function startTaskFromChat() {
-  const topic = (draft.value.trim() || lastUserMessage.value?.content || store.detail?.title || "")
+const startTaskTopic = computed(() =>
+  (draft.value.trim() || lastUserMessage.value?.content || store.detail?.title || "")
     .trim()
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " "),
+);
+
+const lastAssistantModel = computed(() => {
+  const messages = store.activePath.length
+    ? store.activePath
+    : (store.detail?.messages ?? []);
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role === "assistant" && m.model) {
+      return m.model;
+    }
+  }
+  return "";
+});
+
+function startTaskFromChat() {
+  const topic = startTaskTopic.value;
   if (!topic) {
     toastError("先输入一句研究需求，或发送一条消息后再发起任务");
     return;
@@ -743,9 +760,14 @@ const panelTransition = computed(() => {
           <button
             type="button"
             data-test="chat-start-task"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            :disabled="!startTaskTopic"
+            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
             aria-label="基于当前需求发起任务"
-            title="基于当前需求发起任务"
+            :title="
+              startTaskTopic
+                ? `以「${startTaskTopic.slice(0, 24)}」发起任务`
+                : '输入研究需求或发送消息后可发起任务'
+            "
             @click="startTaskFromChat"
           >
             <Sparkles class="size-3.5" />
@@ -1179,8 +1201,11 @@ const panelTransition = computed(() => {
             @submit="submit"
           />
           <div class="mt-1.5 flex items-center justify-between px-1">
-            <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
-              {{ store.detail?.message_count ?? 0 }} 条 · 平台模型
+            <span
+              data-test="chat-footer-model"
+              class="font-mono text-[10px] tabular-nums text-muted-foreground"
+            >
+              {{ store.detail?.message_count ?? 0 }} 条 · {{ lastAssistantModel || "平台模型" }}
             </span>
             <button
               v-if="isStreaming"

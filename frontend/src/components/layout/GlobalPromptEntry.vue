@@ -379,6 +379,7 @@ function taskRowClass(status: string): string {
         type="button"
         :data-test="`global-preset-${preset.id}`"
         :aria-pressed="lockedPreset === preset.id"
+        :title="preset.description"
         :class="[
           'rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
           lockedPreset === preset.id
@@ -389,6 +390,13 @@ function taskRowClass(status: string): string {
       >
         {{ preset.shortLabel }}
       </button>
+      <span
+        v-if="lockedPreset === null"
+        data-test="global-preset-auto-hint"
+        class="px-1 text-[10px] text-muted-foreground"
+      >
+        未选 = 自动识别
+      </span>
     </div>
     <BePromptInput
       v-model="topic"
@@ -433,7 +441,7 @@ function taskRowClass(status: string): string {
             <template v-if="item.status === 'failed'">✗ {{ item.title }}（执行失败）</template>
             <template v-else-if="item.status === 'waiting_human'">! {{ item.title }}（待人工介入）</template>
             <template v-else-if="item.status === 'waiting_approval'">
-              ✓ 规划已生成 · 点击查看
+              ✓ {{ item.title }}（规划已生成）
             </template>
             <template v-else-if="item.status === 'completed'">✓ {{ item.title }}（已完成）</template>
             <template v-else-if="item.status === 'cancelled'">— {{ item.title }}（已终止）</template>

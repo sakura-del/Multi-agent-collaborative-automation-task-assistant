@@ -1176,17 +1176,21 @@ async function handleUndo() {
             流程图预览暂不可用，可复制下方 Mermaid 源码在论文工具中渲染。
           </p>
 
-          <div class="space-y-1">
-            <p class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+          <details
+            :open="!mermaidSvg"
+            data-test="screening-mermaid-details"
+            class="space-y-1"
+          >
+            <summary class="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground select-none hover:text-foreground">
               <Code2 :size="12" aria-hidden="true" />
-              <span>Mermaid 源码</span>
-            </p>
+              <span>{{ mermaidSvg ? "查看 Mermaid 源码" : "Mermaid 源码" }}</span>
+            </summary>
             <pre
               class="max-h-48 overflow-auto rounded-md bg-muted/50 p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground"
               data-test="screening-mermaid"
               >{{ prisma.mermaid }}</pre
             >
-          </div>
+          </details>
         </div>
       </aside>
     </div>

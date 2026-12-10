@@ -895,4 +895,56 @@ describe("ModelSettingsView", () => {
         await flushPromises();
         expect(wrapper.get('[data-test="model-row-feedback-c1"]').text()).toContain("401 Unauthorized");
     });
+
+    it("Wave 3A：高级参数默认折叠、回退说明随开关联动、凭据展示容量与 planner 禁用未通过 JSON 探测模型", async () => {
+        const noJsonCred = credential({
+            credential_id: "c-nojson",
+            name: "未探测模型",
+            model: "deepseek-chat",
+            context_window: 128000,
+            max_output_tokens: 16000,
+            allow_platform_fallback: true,
+            capabilities: { text: true, image: false, json_mode: false, reasoning_tiers: [] },
+        });
+        const readyCred = credential({
+            credential_id: "c-ready",
+            name: "规划就绪模型",
+            model: "deepseek-reasoner",
+            capabilities: { text: true, image: false, json_mode: true, reasoning_tiers: [] },
+        });
+
+        // 1) 无凭据时节点路由不铺 6 个空壳下拉，而是展示引导
+        vi.mocked(listLLMCredentials).mockResolvedValueOnce([] as never);
+        const emptyWrapper = mountView();
+        await flushPromises();
+        expect(emptyWrapper.find('[data-test="node-routing-empty"]').exists()).toBe(true);
+        emptyWrapper.unmount();
+
+        // 2) 有凭据时卡片展示容量与回退徽标，planner 下拉禁用未过 JSON 探测的凭据
+        vi.mocked(listLLMCredentials).mockResolvedValueOnce([noJsonCred, readyCred] as never);
+        const wrapper = mountView();
+        await flushPromises();
+
+        expect(wrapper.get('[data-test="model-capacity-badge"]').text()).toContain("128K / 16K");
+        expect(wrapper.get('[data-test="model-fallback-badge"]').text()).toContain("允许回退平台");
+
+        const plannerSelect = wrapper.get('[data-test="routing-planner"] select');
+        const plannerOptions = plannerSelect.findAll("option");
+        const noJsonOption = plannerOptions.find((o) => o.attributes("value") === "c-nojson");
+        const readyOption = plannerOptions.find((o) => o.attributes("value") === "c-ready");
+        expect(noJsonOption?.attributes("disabled")).toBeDefined();
+        expect(noJsonOption?.text()).toContain("需先探测 JSON");
+        expect(readyOption?.attributes("disabled")).toBeUndefined();
+
+        // 3) 打开新增表单：高级区默认折叠，勾选回退开关后底部提示动态更新
+        await openCreate(wrapper);
+        expect(wrapper.get('[data-test="model-advanced-toggle"]').attributes("aria-expanded")).toBe("false");
+        expect(wrapper.get('[data-test="model-fallback-notice"]').text()).toContain("不会自动改用平台模型");
+
+        await wrapper.get('[data-test="model-advanced-toggle"]').trigger("click");
+        expect(wrapper.get('[data-test="model-advanced-toggle"]').attributes("aria-expanded")).toBe("true");
+        await wrapper.get('[data-test="model-allow-fallback"]').setValue(true);
+        await flushPromises();
+        expect(wrapper.get('[data-test="model-fallback-notice"]').text()).toContain("已启用失败回退");
+    });
 });

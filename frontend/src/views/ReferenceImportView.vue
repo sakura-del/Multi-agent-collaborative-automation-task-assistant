@@ -23,6 +23,7 @@ import type {
   ReferenceImportResponse,
 } from "@/api/types";
 import { REFERENCE_IMPORT_PREFILL_KEY } from "@/utils/prompt-router";
+import { CSL_TYPE_LABELS, enumLabel } from "@/utils/enum-labels";
 import { toCslItemPayloads } from "@/utils/reference-payload";
 import { MAX_IMPORT_FILE_BYTES, decodeReferenceFile } from "@/utils/reference-file";
 
@@ -393,7 +394,10 @@ function metaText(item: ImportedReferenceItem): string {
         <div class="text-sm font-medium">{{ item.title || "（无标题）" }}</div>
         <div class="mt-0.5 text-xs text-muted-foreground">{{ authorText(item) }}</div>
         <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="muted">{{ item.type }}</Badge>
+          <Badge variant="muted" data-test="import-item-type">{{ enumLabel(CSL_TYPE_LABELS, item.type) }}</Badge>
+          <Badge v-if="!item.title?.trim()" variant="warning" data-test="import-missing-title-badge">
+            缺题名 · 入库时跳过
+          </Badge>
           <Badge v-if="item.abstract?.trim()" variant="success" data-test="abstract-badge">
             有摘要
           </Badge>

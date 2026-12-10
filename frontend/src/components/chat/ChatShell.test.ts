@@ -566,4 +566,41 @@ describe("ChatShell 会话内核", () => {
     await flushPromises();
     expect(document.body.querySelector('[data-test="chat-shell"]')).toBeNull();
   });
+
+  it("Wave 3A：空会话禁用发起任务按钮，底栏动态展示实际响应模型名", async () => {
+    const store = useChatStore();
+    store.activeLeafId = "m2";
+    store.detail = {
+      id: "conv-m",
+      title: "",
+      archived: false,
+      message_count: 2,
+      leaf_id: "m2",
+      last_message_at: null,
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+      messages: [
+        {
+          id: "m2",
+          conversation_id: "conv-m",
+          parent_id: null,
+          role: "assistant",
+          content: "回答完毕",
+          model: "deepseek-v4.1-flash",
+          status: "completed",
+          prompt_tokens: 10,
+          completion_tokens: 20,
+          error: null,
+          created_at: "2026-12-10T00:00:01Z",
+        },
+      ],
+    };
+
+    const wrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="chat-start-task"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[data-test="chat-footer-model"]').text()).toContain("deepseek-v4.1-flash");
+  });
 });

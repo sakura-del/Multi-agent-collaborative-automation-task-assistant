@@ -1114,4 +1114,48 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
       wrapper.unmount();
     }
   });
+
+  it("Wave 3A：参考文献展示全文/仅摘要深度徽标，禁用导出按钮提供清晰原因提示", () => {
+    const wrapper = mount(TaskResult, {
+      props: {
+        taskId: "task-1",
+        report: report({
+          bibliography: [
+            { index: 1, title: "Fulltext Ref", url: "https://a.com", verification_status: "verified" },
+            { index: 2, title: "Abstract Ref", url: "https://b.com", verification_status: "verified" },
+          ] as unknown as Record<string, unknown>[],
+          claim_checks: [
+            {
+              claim_id: "c1",
+              sentence_text: "结论 1",
+              cited_ref_ids: ["E1"],
+              verdict: "supported",
+              confidence: 0.9,
+              rationale: "全文证据充分支持",
+              evidence_scope: "full_text",
+            },
+            {
+              claim_id: "c2",
+              sentence_text: "结论 2",
+              cited_ref_ids: ["E2"],
+              verdict: "unverifiable",
+              confidence: 0.5,
+              rationale: "仅摘要不足以核验",
+              evidence_scope: "abstract_only",
+            },
+          ],
+        }),
+        artifacts: [],
+      },
+      global: { stubs: { Teleport: true } },
+    });
+
+    expect(wrapper.get('[data-test="bibliography-scope-1"]').text()).toBe("全文");
+    expect(wrapper.get('[data-test="bibliography-scope-2"]').text()).toBe("仅摘要");
+    expect(wrapper.get('[data-test="upload-pdf-upgrade-1"]').text()).toBe("替换 PDF");
+    expect(wrapper.get('[data-test="upload-pdf-upgrade-2"]').text()).toBe("上传 PDF");
+    expect(wrapper.get('[data-test="download-markdown"]').attributes("title")).toContain("未生成 Markdown");
+    expect(wrapper.get('[data-test="download-docx"]').attributes("title")).toContain("未生成 DOCX");
+    wrapper.unmount();
+  });
 });

@@ -118,4 +118,24 @@ describe("ManuscriptReviewView", () => {
       sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
     }
   });
+
+  it("Wave 3A：英文 finding.category 汉化展示，且预审等待期间展示实时秒表", async () => {
+    let resolveReview!: (val: ManuscriptReviewReport) => void;
+    reviewManuscriptMock.mockImplementationOnce(
+      () => new Promise<ManuscriptReviewReport>((resolve) => { resolveReview = resolve; }),
+    );
+    const wrapper = mount(ManuscriptReviewView);
+    const fileInput = wrapper.get('[data-test="manuscript-file-input"]');
+    const file = new File(["# Title"], "draft.md", { type: "text/markdown" });
+    Object.defineProperty(fileInput.element, "files", { value: [file], configurable: true });
+    await fileInput.trigger("change");
+
+    await wrapper.get('[data-test="manuscript-submit"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-test="manuscript-elapsed"]').text()).toContain("已等待 0s");
+
+    resolveReview(SAMPLE_REPORT);
+    await flushPromises();
+    expect(wrapper.get('[data-test="manuscript-finding-category-f1"]').text()).toBe("引用规范");
+  });
 });
