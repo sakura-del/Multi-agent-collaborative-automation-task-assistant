@@ -210,6 +210,13 @@ function onSheetKeydown(event: KeyboardEvent) {
 }
 
 const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
+
+// 版本标识（Issue #139）：构建期注入，hover 展示完整信息。放在 setup 中
+// 暴露给模板，避免直接引用全局标识符被 Vue 当成未定义的 _ctx 属性。
+// 加 typeof 兜底：极少数未经过 vite define 的运行环境（如单文件挂载）回退 "dev"。
+const appVersion = typeof __APP_VERSION__ === "undefined" ? "dev" : __APP_VERSION__;
+const appCommitSha = typeof __APP_COMMIT_SHA__ === "undefined" ? "dev" : __APP_COMMIT_SHA__;
+const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
 </script>
 
 <template>
@@ -453,6 +460,20 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
         <LogOut :size="14" aria-hidden="true" />
       </button>
     </div>
+
+    <!-- 版本标识（Issue #139）：低调展示，hover 查看完整版本与提交信息 -->
+    <div
+      v-if="!props.collapsed"
+      data-test="app-version"
+      class="shrink-0 border-t border-sidebar-border px-2.5 py-1.5"
+    >
+      <p
+        class="truncate text-center font-mono text-[10px] leading-4 text-muted-foreground/70"
+        :title="versionTitle"
+      >
+        v{{ appVersion }} · {{ appCommitSha }}
+      </p>
+    </div>
   </Motion>
 
   <!-- 移动端 sheet -->
@@ -623,6 +644,15 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
               <LogOut :size="14" aria-hidden="true" />
             </button>
           </div>
+
+          <!-- 版本标识（Issue #139） -->
+          <p
+            data-test="app-version-mobile"
+            class="shrink-0 border-t border-border px-4 py-2 text-center font-mono text-[10px] text-muted-foreground/70"
+            :title="versionTitle"
+          >
+            v{{ appVersion }} · {{ appCommitSha }}
+          </p>
         </Motion>
       </div>
     </AnimatePresence>

@@ -1,0 +1,42 @@
+# Release Please：基于 Conventional Commits 自动维护版本号与 GitHub Release（Issue #139）
+#
+# 触发：main 上有新提交时运行（或手动 workflow_dispatch）。
+#
+# 工作方式：
+# 1. 解析自上次 Release 以来的 `feat:` / `fix:` 等提交，生成/更新 Release PR；
+# 2. Release PR 内同步更新版本号：
+#    - release-please 版本文件
+#    - `frontend/package.json`（json extra-file）
+#    - `backend/pyproject.toml`（toml extra-file）
+#    - `backend/app/__init__.py`（generic extra-file，`x-release-please-version` 注释锚点）
+# 3. Release PR 合并后自动打 `vX.Y.Z` tag 并创建 GitHub Release。
+#
+# 权限说明：release-please 需要写 contents（打 tag / 建 Release）与 pull-requests（开 PR）。
+# 使用仓库默认 GITHUB_TOKEN 即可，无需额外 secret。
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一时间只允许一个 release-please 运行；不要因新提交取消正在进行的运行，
+# 否则可能错过一次 Release PR 更新。
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
