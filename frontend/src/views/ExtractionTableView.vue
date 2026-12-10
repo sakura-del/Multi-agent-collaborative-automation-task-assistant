@@ -34,19 +34,20 @@ import {
 import { knowledgeApi } from "@/api/knowledge";
 import type { KnowledgeDocument } from "@/api/types";
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
-import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
 import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MotionDialog } from "@/components/ui/dialog";
 import MotionDrawer from "@/components/ui/drawer/MotionDrawer.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { EXTRACTION_TEMPLATES } from "@/config/extraction-presets";
-import { toastSuccess } from "@/lib/toast";
+import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { highlightQuote } from "@/utils/claim-highlight";
 import { formatEvidenceLocator } from "@/utils/claim-verdict";
 import { deriveExtractionKey } from "@/utils/extraction-key";
@@ -67,9 +68,10 @@ const tables = ref<ExtractionTableSummaryOut[]>([]);
 const table = ref<ExtractionTableOut | null>(null);
 const activeTableId = ref<string | null>(props.tableId || null);
 
-// 列表删除二次确认
-const confirmDeleteId = ref<string | null>(null);
-const deletingId = ref<string | null>(null);
+// 列表删表 5 秒可撤回控制器
+const deferredUndo = useDeferredUndo();
+const confirmRerunAllOpen = ref(false);
+const retryingFailed = ref(false);
 
 // 列表页新建抽取表（issue #77）：此前列表页没有建表入口，只能先去知识库或 PRISMA
 const createOpen = ref(false);
@@ -361,23 +363,84 @@ function cellProgress(item: ExtractionTableSummaryOut): {
   };
 }
 
-async function handleDelete(id: string) {
-  deletingId.value = id;
-  error.value = null;
-  try {
-    await deleteExtractionTable(id);
-    tables.value = tables.value.filter((item) => item.id !== id);
-    confirmDeleteId.value = null;
-    toastSuccess("已删除抽取表");
-  } catch (err) {
-    error.value = (err as Error).message || "删除抽取表失败";
-  } finally {
-    deletingId.value = null;
+const retryableCells = computed(() => {
+  const current = table.value;
+  if (!current) return [];
+  const items: Array<{ sourceId: string; columnKey: string }> = [];
+  for (const src of current.sources) {
+    for (const col of current.columns) {
+      const cell = getCell(src, col.key);
+      if (
+        !cell ||
+        cell.status === "error" ||
+        (current.status !== "running" && cell.status === "pending")
+      ) {
+        items.push({ sourceId: src.source_id, columnKey: col.key });
+      }
+    }
   }
+  return items;
+});
+
+const hasCompletedCells = computed(() =>
+  Boolean(
+    table.value?.cells.some(
+      (cell) => cell.status === "extracted" || cell.status === "not_reported",
+    ),
+  ),
+);
+
+function restoreTable(item: ExtractionTableSummaryOut, index: number) {
+  if (tables.value.some((row) => row.id === item.id)) return;
+  const next = tables.value.slice();
+  next.splice(Math.min(index, next.length), 0, item);
+  tables.value = next;
+}
+
+function deleteTableWithUndo(item: ExtractionTableSummaryOut) {
+  const index = tables.value.findIndex((row) => row.id === item.id);
+  if (index < 0) return;
+  error.value = null;
+  tables.value = tables.value.filter((row) => row.id !== item.id);
+
+  const handle = deferredUndo.schedule({
+    key: item.id,
+    delayMs: 5000,
+    commit: () => deleteExtractionTable(item.id),
+    onUndo: () => {
+      restoreTable(item, index);
+    },
+    onCommitError: (err) => {
+      restoreTable(item, index);
+      const msg = (err as Error).message || "删除抽取表失败";
+      error.value = msg;
+      toastError(msg);
+    },
+  });
+
+  toastInfo(`已删除抽取表「${item.title}」`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        handle.undo();
+      },
+    },
+  });
+}
+
+function requestRunAll() {
+  if (!table.value) return;
+  if (hasCompletedCells.value) {
+    confirmRerunAllOpen.value = true;
+    return;
+  }
+  void handleRunAll();
 }
 
 async function handleRunAll() {
   if (!table.value) return;
+  confirmRerunAllOpen.value = false;
   running.value = true;
   error.value = null;
   try {
@@ -387,6 +450,34 @@ async function handleRunAll() {
     error.value = (err as Error).message || "触发重跑失败";
   } finally {
     running.value = false;
+  }
+}
+
+async function handleRetryFailed() {
+  if (!table.value || !retryableCells.value.length || retryingFailed.value) return;
+  retryingFailed.value = true;
+  error.value = null;
+  try {
+    const grouped = new Map<string, string[]>();
+    for (const entry of retryableCells.value) {
+      const list = grouped.get(entry.columnKey) ?? [];
+      list.push(entry.sourceId);
+      grouped.set(entry.columnKey, list);
+    }
+    let latest = table.value;
+    for (const [columnKey, sourceIds] of grouped.entries()) {
+      latest = await runExtractionTable(table.value.id, {
+        column_keys: [columnKey],
+        source_ids: sourceIds,
+      });
+    }
+    table.value = latest;
+    ensurePolling();
+    toastSuccess(`已发起补抽（${retryableCells.value.length} 格）`);
+  } catch (err) {
+    error.value = (err as Error).message || "补抽失败项触发失败";
+  } finally {
+    retryingFailed.value = false;
   }
 }
 
@@ -689,7 +780,43 @@ onBeforeUnmount(() => {
       >
         <template #icon>
           <Table2 class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
-        </template>
+          <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
+      <MotionDialog
+        v-model:open="confirmRerunAllOpen"
+        title="确认重跑全部单元格？"
+        aria-label="确认重跑全部单元格"
+        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
+      >
+        <p class="text-sm leading-relaxed text-muted-foreground">
+          将重新抽取当前表全部
+          <span class="font-medium text-foreground tabular-nums">
+            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
+            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+          </span>
+          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-test="extraction-rerun-all-cancel"
+            @click="confirmRerunAllOpen = false"
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-test="extraction-rerun-all-confirm"
+            :disabled="running"
+            @click="handleRunAll"
+          >
+            确认重跑全部
+          </Button>
+        </div>
+      </MotionDialog>
+    </template>
       </EmptyState>
 
       <ul
@@ -758,25 +885,49 @@ onBeforeUnmount(() => {
               variant="ghost"
               :data-test="`extraction-delete-${item.id}`"
               aria-label="删除抽取表"
-              @click="confirmDeleteId = item.id"
+              @click="deleteTableWithUndo(item)"
             >
               <Trash2 :size="14" />
             </Button>
           </div>
-          <ConfirmBar
-            v-if="confirmDeleteId === item.id"
-            class="mt-2.5"
-            title="确认删除该抽取表？"
-            consequence="删除后将永久清除已抽取的数据列与原文溯源，不可恢复。"
-            confirm-label="确认删除"
-            :loading="deletingId === item.id"
-            :confirm-testid="`extraction-delete-confirm-${item.id}`"
-            :cancel-testid="`extraction-delete-cancel-${item.id}`"
-            @confirm="handleDelete(item.id)"
-            @cancel="confirmDeleteId = null"
-          />
         </li>
       </ul>
+      <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
+      <MotionDialog
+        v-model:open="confirmRerunAllOpen"
+        title="确认重跑全部单元格？"
+        aria-label="确认重跑全部单元格"
+        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
+      >
+        <p class="text-sm leading-relaxed text-muted-foreground">
+          将重新抽取当前表全部
+          <span class="font-medium text-foreground tabular-nums">
+            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
+            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+          </span>
+          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-test="extraction-rerun-all-cancel"
+            @click="confirmRerunAllOpen = false"
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-test="extraction-rerun-all-confirm"
+            :disabled="running"
+            @click="handleRunAll"
+          >
+            确认重跑全部
+          </Button>
+        </div>
+      </MotionDialog>
     </template>
 
     <!-- 详情对比模式（/extractions/:tableId） -->
@@ -819,6 +970,7 @@ onBeforeUnmount(() => {
             size="sm"
             variant="outline"
             :disabled="table.columns.length >= 12"
+            :title="table.columns.length >= 12 ? '单张抽取表最多支持 12 列' : undefined"
             data-test="extraction-add-col-toggle"
             @click="addColOpen = !addColOpen"
           >
@@ -827,14 +979,38 @@ onBeforeUnmount(() => {
           </Button>
 
           <Button
+            v-if="retryableCells.length > 0 && table.status !== 'running'"
+            size="sm"
+            variant="secondary"
+            :disabled="retryingFailed || running"
+            data-test="extraction-retry-failed"
+            @click="handleRetryFailed"
+          >
+            <Loader2
+              v-if="retryingFailed"
+              :size="13"
+              class="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            <RefreshCw v-else :size="13" aria-hidden="true" />
+            {{ retryingFailed ? "补抽中…" : `补抽失败/待抽项（${retryableCells.length} 格）` }}
+          </Button>
+
+          <Button
             size="sm"
             variant="outline"
-            :disabled="running || table.status === 'running'"
+            :disabled="running || retryingFailed || table.status === 'running'"
             data-test="extraction-rerun-all"
-            @click="handleRunAll"
+            @click="requestRunAll"
           >
-            <RefreshCw :size="13" aria-hidden="true" />
-            重跑全部
+            <Loader2
+              v-if="running || table.status === 'running'"
+              :size="13"
+              class="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            <RefreshCw v-else :size="13" aria-hidden="true" />
+            {{ running || table.status === "running" ? "抽取中…" : "重跑全部" }}
           </Button>
 
           <label class="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground">
@@ -1058,13 +1234,85 @@ onBeforeUnmount(() => {
                   <span v-else class="text-destructive" data-test="cell-error">
                     抽取失败
                   </span>
-                </template>
+                  <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
+      <MotionDialog
+        v-model:open="confirmRerunAllOpen"
+        title="确认重跑全部单元格？"
+        aria-label="确认重跑全部单元格"
+        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
+      >
+        <p class="text-sm leading-relaxed text-muted-foreground">
+          将重新抽取当前表全部
+          <span class="font-medium text-foreground tabular-nums">
+            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
+            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+          </span>
+          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-test="extraction-rerun-all-cancel"
+            @click="confirmRerunAllOpen = false"
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-test="extraction-rerun-all-confirm"
+            :disabled="running"
+            @click="handleRunAll"
+          >
+            确认重跑全部
+          </Button>
+        </div>
+      </MotionDialog>
+    </template>
                 <span v-else class="text-muted-foreground">待抽取</span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
+      <MotionDialog
+        v-model:open="confirmRerunAllOpen"
+        title="确认重跑全部单元格？"
+        aria-label="确认重跑全部单元格"
+        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
+      >
+        <p class="text-sm leading-relaxed text-muted-foreground">
+          将重新抽取当前表全部
+          <span class="font-medium text-foreground tabular-nums">
+            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
+            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+          </span>
+          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-test="extraction-rerun-all-cancel"
+            @click="confirmRerunAllOpen = false"
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-test="extraction-rerun-all-confirm"
+            :disabled="running"
+            @click="handleRunAll"
+          >
+            确认重跑全部
+          </Button>
+        </div>
+      </MotionDialog>
     </template>
 
     <!-- 右侧滑出：单元格原文溯源抽屉 -->
@@ -1152,7 +1400,43 @@ onBeforeUnmount(() => {
           </div>
           <p v-else class="text-muted-foreground">未附带原文片段。</p>
         </div>
-      </template>
+        <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
+      <MotionDialog
+        v-model:open="confirmRerunAllOpen"
+        title="确认重跑全部单元格？"
+        aria-label="确认重跑全部单元格"
+        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
+      >
+        <p class="text-sm leading-relaxed text-muted-foreground">
+          将重新抽取当前表全部
+          <span class="font-medium text-foreground tabular-nums">
+            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
+            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+          </span>
+          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-test="extraction-rerun-all-cancel"
+            @click="confirmRerunAllOpen = false"
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-test="extraction-rerun-all-confirm"
+            :disabled="running"
+            @click="handleRunAll"
+          >
+            确认重跑全部
+          </Button>
+        </div>
+      </MotionDialog>
+    </template>
     </MotionDrawer>
   </section>
 </template>

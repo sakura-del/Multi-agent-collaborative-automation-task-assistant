@@ -198,6 +198,13 @@ describe("持续更新面板", () => {
       true,
     );
 
+    // 切换频率失败：原生 select 也必须回滚为原值 weekly
+    mocked.saveRoutine.mockRejectedValueOnce(new Error("频率更新失败"));
+    const cadenceEl = wrapper.get('[data-test="routine-cadence"]').element as HTMLSelectElement;
+    await wrapper.get('[data-test="routine-cadence"]').setValue("monthly");
+    await flushPromises();
+    expect(cadenceEl.value).toBe("weekly");
+
     // 切换任务 ID：不串前一个任务的刷新记录
     await wrapper.setProps({ taskId: "t2", status: "completed" });
     await flushPromises();

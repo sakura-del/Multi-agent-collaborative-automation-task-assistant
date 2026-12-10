@@ -59,6 +59,7 @@ const TABS = ["plan", "execution", "logs", "result"] as const;
 type TabKey = (typeof TABS)[number];
 
 const pending = ref(false);
+const pendingCommand = ref<TaskControl["command"] | null>(null);
 const errorMessage = ref<string | null>(null);
 const loadFailed = ref(false);
 const conflictMessage = ref<string | null>(null);
@@ -398,6 +399,7 @@ async function handleRegenerate() {
 async function handleControl(payload: TaskControl): Promise<boolean> {
   if (pending.value) return false;
   pending.value = true;
+  pendingCommand.value = payload.command;
   errorMessage.value = null;
   try {
     await store.control(props.taskId, payload);
@@ -407,6 +409,7 @@ async function handleControl(payload: TaskControl): Promise<boolean> {
     return false;
   } finally {
     pending.value = false;
+    pendingCommand.value = null;
   }
 }
 
@@ -840,6 +843,7 @@ onBeforeUnmount(() => {
         <TaskToolbar
           :status="store.snapshot?.status ?? 'created'"
           :pending="pending"
+          :pending-command="pendingCommand"
           :selected-node-id="selectedNodeId"
           :selected-node-status="selectedSubtask?.status ?? null"
           @command="handleControl"

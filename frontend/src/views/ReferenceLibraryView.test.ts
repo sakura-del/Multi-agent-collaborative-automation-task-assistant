@@ -9,6 +9,7 @@ import {
   listLibraryItems,
   updateLibraryItem,
 } from "@/api/reference-library";
+import * as toastLib from "@/lib/toast";
 import type { LibraryItemOut } from "@/api/types";
 import ReferenceLibraryView from "@/views/ReferenceLibraryView.vue";
 
@@ -119,41 +120,51 @@ describe("ReferenceLibraryView", () => {
     expect(hint.text()).toMatch(/创建任务/);
   });
 
-  it("删除需要二次确认", async () => {
-    vi.mocked(deleteLibraryItem).mockResolvedValue(undefined);
+  it("单条删除改 5 秒撤回：立即隐藏，5 秒内点撤回原位恢复且不发请求（Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      const toastSpy = vi.spyOn(toastLib, "toastInfo");
+      vi.mocked(deleteLibraryItem).mockResolvedValue(undefined);
 
-    const wrapper = await mountView();
-    await wrapper.find('[data-test="library-delete-item-1"]').trigger("click");
-    await flushPromises();
+      const wrapper = await mountView();
+      await wrapper.find('[data-test="library-delete-item-1"]').trigger("click");
 
-    // 第一次点击不能直接删
-    expect(deleteLibraryItem).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="library-delete-confirm-item-1"]').exists()).toBe(true);
+      // 立即乐观移除且无 ConfirmBar 确认条
+      expect(wrapper.find('[data-test="library-row-item-1"]').exists()).toBe(false);
+      expect(wrapper.find('[data-test="library-delete-confirm-item-1"]').exists()).toBe(false);
+      expect(deleteLibraryItem).not.toHaveBeenCalled();
+
+      // 5 秒内点撤回恢复，且到期后也不再发删除请求
+      const undoAction = toastSpy.mock.calls.at(-1)?.[1]?.action as
+        | { label: string; onClick: () => void }
+        | undefined;
+      expect(undoAction?.label).toBe("撤回");
+      undoAction?.onClick();
+      await flushPromises();
+      expect(wrapper.find('[data-test="library-row-item-1"]').exists()).toBe(true);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(deleteLibraryItem).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("确认后才真正删除", async () => {
-    vi.mocked(deleteLibraryItem).mockResolvedValue(undefined);
+  it("单条删除满 5 秒后真实调用删除接口（Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(deleteLibraryItem).mockResolvedValue(undefined);
 
-    const wrapper = await mountView();
-    await wrapper.find('[data-test="library-delete-item-1"]').trigger("click");
-    await flushPromises();
-    await wrapper.find('[data-test="library-delete-confirm-item-1"]').trigger("click");
-    await flushPromises();
+      const wrapper = await mountView();
+      await wrapper.find('[data-test="library-delete-item-1"]').trigger("click");
+      expect(deleteLibraryItem).not.toHaveBeenCalled();
 
-    expect(deleteLibraryItem).toHaveBeenCalledWith("item-1");
-  });
-
-  it("可以取消删除", async () => {
-    vi.mocked(deleteLibraryItem).mockResolvedValue(undefined);
-
-    const wrapper = await mountView();
-    await wrapper.find('[data-test="library-delete-item-1"]').trigger("click");
-    await flushPromises();
-    await wrapper.find('[data-test="library-delete-cancel-item-1"]').trigger("click");
-    await flushPromises();
-
-    expect(deleteLibraryItem).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="library-delete-confirm-item-1"]').exists()).toBe(false);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(deleteLibraryItem).toHaveBeenCalledWith("item-1");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("清空也要二次确认", async () => {
@@ -377,33 +388,38 @@ describe("ReferenceLibraryView 编辑条目", () => {
     expect(listLibraryItems).toHaveBeenLastCalledWith({ limit: 20, offset: 0 });
   });
 
-  it("单条删除请求 pending 期间保留 ConfirmBar 加载态，失败后保留确认条允许重试", async () => {
-    let rejectDelete!: (err: Error) => void;
-    vi.mocked(deleteLibraryItem).mockImplementationOnce(
-      () =>
-        new Promise((_, reject) => {
-          rejectDelete = reject;
-        }),
+  it("单条删除 5 秒提交失败时原位恢复条目并展示错误（Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(deleteLibraryItem).mockRejectedValueOnce(new Error("删除条目失败"));
+
+      const wrapper = await mountView();
+      await wrapper.get('[data-test="library-delete-item-1"]').trigger("click");
+      expect(wrapper.find('[data-test="library-row-item-1"]').exists()).toBe(false);
+
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(wrapper.find('[data-test="library-action-error"]').text()).toContain("删除条目失败");
+      expect(wrapper.find('[data-test="library-row-item-1"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("就地编辑保存直接用返回值更新列表项，不再整页重刷（Wave 3B）", async () => {
+    vi.mocked(updateLibraryItem).mockResolvedValueOnce(
+      libraryItem({ item_id: "item-1", title: "原地更新标题" }),
     );
-
     const wrapper = await mountView();
-    await wrapper.get('[data-test="library-delete-item-1"]').trigger("click");
+    const listCallsBefore = vi.mocked(listLibraryItems).mock.calls.length;
+
+    await wrapper.get('[data-test="library-edit-item-1"]').trigger("click");
+    await wrapper.get('[data-test="library-edit-title-item-1"]').setValue("原地更新标题");
+    await wrapper.get('[data-test="library-edit-save-item-1"]').trigger("click");
     await flushPromises();
 
-    await wrapper.get('[data-test="library-delete-confirm-item-1"]').trigger("click");
-    await wrapper.vm.$nextTick();
-
-    const pendingConfirm = wrapper.find('[data-test="library-delete-confirm-item-1"]');
-    expect(pendingConfirm.exists()).toBe(true);
-    expect(pendingConfirm.attributes("disabled")).toBeDefined();
-    expect(pendingConfirm.find("svg.animate-spin").exists()).toBe(true);
-
-    rejectDelete(new Error("删除条目失败"));
-    await flushPromises();
-    expect(wrapper.find('[data-test="library-action-error"]').text()).toContain("删除条目失败");
-    const retryBtn = wrapper.find('[data-test="library-delete-confirm-item-1"]');
-    expect(retryBtn.exists()).toBe(true);
-    expect(retryBtn.attributes("disabled")).toBeUndefined();
+    expect(wrapper.get('[data-test="library-row-item-1"]').text()).toContain("原地更新标题");
+    expect(vi.mocked(listLibraryItems).mock.calls.length).toBe(listCallsBefore);
   });
 
   it("搜索支持 300ms 自动防抖、清空立即复位及手动提交去重", async () => {

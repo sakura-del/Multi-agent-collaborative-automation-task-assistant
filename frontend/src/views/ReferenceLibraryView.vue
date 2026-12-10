@@ -43,8 +43,9 @@ import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Input } from "@/components/ui/input";
 import { useDebouncedCallback } from "@/composables/useDebouncedRef";
+import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { toastSuccess } from "@/lib/toast";
+import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { CSL_TYPE_LABELS, enumLabel } from "@/utils/enum-labels";
 import {
   clearLibrary,
@@ -63,10 +64,9 @@ const showSkeleton = useDelayedLoading(() => loading.value && !items.value.lengt
 const loadError = ref<string | null>(null);
 const actionError = ref<string | null>(null);
 const successMessage = ref<string | null>(null);
-const deletingId = ref<string | null>(null);
-const confirmingDeleteId = ref<string | null>(null);
 const clearing = ref(false);
 const confirmingClear = ref(false);
+const deferredUndo = useDeferredUndo();
 
 // ===== 编辑状态 =====
 const editingId = ref<string | null>(null);
@@ -180,33 +180,84 @@ function resetFilter() {
   });
 }
 
-function requestDelete(itemId: string) {
-  actionError.value = null;
-  successMessage.value = null;
-  confirmingDeleteId.value = itemId;
-}
-
-function cancelDelete() {
-  confirmingDeleteId.value = null;
-}
-
-async function confirmDelete(item: LibraryItemOut) {
-  actionError.value = null;
-  successMessage.value = null;
-  deletingId.value = item.item_id;
-  try {
-    await deleteLibraryItem(item.item_id);
-    confirmingDeleteId.value = null;
-    const msg = `已删除「${item.title || item.ref_id}」`;
-    successMessage.value = msg;
-    toastSuccess("已从引用库删除");
-    // 删的是本页最后一条时回退一页，避免停在空白页
-    await refresh(items.value.length <= 1 && page.value > 1 ? page.value - 1 : page.value);
-  } catch (error) {
-    actionError.value = (error as Error).message || "删除失败";
-  } finally {
-    deletingId.value = null;
+function restoreItem(
+  target: LibraryItemOut,
+  index: number,
+  prevSummary: LibrarySummaryOut | null,
+  prevFilteredTotal: number | null,
+) {
+  if (!items.value.some((item) => item.item_id === target.item_id)) {
+    const next = items.value.slice();
+    next.splice(Math.min(index, next.length), 0, target);
+    items.value = next;
   }
+  summary.value = prevSummary ? { ...prevSummary } : null;
+  filteredTotal.value = prevFilteredTotal;
+}
+
+function removeItemWithUndo(item: LibraryItemOut) {
+  actionError.value = null;
+  successMessage.value = null;
+  if (editingId.value === item.item_id) {
+    editingId.value = null;
+  }
+  const index = items.value.findIndex((row) => row.item_id === item.item_id);
+  if (index < 0) return;
+
+  const prevSummary = summary.value ? { ...summary.value } : null;
+  const prevFilteredTotal = filteredTotal.value;
+
+  items.value = items.value.filter((row) => row.item_id !== item.item_id);
+  if (summary.value) {
+    summary.value = {
+      total: Math.max(0, summary.value.total - 1),
+      usable_as_source: Math.max(
+        0,
+        summary.value.usable_as_source - (item.year ? 1 : 0),
+      ),
+    };
+  }
+  if (filteredTotal.value !== null) {
+    filteredTotal.value = Math.max(0, filteredTotal.value - 1);
+  }
+
+  const label = item.title || item.ref_id;
+  const handle = deferredUndo.schedule({
+    key: item.item_id,
+    delayMs: 5000,
+    commit: async () => {
+      await deleteLibraryItem(item.item_id);
+      if (items.value.length === 0 && page.value > 1) {
+        await refresh(page.value - 1);
+      } else {
+        getLibrarySummary()
+          .then((latest) => {
+            summary.value = latest;
+          })
+          .catch(() => undefined);
+      }
+    },
+    onUndo: () => {
+      restoreItem(item, index, prevSummary, prevFilteredTotal);
+      successMessage.value = `已撤回删除「${label}」`;
+    },
+    onCommitError: (error) => {
+      restoreItem(item, index, prevSummary, prevFilteredTotal);
+      const msg = (error as Error).message || "删除失败";
+      actionError.value = msg;
+      toastError(msg);
+    },
+  });
+
+  toastInfo(`已删除「${label}」`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        handle.undo();
+      },
+    },
+  });
 }
 
 async function confirmClear() {
@@ -232,7 +283,6 @@ async function confirmClear() {
 function startEdit(item: LibraryItemOut) {
   actionError.value = null;
   successMessage.value = null;
-  confirmingDeleteId.value = null;
   editingId.value = item.item_id;
   editTitle.value = item.title;
   editYear.value = item.year === null ? "" : String(item.year);
@@ -274,12 +324,21 @@ async function saveEdit(item: LibraryItemOut) {
   actionError.value = null;
   successMessage.value = null;
   try {
-    await updateLibraryItem(item.item_id, changes);
+    const updated = await updateLibraryItem(item.item_id, changes);
+    if (updated && typeof updated === "object" && "item_id" in updated) {
+      items.value = items.value.map((row) =>
+        row.item_id === updated.item_id ? updated : row,
+      );
+    }
     const msg = `已更新「${title || item.ref_id}」`;
     successMessage.value = msg;
     toastSuccess("已更新文献信息");
     editingId.value = null;
-    await refresh();
+    getLibrarySummary()
+      .then((latest) => {
+        summary.value = latest;
+      })
+      .catch(() => undefined);
   } catch (error) {
     // 后端会重新跑准入检查（把年份改空 → 400），原因要如实展示
     actionError.value = (error as Error).message || "保存失败";
@@ -474,7 +533,7 @@ async function saveEdit(item: LibraryItemOut) {
         size="compact"
         :class="[
           'gap-0 px-3 py-2.5',
-          editingId === item.item_id || confirmingDeleteId === item.item_id
+          editingId === item.item_id
             ? ''
             : '[content-visibility:auto] [contain-intrinsic-size:auto_128px]',
         ]"
@@ -509,10 +568,9 @@ async function saveEdit(item: LibraryItemOut) {
               variant="ghost"
               size="icon-sm"
               :data-test="`library-delete-${item.item_id}`"
-              :disabled="deletingId === item.item_id"
               :title="`删除 ${item.title || item.ref_id}`"
               :aria-label="`删除 ${item.title || item.ref_id}`"
-              @click="requestDelete(item.item_id)"
+              @click="removeItemWithUndo(item)"
             >
               <Trash2 :size="15" />
             </Button>
@@ -573,19 +631,6 @@ async function saveEdit(item: LibraryItemOut) {
             </Button>
           </div>
         </div>
-
-        <ConfirmBar
-          v-if="confirmingDeleteId === item.item_id"
-          class="mt-2"
-          :title="`确认从引用库删除「${item.title || item.ref_id}」？`"
-          consequence="删除后该条目将从引用库移除，后续任务将无法引用它。"
-          confirm-label="确认删除"
-          :loading="deletingId === item.item_id"
-          :confirm-testid="`library-delete-confirm-${item.item_id}`"
-          :cancel-testid="`library-delete-cancel-${item.item_id}`"
-          @confirm="confirmDelete(item)"
-          @cancel="cancelDelete"
-        />
       </Card>
     </ul>
 

@@ -377,7 +377,7 @@ test.describe("会话内核：流式状态机（SSE 桩）", () => {
     await expect(page.locator('[data-test="chat-body-assistant"]')).toContainText("第一版回答");
     await expect(branchCount).toHaveText("1/2");
 
-    // 删除会话需 ConfirmBar 二次确认：点删除 → 取消保留 → 再点删除 → 确认删除
+    // 删除会话改用 5 秒 Undo Toast：点删除立即隐藏 → 点「撤回」恢复 → 再删等待 5 秒后落库
     await page.locator('[data-test="chat-toggle-list"]').click();
     const listBox = page.locator('[data-test="chat-conversation-list"]');
     await expect(listBox).toBeVisible();
@@ -385,14 +385,22 @@ test.describe("会话内核：流式状态机（SSE 桩）", () => {
     await expect(targetItem).toBeVisible();
     const countBefore = await listBox.locator("li").filter({ hasText: MARKER }).count();
 
-    await targetItem.getByRole("button", { name: "删除会话" }).click();
-    await expect(page.locator('[data-test="chat-delete-confirm"]')).toBeVisible();
-    await page.locator('[data-test="chat-delete-cancel"]').click();
-    await expect(page.locator('[data-test="chat-delete-confirm"]')).toHaveCount(0);
-    expect(await listBox.locator("li").filter({ hasText: MARKER }).count()).toBe(countBefore);
+    await targetItem.locator('[data-test="chat-delete-btn"]').click();
+    await expect
+      .poll(async () => listBox.locator("li").filter({ hasText: MARKER }).count(), {
+        timeout: 5_000,
+      })
+      .toBe(countBefore - 1);
 
-    await targetItem.getByRole("button", { name: "删除会话" }).click();
-    await page.locator('[data-test="chat-delete-confirm"]').click();
+    await page.getByRole("button", { name: "撤回" }).click();
+    await expect
+      .poll(async () => listBox.locator("li").filter({ hasText: MARKER }).count(), {
+        timeout: 5_000,
+      })
+      .toBe(countBefore);
+
+    await listBox.locator("li").filter({ hasText: MARKER }).first().locator('[data-test="chat-delete-btn"]').click();
+    await page.waitForTimeout(5_500);
     await expect
       .poll(async () => listBox.locator("li").filter({ hasText: MARKER }).count(), {
         timeout: 15_000,

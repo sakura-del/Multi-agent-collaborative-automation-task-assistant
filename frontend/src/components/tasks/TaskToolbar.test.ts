@@ -44,22 +44,34 @@ describe("TaskToolbar", () => {
     expect(wrapper.emitted("command")).toEqual([[{ command: "retry_node", node_id: "n2" }]]);
   });
 
-  it("confirms before cancelling and supports aborting cancel", async () => {
-    const wrapper = mount(TaskToolbar, { props: { status: "running" } });
+  it("confirms before cancelling in zero-CLS dialog, supports pause-instead and aborting", async () => {
+    const wrapper = mount(TaskToolbar, {
+      props: { status: "running" },
+      global: { stubs: { Teleport: true } },
+    });
 
     await wrapper.find('[data-test="control-cancel"]').trigger("click");
     expect(wrapper.emitted("command")).toBeUndefined();
-    expect(wrapper.find('[data-test="control-cancel-abort"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="cancel-task-dialog"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="control-cancel-pause-instead"]').exists()).toBe(true);
 
-    // 点取消收起确认条，不触发终止
+    // 点取消关闭弹窗，不触发终止
     await wrapper.find('[data-test="control-cancel-abort"]').trigger("click");
     expect(wrapper.emitted("command")).toBeUndefined();
-    expect(wrapper.find('[data-test="control-cancel-abort"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="cancel-task-dialog"]').exists()).toBe(false);
 
-    // 再次触发终止并确认
+    // 点「先暂停观察（可恢复）」发送 pause 命令
     await wrapper.find('[data-test="control-cancel"]').trigger("click");
+    await wrapper.find('[data-test="control-cancel-pause-instead"]').trigger("click");
+    expect(wrapper.emitted("command")).toEqual([[{ command: "pause" }]]);
+
+    // 再次触发终止并点弹窗内确认按钮
     await wrapper.find('[data-test="control-cancel"]').trigger("click");
-    expect(wrapper.emitted("command")).toEqual([[{ command: "cancel" }]]);
+    await wrapper.find('[data-test="control-cancel-confirm"]').trigger("click");
+    expect(wrapper.emitted("command")).toEqual([
+      [{ command: "pause" }],
+      [{ command: "cancel" }],
+    ]);
   });
 
   it("validates the required text before supplying input", async () => {
@@ -80,9 +92,15 @@ describe("TaskToolbar", () => {
     ]);
   });
 
-  it("disables pause and resume while a command is pending", () => {
-    const wrapper = mount(TaskToolbar, { props: { status: "running", pending: true } });
-    expect(wrapper.find('[data-test="control-pause"]').attributes("disabled")).toBeDefined();
+  it("disables pause and resume while a command is pending and renders local spinner for activeCommand", () => {
+    const wrapper = mount(TaskToolbar, {
+      props: { status: "running", pending: true, pendingCommand: "pause" },
+    });
+    const pauseBtn = wrapper.find('[data-test="control-pause"]');
+    expect(pauseBtn.attributes("disabled")).toBeDefined();
+    expect(pauseBtn.text()).toContain("暂停中…");
+    expect(pauseBtn.find("svg.animate-spin").exists()).toBe(true);
+    expect(wrapper.find('[data-test="control-cancel"]').text()).toContain("终止任务");
   });
 });
 

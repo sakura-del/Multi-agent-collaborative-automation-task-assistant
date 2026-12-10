@@ -37,6 +37,7 @@ import { docTypeLabel, needsAttention } from "@/utils/knowledge-display";
 const store = useKnowledgeStore();
 const router = inject(routerKey, null);
 const actionError = ref<string | null>(null);
+const deletingIds = ref<Set<string>>(new Set());
 const keyword = ref("");
 /** 类型筛选：`all` 或具体 doc_type。 */
 const typeFilter = ref<string>("all");
@@ -95,6 +96,10 @@ async function refresh() {
 }
 
 async function handleRemove(docId: string) {
+  if (deletingIds.value.has(docId)) return;
+  const next = new Set(deletingIds.value);
+  next.add(docId);
+  deletingIds.value = next;
   actionError.value = null;
   try {
     await store.remove(docId);
@@ -102,6 +107,10 @@ async function handleRemove(docId: string) {
     toastSuccess("已删除文档");
   } catch (error) {
     actionError.value = (error as Error).message;
+  } finally {
+    const rest = new Set(deletingIds.value);
+    rest.delete(docId);
+    deletingIds.value = rest;
   }
 }
 
@@ -476,6 +485,7 @@ const isFiltered = computed(
       :documents="visibleDocuments"
       :selectable="true"
       :selected-ids="selectedDocIds"
+      :deleting-ids="deletingIds"
       @remove="handleRemove"
       @toggle-select="toggleSelectDoc"
       @toggle-select-all="toggleSelectAllVisible"

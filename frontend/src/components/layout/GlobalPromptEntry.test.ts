@@ -82,6 +82,7 @@ vi.mock("vue-router", () => ({
   useRouter: () => ({ push: pushMock }),
 }));
 
+import * as toastLib from "@/lib/toast";
 import GlobalPromptEntry from "@/components/layout/GlobalPromptEntry.vue";
 import { useChatStore } from "@/stores/chat";
 import { REFERENCE_IMPORT_PREFILL_KEY } from "@/utils/prompt-router";
@@ -554,6 +555,68 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
     await wrapper.get('[data-test="global-prompt-error-dismiss"]').trigger("click");
     await flushPromises();
     expect(wrapper.find('[data-test="global-prompt-error"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("Wave 3A：展示自动识别提示且 waiting_approval 任务条保留标题", async () => {
+    sessionStorage.setItem(
+      "vp:global-prompt:active-tasks",
+      JSON.stringify([
+        { task_id: "tid-wait", title: "量子计算综述", status: "waiting_approval" },
+      ]),
+    );
+    const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="global-preset-auto-hint"]').text()).toContain("自动识别");
+    const row = wrapper.get('[data-test="global-prompt-task"]');
+    expect(row.text()).toContain("量子计算综述");
+    expect(row.text()).toContain("规划已生成");
+    wrapper.unmount();
+  });
+
+  it("Wave 3B：提交 0ms 出现乐观创建条目，失败移除并回填输入；移除任务条支持 5 秒撤回恢复", async () => {
+    const toastSpy = vi.spyOn(toastLib, "toastInfo");
+    let rejectCreate!: (e: Error) => void;
+    createTaskMock.mockImplementationOnce(
+      () => new Promise((_, rej) => { rejectCreate = rej; }),
+    );
+
+    const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    const bePrompt = wrapper.findComponent({ name: "BePromptInput" });
+
+    // 1) 提交后等待接口返回前，0ms 出现「创建中…」乐观条
+    void bePrompt.vm.$emit("submit", "生成医学综述任务");
+    await flushPromises();
+    const creatingRow = wrapper.get('[data-test="global-prompt-task"]');
+    expect(creatingRow.text()).toContain("创建中… 生成医学综述任务");
+    expect(creatingRow.find("svg.animate-spin").exists()).toBe(true);
+    expect(sessionStorage.getItem("vp:global-prompt:active-tasks")).toBeNull();
+
+    // 2) 创建失败后移除占位条目、报错并回填用户原输入
+    rejectCreate(new Error("额度不足"));
+    await flushPromises();
+    expect(wrapper.findAll('[data-test="global-prompt-task"]')).toHaveLength(0);
+    expect(wrapper.get('[data-test="global-prompt-error"]').text()).toContain("额度不足");
+    expect(bePrompt.props("modelValue")).toBe("生成医学综述任务");
+
+    // 3) 创建成功后点击移除，可通过 5 秒 Toast 撤回恢复
+    createTaskMock.mockResolvedValueOnce({ task_id: "tid-ok", status: "completed" });
+    await bePrompt.vm.$emit("submit", "成功综述任务");
+    await flushPromises();
+    expect(wrapper.findAll('[data-test="global-prompt-task"]')).toHaveLength(1);
+
+    await wrapper.get('[data-test="global-prompt-task"] button[aria-label="移除"]').trigger("click");
+    expect(wrapper.findAll('[data-test="global-prompt-task"]')).toHaveLength(0);
+
+    const undoAction = toastSpy.mock.calls.at(-1)?.[1]?.action as
+      | { label: string; onClick: () => void }
+      | undefined;
+    expect(undoAction?.label).toBe("撤回");
+    undoAction?.onClick();
+    await flushPromises();
+    expect(wrapper.findAll('[data-test="global-prompt-task"]')).toHaveLength(1);
+    expect(wrapper.get('[data-test="global-prompt-task"]').text()).toContain("多智能体协作");
     wrapper.unmount();
   });
 });

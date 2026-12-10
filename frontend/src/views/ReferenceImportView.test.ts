@@ -456,4 +456,39 @@ describe("ReferenceImportView · NoteExpress / 本地文件 / 摘要（Issue #67
       sessionStorage.removeItem(REFERENCE_IMPORT_PREFILL_KEY);
     }
   });
+
+  it("Wave 3A：预览卡片使用 CSL 中文类型标签，并对缺题名条目给出跳过提醒", async () => {
+    vi.mocked(importReferences).mockResolvedValueOnce(
+      importResult({
+        items: [
+          {
+            id: "k1",
+            type: "article-journal",
+            title: "完整标题",
+            authors: ["张三"],
+            year: 2025,
+          },
+          {
+            id: "k2",
+            type: "paper-conference",
+            title: "",
+            authors: ["李四"],
+            year: 2024,
+          },
+        ] as ReferenceImportResponse["items"],
+      }),
+    );
+
+    const wrapper = mount(ReferenceImportView);
+    await flushPromises();
+    await wrapper.get('[data-test="import-content"]').setValue("@article{k1,title={A}}");
+    await wrapper.get('[data-test="import-submit"]').trigger("submit");
+    await flushPromises();
+
+    const typeBadges = wrapper.findAll('[data-test="import-item-type"]');
+    expect(typeBadges[0]?.text()).toBe("期刊论文");
+    expect(typeBadges[1]?.text()).toBe("会议论文");
+    expect(wrapper.findAll('[data-test="import-missing-title-badge"]')).toHaveLength(1);
+    expect(wrapper.get('[data-test="import-missing-title-badge"]').text()).toContain("缺题名");
+  });
 });

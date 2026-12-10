@@ -109,18 +109,13 @@ test("任务详情页展示导师批注面板", async ({ page, request }) => {
   await expect(row).toContainText("已解决", { timeout: 30_000 });
   await shot(page, "annotation-resolved");
 
-  // 删除 → ConfirmBar 二次确认（先取消保留，再确认删除）
+  // 删除 → 5 秒 Undo Toast（先点「撤回」恢复，再删除）
   await row.getByRole("button", { name: "删除" }).click();
-  const confirmBtn = row.locator('[data-test^="annotation-delete-confirm-"]');
-  const cancelBtn = row.locator('[data-test^="annotation-delete-cancel-"]');
-  await expect(confirmBtn).toBeVisible();
-  await cancelBtn.click();
-  await expect(confirmBtn).toHaveCount(0);
+  await expect(listLocator.locator("li").filter({ hasText: content })).toHaveCount(0);
+  await page.getByRole("button", { name: "撤回" }).click();
   await expect(listLocator.locator("li").filter({ hasText: content })).toHaveCount(1);
 
   await row.getByRole("button", { name: "删除" }).click();
-  await expect(confirmBtn).toBeVisible();
-  await confirmBtn.click();
   await expect(listLocator.locator("li").filter({ hasText: content })).toHaveCount(0, {
     timeout: 30_000,
   });

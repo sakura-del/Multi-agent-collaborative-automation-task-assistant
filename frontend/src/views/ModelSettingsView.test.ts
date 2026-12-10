@@ -895,4 +895,88 @@ describe("ModelSettingsView", () => {
         await flushPromises();
         expect(wrapper.get('[data-test="model-row-feedback-c1"]').text()).toContain("401 Unauthorized");
     });
+
+    it("Wave 3A：高级参数默认折叠、回退说明随开关联动、凭据展示容量与 planner 禁用未通过 JSON 探测模型", async () => {
+        const noJsonCred = credential({
+            credential_id: "c-nojson",
+            name: "未探测模型",
+            model: "deepseek-chat",
+            context_window: 128000,
+            max_output_tokens: 16000,
+            allow_platform_fallback: true,
+            capabilities: { text: true, image: false, json_mode: false, reasoning_tiers: [] },
+        });
+        const readyCred = credential({
+            credential_id: "c-ready",
+            name: "规划就绪模型",
+            model: "deepseek-reasoner",
+            capabilities: { text: true, image: false, json_mode: true, reasoning_tiers: [] },
+        });
+
+        // 1) 无凭据时节点路由不铺 6 个空壳下拉，而是展示引导
+        vi.mocked(listLLMCredentials).mockResolvedValueOnce([] as never);
+        const emptyWrapper = mountView();
+        await flushPromises();
+        expect(emptyWrapper.find('[data-test="node-routing-empty"]').exists()).toBe(true);
+        emptyWrapper.unmount();
+
+        // 2) 有凭据时卡片展示容量与回退徽标，planner 下拉禁用未过 JSON 探测的凭据
+        vi.mocked(listLLMCredentials).mockResolvedValueOnce([noJsonCred, readyCred] as never);
+        const wrapper = mountView();
+        await flushPromises();
+
+        expect(wrapper.get('[data-test="model-capacity-badge"]').text()).toContain("128K / 16K");
+        expect(wrapper.get('[data-test="model-fallback-badge"]').text()).toContain("允许回退平台");
+
+        const plannerSelect = wrapper.get('[data-test="routing-planner"] select');
+        const plannerOptions = plannerSelect.findAll("option");
+        const noJsonOption = plannerOptions.find((o) => o.attributes("value") === "c-nojson");
+        const readyOption = plannerOptions.find((o) => o.attributes("value") === "c-ready");
+        expect(noJsonOption?.attributes("disabled")).toBeDefined();
+        expect(noJsonOption?.text()).toContain("需先探测 JSON");
+        expect(readyOption?.attributes("disabled")).toBeUndefined();
+
+        // 3) 打开新增表单：高级区默认折叠，勾选回退开关后底部提示动态更新
+        await openCreate(wrapper);
+        expect(wrapper.get('[data-test="model-advanced-toggle"]').attributes("aria-expanded")).toBe("false");
+        expect(wrapper.get('[data-test="model-fallback-notice"]').text()).toContain("不会自动改用平台模型");
+
+        await wrapper.get('[data-test="model-advanced-toggle"]').trigger("click");
+        expect(wrapper.get('[data-test="model-advanced-toggle"]').attributes("aria-expanded")).toBe("true");
+        await wrapper.get('[data-test="model-allow-fallback"]').setValue(true);
+        await flushPromises();
+        expect(wrapper.get('[data-test="model-fallback-notice"]').text()).toContain("已启用失败回退");
+    });
+
+    it("Wave 3B：设为默认 0ms 乐观切换，不重复拉取厂商目录，失败可靠回滚原默认", async () => {
+        const c1 = credential({ credential_id: "c1", name: "主力模型", is_default: true });
+        const c2 = credential({ credential_id: "c2", name: "备用模型", is_default: false });
+        vi.mocked(listLLMCredentials).mockResolvedValueOnce([c1, c2] as never);
+
+        let resolveSetDefault!: (v: unknown) => void;
+        vi.mocked(updateLLMCredential)
+            .mockImplementationOnce(() => new Promise((r) => { resolveSetDefault = r; }) as never)
+            .mockRejectedValueOnce(new Error("设置默认失败"));
+
+        const wrapper = mountView();
+        await flushPromises();
+        const providerCallsBefore = vi.mocked(listLLMProviders).mock.calls.length;
+
+        // 1) 点击设为默认：请求未返回前，0ms 即见 c2 切为默认且不再显示「设为默认」按钮
+        await wrapper.get('[data-test="model-set-default-c2"]').trigger("click");
+        expect(wrapper.get('[data-test="model-row-c2"]').text()).toContain("默认");
+        expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
+        expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
+
+        resolveSetDefault({ ...c2, is_default: true });
+        await flushPromises();
+        expect(vi.mocked(listLLMProviders).mock.calls.length).toBe(providerCallsBefore);
+
+        // 2) 切回 c1 失败：回滚为 c2 默认，并展示错误信息
+        await wrapper.get('[data-test="model-set-default-c1"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
+        expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
+        expect(wrapper.get('[data-test="models-error"]').text()).toContain("设置默认失败");
+    });
 });

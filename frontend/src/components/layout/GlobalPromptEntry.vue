@@ -27,6 +27,7 @@ interface ActiveTask {
 }
 
 const sharedActiveTasks = ref<ActiveTask[]>([]);
+let optimisticSeq = 0;
 let pollTimer: number | null = null;
 let mountedCount = 0;
 let hasHydratedFromStorage = false;
@@ -87,7 +88,8 @@ function loadStoredTasks(): ActiveTask[] {
 function saveStoredTasks(tasks: ActiveTask[]) {
   if (typeof sessionStorage === "undefined") return;
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(trimActiveTasks(tasks)));
+    const persisted = tasks.filter((item) => item.status !== "creating");
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(trimActiveTasks(persisted)));
   } catch {
     // 隐私模式或配额满时静默降级
   }
@@ -134,6 +136,33 @@ function startPolling() {
   void pollOnce();
 }
 
+function addOptimisticTask(title: string): string {
+  optimisticSeq += 1;
+  const tempId = `optimistic-task-${optimisticSeq}`;
+  sharedActiveTasks.value = trimActiveTasks([
+    { task_id: tempId, title, status: "creating" },
+    ...sharedActiveTasks.value,
+  ]);
+  return tempId;
+}
+
+function resolveOptimisticTask(tempId: string, task: ActiveTask) {
+  const exists = sharedActiveTasks.value.some((item) => item.task_id === tempId);
+  if (exists) {
+    sharedActiveTasks.value = trimActiveTasks(
+      sharedActiveTasks.value
+        .filter((item) => item.task_id !== task.task_id)
+        .map((item) => (item.task_id === tempId ? task : item)),
+    );
+    saveStoredTasks(sharedActiveTasks.value);
+    if (isTaskPollable(task.status)) {
+      startPolling();
+    }
+    return;
+  }
+  addTask(task);
+}
+
 function addTask(task: ActiveTask) {
   const deduped = sharedActiveTasks.value.filter((item) => item.task_id !== task.task_id);
   sharedActiveTasks.value = trimActiveTasks([task, ...deduped]);
@@ -150,6 +179,17 @@ function removeTask(taskId: string) {
     stopPolling();
   }
 }
+
+function restoreTask(task: ActiveTask, index: number) {
+  const deduped = sharedActiveTasks.value.filter((item) => item.task_id !== task.task_id);
+  const next = deduped.slice();
+  next.splice(Math.min(index, next.length), 0, task);
+  sharedActiveTasks.value = trimActiveTasks(next);
+  saveStoredTasks(sharedActiveTasks.value);
+  if (isTaskPollable(task.status)) {
+    startPolling();
+  }
+}
 </script>
 
 <script setup lang="ts">
@@ -163,7 +203,7 @@ function removeTask(taskId: string) {
 import { getActivePinia } from "pinia";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import { Sparkles, X } from "lucide-vue-next";
+import { Loader2, Sparkles, X } from "lucide-vue-next";
 
 import BePromptInput from "@/components/motion/BePromptInput.vue";
 import { classifyIntent } from "@/api/intent";
@@ -218,6 +258,8 @@ async function submit(value: string) {
   if (!text || submitting.value) return;
   submitting.value = true;
   error.value = null;
+  let tempTaskId: string | null = null;
+  const prevText = text;
   try {
     // Wave 2A #148 #1：未手动锁定预设前，优先识别直达意图（题录/DOI → 导入预填、草稿预审 → /review）
     if (!lockedPreset.value) {
@@ -240,15 +282,23 @@ async function submit(value: string) {
       }
     }
 
+    // 0ms 插入乐观队列项并释放输入，避免建任务串行请求期（2~4s）无反馈
+    topic.value = "";
+    tempTaskId = addOptimisticTask(text.slice(0, 60));
+
     // P1-1 意图分类（fail-open：后端不可用时回落 literature_review）
     const intent = await classifyIntent(text);
     if (intent.intent !== "literature_review" && !lockedPreset.value) {
+      removeTask(tempTaskId);
+      tempTaskId = null;
       if (getActivePinia()) {
         const chatStore = useChatStore();
-        topic.value = "";
         emit("navigate");
         void chatStore.askInShell(text);
         return;
+      }
+      if (!topic.value.trim()) {
+        topic.value = prevText;
       }
       error.value = "当前入口只支持文献综述任务；其他自动化能力在路上，敬请期待。";
       return;
@@ -279,19 +329,26 @@ async function submit(value: string) {
       verify_references: resolvedPreset.defaults.verifyReferences,
       ...(defaultCredentialId ? { llm_credential_id: defaultCredentialId } : {}),
     });
-    topic.value = "";
-    // P1-2 不跳页：任务条进入队列并持久化、开始轮询状态；同步刷新任务列表与计数（#147 #4）
-    addTask({
+    // P1-2 不跳页：原位替换乐观条目并持久化、开始轮询状态；同步刷新任务列表与计数（#147 #4）
+    resolveOptimisticTask(tempTaskId, {
       task_id: created.task_id,
       title: intent.topic,
       status: created.status,
     });
+    tempTaskId = null;
     if (getActivePinia()) {
       const taskStore = useTaskStore();
       void taskStore.loadList(1).catch(() => undefined);
       void taskStore.loadCounts().catch(() => undefined);
     }
   } catch (err) {
+    if (tempTaskId) {
+      removeTask(tempTaskId);
+      tempTaskId = null;
+    }
+    if (!topic.value.trim()) {
+      topic.value = prevText;
+    }
     error.value = (err as Error).message || "任务创建失败";
   } finally {
     submitting.value = false;
@@ -320,12 +377,26 @@ onBeforeUnmount(() => {
 });
 
 function dismissTask(taskId: string) {
+  const index = sharedActiveTasks.value.findIndex((item) => item.task_id === taskId);
+  if (index < 0) return;
+  const removed = sharedActiveTasks.value[index]!;
+  if (removed.status === "creating") return;
   removeTask(taskId);
+  toastInfo(`已移除「${removed.title}」`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        restoreTask(removed, index);
+      },
+    },
+  });
 }
 
-function navigateToTask(taskId: string) {
+function navigateToTask(item: ActiveTask) {
+  if (item.status === "creating") return;
   emit("navigate");
-  void router.push(`/tasks/${taskId}`);
+  void router.push(`/tasks/${item.task_id}`);
 }
 
 function taskRowClass(status: string): string {
@@ -379,6 +450,7 @@ function taskRowClass(status: string): string {
         type="button"
         :data-test="`global-preset-${preset.id}`"
         :aria-pressed="lockedPreset === preset.id"
+        :title="preset.description"
         :class="[
           'rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
           lockedPreset === preset.id
@@ -389,6 +461,13 @@ function taskRowClass(status: string): string {
       >
         {{ preset.shortLabel }}
       </button>
+      <span
+        v-if="lockedPreset === null"
+        data-test="global-preset-auto-hint"
+        class="px-1 text-[10px] text-muted-foreground"
+      >
+        未选 = 自动识别
+      </span>
     </div>
     <BePromptInput
       v-model="topic"
@@ -427,13 +506,19 @@ function taskRowClass(status: string): string {
           data-test="global-prompt-task"
           class="group flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] leading-4 transition-colors"
           :class="taskRowClass(item.status)"
-          @click="navigateToTask(item.task_id)"
+          @click="navigateToTask(item)"
         >
+          <Loader2
+            v-if="item.status === 'creating'"
+            class="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
           <span class="min-w-0 flex-1 truncate" :title="item.title">
-            <template v-if="item.status === 'failed'">✗ {{ item.title }}（执行失败）</template>
+            <template v-if="item.status === 'creating'">创建中… {{ item.title }}</template>
+            <template v-else-if="item.status === 'failed'">✗ {{ item.title }}（执行失败）</template>
             <template v-else-if="item.status === 'waiting_human'">! {{ item.title }}（待人工介入）</template>
             <template v-else-if="item.status === 'waiting_approval'">
-              ✓ 规划已生成 · 点击查看
+              ✓ {{ item.title }}（规划已生成）
             </template>
             <template v-else-if="item.status === 'completed'">✓ {{ item.title }}（已完成）</template>
             <template v-else-if="item.status === 'cancelled'">— {{ item.title }}（已终止）</template>
@@ -443,6 +528,7 @@ function taskRowClass(status: string): string {
             <template v-else>{{ taskStatusLabel(item.status) }}… {{ item.title }}</template>
           </span>
           <button
+            v-if="item.status !== 'creating'"
             type="button"
             class="shrink-0 rounded p-0.5 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 motion-reduce:transition-none"
             aria-label="移除"

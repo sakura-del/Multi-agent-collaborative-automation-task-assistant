@@ -335,4 +335,24 @@ describe("ChatMessageItem 单条消息", () => {
     await actions[1]!.trigger("click");
     expect(pushMock).toHaveBeenCalledWith("/references/library");
   });
+
+  it("Wave 3A：写操作确认卡展示结构化参数预览与影响提示", () => {
+    const wrapper = mount(ChatMessageItem, {
+      props: {
+        message: makeMessage({
+          status: "waiting_approval",
+          pending_tool: {
+            id: "tc-pending",
+            name: "create_task",
+            summary: "创建新的学术文献综述任务",
+            arguments: { topic: "RAG 幻觉治理", max_documents: 30 },
+          },
+        }),
+      },
+    });
+
+    expect(wrapper.get('[data-test="chat-tool-args"]').text()).toContain("RAG 幻觉治理");
+    expect(wrapper.get('[data-test="chat-tool-args"]').text()).toContain("30");
+    expect(wrapper.get('[data-test="chat-tool-consequence"]').text()).toContain("消耗对应模型额度");
+  });
 });

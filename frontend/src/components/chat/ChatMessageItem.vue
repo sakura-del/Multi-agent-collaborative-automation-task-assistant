@@ -72,6 +72,56 @@ function toolLabel(name: string): string {
   return TOOL_LABELS[name] ?? name;
 }
 
+const TOOL_CONSEQUENCES: Record<string, string> = {
+  create_task: "将创建新研究任务并消耗对应模型额度",
+  approve_task_plan: "将锁定当前研究规划并立即启动各节点执行",
+  cancel_task: "将终止当前任务执行且不可恢复",
+  retry_task_node: "将重新执行受阻节点并消耗对应额度",
+  import_references: "将解析并向个人引用库写入题录条目",
+};
+
+const TOOL_ARG_LABELS: Record<string, string> = {
+  topic: "研究主题",
+  task_id: "目标任务",
+  workflow_preset: "工作流预设",
+  max_documents: "最大文献数",
+  node_id: "节点 ID",
+  query: "检索词",
+  format: "格式",
+};
+
+const pendingToolArgsPreview = computed<Array<{ label: string; value: string }>>(() => {
+  const args = props.message.pending_tool?.arguments;
+  if (!args || typeof args !== "object") return [];
+  return Object.entries(args)
+    .filter(([, val]) => val !== null && val !== undefined && val !== "")
+    .slice(0, 5)
+    .map(([key, val]) => ({
+      label: TOOL_ARG_LABELS[key] ?? key,
+      value:
+        typeof val === "string"
+          ? val.length > 80
+            ? `${val.slice(0, 77)}…`
+            : val
+          : JSON.stringify(val),
+    }));
+});
+
+const pendingToolConsequence = computed(() => {
+  const name = props.message.pending_tool?.name ?? "";
+  return TOOL_CONSEQUENCES[name] ?? "将执行写操作并变更任务或素材状态";
+});
+
+const pendingToolRawJson = computed(() => {
+  const args = props.message.pending_tool?.arguments;
+  if (!args || Object.keys(args).length === 0) return "";
+  try {
+    return JSON.stringify(args, null, 2);
+  } catch {
+    return "";
+  }
+});
+
 const toolRecords = computed<ChatToolCall[]>(
   () => props.streamingTools ?? props.message.tool_calls ?? [],
 );
@@ -352,6 +402,23 @@ function navigateAction(to: string) {
           <p class="mt-0.5 text-[11px] leading-4 text-muted-foreground">
             {{ message.pending_tool.summary }}
           </p>
+          <dl
+            v-if="pendingToolArgsPreview.length"
+            data-test="chat-tool-args"
+            class="mt-1.5 grid gap-1 rounded border border-border/60 bg-background/70 px-2 py-1.5 text-[11px]"
+          >
+            <div v-for="arg in pendingToolArgsPreview" :key="arg.label" class="flex gap-1.5 min-w-0">
+              <dt class="shrink-0 font-medium text-muted-foreground">{{ arg.label }}：</dt>
+              <dd class="min-w-0 truncate text-foreground" :title="arg.value">{{ arg.value }}</dd>
+            </div>
+          </dl>
+          <p data-test="chat-tool-consequence" class="mt-1 text-[10px] leading-4 text-warning">
+            操作影响：{{ pendingToolConsequence }}
+          </p>
+          <details v-if="pendingToolRawJson" class="mt-1 text-[10px] text-muted-foreground">
+            <summary class="cursor-pointer select-none hover:text-foreground">查看原始参数 JSON</summary>
+            <pre class="mt-1 max-h-28 overflow-auto rounded bg-muted p-1.5 font-mono text-[10px]">{{ pendingToolRawJson }}</pre>
+          </details>
           <div class="mt-1.5 flex items-center gap-1.5">
             <button
               type="button"

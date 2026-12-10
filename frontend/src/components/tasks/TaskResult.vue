@@ -23,7 +23,6 @@ import { toastError, toastSuccess } from "@/lib/toast";
 import type {
   Artifact,
   BibliographyEntry,
-  ClaimCheckResult,
   EvidenceMatrixCell,
   QualityFlag,
   ReferenceVerificationSummary,
@@ -460,6 +459,24 @@ const renderedMarkdown = computed(() =>
 // ===== 论断级核验抽屉（Issue #31 Phase 2）=====
 
 const claimChecks = computed(() => parseClaimChecks(props.report.claim_checks));
+
+/** 每条参考文献在论断核验中的最深证据级别（全文优于仅摘要），未命中的保持 null */
+const evidenceScopeByIndex = computed(() => {
+  const map = new Map<number, "full_text" | "abstract_only">();
+  for (const check of claimChecks.value) {
+    const scope = check.evidence_scope;
+    if (scope !== "full_text" && scope !== "abstract_only") continue;
+    for (const refId of check.cited_ref_ids ?? []) {
+      const m = refId.match(/^E?(\d+)$/i);
+      if (!m) continue;
+      const idx = Number(m[1]);
+      if (scope === "full_text" || !map.has(idx)) {
+        map.set(idx, scope);
+      }
+    }
+  }
+  return map;
+});
 
 /** 当前打开的引用序号；null = 抽屉关闭 */
 const activeCitation = ref<number | null>(null);
@@ -1286,12 +1303,28 @@ async function confirmThesisTemplateExport() {
                 {{ entry.title }}
               </a>
               <span v-else class="min-w-0 font-display text-xs leading-5 break-words">{{ entry.title }}</span>
-              <!-- 来源质量标签（Issue #31）：撤稿=红、预印本=琥珀、低被引=中性灰。 -->
+              <!-- 来源质量标签（Issue #31）+ 单条证据深度徽标（#140 #6） -->
               <span
-                v-if="entry.quality_flags?.length"
+                v-if="entry.quality_flags?.length || evidenceScopeByIndex.has(entry.index)"
                 class="flex flex-wrap items-center gap-1"
                 :data-test="`bibliography-quality-${entry.index}`"
               >
+                <span
+                  v-if="evidenceScopeByIndex.get(entry.index) === 'full_text'"
+                  class="inline-flex items-center rounded-full border border-success/30 bg-success/10 px-1.5 py-0.5 text-[10px] leading-3 font-medium text-success"
+                  :data-test="`bibliography-scope-${entry.index}`"
+                  title="已结合 PDF 全文片段开展句级核验"
+                >
+                  全文
+                </span>
+                <span
+                  v-else-if="evidenceScopeByIndex.get(entry.index) === 'abstract_only'"
+                  class="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] leading-3 font-medium text-warning"
+                  :data-test="`bibliography-scope-${entry.index}`"
+                  title="当前仅基于题录摘要核验，可上传 PDF 升级为全文核验"
+                >
+                  仅摘要
+                </span>
                 <span
                   v-for="flag in entry.quality_flags"
                   :key="flag"
@@ -1318,9 +1351,20 @@ async function confirmThesisTemplateExport() {
                   class="text-[11px] text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                   :data-test="`upload-pdf-upgrade-${entry.index}`"
                   :disabled="upgradingIndex !== null"
+                  :title="
+                    evidenceScopeByIndex.get(entry.index) === 'full_text'
+                      ? '重新上传 PDF 替换当前全文缓存'
+                      : '补充上传全文 PDF 以升级句级核验'
+                  "
                   @click="pickUpgradePdf(entry)"
                 >
-                  {{ upgradingIndex === entry.index ? "上传中…" : "上传 PDF" }}
+                  {{
+                    upgradingIndex === entry.index
+                      ? "上传中…"
+                      : evidenceScopeByIndex.get(entry.index) === "full_text"
+                        ? "替换 PDF"
+                        : "上传 PDF"
+                  }}
                 </button>
               </div>
             </div>
@@ -1358,6 +1402,7 @@ async function confirmThesisTemplateExport() {
             data-test="download-markdown"
             type="button"
             :disabled="!findArtifact('markdown') || downloading !== null"
+            :title="!findArtifact('markdown') ? '当前任务未生成 Markdown 产物' : '下载 Markdown 原文'"
             @click="download('markdown')"
           >
             <Download :size="15" aria-hidden="true" /> Markdown
@@ -1368,6 +1413,7 @@ async function confirmThesisTemplateExport() {
             data-test="download-docx"
             type="button"
             :disabled="!findArtifact('docx') || downloading !== null"
+            :title="!findArtifact('docx') ? '当前任务未生成 DOCX 产物' : '下载 Word (.docx) 文稿'"
             @click="download('docx')"
           >
             <Download :size="15" aria-hidden="true" /> DOCX

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 
 import { knowledgeApi } from "@/api/knowledge";
+import * as toastLib from "@/lib/toast";
 import DocumentUpload from "@/components/knowledge/DocumentUpload.vue";
 import DocumentTable from "@/components/knowledge/DocumentTable.vue";
 import type { KnowledgeDocument } from "@/api/types";
@@ -350,5 +351,72 @@ describe("DocumentTable", () => {
     expect(text).toContain("索引失败");
     expect(text).toContain("不支持的文档类型");
     expect(text).not.toContain("Traceback");
+  });
+
+  it("Wave 3A：分块策略展示场景说明，多文件被忽略时支持展开查看全部明细", async () => {
+    const wrapper = mount(DocumentUpload);
+
+    expect(wrapper.get('[data-test="strategy-hint"]').text()).toContain("通用学术论文首选");
+    await wrapper.get('[data-test="document-strategy"]').setValue("semantic");
+    expect(wrapper.get('[data-test="strategy-hint"]').text()).toContain("公式密集");
+
+    const fileInput = wrapper.get('[data-test="document-file"]');
+    const bad1 = new File(["x"], "paper1.caj", { type: "application/octet-stream" });
+    const bad2 = new File(["y"], "virus.exe", { type: "application/octet-stream" });
+    Object.defineProperty(fileInput.element, "files", {
+      value: [bad1, bad2],
+      configurable: true,
+    });
+    await fileInput.trigger("change");
+    await wrapper.vm.$nextTick();
+
+    const toggle = wrapper.get('[data-test="upload-skipped-toggle"]');
+    expect(toggle.text()).toContain("查看全部 2 项");
+    expect(wrapper.find('[data-test="upload-skipped-list"]').exists()).toBe(false);
+
+    await toggle.trigger("click");
+    const listText = wrapper.get('[data-test="upload-skipped-list"]').text();
+    expect(listText).toContain("paper1.caj");
+    expect(listText).toContain("virus.exe");
+  });
+
+  it("Wave 3B：清空队列与移除单文件提供 5 秒可撤回恢复", async () => {
+    const toastSpy = vi.spyOn(toastLib, "toastInfo");
+    const wrapper = mount(DocumentUpload);
+
+    const f1 = pdfFile("alpha.pdf");
+    const f2 = pdfFile("beta.pdf");
+    const fileInput = wrapper.get('[data-test="document-file"]');
+    Object.defineProperty(fileInput.element, "files", {
+      value: [f1, f2],
+      configurable: true,
+    });
+    await fileInput.trigger("change");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-test="upload-queue"]').exists()).toBe(true);
+
+    // 移除单文件后可从 Toast 撤回
+    await wrapper.get('button[aria-label="移除该文件"]').trigger("click");
+    expect(wrapper.text()).not.toContain("alpha.pdf");
+    const undoSingle = toastSpy.mock.calls.at(-1)?.[1]?.action as
+      | { label: string; onClick: () => void }
+      | undefined;
+    expect(undoSingle?.label).toBe("撤回");
+    undoSingle?.onClick();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain("alpha.pdf");
+
+    // 清空整个队列后可从 Toast 撤回完整列表
+    await wrapper.get('[data-test="upload-queue-clear"]').trigger("click");
+    expect(wrapper.find('[data-test="upload-queue"]').exists()).toBe(false);
+    const undoClear = toastSpy.mock.calls.at(-1)?.[1]?.action as
+      | { label: string; onClick: () => void }
+      | undefined;
+    expect(undoClear?.label).toBe("撤回");
+    undoClear?.onClick();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-test="upload-queue"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("alpha.pdf");
+    expect(wrapper.text()).toContain("beta.pdf");
   });
 });

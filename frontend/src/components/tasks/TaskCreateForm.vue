@@ -178,6 +178,28 @@ function selectPreset(presetId: WorkflowPreset) {
     verifyReferences.value = preset.defaults.verifyReferences;
 }
 const selectedDocuments = ref<string[]>([]);
+const documentsExpanded = ref(false);
+const documentSearch = ref("");
+const filteredDocuments = computed(() => {
+    const q = documentSearch.value.trim().toLowerCase();
+    if (!q) return props.documents;
+    return props.documents.filter((doc) => doc.title.toLowerCase().includes(q));
+});
+const sourceModeLabel = computed(() => {
+    if (manualCollect.value) return "自主收集上传 PDF（停在导入/传 PDF 步骤，不自动检索）";
+    if (useReferenceLibrary.value) return "我的引用库（仅使用已导入题录，不外呼检索）";
+    if (offlineDataset.value) return "离线演示语料（冻结 10 篇演示数据）";
+    return "在线自动检索（默认 · 按主题检索外部文献库）";
+});
+watch(
+    () => selectedDocuments.value.length,
+    (len, prev) => {
+        if (len > 0 && prev === 0) {
+            documentsExpanded.value = true;
+        }
+    },
+    { immediate: true },
+);
 const validationMessages = ref<string[]>([]);
 const validationErrorFields = ref<Set<string>>(new Set());
 // Issue #78 #4：校验/提交错误横幅移到表单顶部，这里持有引用以便滚动到可见位置。
@@ -1854,6 +1876,13 @@ async function handleSubmit() {
             </p>
 
             <div class="grid gap-2">
+                <div
+                    data-test="source-mode-summary"
+                    class="rounded-md border border-border/80 bg-muted/35 px-3 py-2 text-xs text-muted-foreground"
+                >
+                    <span class="font-medium text-foreground">当前文献来源（四选一互斥）：</span>
+                    <span>{{ sourceModeLabel }}</span>
+                </div>
                 <label
                     class="flex items-start gap-2 text-sm"
                     data-test="reference-library-label"
@@ -2121,30 +2150,72 @@ async function handleSubmit() {
         <fieldset
             v-if="props.documents.length"
             data-test="task-documents-fieldset"
-            class="grid min-w-0 gap-2 rounded-lg border border-border p-3"
+            class="grid min-w-0 rounded-lg border border-border bg-card/50 p-0"
         >
-            <legend class="px-1 text-sm font-medium">
-                指定知识库文档（可选）
-            </legend>
-            <label
-                v-for="document in props.documents"
-                :key="document.id"
-                class="flex min-w-0 items-start gap-2 text-sm"
+            <button
+                type="button"
+                data-test="toggle-documents-picker"
+                :aria-expanded="documentsExpanded"
+                class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @click="documentsExpanded = !documentsExpanded"
             >
-                <input
-                    type="checkbox"
-                    :checked="selectedDocuments.includes(document.id)"
-                    :data-test="`doc-${document.id}`"
-                    class="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
-                    @change="
-                        toggleDocument(
-                            document.id,
-                            ($event.target as HTMLInputElement).checked,
-                        )
-                    "
-                />
-                <span class="min-w-0 flex-1 break-all leading-snug">{{ document.title }}</span>
-            </label>
+                <span class="font-medium text-foreground">
+                    指定知识库文档（可选）
+                    <span class="ml-1 text-xs font-normal text-muted-foreground tabular-nums">
+                        已选 {{ selectedDocuments.length }} / 共 {{ props.documents.length }} 篇
+                    </span>
+                </span>
+                <span class="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span>可与上方来源叠加作全文优先池</span>
+                    <ChevronDown
+                        :size="14"
+                        aria-hidden="true"
+                        class="transition-transform duration-150 motion-reduce:transition-none"
+                        :class="documentsExpanded ? 'rotate-180' : ''"
+                    />
+                </span>
+            </button>
+            <AnimatedCollapse :open="documentsExpanded" keep-mounted>
+                <div class="grid gap-2 border-t border-border p-3">
+                    <p class="text-xs text-muted-foreground">
+                        额外把已上传的本地 PDF 全文作为优先证据池（区别于仅含题录的「我的引用库」）。
+                    </p>
+                    <Input
+                        v-model="documentSearch"
+                        data-test="task-documents-search"
+                        placeholder="按文档标题筛选…"
+                        class="h-8 text-xs"
+                    />
+                    <div class="grid max-h-48 gap-1.5 overflow-y-auto pr-1">
+                        <label
+                            v-for="document in filteredDocuments"
+                            :key="document.id"
+                            class="flex min-w-0 items-start gap-2 rounded px-1 py-0.5 text-sm hover:bg-muted/40"
+                        >
+                            <input
+                                type="checkbox"
+                                :checked="selectedDocuments.includes(document.id)"
+                                :data-test="`doc-${document.id}`"
+                                class="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
+                                @change="
+                                    toggleDocument(
+                                        document.id,
+                                        ($event.target as HTMLInputElement).checked,
+                                    )
+                                "
+                            />
+                            <span class="min-w-0 flex-1 break-all leading-snug">{{ document.title }}</span>
+                        </label>
+                        <p
+                            v-if="filteredDocuments.length === 0"
+                            data-test="task-documents-no-match"
+                            class="py-2 text-xs text-muted-foreground"
+                        >
+                            没有匹配「{{ documentSearch.trim() }}」的文档
+                        </p>
+                    </div>
+                </div>
+            </AnimatedCollapse>
         </fieldset>
 
         <!-- 二级折叠区：默认收起但 keep-mounted 常驻 DOM，保证单测与无障碍查询不丢失 -->

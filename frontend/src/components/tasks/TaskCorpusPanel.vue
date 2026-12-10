@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
+  ChevronDown,
   ClipboardCopy,
   ExternalLink,
   FileUp,
@@ -24,6 +25,7 @@ import type {
   ImportedReferenceItem,
   ReferenceImportFormat,
 } from "@/api/types";
+import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -134,6 +136,7 @@ let dragDepth = 0;
 /** 本会话刚上传的文档（供「手动关联 PDF」下拉即时可选） */
 const uploadedDocs = ref<Array<{ id: string; title: string }>>([]);
 const bindingItemId = ref<string | null>(null);
+const bindingDocTitle = ref<string>("");
 const bindingError = ref<string | null>(null);
 
 // ===== 确认锁定 =====
@@ -192,6 +195,19 @@ const abstractCount = computed(
 );
 
 const removedCount = computed(() => items.value.length - keptItems.value.length);
+
+const step1Collapsed = ref(false);
+const step1AutoCollapsedOnce = ref(false);
+
+watch(
+  () => items.value.length,
+  (len) => {
+    if (len > 0 && !step1AutoCollapsedOnce.value) {
+      step1Collapsed.value = true;
+      step1AutoCollapsedOnce.value = true;
+    }
+  },
+);
 
 /** 「手动关联 PDF」下拉候选：本次上传优先，其次知识库已有文档（排除已被别的条目占用） */
 const docOptions = computed(() => {
@@ -635,11 +651,17 @@ async function uploadFiles(rawFiles: File[]) {
 
 // ===== 逐条操作 =====
 
-/** 状态徽标：本地暂存优先于服务端状态 */
+/** 状态徽标：绑定中 / 本地暂存优先于服务端状态 */
 function statusMeta(item: CorpusItem): {
   label: string;
   variant: "success" | "warning" | "secondary" | "muted";
 } {
+  if (bindingItemId.value === item.item_id) {
+    return {
+      label: bindingDocTitle.value ? `关联中（${bindingDocTitle.value}）` : "关联中…",
+      variant: "secondary",
+    };
+  }
   if (removedIds.value.has(item.item_id)) return { label: "已移除", variant: "muted" };
   if (item.status === "fulltext_ready") return { label: "✓ 全文就绪", variant: "success" };
   if (item.status === "abstract_only" || abstractIds.value.has(item.item_id)) {
@@ -685,7 +707,9 @@ async function onBindDocument(item: CorpusItem, event: Event) {
   const documentId = select.value;
   select.value = "";
   if (!documentId) return;
+  const matchedDoc = docOptions.value.find((doc) => doc.id === documentId);
   bindingItemId.value = item.item_id;
+  bindingDocTitle.value = matchedDoc?.title ?? "";
   bindingError.value = null;
   try {
     await taskApi.matchTaskCorpusDocs(props.taskId, [documentId], {
@@ -697,6 +721,7 @@ async function onBindDocument(item: CorpusItem, event: Event) {
     bindingError.value = (error as Error).message || "关联 PDF 失败";
   } finally {
     bindingItemId.value = null;
+    bindingDocTitle.value = "";
   }
 }
 
@@ -735,20 +760,49 @@ async function confirmCorpus() {
     </CardHeader>
 
     <CardContent class="grid gap-4">
-      <!-- 步骤 1：导入题录 -->
+      <!-- 步骤 1：导入题录（导入完成后默认收敛为单行摘要，保留常驻 DOM 可一键展开） -->
       <section
         class="grid gap-2 rounded-md border border-border bg-muted/20 px-3 py-3"
         data-test="corpus-step-import"
       >
-        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-          <span
-            class="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-[11px] text-primary"
-            aria-hidden="true"
-            >1</span
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-foreground">
+          <div class="flex items-center gap-2">
+            <span
+              class="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-[11px] text-primary"
+              aria-hidden="true"
+              >1</span
+            >
+            <span>导入待选文献题录</span>
+            <span
+              v-if="step1Collapsed && items.length > 0"
+              data-test="corpus-step1-summary"
+              class="rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-normal text-success tabular-nums"
+            >
+              已完成 · 已导入 {{ items.length }} 条题录
+            </span>
+          </div>
+          <Button
+            v-if="items.length > 0"
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2 text-xs text-muted-foreground"
+            data-test="corpus-step1-toggle"
+            :aria-expanded="!step1Collapsed"
+            @click="step1Collapsed = !step1Collapsed"
           >
-          <span>导入待选文献题录</span>
+            <span>{{ step1Collapsed ? "继续导入 / 展开" : "收起检索指引" }}</span>
+            <ChevronDown
+              :size="13"
+              aria-hidden="true"
+              class="ml-1 transition-transform duration-150 motion-reduce:transition-none"
+              :class="step1Collapsed ? '' : 'rotate-180'"
+            />
+          </Button>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <AnimatedCollapse :open="!step1Collapsed" keep-mounted>
+          <div class="grid gap-2 pt-1">
+            <div class="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -897,6 +951,8 @@ async function confirmCorpus() {
           testid="corpus-import-error"
           :message="importError"
         />
+          </div>
+        </AnimatedCollapse>
       </section>
 
       <!-- 步骤 2：上传全文 PDF -->
@@ -1102,6 +1158,12 @@ async function confirmCorpus() {
                 </td>
                 <td class="py-2 pr-3">
                   <Badge :variant="statusMeta(item).variant" data-test="corpus-status">
+                    <Loader2
+                      v-if="bindingItemId === item.item_id"
+                      :size="11"
+                      class="mr-1 animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
                     {{ statusMeta(item).label }}
                   </Badge>
                 </td>

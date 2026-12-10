@@ -119,6 +119,11 @@ let mermaidModulePromise: Promise<typeof import("mermaid")> | null = null;
 interface UndoTarget {
   recordId: string;
   title: string;
+  snapshot: {
+    current_stage: ScreeningRecord["current_stage"];
+    current_verdict: ScreeningRecord["current_verdict"];
+    current_exclusion_reason: ScreeningRecord["current_exclusion_reason"];
+  };
 }
 
 const undoTarget = ref<UndoTarget | null>(null);
@@ -715,7 +720,11 @@ async function submitDecision(
     const updated = await createDecision(record.record_id, payload);
     record.current_stage = updated.current_stage;
     // 筛选决策已有底部非阻塞 screening-success 提示条（5 秒可撤回），不再额外弹顶部 Toaster
-    setSuccessBanner(okMessage, { recordId: record.record_id, title: record.title }, 5000);
+    setSuccessBanner(
+      okMessage,
+      { recordId: record.record_id, title: record.title, snapshot },
+      5000,
+    );
     if (priorityEnabled.value && priority.value?.status === "ready") {
       priorityStale.value = true;
     }
@@ -748,15 +757,31 @@ async function handleUndo() {
   undoing.value = true;
   setRecordBusy(target.recordId, true);
   error.value = null;
+
+  const localRecord = records.value.find((item) => item.record_id === target.recordId);
+  const beforeUndo = localRecord
+    ? {
+        current_stage: localRecord.current_stage,
+        current_verdict: localRecord.current_verdict,
+        current_exclusion_reason: localRecord.current_exclusion_reason,
+      }
+    : null;
+
+  // 0ms 原地乐观还原该条记录，在筛选态下避免整表 refresh 引起滚动跳位
+  if (localRecord) {
+    localRecord.current_stage = target.snapshot.current_stage;
+    localRecord.current_verdict = target.snapshot.current_verdict;
+    localRecord.current_exclusion_reason = target.snapshot.current_exclusion_reason;
+  }
+
   try {
     const restored = await undoLatestDecision(target.recordId);
-    const localRecord = records.value.find((item) => item.record_id === target.recordId);
     if (localRecord) {
       localRecord.current_stage = restored.current_stage;
       localRecord.current_verdict = restored.current_verdict;
       localRecord.current_exclusion_reason = restored.current_exclusion_reason;
     }
-    if (stageFilter.value || !localRecord) {
+    if (!localRecord) {
       await refresh();
     } else {
       try {
@@ -771,6 +796,12 @@ async function handleUndo() {
     }
     setSuccessBanner(`已撤回「${target.title}」的筛选`, null, 3000);
   } catch (err) {
+    if (localRecord && beforeUndo) {
+      localRecord.current_stage = beforeUndo.current_stage;
+      localRecord.current_verdict = beforeUndo.current_verdict;
+      localRecord.current_exclusion_reason = beforeUndo.current_exclusion_reason;
+      triggerRollbackFlash(target.recordId);
+    }
     undoTarget.value = null;
     setSuccessBanner(null);
     const msg = (err as Error).message || "撤回筛选失败";
@@ -1176,17 +1207,21 @@ async function handleUndo() {
             流程图预览暂不可用，可复制下方 Mermaid 源码在论文工具中渲染。
           </p>
 
-          <div class="space-y-1">
-            <p class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+          <details
+            :open="!mermaidSvg"
+            data-test="screening-mermaid-details"
+            class="space-y-1"
+          >
+            <summary class="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground select-none hover:text-foreground">
               <Code2 :size="12" aria-hidden="true" />
-              <span>Mermaid 源码</span>
-            </p>
+              <span>{{ mermaidSvg ? "查看 Mermaid 源码" : "Mermaid 源码" }}</span>
+            </summary>
             <pre
               class="max-h-48 overflow-auto rounded-md bg-muted/50 p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground"
               data-test="screening-mermaid"
               >{{ prisma.mermaid }}</pre
             >
-          </div>
+          </details>
         </div>
       </aside>
     </div>

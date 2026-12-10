@@ -23,6 +23,7 @@ function buildRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: "/", component: stub },
+      { path: "/login", name: "login", component: stub },
       { path: "/tasks", name: "tasks", component: stub },
       { path: "/tasks/:taskId", name: "task-detail", component: stub },
       { path: "/tasks/:taskId/screening", name: "task-screening", component: stub },
@@ -781,6 +782,46 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     await router.push("/workspaces/w1");
     await flushPromises();
     expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sidebar-accent");
+    wrapper.unmount();
+  });
+
+  it("Wave 3B：存在活跃 AI 流或草稿时退出登录先弹窗保护，确认才退出", async () => {
+    const router = buildRouter();
+    await router.push("/tasks");
+    await router.isReady();
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const { useChatStore } = await import("@/stores/chat");
+    const chat = useChatStore();
+    chat.draft = "尚未发送的关键提问";
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [pinia, router],
+        stubs: { RouterView: true, ChatShell: true, Teleport: true },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('button[aria-label="退出登录"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="logout-confirm-dialog"]').exists()).toBe(true);
+    expect(router.currentRoute.value.path).toBe("/tasks");
+
+    // 取消留在当前页
+    await wrapper.get('[data-test="logout-cancel"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="logout-confirm-dialog"]').exists()).toBe(false);
+    expect(router.currentRoute.value.path).toBe("/tasks");
+
+    // 再次点击确认退出
+    await wrapper.get('button[aria-label="退出登录"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="logout-confirm"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("login");
     wrapper.unmount();
   });
 });

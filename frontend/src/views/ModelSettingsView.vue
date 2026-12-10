@@ -7,7 +7,7 @@ import {
 } from "@/api/llm-routing";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useReducedMotion } from "motion-v";
-import { Cpu, FileJson, Pencil, Plus, Star, Trash2, Wifi, X } from "lucide-vue-next";
+import { ChevronDown, Cpu, FileJson, Pencil, Plus, Star, Trash2, Wifi, X } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDebouncedRef } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { toastSuccess } from "@/lib/toast";
+import { toastError, toastSuccess } from "@/lib/toast";
 import {
     deleteDataSourceCredential,
     listDataSourceCredentials,
@@ -266,6 +266,46 @@ function parseTokens(raw: string): number | null {
  * 1000000 写成「1M」、128000 写成「128K」—— 这是用户在厂商文档里看到的写法，
  * 写成一串零要靠数才知道是多大。
  */
+const advancedModelOpen = ref(false);
+
+const advancedSummary = computed(() => {
+    const ctx = parseTokens(formContextWindow.value);
+    const out = parseTokens(formMaxOutput.value);
+    const capText =
+        ctx !== null || out !== null
+            ? `${formatTokens(ctx)} / ${formatTokens(out)}`
+            : "默认容量";
+    const extras: string[] = [capText];
+    if (formSupportsImage.value) extras.push("支持图片");
+    if (formTiers.value.length > 0) extras.push(`${formTiers.value.length} 档推理`);
+    extras.push(formAllowFallback.value ? "允许回退" : "不回退平台");
+    return extras.join(" · ");
+});
+
+function routingOptionLabel(cred: LLMCredentialInfo, nodeValue: string): string {
+    const base = `${cred.name}（${cred.model}）`;
+    if (cred.status !== "active") {
+        return `${base}（已失效）`;
+    }
+    if (nodeValue === "planner" && !cred.capabilities?.json_mode) {
+        return `${base}（需先探测 JSON）`;
+    }
+    return base;
+}
+
+function isRoutingOptionDisabled(cred: LLMCredentialInfo, nodeValue: string): boolean {
+    if (routeDraft.value[nodeValue] === cred.credential_id) {
+        return false;
+    }
+    if (cred.status !== "active") {
+        return true;
+    }
+    if (nodeValue === "planner" && !cred.capabilities?.json_mode) {
+        return true;
+    }
+    return false;
+}
+
 function formatTokens(value: number | null | undefined): string {
     if (value === null || value === undefined) {
         return "未设置";
@@ -315,6 +355,7 @@ async function refresh() {
 
 function resetForm() {
     editingId.value = null;
+    advancedModelOpen.value = false;
     formName.value = "";
     skipProviderWatch = true;
     formProvider.value = "deepseek";
@@ -660,14 +701,33 @@ async function setDefault(credential: LLMCredentialInfo) {
     }
     busyId.value = credential.credential_id;
     error.value = null;
+    const prevDefaults = new Map(
+        credentials.value.map((item) => [item.credential_id, item.is_default]),
+    );
+    credentials.value = credentials.value.map((item) => ({
+        ...item,
+        is_default: item.credential_id === credential.credential_id,
+    }));
     try {
-        await updateLLMCredential(credential.credential_id, {
+        const updated = await updateLLMCredential(credential.credential_id, {
             is_default: true,
         });
+        if (updated && typeof updated === "object" && "credential_id" in updated) {
+            credentials.value = credentials.value.map((item) =>
+                item.credential_id === updated.credential_id
+                    ? { ...updated, is_default: true }
+                    : { ...item, is_default: false },
+            );
+        }
         toastSuccess(`「${credential.name}」已设为默认模型`);
-        await refresh();
     } catch (err) {
-        error.value = (err as Error).message || "设置默认失败";
+        credentials.value = credentials.value.map((item) => ({
+            ...item,
+            is_default: prevDefaults.get(item.credential_id) ?? item.is_default,
+        }));
+        const msg = (err as Error).message || "设置默认失败";
+        error.value = msg;
+        toastError(msg);
     } finally {
         busyId.value = null;
     }
@@ -835,6 +895,43 @@ function statusOf(credential: LLMCredentialInfo): {
                 </div>
 
                 <div class="grid gap-2 sm:grid-cols-2">
+                    <div class="grid gap-1.5 sm:col-span-2">
+                        <Label for="model-key">
+                            API Key
+                            <span
+                                v-if="isEditing"
+                                class="font-normal text-muted-foreground"
+                                >（留空不更换）</span
+                            >
+                        </Label>
+                        <Input
+                            id="model-key"
+                            v-model="formApiKey"
+                            data-test="model-key"
+                            type="password"
+                            autocomplete="off"
+                            :placeholder="
+                                isEditing
+                                    ? '留空则保持原 key'
+                                    : '粘贴厂商控制台的 API Key'
+                            "
+                        />
+                    </div>
+
+                    <div v-if="requiresBaseUrl" class="grid gap-1.5 sm:col-span-2">
+                        <Label for="model-base-url">Base URL（OpenAI 兼容）</Label>
+                        <Input
+                            id="model-base-url"
+                            v-model="formBaseUrl"
+                            data-test="model-base-url"
+                            placeholder="https://your-relay.example.com/v1"
+                            maxlength="512"
+                        />
+                        <p class="text-xs text-muted-foreground">
+                            仅支持 https、443 端口；不能指向内网或本机地址。
+                        </p>
+                    </div>
+
                     <div class="grid content-start gap-1.5 sm:col-span-2">
                         <Label for="model-id">模型名</Label>
                         <!-- 拉到模型列表后变成真下拉；厂商 /models 列不全时可选「自定义」手填 -->
@@ -902,198 +999,189 @@ function statusOf(credential: LLMCredentialInfo): {
                             {{ modelOptions.length }}
                             个模型；先「测试连接」可刷新列表。
                         </p>
-
-                        <!-- 模型预设：上下文 / 最大输出随模型一起保存；留空 = 沿用厂商默认 -->
-                        <div
-                            class="mt-1 flex flex-wrap items-center gap-1.5 text-xs"
-                        >
-                            <span class="text-muted-foreground">上下文</span>
-                            <Input
-                                id="model-context"
-                                v-model="formContextWindow"
-                                data-test="model-context"
-                                inputmode="numeric"
-                                placeholder="留空 = 厂商默认"
-                                class="h-7 w-28 px-2 text-xs"
-                            />
-                            <span class="text-muted-foreground">最大输出</span>
-                            <Input
-                                id="model-output"
-                                v-model="formMaxOutput"
-                                data-test="model-output"
-                                inputmode="numeric"
-                                placeholder="留空 = 厂商默认"
-                                class="h-7 w-28 px-2 text-xs"
-                            />
-                            <span class="ml-1 text-muted-foreground">预设：</span>
-                            <Button
-                                v-for="(preset, index) in MODEL_PRESETS"
-                                :key="preset.label"
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                class="h-6 px-1.5 text-xs font-normal text-muted-foreground hover:border-primary hover:text-primary"
-                                :data-test="`model-preset-${index}`"
-                                :title="`上下文 ${preset.context} · 输出 ${preset.output}`"
-                                @click="applyPreset(preset)"
-                            >
-                                {{ preset.label }}
-                            </Button>
-                        </div>
-
-                        <!-- 能力声明（参照 DeepSeek Harness 模型目录）：输入类型 + 推理等级档位 -->
-                        <div class="mt-2.5 grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <span class="text-xs text-muted-foreground">输入类型</span>
-                                <div class="mt-1 flex items-center gap-3 text-sm">
-                                    <label class="flex items-center gap-1.5">
-                                        <input
-                                            v-model="formSupportsText"
-                                            data-test="model-cap-text"
-                                            type="checkbox"
-                                            class="size-4 rounded border-input accent-primary"
-                                        />
-                                        <span>文本</span>
-                                    </label>
-                                    <label class="flex items-center gap-1.5">
-                                        <input
-                                            v-model="formSupportsImage"
-                                            data-test="model-cap-image"
-                                            type="checkbox"
-                                            class="size-4 rounded border-input accent-primary"
-                                        />
-                                        <span>图片</span>
-                                    </label>
-                                </div>
-                                <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
-                                    勾了「图片」才允许在会话中传图（需视觉模型）
-                                </p>
-                            </div>
-                            <div>
-                                <div class="flex items-center justify-between">
-                                    <span class="text-xs text-muted-foreground">结构化输出（生成探测）</span>
-                                    <span
-                                        class="rounded-full border px-1.5 py-0.5 text-[10px]"
-                                        :class="
-                                            formJsonMode
-                                                ? 'border-success/40 bg-success/10 text-success'
-                                                : 'border-border bg-muted text-muted-foreground'
-                                        "
-                                        data-test="model-json-mode"
-                                    >
-                                        {{ formJsonMode ? "已通过" : "未探测" }}
-                                    </span>
-                                </div>
-                                <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
-                                    由「探测 JSON」写入，不能手填；不通过的凭据不能固定为规划（planner）
-                                </p>
-                            </div>
-                            <div>
-                                <div class="flex items-center justify-between">
-                                    <span class="text-xs text-muted-foreground">推理等级档位</span>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        data-test="model-tier-add"
-                                        class="h-6 px-1.5 text-[10px] font-normal text-muted-foreground hover:border-primary hover:text-primary"
-                                        :disabled="formTiers.length >= 4"
-                                        @click="addTier"
-                                    >
-                                        + 添加档位
-                                    </Button>
-                                </div>
-                                <div
-                                    v-for="(tier, index) in formTiers"
-                                    :key="index"
-                                    class="mt-1 flex items-center gap-1.5"
-                                >
-                                    <Input
-                                        v-model="tier.label"
-                                        :data-test="`model-tier-label-${index}`"
-                                        placeholder="low"
-                                        class="h-7 w-20 px-2 text-xs"
-                                        maxlength="24"
-                                    />
-                                    <span class="text-xs text-muted-foreground">→</span>
-                                    <Input
-                                        v-model="tier.value"
-                                        :data-test="`model-tier-value-${index}`"
-                                        placeholder="low"
-                                        class="h-7 flex-1 px-2 text-xs"
-                                        maxlength="64"
-                                    />
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        class="text-muted-foreground hover:text-destructive"
-                                        :aria-label="`删除档位 ${index + 1}`"
-                                        @click="formTiers.splice(index, 1)"
-                                    >
-                                        <X class="size-3.5" aria-hidden="true" />
-                                    </Button>
-                                </div>
-                                <p
-                                    v-if="!formTiers.length"
-                                    class="mt-1 text-[10px] leading-4 text-muted-foreground"
-                                >
-                                    留空 = 不支持推理参数（会话中不展示思考档位）
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="grid content-start gap-1.5 sm:col-span-2">
-                        <label class="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
-                            <input
-                                v-model="formAllowFallback"
-                                data-test="model-allow-fallback"
-                                type="checkbox"
-                                class="mt-0.5 size-4 rounded border-input accent-primary"
-                            />
-                            <span class="text-xs leading-5">
-                                <span class="font-medium">凭据不可用时回退平台模型</span>
-                                <span class="block text-[10px] leading-4 text-muted-foreground">
-                                    仅在 key 被拒（401/402/403，欠费或失效）时改走平台模型并<strong>按平台计费</strong>；
-                                    限流（429）与超时不会回退。默认关闭：任务失败并提示原因。
-                                </span>
-                            </span>
-                        </label>
-                        <Label for="model-key">
-                            API Key
-                            <span
-                                v-if="isEditing"
-                                class="font-normal text-muted-foreground"
-                                >（留空不更换）</span
-                            >
-                        </Label>
-                        <Input
-                            id="model-key"
-                            v-model="formApiKey"
-                            data-test="model-key"
-                            type="password"
-                            autocomplete="off"
-                            :placeholder="
-                                isEditing
-                                    ? '留空则保持原 key'
-                                    : '粘贴厂商控制台的 API Key'
-                            "
-                        />
                     </div>
                 </div>
 
-                <div v-if="requiresBaseUrl" class="grid gap-1.5">
-                    <Label for="model-base-url">Base URL（OpenAI 兼容）</Label>
-                    <Input
-                        id="model-base-url"
-                        v-model="formBaseUrl"
-                        data-test="model-base-url"
-                        placeholder="https://your-relay.example.com/v1"
-                        maxlength="512"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                        仅支持 https、443 端口；不能指向内网或本机地址。
-                    </p>
+                <!-- 渐进式披露：默认折叠低频高级能力声明与回退配置，保留 DOM 挂载 -->
+                <div class="rounded-lg border border-border bg-muted/20">
+                    <button
+                        type="button"
+                        data-test="model-advanced-toggle"
+                        :aria-expanded="advancedModelOpen"
+                        class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        @click="advancedModelOpen = !advancedModelOpen"
+                    >
+                        <span class="font-medium text-foreground">高级能力与容错配置（可选）</span>
+                        <span class="ml-auto flex items-center gap-1.5 text-muted-foreground">
+                            <span data-test="model-advanced-summary" class="tabular-nums">{{ advancedSummary }}</span>
+                            <ChevronDown
+                                :size="14"
+                                aria-hidden="true"
+                                class="transition-transform duration-150 motion-reduce:transition-none"
+                                :class="advancedModelOpen ? 'rotate-180' : ''"
+                            />
+                        </span>
+                    </button>
+                    <AnimatedCollapse :open="advancedModelOpen" keep-mounted>
+                        <div class="grid gap-3 border-t border-border px-3 py-3 sm:grid-cols-2">
+                            <div class="sm:col-span-2">
+                                <!-- 模型预设：上下文 / 最大输出随模型一起保存；留空 = 沿用厂商默认 -->
+                                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                    <span class="text-muted-foreground">上下文</span>
+                                    <Input
+                                        id="model-context"
+                                        v-model="formContextWindow"
+                                        data-test="model-context"
+                                        inputmode="numeric"
+                                        placeholder="留空 = 厂商默认"
+                                        class="h-7 w-28 px-2 text-xs"
+                                    />
+                                    <span class="text-muted-foreground">最大输出</span>
+                                    <Input
+                                        id="model-output"
+                                        v-model="formMaxOutput"
+                                        data-test="model-output"
+                                        inputmode="numeric"
+                                        placeholder="留空 = 厂商默认"
+                                        class="h-7 w-28 px-2 text-xs"
+                                    />
+                                    <span class="ml-1 text-muted-foreground">预设：</span>
+                                    <Button
+                                        v-for="(preset, index) in MODEL_PRESETS"
+                                        :key="preset.label"
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        class="h-6 px-1.5 text-xs font-normal text-muted-foreground hover:border-primary hover:text-primary"
+                                        :data-test="`model-preset-${index}`"
+                                        :title="`上下文 ${preset.context} · 输出 ${preset.output}`"
+                                        @click="applyPreset(preset)"
+                                    >
+                                        {{ preset.label }}
+                                    </Button>
+                                </div>
+
+                                <!-- 能力声明（参照 DeepSeek Harness 模型目录）：输入类型 + 推理等级档位 -->
+                                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <span class="text-xs text-muted-foreground">输入类型</span>
+                                        <div class="mt-1 flex items-center gap-3 text-sm">
+                                            <label class="flex items-center gap-1.5">
+                                                <input
+                                                    v-model="formSupportsText"
+                                                    data-test="model-cap-text"
+                                                    type="checkbox"
+                                                    class="size-4 rounded border-input accent-primary"
+                                                />
+                                                <span>文本</span>
+                                            </label>
+                                            <label class="flex items-center gap-1.5">
+                                                <input
+                                                    v-model="formSupportsImage"
+                                                    data-test="model-cap-image"
+                                                    type="checkbox"
+                                                    class="size-4 rounded border-input accent-primary"
+                                                />
+                                                <span>图片</span>
+                                            </label>
+                                        </div>
+                                        <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
+                                            勾了「图片」才允许在会话中传图（需视觉模型）
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-xs text-muted-foreground">结构化输出（生成探测）</span>
+                                            <span
+                                                class="rounded-full border px-1.5 py-0.5 text-[10px]"
+                                                :class="
+                                                    formJsonMode
+                                                        ? 'border-success/40 bg-success/10 text-success'
+                                                        : 'border-border bg-muted text-muted-foreground'
+                                                "
+                                                data-test="model-json-mode"
+                                            >
+                                                {{ formJsonMode ? "已通过" : "未探测" }}
+                                            </span>
+                                        </div>
+                                        <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
+                                            由「探测 JSON」写入，不能手填；不通过的凭据不能固定为规划（planner）
+                                        </p>
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-xs text-muted-foreground">推理等级档位</span>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                data-test="model-tier-add"
+                                                class="h-6 px-1.5 text-[10px] font-normal text-muted-foreground hover:border-primary hover:text-primary"
+                                                :disabled="formTiers.length >= 4"
+                                                @click="addTier"
+                                            >
+                                                + 添加档位
+                                            </Button>
+                                        </div>
+                                        <div
+                                            v-for="(tier, index) in formTiers"
+                                            :key="index"
+                                            class="mt-1 flex items-center gap-1.5"
+                                        >
+                                            <Input
+                                                v-model="tier.label"
+                                                :data-test="`model-tier-label-${index}`"
+                                                placeholder="low"
+                                                class="h-7 w-20 px-2 text-xs"
+                                                maxlength="24"
+                                            />
+                                            <span class="text-xs text-muted-foreground">→</span>
+                                            <Input
+                                                v-model="tier.value"
+                                                :data-test="`model-tier-value-${index}`"
+                                                placeholder="low"
+                                                class="h-7 flex-1 px-2 text-xs"
+                                                maxlength="64"
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                class="text-muted-foreground hover:text-destructive"
+                                                :aria-label="`删除档位 ${index + 1}`"
+                                                @click="formTiers.splice(index, 1)"
+                                            >
+                                                <X class="size-3.5" aria-hidden="true" />
+                                            </Button>
+                                        </div>
+                                        <p
+                                            v-if="!formTiers.length"
+                                            class="mt-1 text-[10px] leading-4 text-muted-foreground"
+                                        >
+                                            留空 = 不支持推理参数（会话中不展示思考档位）
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+                                    <input
+                                        v-model="formAllowFallback"
+                                        data-test="model-allow-fallback"
+                                        type="checkbox"
+                                        class="mt-0.5 size-4 rounded border-input accent-primary"
+                                    />
+                                    <span class="text-xs leading-5">
+                                        <span class="font-medium">凭据不可用时回退平台模型</span>
+                                        <span class="block text-[10px] leading-4 text-muted-foreground">
+                                            仅在 key 被拒（401/402/403，欠费或失效）时改走平台模型并<strong>按平台计费</strong>；
+                                            限流（429）与超时不会回退。默认关闭：任务失败并提示原因。
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                    </AnimatedCollapse>
                 </div>
 
                 <label v-if="!isEditing" class="flex items-center gap-2 text-sm">
@@ -1129,12 +1217,17 @@ function statusOf(credential: LLMCredentialInfo): {
                 </div>
 
                 <p
+                    data-test="model-fallback-notice"
                     class="rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground"
                 >
                     「测试连接」会真实请求厂商的
                     <code>/models</code>；保存本身<strong>不做</strong>联网校验。
-                    任务调用时若 key
-                    无效，会直接失败并提示厂商错误，不会自动改用平台模型。
+                    <template v-if="formAllowFallback">
+                        已启用失败回退：仅当 key 鉴权被拒（401/402/403）时改走平台模型并按平台计费；限流（429）与超时仍直接报错。
+                    </template>
+                    <template v-else>
+                        任务调用时若 key 无效，会直接失败并提示厂商错误，不会自动改用平台模型。
+                    </template>
                 </p>
 
                 <div class="flex flex-wrap gap-2">
@@ -1251,6 +1344,20 @@ function statusOf(credential: LLMCredentialInfo): {
                                     class="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                                 >
                                     {{ capabilitiesLabel(credential) }}
+                                </span>
+                                <span
+                                    v-if="credential.context_window || credential.max_output_tokens"
+                                    data-test="model-capacity-badge"
+                                    class="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums"
+                                >
+                                    {{ formatTokens(credential.context_window) }} / {{ formatTokens(credential.max_output_tokens) }}
+                                </span>
+                                <span
+                                    v-if="credential.allow_platform_fallback"
+                                    data-test="model-fallback-badge"
+                                    class="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning"
+                                >
+                                    允许回退平台
                                 </span>
                                 <code class="rounded bg-muted px-1 py-0.5">{{
                                     credential.masked_key
@@ -1401,51 +1508,68 @@ function statusOf(credential: LLMCredentialInfo): {
                 {{ routeSaving ? "保存中…" : "保存路由" }}
             </Button>
         </div>
-        <BeContextMeter
-            class="mt-4"
-            :capacity="ROUTABLE_NODE_TYPES.length"
-            :categories="routingMeterCategories"
-            model="按执行阶段独立指定模型"
-        />
-        <ErrorBanner
-            :message="routeError"
-            testid="routing-error"
-            class="mt-3 mb-0"
-            @dismiss="routeError = null"
-        />
-        <p
-            v-if="routeSuccess"
-            data-test="routing-message"
-            class="mt-2 text-xs text-muted-foreground"
+        <div
+            v-if="!loading && credentials.length === 0"
+            data-test="node-routing-empty"
+            class="mt-3 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-3 text-xs text-muted-foreground"
         >
-            {{ routeSuccess }}
-        </p>
-        <div class="mt-4 grid gap-3 md:grid-cols-2">
-            <label
-                v-for="node in ROUTABLE_NODE_TYPES"
-                :key="node.value"
-                class="flex flex-col gap-1"
-                :data-test="`routing-${node.value}`"
-            >
-                <span class="text-xs font-medium text-foreground">
-                    {{ node.label }}
-                    <span class="ml-1 font-normal text-muted-foreground">· {{ node.hint }}</span>
-                </span>
-                <select
-                    v-model="routeDraft[node.value]"
-                    class="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                    <option value="">跟随任务勾选的模型</option>
-                    <option
-                        v-for="cred in credentials"
-                        :key="cred.credential_id"
-                        :value="cred.credential_id"
-                    >
-                        {{ cred.name }}（{{ cred.model }}）
-                    </option>
-                </select>
-            </label>
+            先添加至少一把自定义模型凭据，再在此按执行阶段分配不同模型。
         </div>
+        <template v-else>
+            <BeContextMeter
+                class="mt-4"
+                :capacity="ROUTABLE_NODE_TYPES.length"
+                :categories="routingMeterCategories"
+                model="按执行阶段独立指定模型"
+            />
+            <ErrorBanner
+                :message="routeError"
+                testid="routing-error"
+                class="mt-3 mb-0"
+                @dismiss="routeError = null"
+            />
+            <p
+                v-if="routeSuccess"
+                data-test="routing-message"
+                class="mt-2 text-xs text-muted-foreground"
+            >
+                {{ routeSuccess }}
+            </p>
+            <div class="mt-4 grid gap-3 md:grid-cols-2">
+                <label
+                    v-for="node in ROUTABLE_NODE_TYPES"
+                    :key="node.value"
+                    class="flex flex-col gap-1"
+                    :data-test="`routing-${node.value}`"
+                >
+                    <span class="text-xs font-medium text-foreground">
+                        {{ node.label }}
+                        <span class="ml-1 font-normal text-muted-foreground">· {{ node.hint }}</span>
+                    </span>
+                    <select
+                        v-model="routeDraft[node.value]"
+                        class="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        <option value="">跟随任务勾选的模型</option>
+                        <option
+                            v-for="cred in credentials"
+                            :key="cred.credential_id"
+                            :value="cred.credential_id"
+                            :disabled="isRoutingOptionDisabled(cred, node.value)"
+                        >
+                            {{ routingOptionLabel(cred, node.value) }}
+                        </option>
+                    </select>
+                    <span
+                        v-if="node.value === 'planner'"
+                        data-test="routing-planner-hint"
+                        class="text-[11px] text-muted-foreground"
+                    >
+                        规划节点要求结构化 JSON 输出，未通过「探测 JSON」的凭据将被置灰不可选。
+                    </span>
+                </label>
+            </div>
+        </template>
     </section>
 
     <!-- ===== 万方中文文献源（Issue #67 BYOK）===== -->

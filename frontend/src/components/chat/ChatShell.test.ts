@@ -6,6 +6,7 @@ import { nextTick, reactive } from "vue";
 const pushMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
+const toastInfoMock = vi.fn();
 
 const listMock = vi.fn();
 const getMock = vi.fn();
@@ -34,6 +35,7 @@ vi.mock("vue-router", async (importOriginal) => {
 vi.mock("@/lib/toast", () => ({
   toastSuccess: (...args: unknown[]) => toastSuccessMock(...args),
   toastError: (...args: unknown[]) => toastErrorMock(...args),
+  toastInfo: (...args: unknown[]) => toastInfoMock(...args),
 }));
 
 vi.mock("@/api/conversations", () => ({
@@ -72,6 +74,7 @@ describe("ChatShell 会话内核", () => {
     pushMock.mockReset();
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
+    toastInfoMock.mockReset();
     listMock.mockReset().mockResolvedValue([]);
     getMock.mockReset();
     createMock.mockReset().mockResolvedValue({
@@ -188,75 +191,81 @@ describe("ChatShell 会话内核", () => {
     expect(sendSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("删除整段会话接入 ConfirmBar（支持取消与 Esc），确认后才调用 store.remove 并弹 toast", async () => {
-    listMock.mockResolvedValue([
-      {
+  it("删除会话改用 5 秒 Undo Toast：立即乐观移除并支持撤销恢复，满 5 秒真正删除（Wave 3B）", async () => {
+    vi.useFakeTimers();
+    try {
+      const conv = {
         id: "conv-1",
-        title: "待删除会话",
+        title: "可撤销会话",
         archived: false,
         message_count: 2,
-        leaf_id: null,
+        leaf_id: "m1",
         last_message_at: null,
         created_at: "2026-11-25T00:00:00Z",
         updated_at: "2026-11-25T00:00:00Z",
-      },
-    ]);
-    getMock.mockResolvedValue({
-      id: "conv-1",
-      title: "待删除会话",
-      archived: false,
-      message_count: 0,
-      leaf_id: null,
-      last_message_at: null,
-      created_at: "2026-11-25T00:00:00Z",
-      updated_at: "2026-11-25T00:00:00Z",
-      messages: [],
-    });
+      };
+      listMock.mockResolvedValue([conv]);
+      getMock.mockResolvedValue({
+        ...conv,
+        messages: [
+          {
+            id: "m1",
+            conversation_id: "conv-1",
+            parent_id: null,
+            role: "user",
+            content: "保留的消息",
+            model: null,
+            status: "completed",
+            prompt_tokens: 5,
+            completion_tokens: 0,
+            error: null,
+            created_at: "2026-11-25T00:00:00Z",
+          },
+        ],
+      });
 
-    const wrapper = mount(ChatShell, { props: { variant: "full" } });
-    wrappers.push(wrapper);
-    await flushPromises();
+      const wrapper = mount(ChatShell, { props: { variant: "full" } });
+      wrappers.push(wrapper);
+      await flushPromises();
 
-    await wrapper.get('[data-test="chat-toggle-list"]').trigger("click");
-    await flushPromises();
+      const store = useChatStore();
+      await wrapper.get('[data-test="chat-toggle-list"]').trigger("click");
+      await flushPromises();
 
-    const deleteTrigger = wrapper.get('button[aria-label="删除会话"]');
-    // issue #77：删除入口不再仅在 hover 时出现（触控设备无法 hover，入口等于不存在）
-    expect(deleteTrigger.classes()).toContain("opacity-60");
-    expect(deleteTrigger.classes()).not.toContain("sm:opacity-0");
+      const deleteTrigger = wrapper.get('[data-test="chat-delete-btn"]');
+      expect(deleteTrigger.classes()).toContain("opacity-60");
+      expect(deleteTrigger.classes()).not.toContain("sm:opacity-0");
 
-    await deleteTrigger.trigger("click");
-    await flushPromises();
+      // 1) 点删除立即从列表与当前活跃详情移除，5 秒内未发 DELETE
+      await deleteTrigger.trigger("click");
+      expect(removeMock).not.toHaveBeenCalled();
+      expect(store.conversations).toHaveLength(0);
+      expect(store.detail).toBeNull();
+      expect(wrapper.find('[data-test="chat-delete-confirm"]').exists()).toBe(false);
 
-    expect(removeMock).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="chat-delete-confirm"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="chat-delete-cancel"]').exists()).toBe(true);
+      // 2) 5 秒内点撤回原位恢复列表与消息树，到期不发请求
+      const undoCall = toastInfoMock.mock.calls.at(-1);
+      const undoAction = (undoCall?.[1] as { action?: { label: string; onClick: () => void } })?.action;
+      expect(undoAction?.label).toBe("撤回");
+      undoAction?.onClick();
+      await flushPromises();
+      expect(store.conversations).toHaveLength(1);
+      expect(store.detail?.id).toBe("conv-1");
+      expect(store.activeLeafId).toBe("m1");
 
-    // 取消不删除
-    await wrapper.get('[data-test="chat-delete-cancel"]').trigger("click");
-    await flushPromises();
-    expect(removeMock).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(removeMock).not.toHaveBeenCalled();
 
-    // 重新点击后按 Escape 取消确认条，且不关闭 ChatShell
-    await deleteTrigger.trigger("click");
-    await flushPromises();
-    expect(wrapper.find('[data-test="chat-delete-confirm"]').exists()).toBe(true);
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-    await flushPromises();
-    expect(wrapper.find('[data-test="chat-delete-confirm"]').exists()).toBe(false);
-    expect(wrapper.find('[data-test="chat-shell"]').exists()).toBe(true);
-    expect(removeMock).not.toHaveBeenCalled();
-
-    // 重新点击并确认删除
-    await deleteTrigger.trigger("click");
-    await flushPromises();
-    await wrapper.get('[data-test="chat-delete-confirm"]').trigger("click");
-    await flushPromises();
-
-    expect(removeMock).toHaveBeenCalledWith("conv-1");
-    expect(toastSuccessMock).toHaveBeenCalledWith("已删除会话");
+      // 3) 再次删除并等待 5 秒到期，真正发送删除请求
+      await wrapper.get('[data-test="chat-delete-btn"]').trigger("click");
+      expect(store.conversations).toHaveLength(0);
+      vi.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(removeMock).toHaveBeenCalledWith("conv-1");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("跨路由切换时收起浮窗与会话列表，避免遮挡下一个页面（issue #77）", async () => {
@@ -565,5 +574,42 @@ describe("ChatShell 会话内核", () => {
     );
     await flushPromises();
     expect(document.body.querySelector('[data-test="chat-shell"]')).toBeNull();
+  });
+
+  it("Wave 3A：空会话禁用发起任务按钮，底栏动态展示实际响应模型名", async () => {
+    const store = useChatStore();
+    store.activeLeafId = "m2";
+    store.detail = {
+      id: "conv-m",
+      title: "",
+      archived: false,
+      message_count: 2,
+      leaf_id: "m2",
+      last_message_at: null,
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+      messages: [
+        {
+          id: "m2",
+          conversation_id: "conv-m",
+          parent_id: null,
+          role: "assistant",
+          content: "回答完毕",
+          model: "deepseek-v4.1-flash",
+          status: "completed",
+          prompt_tokens: 10,
+          completion_tokens: 20,
+          error: null,
+          created_at: "2026-12-10T00:00:01Z",
+        },
+      ],
+    };
+
+    const wrapper = mount(ChatShell, { props: { variant: "full" } });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="chat-start-task"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[data-test="chat-footer-model"]').text()).toContain("deepseek-v4.1-flash");
   });
 });

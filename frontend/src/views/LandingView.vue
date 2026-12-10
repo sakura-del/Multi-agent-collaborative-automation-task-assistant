@@ -383,7 +383,7 @@ function jumpToShowcase(tab: ShowcaseTab) {
             能否检索知网 / 万方等中文文献？
           </h2>
           <p class="mt-2 text-xs leading-6 text-[#4B5563] dark:text-muted-foreground">
-            目前<strong class="text-[#111827] dark:text-foreground">暂不支持直连在线检索知网（CNKI）/ 万方</strong>（中文库直连已列入路线图接入规划）。写中文学位/期刊综述时，您可以：① 通过 OpenAlex 检索部分中文期刊题录；② 从知网导出 <strong class="text-[#111827] dark:text-foreground">BibTeX / RIS / EndNote</strong> 题录导入个人引用库；③ 上传知网下载的 <strong class="text-[#111827] dark:text-foreground">中文 PDF 全文</strong>至知识库，同样支持句级溯源与 GB/T 7714-2025 导出。
+            已支持自带 <strong class="text-[#111827] dark:text-foreground">万方 App Key（BYOK）</strong>直连检索中文期刊、学位与会议论文；知网（CNKI）/ 维普等还支持导出 <strong class="text-[#111827] dark:text-foreground">BibTeX / RIS / NoteExpress (.net)</strong>（自动识别 GB18030 / UTF-8）导入个人引用库，或上传 <strong class="text-[#111827] dark:text-foreground">中文 PDF 全文</strong>至知识库，同样支持句级溯源与 GB/T 7714-2025 导出。
           </p>
         </div>
       </section>

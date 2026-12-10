@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import {
+  Loader2,
   MessageSquarePlus,
   Pause,
   Play,
@@ -8,22 +9,22 @@ import {
   Square,
 } from "lucide-vue-next";
 
-import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Button } from "@/components/ui/button";
 import { MotionDialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { SubtaskStatus, TaskControl, TaskStatus } from "@/api/types";
 
-// 人工干预工具栏：只渲染当前状态允许的命令；取消需二次确认；补充输入用弹窗收集必填文本
+// 人工干预工具栏：只渲染当前状态允许的命令；终止采用零 CLS 弹窗并提示先暂停；补充输入用弹窗收集必填文本
 const props = withDefaults(
   defineProps<{
     status: TaskStatus;
     pending?: boolean;
+    pendingCommand?: TaskControl["command"] | null;
     selectedNodeId?: string | null;
     selectedNodeStatus?: SubtaskStatus | null;
   }>(),
-  { pending: false, selectedNodeId: null, selectedNodeStatus: null }
+  { pending: false, pendingCommand: null, selectedNodeId: null, selectedNodeStatus: null }
 );
 
 const emit = defineEmits<{ command: [payload: TaskControl] }>();
@@ -32,6 +33,16 @@ const confirmingCancel = ref(false);
 const supplyingInput = ref(false);
 const supplyText = ref("");
 const supplyError = ref<string | null>(null);
+const localPendingCommand = ref<TaskControl["command"] | null>(null);
+
+watch(
+  () => props.pending,
+  (isPending) => {
+    if (!isPending) {
+      localPendingCommand.value = null;
+    }
+  },
+);
 
 const TERMINAL = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
 
@@ -47,14 +58,23 @@ const canSupplyInput = computed(
   () => Boolean(props.selectedNodeId) && props.status === "waiting_human"
 );
 const busy = computed(() => props.pending);
+const activeCommand = computed<TaskControl["command"] | null>(() =>
+  props.pending ? (props.pendingCommand ?? localPendingCommand.value) : null
+);
 
 function send(payload: TaskControl) {
+  localPendingCommand.value = payload.command;
   emit("command", payload);
 }
 
 function confirmCancel() {
   confirmingCancel.value = false;
   send({ command: "cancel" });
+}
+
+function pauseInsteadOfCancel() {
+  confirmingCancel.value = false;
+  send({ command: "pause" });
 }
 
 function submitSupplyInput() {
@@ -85,7 +105,14 @@ function submitSupplyInput() {
       :disabled="busy"
       @click="send({ command: 'pause' })"
     >
-      <Pause :size="15" aria-hidden="true" /> 暂停
+      <Loader2
+        v-if="activeCommand === 'pause'"
+        :size="15"
+        class="animate-spin motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+      <Pause v-else :size="15" aria-hidden="true" />
+      <span>{{ activeCommand === "pause" ? "暂停中…" : "暂停" }}</span>
     </Button>
 
     <Button
@@ -97,7 +124,14 @@ function submitSupplyInput() {
       :disabled="busy"
       @click="send({ command: 'resume' })"
     >
-      <Play :size="15" aria-hidden="true" /> 恢复
+      <Loader2
+        v-if="activeCommand === 'resume'"
+        :size="15"
+        class="animate-spin motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+      <Play v-else :size="15" aria-hidden="true" />
+      <span>{{ activeCommand === "resume" ? "恢复中…" : "恢复" }}</span>
     </Button>
 
     <Button
@@ -109,7 +143,14 @@ function submitSupplyInput() {
       :disabled="busy"
       @click="send({ command: 'retry_node', node_id: selectedNodeId })"
     >
-      <RotateCcw :size="15" aria-hidden="true" /> 重试节点
+      <Loader2
+        v-if="activeCommand === 'retry_node'"
+        :size="15"
+        class="animate-spin motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+      <RotateCcw v-else :size="15" aria-hidden="true" />
+      <span>{{ activeCommand === "retry_node" ? "重试中…" : "重试节点" }}</span>
     </Button>
 
     <Button
@@ -121,11 +162,18 @@ function submitSupplyInput() {
       :disabled="busy"
       @click="supplyingInput = true"
     >
-      <MessageSquarePlus :size="15" aria-hidden="true" /> 补充输入
+      <Loader2
+        v-if="activeCommand === 'supply_input'"
+        :size="15"
+        class="animate-spin motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+      <MessageSquarePlus v-else :size="15" aria-hidden="true" />
+      <span>{{ activeCommand === "supply_input" ? "提交中…" : "补充输入" }}</span>
     </Button>
 
     <Button
-      v-if="canCancel && !confirmingCancel"
+      v-if="canCancel"
       variant="destructive"
       size="sm"
       data-test="control-cancel"
@@ -133,22 +181,58 @@ function submitSupplyInput() {
       :disabled="busy"
       @click="confirmingCancel = true"
     >
-      <Square :size="15" aria-hidden="true" /> 终止任务
+      <Loader2
+        v-if="activeCommand === 'cancel'"
+        :size="15"
+        class="animate-spin motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+      <Square v-else :size="15" aria-hidden="true" />
+      <span>{{ activeCommand === "cancel" ? "终止中…" : "终止任务" }}</span>
     </Button>
 
-    <ConfirmBar
-      v-if="canCancel && confirmingCancel"
-      class="basis-full"
+    <MotionDialog
+      v-model:open="confirmingCancel"
       title="确认终止当前任务？"
-      consequence="终止后任务无法恢复，已消耗的检索与生成配额不会退还。"
-      confirm-label="终止任务"
-      cancel-label="取消"
-      confirm-testid="control-cancel"
-      cancel-testid="control-cancel-abort"
-      :loading="busy"
-      @confirm="confirmCancel"
-      @cancel="confirmingCancel = false"
-    />
+      aria-label="确认终止当前任务"
+      :panel-attrs="{ 'data-test': 'cancel-task-dialog', class: 'p-4' }"
+    >
+      <p class="text-sm leading-relaxed text-muted-foreground">
+        终止后任务无法恢复，已消耗的检索与生成配额不会退还。
+      </p>
+      <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <Button
+          v-if="canPause"
+          variant="outline"
+          size="sm"
+          type="button"
+          data-test="control-cancel-pause-instead"
+          :disabled="busy"
+          @click="pauseInsteadOfCancel"
+        >
+          先暂停观察（可恢复）
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          data-test="control-cancel-abort"
+          @click="confirmingCancel = false"
+        >
+          取消
+        </Button>
+        <Button
+          variant="destructive"
+          size="sm"
+          type="button"
+          data-test="control-cancel-confirm"
+          :disabled="busy"
+          @click="confirmCancel"
+        >
+          终止任务
+        </Button>
+      </div>
+    </MotionDialog>
 
     <MotionDialog
       v-model:open="supplyingInput"

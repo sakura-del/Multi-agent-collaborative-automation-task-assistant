@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { toastSuccess } from "@/lib/toast";
+import { toastInfo, toastSuccess } from "@/lib/toast";
 import { useKnowledgeStore } from "@/stores/knowledge";
 import type { ChunkStrategy } from "@/api/types";
 import {
@@ -46,9 +46,15 @@ const filePicker = ref<{ reset: () => void } | null>(null);
 const folderInput = ref<HTMLInputElement | null>(null);
 const queue = ref<UploadQueueItem[]>([]);
 const skippedFiles = ref<SkippedFile[]>([]);
+const skippedExpanded = ref(false);
 const singleInvalidFile = ref<File | null>(null);
 const title = ref("");
 const strategy = ref<ChunkStrategy>("recursive");
+const STRATEGY_HINTS: Record<ChunkStrategy, string> = {
+  recursive: "优先按段落与标点切分，兼顾上下文完整度（通用学术论文首选）",
+  fixed: "按固定字符窗口切分，适合格式松散的扫描 OCR 文本",
+  semantic: "结合语义边界聚簇分段，适合跨段推导与公式密集文献",
+};
 const localError = ref<string | null>(null);
 const isCardDragOver = ref(false);
 let cardDragDepth = 0;
@@ -119,6 +125,7 @@ function enqueueFiles(rawFiles: File[], replaceWhenSingleEmpty = false) {
   skippedFiles.value = skipped.map((item) =>
     extensionOf(item.name) === ".caj" ? { ...item, reason: CAJ_HINT } : item,
   );
+  skippedExpanded.value = false;
 
   if (!valid.length) {
     if (skipped.length > 0 && queue.value.length === 0) {
@@ -201,6 +208,10 @@ async function onDrop(event: DragEvent) {
 }
 
 function removeQueueItem(id: string) {
+  const index = queue.value.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  const removed = queue.value[index]!;
+  const prevTitle = title.value;
   queue.value = queue.value.filter((item) => item.id !== id);
   if (queue.value.length === 0) {
     title.value = "";
@@ -208,15 +219,52 @@ function removeQueueItem(id: string) {
   } else if (queue.value.length === 1) {
     title.value = queue.value[0].title;
   }
+  toastInfo(`已从队列移除「${removed.file.name}」`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        if (queue.value.some((item) => item.id === removed.id)) return;
+        const next = queue.value.slice();
+        next.splice(Math.min(index, next.length), 0, removed);
+        queue.value = next;
+        if (next.length === 1) {
+          title.value = prevTitle || removed.title;
+        }
+      },
+    },
+  });
 }
 
-function clearQueue() {
+function resetQueueState() {
   queue.value = [];
   skippedFiles.value = [];
   singleInvalidFile.value = null;
   localError.value = null;
   title.value = "";
   filePicker.value?.reset?.();
+}
+
+function clearQueueWithUndo() {
+  if (!queue.value.length) {
+    resetQueueState();
+    return;
+  }
+  const snapItems = [...queue.value];
+  const snapSkipped = [...skippedFiles.value];
+  const snapTitle = title.value;
+  resetQueueState();
+  toastInfo(`已清空 ${snapItems.length} 个待上传文件`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        queue.value = snapItems;
+        skippedFiles.value = snapSkipped;
+        title.value = snapTitle;
+      },
+    },
+  });
 }
 
 async function handleSubmit() {
@@ -241,9 +289,15 @@ async function handleSubmit() {
     }
     localError.value = null;
     try {
-      await store.upload(single.file, title.value.trim(), strategy.value);
-      clearQueue();
-      toastSuccess("文档已上传，正在建立索引");
+      const uploaded = (await store.upload(single.file, title.value.trim(), strategy.value)) as
+        | { index_status?: string }
+        | undefined;
+      resetQueueState();
+      toastSuccess(
+        uploaded?.index_status === "ready"
+          ? "文档已上传并完成索引"
+          : "文档已上传，正在建立索引",
+      );
       emit("uploaded");
     } catch (caught) {
       localError.value = (caught as Error).message || "上传失败";
@@ -389,6 +443,9 @@ defineExpose({
           <option value="fixed">固定长度分段</option>
           <option value="semantic">按语义分段</option>
         </select>
+        <p data-test="strategy-hint" class="text-[11px] text-muted-foreground">
+          {{ STRATEGY_HINTS[strategy] }}
+        </p>
       </div>
 
       <Button
@@ -425,8 +482,9 @@ defineExpose({
         <button
           v-if="!store.uploading"
           type="button"
+          data-test="upload-queue-clear"
           class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          @click="clearQueue"
+          @click="clearQueueWithUndo"
         >
           <Trash2 :size="12" aria-hidden="true" />
           清空队列
@@ -484,25 +542,48 @@ defineExpose({
       </ul>
     </div>
 
-    <!-- 忽略/过滤文件温和提示 -->
+    <!-- 忽略/过滤文件温和提示（超过 1 项可展开查看全部明细） -->
     <div
       v-if="skippedFiles.length > 0"
       data-test="upload-skipped"
-      class="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+      class="space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
     >
-      <span class="truncate">
-        已自动忽略 {{ skippedFiles.length }} 个不支持或超限文件（如 {{ skippedFiles[0].name }}：{{
-          skippedFiles[0].reason
-        }}）
-      </span>
-      <button
-        type="button"
-        aria-label="关闭忽略提示"
-        class="shrink-0 hover:text-foreground"
-        @click="skippedFiles = []"
+      <div class="flex items-center justify-between gap-2">
+        <span class="truncate">
+          已自动忽略 {{ skippedFiles.length }} 个不支持或超限文件（如 {{ skippedFiles[0].name }}：{{
+            skippedFiles[0].reason
+          }}）
+        </span>
+        <div class="flex shrink-0 items-center gap-2">
+          <button
+            v-if="skippedFiles.length > 1"
+            type="button"
+            data-test="upload-skipped-toggle"
+            class="text-primary underline-offset-2 hover:underline"
+            @click="skippedExpanded = !skippedExpanded"
+          >
+            {{ skippedExpanded ? "收起明细" : `查看全部 ${skippedFiles.length} 项` }}
+          </button>
+          <button
+            type="button"
+            aria-label="关闭忽略提示"
+            class="hover:text-foreground"
+            @click="skippedFiles = []; skippedExpanded = false"
+          >
+            <X :size="13" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <ul
+        v-if="skippedExpanded && skippedFiles.length > 1"
+        data-test="upload-skipped-list"
+        class="space-y-0.5 border-t border-border/60 pt-1.5 text-[11px]"
       >
-        <X :size="13" aria-hidden="true" />
-      </button>
+        <li v-for="(item, idx) in skippedFiles" :key="`${item.name}-${idx}`" class="flex justify-between gap-2">
+          <span class="truncate text-foreground">{{ item.name }}</span>
+          <span class="shrink-0">{{ item.reason }}</span>
+        </li>
+      </ul>
     </div>
 
     <div

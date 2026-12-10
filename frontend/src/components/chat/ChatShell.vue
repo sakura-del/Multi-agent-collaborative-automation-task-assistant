@@ -31,13 +31,13 @@ import {
 } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
-import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import BePromptInput from "@/components/motion/BePromptInput.vue";
 import ChatMessageItem from "@/components/chat/ChatMessageItem.vue";
+import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { DEFAULT_CHAT_SEED_PROMPTS, usePageContext } from "@/composables/usePageContext";
 import { DURATION, EASE_DRAWER, EASE_IN, EASE_OUT } from "@/lib/ease";
 import { isTopOverlay, pushOverlay, removeOverlay } from "@/lib/overlay";
-import { toastError, toastSuccess } from "@/lib/toast";
+import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { useChatStore } from "@/stores/chat";
 import { knowledgeApi } from "@/api/knowledge";
 import {
@@ -127,8 +127,7 @@ const draft = computed({
   },
 });
 const promptInputRef = ref<{ focus: () => void } | null>(null);
-const confirmDeleteTarget = ref<ChatConversation | null>(null);
-const deletingConversation = ref(false);
+const deferredUndo = useDeferredUndo();
 const editingConvId = ref<string | null>(null);
 const editingTitle = ref("");
 const renameInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
@@ -194,7 +193,6 @@ watch(
 
 watch(showList, (visible) => {
   if (!visible) {
-    confirmDeleteTarget.value = null;
     editingConvId.value = null;
   }
 });
@@ -211,7 +209,6 @@ const currentPathname = computed(() => {
 watch(currentPathname, (next, prev) => {
   if (next === prev) return;
   showList.value = false;
-  confirmDeleteTarget.value = null;
   editingConvId.value = null;
   if (activeVariant.value === "floating") store.closeShell();
 });
@@ -222,10 +219,27 @@ const lastUserMessage = computed(() =>
   [...store.activePath].reverse().find((message) => message.role === "user"),
 );
 
-function startTaskFromChat() {
-  const topic = (draft.value.trim() || lastUserMessage.value?.content || store.detail?.title || "")
+const startTaskTopic = computed(() =>
+  (draft.value.trim() || lastUserMessage.value?.content || store.detail?.title || "")
     .trim()
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " "),
+);
+
+const lastAssistantModel = computed(() => {
+  const messages = store.activePath.length
+    ? store.activePath
+    : (store.detail?.messages ?? []);
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role === "assistant" && m.model) {
+      return m.model;
+    }
+  }
+  return "";
+});
+
+function startTaskFromChat() {
+  const topic = startTaskTopic.value;
   if (!topic) {
     toastError("先输入一句研究需求，或发送一条消息后再发起任务");
     return;
@@ -527,7 +541,6 @@ function retryAssistant(assistantId: string) {
 
 async function openConversation(conversationId: string) {
   showList.value = false;
-  confirmDeleteTarget.value = null;
   autoFollow.value = true;
   showScrollBottom.value = false;
   await store.open(conversationId);
@@ -535,24 +548,61 @@ async function openConversation(conversationId: string) {
 
 async function newConversation() {
   showList.value = false;
-  confirmDeleteTarget.value = null;
   autoFollow.value = true;
   showScrollBottom.value = false;
   await store.create();
 }
 
-async function confirmDeleteConversation() {
-  if (!confirmDeleteTarget.value || deletingConversation.value) return;
-  deletingConversation.value = true;
-  try {
-    await store.remove(confirmDeleteTarget.value.id);
-    confirmDeleteTarget.value = null;
-    toastSuccess("已删除会话");
-  } catch (err) {
-    toastError((err as Error).message || "删除会话失败");
-  } finally {
-    deletingConversation.value = false;
+function restoreConversation(
+  item: ChatConversation,
+  index: number,
+  wasActiveDetail: typeof store.detail,
+  prevLeaf: string | null,
+) {
+  if (!store.conversations.some((c) => c.id === item.id)) {
+    const next = store.conversations.slice();
+    next.splice(Math.min(index, next.length), 0, item);
+    store.conversations = next;
   }
+  if (wasActiveDetail && !store.detail) {
+    store.detail = wasActiveDetail;
+    store.activeLeafId = prevLeaf;
+  }
+}
+
+function deleteConversationWithUndo(item: ChatConversation) {
+  const index = store.conversations.findIndex((c) => c.id === item.id);
+  const wasActiveDetail = store.detail?.id === item.id ? store.detail : null;
+  const prevLeaf = wasActiveDetail ? store.activeLeafId : null;
+
+  store.conversations = store.conversations.filter((c) => c.id !== item.id);
+  if (wasActiveDetail) {
+    store.detail = null;
+    store.activeLeafId = null;
+  }
+
+  const handle = deferredUndo.schedule({
+    key: item.id,
+    delayMs: 5000,
+    commit: () => store.remove(item.id),
+    onUndo: () => {
+      restoreConversation(item, Math.max(0, index), wasActiveDetail, prevLeaf);
+    },
+    onCommitError: (err) => {
+      restoreConversation(item, Math.max(0, index), wasActiveDetail, prevLeaf);
+      toastError((err as Error).message || "删除会话失败");
+    },
+  });
+
+  toastInfo(`已删除会话「${item.title}」`, {
+    duration: 5000,
+    action: {
+      label: "撤回",
+      onClick: () => {
+        handle.undo();
+      },
+    },
+  });
 }
 
 async function startRename(item: ChatConversation) {
@@ -743,9 +793,14 @@ const panelTransition = computed(() => {
           <button
             type="button"
             data-test="chat-start-task"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            :disabled="!startTaskTopic"
+            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
             aria-label="基于当前需求发起任务"
-            title="基于当前需求发起任务"
+            :title="
+              startTaskTopic
+                ? `以「${startTaskTopic.slice(0, 24)}」发起任务`
+                : '输入研究需求或发送消息后可发起任务'
+            "
             @click="startTaskFromChat"
           >
             <Sparkles class="size-3.5" />
@@ -879,9 +934,10 @@ const panelTransition = computed(() => {
                   </button>
                   <button
                     type="button"
+                    data-test="chat-delete-btn"
                     class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
                     aria-label="删除会话"
-                    @click="confirmDeleteTarget = item"
+                    @click="deleteConversationWithUndo(item)"
                   >
                     <Trash2 class="size-3" />
                   </button>
@@ -894,19 +950,6 @@ const panelTransition = computed(() => {
                 还没有会话，说一句开始吧。
               </li>
             </ul>
-            <ConfirmBar
-              v-if="confirmDeleteTarget"
-              class="mt-2"
-              :title="`确认删除会话「${confirmDeleteTarget.title}」？`"
-              consequence="删除后该会话与全部分支记录将永久移除，无法恢复。"
-              confirm-label="确认删除"
-              cancel-label="取消"
-              confirm-testid="chat-delete-confirm"
-              cancel-testid="chat-delete-cancel"
-              :loading="deletingConversation"
-              @confirm="confirmDeleteConversation"
-              @cancel="confirmDeleteTarget = null"
-            />
           </div>
         </AnimatedCollapse>
 
@@ -1179,8 +1222,11 @@ const panelTransition = computed(() => {
             @submit="submit"
           />
           <div class="mt-1.5 flex items-center justify-between px-1">
-            <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
-              {{ store.detail?.message_count ?? 0 }} 条 · 平台模型
+            <span
+              data-test="chat-footer-model"
+              class="font-mono text-[10px] tabular-nums text-muted-foreground"
+            >
+              {{ store.detail?.message_count ?? 0 }} 条 · {{ lastAssistantModel || "平台模型" }}
             </span>
             <button
               v-if="isStreaming"
