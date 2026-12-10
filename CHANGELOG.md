@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.5.0...v0.6.0) (2026-12-10)
+
+
+### Features
+
+* **agent-flow:** 增加协作隔离与安全提交 ([#164](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/164)) ([4dabda3](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/4dabda3f0abd6010e93de17a01bd1e0856b216d7))
+* **ux:** 完成 UX 治理 Wave 4 尾项全面收口（[#142](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/142)/[#143](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/143)/[#146](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/146)/[#147](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/147)/[#148](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/148)/[#149](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/149)） ([#162](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/162)) ([b4b4620](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/b4b462097505520d98c42f7e5bce407471e31fbc))
+
 ## [0.5.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.4.0...v0.5.0) (2026-12-10)
 
 
