@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -926,6 +926,8 @@ class MonitoringConfig(BaseModel):
     生产环境当前没有 Sentry/GlitchTip 账号，内置方案可离线验收、数据不出境；
     如需外接，后续可在同一采集点加 exporter，不影响本配置语义。
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     enabled: bool = True
     """总开关；关闭后前端上报仍返回 202，但不再落库（也便于压测/演练）。"""
