@@ -313,6 +313,54 @@ class TestAuthenticationRequired:
         )
 
 
+class TestSynthesisStyleContract:
+    """Issue #184：HTTP `TaskCreate` 必须接受 `synthesis_style`（Issue #87 编排层已支持）。
+
+    回归背景：前端 `TaskCreateForm` 对 literature_review 任务总是携带
+    `synthesis_style`，而 HTTP schema 漏声明 → `extra="forbid"` 返回 422，
+    线上「新建任务」全量失败。本类同时锁 schema 默认/透传与 API 落 `task.config`。
+    """
+
+    def test_schema_defaults_and_contract_passthrough(self) -> None:
+        from app.schemas.task import TaskCreate
+
+        default = TaskCreate(topic="检索增强生成证据核验", keywords=["RAG"])
+        assert default.to_contract().synthesis_style == "thematic"
+        explicit = TaskCreate(
+            topic="检索增强生成证据核验",
+            keywords=["RAG"],
+            synthesis_style="consensus_debate",
+        )
+        assert explicit.to_contract().synthesis_style == "consensus_debate"
+
+    def test_create_accepts_synthesis_style_and_persists_to_config(self, api_env) -> None:
+        from app.db.models.task import Task
+
+        client, install_runtime = api_env
+        execution = install_runtime()
+        token = _register_and_login(client, "stylist")
+
+        resp = _create(client, token, synthesis_style="consensus_debate")
+        assert resp.status_code == 201
+        task_id = uuid.UUID(resp.json()["task_id"])
+
+        async def _read_config() -> dict[str, Any]:
+            async with execution.container.session_factory() as session:
+                task = await session.get(Task, task_id)
+                assert task is not None
+                return dict(task.config or {})
+
+        config = client.portal.call(_read_config)
+        assert config["synthesis_style"] == "consensus_debate"
+
+    def test_create_rejects_unknown_synthesis_style(self, api_env) -> None:
+        client, install_runtime = api_env
+        install_runtime()
+        token = _register_and_login(client, "stylebad")
+        resp = _create(client, token, synthesis_style="unknown_style")
+        assert resp.status_code == 422
+
+
 class TestCreateAndQuery:
     def test_create_persists_planning_and_lists(self, api_env) -> None:
         client, install_runtime = api_env
