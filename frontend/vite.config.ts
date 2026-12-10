@@ -1,10 +1,27 @@
 import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
+
+// 构建期注入应用版本与提交 SHA（Issue #139）：
+// - 版本号直接读 frontend/package.json，release-please 发版时与其余文件同步更新；
+// - 提交 SHA 优先取 Cloudflare Pages / GitHub Actions 注入的环境变量，本地回退 "dev"。
+const pkg = JSON.parse(
+  readFileSync(fileURLToPath(new URL("./package.json", import.meta.url)), "utf-8"),
+) as { version: string };
+const commitSha = (
+  process.env.CF_PAGES_COMMIT_SHA ??
+  process.env.GITHUB_SHA ??
+  ""
+).slice(0, 7) || "dev";
 
 // Vite 配置：开发服务器 + 后端 API 代理 + 单元测试
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT_SHA__: JSON.stringify(commitSha),
+  },
   // Tailwind v4 用 Vite 插件（不再需要 postcss.config / tailwind.config）
   // ALTCHA 是原生自定义元素（web component），不声明的话 Vue 每个环境都会报
   // 「Failed to resolve component: altcha-widget」

@@ -11,7 +11,9 @@
     <a href="https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/actions/workflows/ci.yml">
       <img src="https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
-    <img src="https://img.shields.io/badge/Version-v0.3.1-blue?style=flat-square" alt="Version" />
+    <a href="https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/releases">
+      <img src="https://img.shields.io/github/v/release/sakura-del/Multi-agent-collaborative-automation-task-assistant?style=flat-square&label=Version&color=blue" alt="Version" />
+    </a>
     <img src="https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.12-009688?style=flat-square" alt="Backend" />
     <img src="https://img.shields.io/badge/Frontend-Vue%203%20%2B%20Tailwind%20v4-42b883?style=flat-square" alt="Frontend" />
   </p>
