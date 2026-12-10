@@ -30,6 +30,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.llm.factory import LLMManager
+from app.llm.models import Message, MessageRole
 
 
 async def main() -> int:
@@ -48,8 +49,10 @@ async def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 2
 
-    # 演练时关闭重试，避免对不可达地址做 6 次指数退避（生产默认策略不变）
-    manager._max_retries = 0
+    # 演练时只尝试 1 次，避免对不可达地址做 6 次指数退避（生产默认策略不变）。
+    # 注意必须是 1 而不是 0：BaseLLM.chat 的 for 循环是 range(1, max_retries + 1)，
+    # 传 0 会一次都不尝试、直达「理论不可达」的 assert（生产实测 AttributeError/AssertionError）。
+    manager._max_retries = 1
     manager._instances.clear()
     # 仅当前进程：把主厂商 base_url 指向本机不可达端口，模拟「主网关整体故障」
     manager._base_urls[primary_provider] = "http://127.0.0.1:9/v1"
@@ -57,7 +60,7 @@ async def main() -> int:
     started = time.perf_counter()
     try:
         response = await manager.chat(
-            [{"role": "user", "content": "ping"}],
+            [Message(role=MessageRole.USER, content="ping")],
             max_tokens=16,
         )
     except Exception as exc:  # 演练脚本需要打印原始异常类型与错误码
