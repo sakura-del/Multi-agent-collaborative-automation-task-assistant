@@ -67,6 +67,16 @@ class Config:
     auto_claim_ci_issues: bool = field(default_factory=lambda: _env_bool("AGENT_AUTO_CLAIM_CI", False))
     mark_pr_ready_on_green: bool = field(default_factory=lambda: _env_bool("AGENT_MARK_PR_READY", False))
 
+    # 机器人自身账号；留空时所有 Assignee 都视为人工领地
+    bot_github_login: str = field(default_factory=lambda: os.environ.get("AGENT_BOT_LOGIN", ""))
+    # 按并发槽位隔离测试数据库与端口；模板必须包含 {slot}
+    db_url_template: str = field(default_factory=lambda: os.environ.get("AGENT_DB_URL_TEMPLATE", ""))
+    port_base: int = field(default_factory=lambda: _env_int("AGENT_PORT_BASE", 21000))
+    worktree_init_cmd: str = field(default_factory=lambda: os.environ.get("AGENT_WORKTREE_INIT_CMD", ""))
+    # 留空时仅用 --strict-mcp-config 屏蔽全局交互式 MCP 配置
+    claude_mcp_config: str = field(default_factory=lambda: os.environ.get("AGENT_CLAUDE_MCP_CONFIG", ""))
+    log_retention_days: int = field(default_factory=lambda: _env_int("AGENT_LOG_RETENTION_DAYS", 14))
+
     # 本仓库（FastAPI + Vue3）的质量门禁：worktree 依赖由 scripts/agent-env.sh 符号链接注入
     test_cmd: str = field(default_factory=lambda: os.environ.get("AGENT_TEST_CMD", "bash scripts/agent-gate.sh"))
     docs_cmd: str = field(default_factory=lambda: os.environ.get("AGENT_DOCS_CMD", "bash scripts/agent-docs.sh"))

@@ -2,6 +2,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -82,12 +83,37 @@ def _is_transient_failure(text: str) -> bool:
     return any(marker in blob for marker in TRANSIENT_FAILURE_MARKERS)
 
 
-def invoke_claude(cfg: Config, worktree: Path, prompt: str, resume_session: str | None) -> tuple[str | None, str]:
+def build_headless_env(cfg: Config, slot: int) -> dict[str, str]:
+    """构造 Worker、Claude 与本地门禁共享的槽位隔离环境。"""
+    env = {
+        **os.environ,
+        "CI": "true",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GH_PROMPT_DISABLED": "1",
+        "AGENT_WORKER_SLOT": str(slot),
+        "AGENT_PORT_OFFSET": str(getattr(cfg, "port_base", 21000) + slot * 100),
+    }
+    db_url_template = getattr(cfg, "db_url_template", "")
+    if db_url_template:
+        db_url = db_url_template.format(slot=slot)
+        env["DATABASE_URL"] = db_url
+        env["TEST_DATABASE_URL"] = db_url
+    return env
+
+
+def invoke_claude(
+    cfg: Config,
+    worktree: Path,
+    prompt: str,
+    resume_session: str | None,
+    headless_env: dict[str, str] | None = None,
+) -> tuple[str | None, str]:
     """调用无头 Claude Code；瞬时网络故障按整次调用重试，避免一次连接抖动就退回待认领池。"""
+    env = headless_env if headless_env is not None else build_headless_env(cfg, 0)
     attempts = max(0, cfg.claude_invoke_retries) + 1
     for attempt in range(1, attempts + 1):
         try:
-            return _invoke_claude_once(cfg, worktree, prompt, resume_session)
+            return _invoke_claude_once(cfg, worktree, prompt, resume_session, headless_env=env)
         except RuntimeError as exc:
             if attempt >= attempts or not _is_transient_failure(str(exc)):
                 raise
@@ -101,14 +127,24 @@ def invoke_claude(cfg: Config, worktree: Path, prompt: str, resume_session: str 
     raise RuntimeError("claude 重试耗尽")  # pragma: no cover
 
 
-def _invoke_claude_once(cfg: Config, worktree: Path, prompt: str, resume_session: str | None) -> tuple[str | None, str]:
+def _invoke_claude_once(
+    cfg: Config,
+    worktree: Path,
+    prompt: str,
+    resume_session: str | None,
+    headless_env: dict[str, str] | None = None,
+) -> tuple[str | None, str]:
     """调用无头 Claude Code；不开启新 session 以便与 worker.py 共享 PGID"""
+    env = headless_env if headless_env is not None else build_headless_env(cfg, 0)
     cmd = [
         "claude",
         "-p", prompt,
         "--output-format", "json",
         "--max-turns", str(cfg.claude_max_turns),
+        "--strict-mcp-config",
     ]
+    if getattr(cfg, "claude_mcp_config", ""):
+        cmd.extend(["--mcp-config", cfg.claude_mcp_config])
     for tool in ALLOWED_TOOLS:
         # --allowedTools 是变参：逐个传，避免逗号拼接被当成单个工具名
         cmd.extend(["--allowedTools", tool])
@@ -124,6 +160,7 @@ def _invoke_claude_once(cfg: Config, worktree: Path, prompt: str, resume_session
         encoding="utf-8",
         errors="replace",
         capture_output=True,
+        env=env,
         timeout=cfg.claude_timeout_sec,
         check=False,
         stdin=subprocess.DEVNULL,
@@ -134,7 +171,7 @@ def _invoke_claude_once(cfg: Config, worktree: Path, prompt: str, resume_session
         handoff_file = worktree / ".agent-handoff.md"
         handoff_ctx = handoff_file.read_text(encoding="utf-8") if handoff_file.exists() else ""
         fallback_prompt = f"【前序会话恢复摘要】\n{handoff_ctx}\n\n【当前任务】\n{prompt}"
-        return _invoke_claude_once(cfg, worktree, fallback_prompt, resume_session=None)
+        return _invoke_claude_once(cfg, worktree, fallback_prompt, resume_session=None, headless_env=env)
 
     if res.returncode != 0:
         # stderr 常只有 unrecognized_model 警告，真正的错误在 stdout 的 JSON 里，一并带出
@@ -145,7 +182,7 @@ def _invoke_claude_once(cfg: Config, worktree: Path, prompt: str, resume_session
     return payload.get("session_id"), payload.get("result", "").strip()
 
 
-def commit_working_tree_if_dirty(wt_path: Path, message: str) -> None:
+def commit_working_tree_if_dirty(wt_path: Path, subject: str, body: str = "") -> None:
     st = run_cmd(["git", "status", "--porcelain"], cwd=wt_path)
     lines = [
         ln for ln in st.stdout.splitlines()
@@ -158,7 +195,52 @@ def commit_working_tree_if_dirty(wt_path: Path, message: str) -> None:
             cwd=wt_path,
             check=False,
         )
-        run_cmd(["git", "commit", "-m", message], cwd=wt_path, check=False)
+        cmd = ["git", "commit", "-m", subject]
+        if body:
+            cmd.extend(["-m", body])
+        run_cmd(cmd, cwd=wt_path, check=False)
+
+
+def clean_issue_title(raw_title: str, issue_num: int) -> str:
+    title = (raw_title or "").strip()
+    while True:
+        updated = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", title)
+        updated = re.sub(
+            r"^(?:fix|bug|feat|chore|refactor|docs|test|ci|build|perf|style)(?:\([^)]*\))?!?:\s*",
+            "",
+            updated,
+            flags=re.IGNORECASE,
+        ).strip()
+        if updated == title:
+            break
+        title = updated
+    title = re.sub(r"\s*\(#\d+\)\s*$", "", title).strip()
+    return title or f"resolve issue #{issue_num}"
+
+
+def branch_has_fix_commit(wt_path: Path, base_ref: str = "origin/main") -> bool:
+    res = run_cmd(["git", "log", "--format=%s", f"{base_ref}..HEAD"], cwd=wt_path, check=False)
+    if res.returncode != 0:
+        return False
+    return any(
+        re.match(r"^fix(?:\([^)]*\))?!?:", ln.strip())
+        for ln in res.stdout.splitlines()
+    )
+
+
+def completion_commit_message(
+    wt_path: Path,
+    action: str,
+    issue_num: int,
+    raw_title: str,
+    fix_rounds: int,
+) -> tuple[str, str]:
+    """首个正式修复使用 fix:；后续自动修复全部保持 chore(agent):。"""
+    if action == "resume_pr":
+        return f"chore(agent): address CI and review feedback for #{issue_num} (round {fix_rounds})", ""
+    if branch_has_fix_commit(wt_path):
+        return f"chore(agent): apply decision updates for #{issue_num}", ""
+    return f"fix: {clean_issue_title(raw_title, issue_num)}", f"Refs #{issue_num}"
 
 
 def write_handoff(wt_path: Path, issue_num: int, summary: str) -> None:
@@ -173,6 +255,93 @@ def cleanup_worktree(repo_root: Path, wt_path: Path) -> None:
     run_cmd(["git", "worktree", "prune"], cwd=repo_root, check=False)
 
 
+def get_remote_branch_sha(wt_path: Path, branch: str) -> str:
+    """显式更新指定远端跟踪分支，避免 FETCH_HEAD 与 origin/<branch> 不一致。"""
+    if not wt_path.is_dir():
+        return ""
+    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+    run_cmd(["git", "fetch", "origin", refspec], cwd=wt_path, check=False)
+    res = run_cmd(
+        ["git", "rev-parse", f"refs/remotes/origin/{branch}"],
+        cwd=wt_path,
+        check=False,
+    )
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def sync_remote_human_commits(wt_path: Path, branch: str, issue_num: int) -> tuple[bool, str, str]:
+    remote_sha = get_remote_branch_sha(wt_path, branch)
+    if not remote_sha:
+        return True, "", ""
+
+    local_head = run_cmd(["git", "rev-parse", "HEAD"], cwd=wt_path).stdout.strip()
+    if remote_sha == local_head:
+        return True, remote_sha, ""
+
+    is_ancestor = run_cmd(
+        ["git", "merge-base", "--is-ancestor", remote_sha, local_head],
+        cwd=wt_path,
+        check=False,
+    ).returncode == 0
+    if is_ancestor:
+        return True, remote_sha, ""
+
+    commit_working_tree_if_dirty(
+        wt_path,
+        f"chore(agent): save checkpoint before remote sync for #{issue_num}",
+    )
+    rb = run_cmd(["git", "rebase", remote_sha], cwd=wt_path, check=False)
+    if rb.returncode != 0:
+        run_cmd(["git", "rebase", "--abort"], cwd=wt_path, check=False)
+        err = (
+            f"远端分支 `{branch}` 存在人工新提交（`{remote_sha[:8]}`），自动 Rebase 冲突：\n"
+            f"{rb.stdout}\n{rb.stderr}"
+        )
+        return False, remote_sha, err
+
+    log_res = run_cmd(
+        ["git", "log", "--oneline", "--stat", f"{local_head}..{remote_sha}"],
+        cwd=wt_path,
+        check=False,
+    )
+    note = (
+        "\n\n### ⚠️ 开发者近期从本地推送了以下人工提交（已同步至当前工作区）\n"
+        f"请严格保留并尊重这些修改，仅在此基础上修复剩余问题：\n```\n{log_res.stdout[-2500:]}\n```\n"
+    )
+    return True, remote_sha, note
+
+
+def safe_push_branch(
+    wt_path: Path,
+    branch: str,
+    initial_remote_sha: str,
+    allow_leased_overwrite: bool,
+) -> tuple[bool, str]:
+    """优先快进；只有新 epoch 才允许绑定明确旧 SHA 的受控覆盖。"""
+    res = run_cmd(["git", "push", "-u", "origin", branch], cwd=wt_path, check=False)
+    if res.returncode == 0:
+        return True, ""
+
+    if allow_leased_overwrite and initial_remote_sha:
+        lease = f"--force-with-lease=refs/heads/{branch}:{initial_remote_sha}"
+        res = run_cmd(["git", "push", "-u", "origin", branch, lease], cwd=wt_path, check=False)
+        if res.returncode == 0:
+            return True, ""
+
+    remote_sha = get_remote_branch_sha(wt_path, branch)
+    if not remote_sha:
+        return False, f"Git Push 失败且无法读取远端分支 `{branch}`：\n{res.stdout}\n{res.stderr}"
+    rb = run_cmd(["git", "rebase", remote_sha], cwd=wt_path, check=False)
+    if rb.returncode != 0:
+        run_cmd(["git", "rebase", "--abort"], cwd=wt_path, check=False)
+        return False, f"推送时检测到远端并发提交且 Rebase 冲突：\n{rb.stdout}\n{rb.stderr}"
+
+    retry = run_cmd(["git", "push", "-u", "origin", branch], cwd=wt_path, check=False)
+    if retry.returncode == 0:
+        return True, ""
+    return False, f"Git Push 失败：\n{retry.stdout}\n{retry.stderr}"
+
+
 def run_gate_with_retries(
     cfg: Config,
     store: TaskStore,
@@ -181,11 +350,12 @@ def run_gate_with_retries(
     wt_path: Path,
     allow_flags: list[str],
     session_id: str | None,
+    headless_env: dict[str, str] | None = None,
 ) -> tuple[int, str, str | None, str]:
     """执行 check-escalation.sh；若是测试报错而非越权（code != 42），允许本地自动 --resume 重试"""
     gate_script = cfg.repo_root / "scripts" / "check-escalation.sh"
     env = {
-        **os.environ,
+        **(headless_env if headless_env is not None else build_headless_env(cfg, 0)),
         "ALLOW_FLAGS": ",".join(allow_flags),
         "AGENT_TEST_CMD": cfg.test_cmd,
         "AGENT_DOCS_CMD": cfg.docs_cmd,
@@ -208,23 +378,40 @@ def run_gate_with_retries(
             f"```\n{output[-4000:]}\n```\n"
             "请直接修复上述报错；若确认必须越界修改，首行输出 `NEEDS_DECISION: <原因>`。"
         )
-        session_id, last_summary = invoke_claude(cfg, wt_path, repair_prompt, resume_session=session_id)
+        session_id, last_summary = invoke_claude(
+            cfg,
+            wt_path,
+            repair_prompt,
+            resume_session=session_id,
+            headless_env=env,
+        )
         if session_id and store.verify_epoch(issue_num, epoch):
             store.update_fields(issue_num, session_id=session_id)
         if last_summary.startswith(("NEEDS_DECISION:", "RELEASED:")):
             return 42 if last_summary.startswith("NEEDS_DECISION:") else 99, last_summary, session_id, last_summary
-        commit_working_tree_if_dirty(wt_path, f"fix: address local gate check for #{issue_num}")
+        commit_working_tree_if_dirty(
+            wt_path,
+            f"chore(agent): fix local gate checks for #{issue_num} (attempt {attempt + 1})",
+        )
 
     return 1, "Gate retries exhausted", session_id, last_summary
 
 
 def transition_needs_decision(
-    cfg: Config, store: TaskStore, issue_num: int, epoch: int, wt_path: Path, branch: str, reason: str
+    cfg: Config,
+    store: TaskStore,
+    issue_num: int,
+    epoch: int,
+    wt_path: Path,
+    branch: str,
+    reason: str,
+    skip_push: bool = False,
 ) -> None:
     if not store.verify_epoch(issue_num, epoch):
         return
-    # 推送 WIP 分支保留现场，挂起 Worktree 等待人工拍板
-    run_cmd(["git", "push", "-u", "origin", branch, "--force-with-lease"], cwd=wt_path, check=False)
+    # 普通快进推送 WIP 分支保留现场；远端冲突时绝不覆盖人工提交
+    if not skip_push:
+        run_cmd(["git", "push", "-u", "origin", branch], cwd=wt_path, check=False)
     now = int(__import__("time").time())
     store.update_fields(issue_num, status="NEEDS_DECISION", worker_pgid=None, needs_decision_at=now)
     set_issue_status_label(cfg.repo_root, issue_num, "status:needs-decision")
@@ -286,6 +473,9 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
     wt_path = Path(task["worktree_path"])
     branch = task["branch_name"]
     session_id: str | None = task["session_id"]
+    initial_remote_sha = get_remote_branch_sha(wt_path, branch)
+    worker_slot = int(task.get("worker_slot") or 0)
+    headless_env = build_headless_env(cfg, worker_slot)
 
     issue_detail = get_issue_detail(cfg.repo_root, issue_num)
     labels = [lb["name"] for lb in issue_detail.get("labels", [])]
@@ -293,6 +483,23 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
     store.update_fields(issue_num, allow_flags=json.dumps(allow_flags))
 
     try:
+        remote_note = ""
+        if action in ("resume_pr", "resume_decision"):
+            ok, _, remote_note = sync_remote_human_commits(wt_path, branch, issue_num)
+            if not ok:
+                write_handoff(wt_path, issue_num, remote_note)
+                transition_needs_decision(
+                    cfg,
+                    store,
+                    issue_num,
+                    epoch,
+                    wt_path,
+                    branch,
+                    remote_note,
+                    skip_push=True,
+                )
+                return
+
         if action == "fix":
             prompt = (
                 f"请排查并修复 GitHub Issue #{issue_num}：{issue_detail.get('title', '')}\n\n"
@@ -300,7 +507,9 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
                 f"### 当前已获人工豁免项\n{allow_flags or '无'}\n\n"
                 "完成后请简要说明根因与验证结果。"
             )
-            session_id, summary = invoke_claude(cfg, wt_path, prompt, resume_session=None)
+            session_id, summary = invoke_claude(
+                cfg, wt_path, prompt, resume_session=None, headless_env=headless_env
+            )
 
         elif action == "resume_decision":
             _, human_reply = latest_non_bot_comment_ts(issue_detail)
@@ -309,8 +518,11 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
                 f"最新人工指示：\n{human_reply or '(无额外文字评论，按最新豁免标签放行)'}\n"
                 f"最新豁免标签：{allow_flags}\n"
                 "请基于现有代码继续完成修复并确保测试通过。"
+                f"{remote_note}"
             )
-            session_id, summary = invoke_claude(cfg, wt_path, prompt, resume_session=session_id)
+            session_id, summary = invoke_claude(
+                cfg, wt_path, prompt, resume_session=session_id, headless_env=headless_env
+            )
 
         elif action == "resume_pr":
             feedback_path = wt_path / ".agent-feedback.md"
@@ -319,8 +531,11 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
                 f"Draft PR #{task['pr_number']} 收到了新的 GitHub CI 失败日志或 CodeRabbit 评审意见。\n"
                 "请阅读下方汇总（亦保存在 `.agent-feedback.md`），修复所有实质性缺陷与红灯用例：\n\n"
                 f"{feedback_text[:12000]}"
+                f"{remote_note}"
             )
-            session_id, summary = invoke_claude(cfg, wt_path, prompt, resume_session=session_id)
+            session_id, summary = invoke_claude(
+                cfg, wt_path, prompt, resume_session=session_id, headless_env=headless_env
+            )
         else:
             raise ValueError(f"未知 worker action: {action}")
 
@@ -335,19 +550,32 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
             transition_released(cfg, store, issue_num, epoch, wt_path, summary)
             return
         if first_line.startswith("NEEDS_DECISION:"):
-            commit_working_tree_if_dirty(wt_path, f"wip: checkpoint before decision for #{issue_num}")
+            commit_working_tree_if_dirty(
+                wt_path,
+                f"chore(agent): save checkpoint for #{issue_num}",
+            )
             write_handoff(wt_path, issue_num, summary)
             transition_needs_decision(cfg, store, issue_num, epoch, wt_path, branch, summary)
             return
 
-        commit_msg = (
-            f"fix: resolve #{issue_num}" if action != "resume_pr"
-            else f"fix: address CI and review feedback for #{issue_num} (round {task['fix_rounds']})"
+        commit_subject, commit_body = completion_commit_message(
+            wt_path,
+            action,
+            issue_num,
+            str(issue_detail.get("title") or ""),
+            int(task["fix_rounds"]),
         )
-        commit_working_tree_if_dirty(wt_path, commit_msg)
+        commit_working_tree_if_dirty(wt_path, commit_subject, commit_body)
 
         gate_code, gate_out, session_id, retry_summary = run_gate_with_retries(
-            cfg, store, issue_num, epoch, wt_path, allow_flags, session_id
+            cfg,
+            store,
+            issue_num,
+            epoch,
+            wt_path,
+            allow_flags,
+            session_id,
+            headless_env=headless_env,
         )
         final_summary = retry_summary or summary
         write_handoff(wt_path, issue_num, final_summary)
@@ -369,7 +597,25 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
         if not store.verify_epoch(issue_num, epoch):
             return
 
-        run_cmd(["git", "push", "-u", "origin", branch, "--force-with-lease"], cwd=wt_path)
+        pushed, push_error = safe_push_branch(
+            wt_path,
+            branch,
+            initial_remote_sha,
+            allow_leased_overwrite=action == "fix",
+        )
+        if not pushed:
+            write_handoff(wt_path, issue_num, push_error)
+            transition_needs_decision(
+                cfg,
+                store,
+                issue_num,
+                epoch,
+                wt_path,
+                branch,
+                push_error,
+                skip_push=True,
+            )
+            return
         head_sha = run_cmd(["git", "rev-parse", "HEAD"], cwd=wt_path).stdout.strip()
 
         pr_number = task["pr_number"]
@@ -390,7 +636,7 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
                         "pr", "create",
                         "--draft",
                         "--head", branch,
-                        "--title", f"fix: {issue_detail.get('title', f'resolve #{issue_num}')} (#{issue_num})",
+                        "--title", f"fix: {clean_issue_title(str(issue_detail.get('title') or ''), issue_num)}",
                         "--body", pr_body,
                     ],
                     cwd=wt_path,

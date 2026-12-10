@@ -13,6 +13,7 @@ from .gh_client import (
     count_open_ci_issues,
     ensure_labels,
     extract_allow_flags,
+    has_human_assignee,
     fetch_failed_check_logs,
     fetch_failed_run_tail,
     get_issue_detail,
@@ -25,7 +26,7 @@ from .gh_client import (
     run_gh,
     set_issue_status_label,
 )
-from .worker import cleanup_worktree, run_cmd
+from .worker import build_headless_env, cleanup_worktree, run_cmd
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,8 +35,17 @@ logging.basicConfig(
 log = logging.getLogger("agent_flow.l0")
 
 
-def prepare_fresh_worktree(cfg: Config, issue_num: int, wt_path: Path, branch: str) -> None:
-    """清理同一 Issue 历史残留 Worktree（避免同分支多 Worktree 冲突），从最新 origin/main 切出"""
+def prepare_fresh_worktree(
+    cfg: Config,
+    store: TaskStore,
+    issue_num: int,
+    wt_path: Path,
+    branch: str,
+) -> int:
+    """从最新 origin/main 切出，并在后台进程启动前完成槽位初始化。"""
+    slot = store.allocate_worker_slot(cfg.max_concurrent_workers) if store is not None else 0
+    if store is not None:
+        store.update_fields(issue_num, worker_slot=slot)
     for old_wt in cfg.worktree_root.glob(f"issue-{issue_num}-e*"):
         cleanup_worktree(cfg.repo_root, old_wt)
     run_cmd(["git", "fetch", "origin", "main"], cwd=cfg.repo_root)
@@ -43,9 +53,18 @@ def prepare_fresh_worktree(cfg: Config, issue_num: int, wt_path: Path, branch: s
         ["git", "worktree", "add", "-B", branch, str(wt_path), "origin/main"],
         cwd=cfg.repo_root,
     )
+    if cfg.worktree_init_cmd:
+        run_cmd(
+            ["bash", "-c", cfg.worktree_init_cmd],
+            cwd=wt_path,
+            env=build_headless_env(cfg, slot),
+        )
+    return slot
 
 
 def spawn_worker(cfg: Config, store: TaskStore, issue_num: int, epoch: int, action: str) -> None:
+    slot = store.allocate_worker_slot(cfg.max_concurrent_workers)
+    store.update_fields(issue_num, worker_slot=slot)
     log_path = cfg.logs_dir / f"issue-{issue_num}-e{epoch}-{action}.log"
     log_fh = open(log_path, "a", encoding="utf-8")
     proc = subprocess.Popen(
@@ -61,7 +80,7 @@ def spawn_worker(cfg: Config, store: TaskStore, issue_num: int, epoch: int, acti
         stderr=subprocess.STDOUT,
         start_new_session=True,  # proc.pid 即独立进程组 PGID
     )
-    store.update_fields(issue_num, worker_pgid=proc.pid)
+    store.update_fields(issue_num, worker_pgid=proc.pid, worker_slot=slot)
     log.info("Spawned worker action=%s issue=#%d epoch=%d pgid=%d", action, issue_num, epoch, proc.pid)
 
 
@@ -146,6 +165,58 @@ def scan_main_ci_failures(cfg: Config, store: TaskStore, dry_run: bool = False) 
         log.info("Created CI incident issue #%d for fingerprint %s", created_num, full_fp)
 
 
+def pause_for_human_takeover(
+    cfg: Config,
+    store: TaskStore,
+    t,
+    detail: dict,
+    dry_run: bool = False,
+) -> bool:
+    """人工 Assignee 出现时暂停自动化，但保留 Worktree 与未提交现场。"""
+    humans = has_human_assignee(detail, cfg.bot_github_login)
+    if not humans:
+        return False
+    if dry_run:
+        log.info("[DryRun] Would pause issue #%d for human assignee @%s", t["issue_number"], humans[0])
+        return True
+    kill_worker_pgid(t["worker_pgid"])
+    now = int(time.time())
+    store.update_fields(
+        t["issue_number"],
+        status="NEEDS_DECISION",
+        worker_pgid=None,
+        needs_decision_at=now,
+    )
+    set_issue_status_label(cfg.repo_root, t["issue_number"], "status:needs-decision")
+    post_fsm_comment(
+        cfg.repo_root,
+        t["issue_number"],
+        f"⏸️ **检测到开发者 @{humans[0]} 已指派接管该 Issue，服务器自动化会话已暂停让路**。"
+        "如需交回自动化继续推进，请取消指派并移除 status:needs-decision 标签。",
+        {"event": "human_takeover", "epoch": t["epoch"]},
+    )
+    return True
+
+
+def scan_housekeeping(cfg: Config, dry_run: bool = False) -> None:
+    """清理过期日志并修剪失效 Worktree 元数据；Dry-Run 不做任何写操作。"""
+    cutoff = time.time() - cfg.log_retention_days * 86400
+    for path in cfg.logs_dir.glob("*.log"):
+        try:
+            expired = path.is_file() and path.stat().st_mtime < cutoff
+        except OSError:
+            continue
+        if not expired:
+            continue
+        log.info("%s expired log %s", "[DryRun] Would remove" if dry_run else "Removing", path)
+        if not dry_run:
+            path.unlink(missing_ok=True)
+    if dry_run:
+        log.info("[DryRun] Would run git worktree prune")
+    else:
+        run_cmd(["git", "worktree", "prune"], cwd=cfg.repo_root, check=False)
+
+
 # ---------------------------------------------------------------------------
 # 2. 租约巡检：Claimed -> Warned -> 宽限期恢复 或 强杀接管
 # ---------------------------------------------------------------------------
@@ -157,12 +228,13 @@ def scan_active_leases(cfg: Config, store: TaskStore, dry_run: bool = False) -> 
         issue_num = t["issue_number"]
         wt_path = Path(t["worktree_path"])
         detail = get_issue_detail(cfg.repo_root, issue_num)
-
         if detail.get("state") == "CLOSED":
             if not dry_run:
                 kill_worker_pgid(t["worker_pgid"])
                 cleanup_worktree(cfg.repo_root, wt_path)
                 store.update_fields(issue_num, status="CLOSED", worker_pgid=None)
+            continue
+        if pause_for_human_takeover(cfg, store, t, detail, dry_run):
             continue
 
         commit_ts = get_worktree_last_activity_ts(wt_path)
@@ -220,7 +292,7 @@ def scan_active_leases(cfg: Config, store: TaskStore, dry_run: bool = False) -> 
 
                 kill_worker_pgid(t["worker_pgid"])
                 new_wt = (cfg.worktree_root / f"issue-{issue_num}-e{new_epoch}").resolve()
-                prepare_fresh_worktree(cfg, issue_num, new_wt, t["branch_name"])
+                prepare_fresh_worktree(cfg, store, issue_num, new_wt, t["branch_name"])
 
                 labels = [lb["name"] for lb in detail.get("labels", [])]
                 store.update_fields(
@@ -261,6 +333,8 @@ def scan_needs_decision(cfg: Config, store: TaskStore, dry_run: bool = False) ->
             if not dry_run:
                 cleanup_worktree(cfg.repo_root, wt_path)
                 store.update_fields(issue_num, status="CLOSED", worker_pgid=None)
+            continue
+        if has_human_assignee(detail, cfg.bot_github_login):
             continue
 
         if "status:needs-decision" in labels:
@@ -305,8 +379,9 @@ def scan_open_prs(cfg: Config, store: TaskStore, dry_run: bool = False) -> None:
         issue_num = t["issue_number"]
         pr_num = t["pr_number"]
         wt_path = Path(t["worktree_path"])
-
+        detail = get_issue_detail(cfg.repo_root, issue_num)
         if is_pgid_alive(t["worker_pgid"]) or not pr_num:
+            pause_for_human_takeover(cfg, store, t, detail, dry_run)
             continue
 
         pr_info = inspect_pr_status(cfg.repo_root, pr_num)
@@ -320,6 +395,8 @@ def scan_open_prs(cfg: Config, store: TaskStore, dry_run: bool = False) -> None:
                 set_issue_status_label(cfg.repo_root, issue_num, None)
             continue
 
+        if pause_for_human_takeover(cfg, store, t, detail, dry_run):
+            continue
         head_sha = pr_info["head_sha"]
         if head_sha == t["last_handled_sha"]:
             continue
@@ -407,6 +484,8 @@ def scan_claimable_issues(cfg: Config, store: TaskStore, dry_run: bool = False) 
         if available_slots <= 0:
             break
         issue_num = int(item["number"])
+        if has_human_assignee(item, cfg.bot_github_login):
+            continue
         existing = store.get_task(issue_num)
         if existing and existing["status"] in ("CLAIMED", "WARNED", "PR_OPENED", "NEEDS_DECISION"):
             continue
@@ -424,7 +503,7 @@ def scan_claimable_issues(cfg: Config, store: TaskStore, dry_run: bool = False) 
             continue
 
         wt_path = Path(claimed["worktree_path"])
-        prepare_fresh_worktree(cfg, issue_num, wt_path, claimed["branch_name"])
+        prepare_fresh_worktree(cfg, store, issue_num, wt_path, claimed["branch_name"])
         set_issue_status_label(cfg.repo_root, issue_num, "status:claimed", labels)
         post_fsm_comment(
             cfg.repo_root,
@@ -440,12 +519,21 @@ def scan_claimable_issues(cfg: Config, store: TaskStore, dry_run: bool = False) 
         available_slots -= 1
 
 
+_last_housekeeping_ts = 0.0
+
+
 def run_tick(cfg: Config, store: TaskStore, dry_run: bool = False) -> None:
+    global _last_housekeeping_ts
     scan_main_ci_failures(cfg, store, dry_run=dry_run)
     scan_active_leases(cfg, store, dry_run=dry_run)
     scan_needs_decision(cfg, store, dry_run=dry_run)
     scan_open_prs(cfg, store, dry_run=dry_run)
     scan_claimable_issues(cfg, store, dry_run=dry_run)
+
+    now = time.time()
+    if now - _last_housekeeping_ts >= 3600:
+        scan_housekeeping(cfg, dry_run=dry_run)
+        _last_housekeeping_ts = now
 
 
 def main() -> None:
