@@ -52,7 +52,7 @@ const chatShellRetryKey = ref(0);
 
 function chatPanelCls(): string {
   return chat.shellVariant === "dock"
-    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised"
+    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised"
     : "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
 }
 
@@ -208,10 +208,42 @@ const ChatShell = defineAsyncComponent({
 // ===== 侧栏折叠 =====
 
 const COLLAPSE_KEY = "vp:nav-collapsed";
+const COMPACT_DESKTOP_QUERY = "(min-width: 768px) and (max-width: 1279px)";
 const navCollapsed = ref(localStorage.getItem(COLLAPSE_KEY) === "1");
 const mobileOpen = ref(false);
 const commandOpen = ref(false);
 const feedbackOpen = ref(false);
+const isCompactDesktop = ref(false);
+const userExpandedWithDock = ref(false);
+let compactMedia: MediaQueryList | null = null;
+
+function onCompactMediaChange(event: MediaQueryListEvent | MediaQueryList) {
+  isCompactDesktop.value = event.matches;
+}
+
+const isChatPage = computed(() => route.name === "chat");
+const isDockActive = computed(
+  () => !isChatPage.value && chat.shellOpen && chat.shellVariant === "dock",
+);
+const autoCollapseForDock = computed(
+  () => isDockActive.value && isCompactDesktop.value && !userExpandedWithDock.value,
+);
+const effectiveNavCollapsed = computed(
+  () => navCollapsed.value || autoCollapseForDock.value,
+);
+
+watch([isDockActive, isCompactDesktop], ([dock, compact]) => {
+  if (!dock || !compact) {
+    userExpandedWithDock.value = false;
+  }
+});
+
+function handleSidebarCollapsedUpdate(nextCollapsed: boolean) {
+  if (isDockActive.value && isCompactDesktop.value) {
+    userExpandedWithDock.value = !nextCollapsed;
+  }
+  navCollapsed.value = nextCollapsed;
+}
 
 watch(navCollapsed, (value) => {
   localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
@@ -266,13 +298,35 @@ function onGlobalKeydown(event: KeyboardEvent) {
     if (window.matchMedia("(max-width: 767px)").matches) {
       mobileOpen.value = !mobileOpen.value;
     } else {
-      navCollapsed.value = !navCollapsed.value;
+      handleSidebarCollapsedUpdate(!effectiveNavCollapsed.value);
     }
   }
 }
 
-onMounted(() => window.addEventListener("keydown", onGlobalKeydown));
-onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKeydown));
+onMounted(() => {
+  window.addEventListener("keydown", onGlobalKeydown);
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    compactMedia = window.matchMedia(COMPACT_DESKTOP_QUERY);
+    isCompactDesktop.value = compactMedia.matches;
+    if (typeof compactMedia.addEventListener === "function") {
+      compactMedia.addEventListener("change", onCompactMediaChange);
+    } else if (typeof compactMedia.addListener === "function") {
+      compactMedia.addListener(onCompactMediaChange);
+    }
+  }
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onGlobalKeydown);
+  if (compactMedia) {
+    if (typeof compactMedia.removeEventListener === "function") {
+      compactMedia.removeEventListener("change", onCompactMediaChange);
+    } else if (typeof compactMedia.removeListener === "function") {
+      compactMedia.removeListener(onCompactMediaChange);
+    }
+    compactMedia = null;
+  }
+});
 
 type NavItem = {
   name: string;
@@ -325,11 +379,6 @@ function visibleItems(items: NavItem[]): NavItem[] {
   return items.filter((item) => !item.adminOnly || auth.user?.role === "admin");
 }
 
-const isChatPage = computed(() => route.name === "chat");
-const isDockActive = computed(
-  () => !isChatPage.value && chat.shellOpen && chat.shellVariant === "dock",
-);
-
 function openChatShell() {
   chat.openShell();
 }
@@ -349,11 +398,11 @@ function handleLogout() {
       :leaves="leafItems"
       :groups="sidebarGroups"
       :current="currentNav"
-      :collapsed="navCollapsed"
+      :collapsed="effectiveNavCollapsed"
       :mobile-open="mobileOpen"
       :username="auth.user?.username ?? '未登录'"
       :email="auth.user?.email ?? ''"
-      @update:collapsed="navCollapsed = $event"
+      @update:collapsed="handleSidebarCollapsedUpdate"
       @update:mobile-open="mobileOpen = $event"
       @open-command="commandOpen = true"
       @open-feedback="feedbackOpen = true"
@@ -362,7 +411,7 @@ function handleLogout() {
 
     <div
       class="flex min-w-0 flex-1 flex-col bg-background transition-[padding] duration-200 motion-reduce:transition-none"
-      :class="isDockActive ? 'md:pr-[440px]' : ''"
+      :class="isDockActive ? 'md:pr-[360px] xl:pr-[440px]' : ''"
     >
       <TopBar
         @open-mobile="mobileOpen = true"
@@ -373,7 +422,9 @@ function handleLogout() {
         :class="
           isChatPage
             ? 'flex min-h-0 flex-col px-4 py-0 md:px-8'
-            : 'px-4 pt-5 pb-24 md:px-8 md:pt-6 md:pb-24'
+            : isDockActive
+              ? 'px-4 pt-5 pb-24 xl:px-8 md:pt-6 md:pb-24'
+              : 'px-4 pt-5 pb-24 md:px-8 md:pt-6 md:pb-24'
         "
       >
         <div

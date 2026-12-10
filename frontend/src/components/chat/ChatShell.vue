@@ -567,7 +567,7 @@ const panelClass = computed(() => {
   // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative。
   if (activeVariant.value === "full") return "relative flex min-h-0 h-full w-full flex-1 flex-col";
   if (activeVariant.value === "dock") {
-    return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised";
+    return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised";
   }
   return "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
 });

@@ -118,7 +118,8 @@ describe("ChatShell 会话内核", () => {
     const dockShell = document.body.querySelector('[data-test="chat-shell"]') as HTMLElement;
     expect(document.body.querySelectorAll('[data-test="chat-shell"]')).toHaveLength(1);
     expect(dockShell.className).toContain("w-full");
-    expect(dockShell.className).toContain("md:w-[440px]");
+    expect(dockShell.className).toContain("md:w-[360px]");
+    expect(dockShell.className).toContain("xl:w-[440px]");
     expect(dockShell.className.split(/\s+/)).toContain("z-40");
     expect(dockShell.className).not.toContain("z-[200]");
     expect(dockShell.className).toContain("border-border-strong");

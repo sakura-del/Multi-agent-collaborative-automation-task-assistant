@@ -383,7 +383,7 @@ const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.le
         <h1 class="text-lg font-semibold tracking-tight text-foreground">研究任务</h1>
         <p class="mt-0.5 text-xs text-muted-foreground">检索、核验与综述生成任务队列</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <div
           v-if="timelineTasks.length && store.listPage === 1"
           class="inline-flex rounded-md border border-border bg-muted/60 p-0.5"

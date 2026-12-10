@@ -410,7 +410,7 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     wrapper.unmount();
   });
 
-  it("桌面端 Dock 模式打开时右侧主内容让渡 440px 宽度，避免遮挡页面控件（#142 #1）", async () => {
+  it("桌面端 Dock 模式打开时右侧主内容按分级宽度让渡空间，避免遮挡页面控件（#142 #1）", async () => {
     localStorage.setItem("vp:chat:open", "1");
     localStorage.setItem("vp:chat:variant", "dock");
     setActivePinia(createPinia());
@@ -426,15 +426,97 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     });
     await flushPromises();
 
-    const contentCol = wrapper.find(".md\\:pr-\\[440px\\]");
+    const contentCol = wrapper.find(".md\\:pr-\\[360px\\].xl\\:pr-\\[440px\\]");
     expect(contentCol.exists()).toBe(true);
 
-    // 切往 /chat 全屏页时取消右侧 pr-[440px] 并锁定视口高度容器
+    // 切往 /chat 全屏页时取消右侧 pr-[360px]/pr-[440px] 并锁定视口高度容器
     await router.push("/chat");
     await flushPromises();
-    expect(wrapper.find(".md\\:pr-\\[440px\\]").exists()).toBe(false);
+    expect(wrapper.find(".md\\:pr-\\[360px\\]").exists()).toBe(false);
+    expect(wrapper.find(".xl\\:pr-\\[440px\\]").exists()).toBe(false);
     expect((wrapper.element as HTMLElement).className).toContain("h-dvh");
     wrapper.unmount();
+  });
+
+  it("窄桌面（768px-1279px）打开 Dock 时无损临时折叠侧栏，支持手动展开且退出 Dock 后自动复位", async () => {
+    const origMatchMedia = window.matchMedia;
+    let compactMatches = true;
+    const compactListeners = new Set<(event: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn().mockImplementation((query: string) => {
+      const isCompactQuery = query === "(min-width: 768px) and (max-width: 1279px)";
+      const bucket = isCompactQuery
+        ? compactListeners
+        : new Set<(event: MediaQueryListEvent) => void>();
+      return {
+        matches: isCompactQuery ? compactMatches : false,
+        media: query,
+        onchange: null,
+        addEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) => bucket.add(cb),
+        removeEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) =>
+          bucket.delete(cb),
+        addListener: (cb: (event: MediaQueryListEvent) => void) => bucket.add(cb),
+        removeListener: (cb: (event: MediaQueryListEvent) => void) => bucket.delete(cb),
+        dispatchEvent: () => false,
+      };
+    }) as typeof window.matchMedia;
+
+    try {
+      localStorage.clear();
+      setActivePinia(createPinia());
+      const router = buildRouter();
+      await router.push("/tasks");
+      await router.isReady();
+
+      const wrapper = mount(AppLayout, {
+        global: {
+          plugins: [router],
+          stubs: { RouterView: true, ChatShell: { template: '<div data-test="chat-shell" />' } },
+        },
+      });
+      await flushPromises();
+
+      // 初始未开启 Dock：侧栏处于展开态
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      // 在窄桌面打开 Dock：自动折叠为图标轨，且绝不污染 localStorage 用户偏好
+      const { useChatStore } = await import("@/stores/chat");
+      const chat = useChatStore();
+      chat.setShellVariant("dock");
+      chat.openShell();
+      await flushPromises();
+
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("collapsed");
+      expect(localStorage.getItem("vp:nav-collapsed")).toBeNull();
+
+      // 窄桌面 Dock 状态下仍可手动点 nav-expand 展开侧栏
+      await wrapper.get('[data-test="nav-expand"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      // 切回浮窗后再切回 Dock：自动折叠策略复位生效
+      chat.setShellVariant("floating");
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      chat.setShellVariant("dock");
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("collapsed");
+
+      // 收起 Dock 后自动恢复原本展开态，且未触发监听器泄漏
+      chat.closeShell();
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      compactMatches = false;
+      for (const listener of compactListeners) {
+        listener({ matches: false } as MediaQueryListEvent);
+      }
+      await flushPromises();
+      wrapper.unmount();
+      expect(compactListeners.size).toBe(0);
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 
   it("桌面侧栏消除 transition-all 与 max-w-0；移动端抽屉补齐快速搜索、全局 AI 入口与可折叠分组", async () => {
