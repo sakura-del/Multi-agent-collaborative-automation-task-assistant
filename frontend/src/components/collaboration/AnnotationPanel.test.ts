@@ -9,6 +9,7 @@ vi.mock("@/api/collaboration", () => ({
   resolveAnnotation: vi.fn(),
   reopenAnnotation: vi.fn(),
   deleteAnnotation: vi.fn(),
+  updateAnnotation: vi.fn(),
 }));
 
 import * as toastLib from "@/lib/toast";
@@ -18,6 +19,7 @@ import {
   listAnnotations,
   reopenAnnotation,
   resolveAnnotation,
+  updateAnnotation,
 } from "@/api/collaboration";
 
 function annotation(overrides: Record<string, unknown> = {}) {
@@ -47,6 +49,7 @@ beforeEach(() => {
   vi.mocked(resolveAnnotation).mockReset();
   vi.mocked(reopenAnnotation).mockReset();
   vi.mocked(deleteAnnotation).mockReset();
+  vi.mocked(updateAnnotation).mockReset();
 });
 
 describe("AnnotationPanel", () => {
@@ -268,14 +271,56 @@ describe("AnnotationPanel", () => {
     });
   });
 
-  it("段落批注显示「段落」徽标", async () => {
+  it("段落批注显示「段落」徽标、锚点定位按钮，支持筛选待处理与作者行内编辑（Wave 4）", async () => {
     vi.mocked(listAnnotations).mockResolvedValue([
-      annotation({ anchor_type: "paragraph", anchor_key: "abcdef1234567890" }),
+      annotation({
+        annotation_id: "a1",
+        author_id: "u1",
+        anchor_type: "paragraph",
+        anchor_key: "abcdef1234567890",
+        content: "原文段落批注",
+      }),
+      annotation({
+        annotation_id: "a2",
+        author_id: "u2",
+        resolved_at: "2026-10-21T12:00:00Z",
+        content: "已处理意见",
+      }),
     ] as never);
+    vi.mocked(updateAnnotation).mockResolvedValue(
+      annotation({
+        annotation_id: "a1",
+        author_id: "u1",
+        anchor_type: "paragraph",
+        anchor_key: "abcdef1234567890",
+        content: "已修订的段落批注",
+      }) as never,
+    );
 
-    const wrapper = mountPanel();
+    const wrapper = mountPanel({ currentUserId: "u1" });
     await flushPromises();
 
-    expect(wrapper.find('[data-test="annotation-row-a1"]').text()).toContain("段落");
+    // 段落锚点与定位事件
+    const row = wrapper.get('[data-test="annotation-row-a1"]');
+    expect(row.text()).toContain("段落");
+    expect(row.text()).toContain("abcdef12");
+    await wrapper.get('[data-test="annotation-locate-a1"]').trigger("click");
+    expect(wrapper.emitted("locateAnchor")).toHaveLength(1);
+
+    // 筛选待处理：隐藏已解决的 a2
+    await wrapper.get('[data-test="annotation-filter-unresolved"]').trigger("click");
+    expect(wrapper.find('[data-test="annotation-row-a1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="annotation-row-a2"]').exists()).toBe(false);
+
+    // 作者本人可编辑（他人 a2 切回全部后也无编辑按钮）
+    await wrapper.get('[data-test="annotation-filter-all"]').trigger("click");
+    expect(wrapper.find('[data-test="annotation-edit-a2"]').exists()).toBe(false);
+    await wrapper.get('[data-test="annotation-edit-a1"]').trigger("click");
+    await wrapper.get('[data-test="annotation-edit-input-a1"]').setValue("已修订的段落批注");
+    await wrapper.get('[data-test="annotation-edit-save-a1"]').trigger("click");
+    await flushPromises();
+
+    expect(updateAnnotation).toHaveBeenCalledWith("t1", "a1", "已修订的段落批注");
+    expect(wrapper.get('[data-test="annotation-row-a1"]').text()).toContain("已修订的段落批注");
   });
 });

@@ -191,4 +191,15 @@ describe("PlanPanel", () => {
       clearSpy.mockRestore();
     });
   });
+
+  it("支持展开「带要求重规划」面板并透传定向要求给 regenerate（Wave 4）", async () => {
+    const wrapper = mount(PlanPanel, { props: { plan: PLAN, canReplan: true, canApprove: true } });
+
+    expect(wrapper.find('[data-test="plan-approve-expectation"]').exists()).toBe(true);
+    await wrapper.get('[data-test="plan-replan-custom-toggle"]').trigger("click");
+    await wrapper.get('[data-test="plan-replan-instructions"]').setValue("加强实证对比分析章节");
+    await wrapper.get('[data-test="plan-replan-custom-submit"]').trigger("click");
+
+    expect(wrapper.emitted("regenerate")).toEqual([["加强实证对比分析章节"]]);
+  });
 });

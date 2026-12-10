@@ -41,6 +41,7 @@ import { formatDateTime } from "@/utils/task-status";
  */
 const workspaces = ref<Workspace[]>([]);
 const loading = ref(false);
+const loaded = ref(false);
 const error = ref<string | null>(null);
 const success = ref<string | null>(null);
 
@@ -69,11 +70,24 @@ const slugTouched = ref(false);
 /** 刚生成的邀请码（只显示一次）。 */
 const generatedInvite = ref<{
   workspaceId: string;
+  workspaceName: string;
   code: string;
   role: string;
   expiresAt: string | null;
 } | null>(null);
 const copied = ref(false);
+const inviteRoleMap = ref<Record<string, "member" | "viewer">>({});
+
+function inviteRoleFor(workspaceId: string): "member" | "viewer" {
+  return inviteRoleMap.value[workspaceId] ?? "member";
+}
+
+function setInviteRole(workspaceId: string, role: string) {
+  inviteRoleMap.value = {
+    ...inviteRoleMap.value,
+    [workspaceId]: role === "viewer" ? "viewer" : "member",
+  };
+}
 
 const ROLE_LABELS: Record<WorkspaceRole, string> = {
   owner: "拥有者",
@@ -105,6 +119,7 @@ async function refresh() {
     error.value = (err as Error).message || "工作区加载失败";
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -200,8 +215,10 @@ async function generateInvite(workspaceId: string, role: "member" | "viewer" = "
   copied.value = false;
   try {
     const invite = await createInvite(workspaceId, role);
+    const matched = workspaces.value.find((item) => item.workspace_id === workspaceId);
     generatedInvite.value = {
       workspaceId,
+      workspaceName: matched?.name ?? "",
       code: invite.code,
       role: invite.role,
       // 有效期必须带上：接口返回了但原页面没显示，用户会以为永久有效
@@ -400,26 +417,6 @@ const summary = computed(() => {
       </Button>
     </form>
 
-    <!-- 刚生成的邀请码：只显示一次，给复制按钮 -->
-    <div
-      v-if="generatedInvite"
-      class="mb-4 rounded-lg border border-primary/40 bg-primary/8 px-3 py-2.5"
-      data-test="workspace-new-invite"
-    >
-      <p class="text-xs text-primary">邀请码（只显示这一次，请立即复制发给对方）</p>
-      <div class="mt-1 flex flex-wrap items-center gap-2">
-        <code class="rounded bg-card px-2 py-1 text-sm">{{ generatedInvite.code }}</code>
-        <Badge variant="outline">{{ ROLE_LABELS[generatedInvite.role as WorkspaceRole] }}</Badge>
-        <span v-if="generatedInvite.expiresAt" class="text-xs text-muted-foreground">
-          有效期至 {{ formatDateTime(generatedInvite.expiresAt) }}
-        </span>
-        <Button variant="ghost" size="sm" @click="copyCode">
-          <Copy />
-          {{ copied ? "已复制" : "复制" }}
-        </Button>
-      </div>
-    </div>
-
     <div v-if="showSkeleton" class="grid gap-2 sm:grid-cols-2" data-test="workspaces-skeleton">
       <div
         v-for="i in 2"
@@ -433,7 +430,7 @@ const summary = computed(() => {
     </div>
 
     <EmptyState
-      v-else-if="!loading && isEmpty && !error"
+      v-else-if="loaded && !loading && isEmpty && !error"
       data-test="workspaces-empty"
       title="还没有加入任何团队"
       description="创建一个团队并邀请同学，或粘贴导师给的邀请码加入。"
@@ -491,25 +488,59 @@ const summary = computed(() => {
             :style="{ transform: `scaleX(${seatPercent(workspace) / 100})` }"
           />
         </div>
-        <div class="mt-2 flex gap-1.5">
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
           <!-- 席位已满时禁用：生成的码对方也兑不了（accept 会因超席位被拒），
                详情页早已如此处理，列表页原来漏了。 -->
-          <Button
-            v-if="workspace.my_role === 'owner' || workspace.my_role === 'admin'"
-            variant="secondary"
-            size="sm"
-            :disabled="isSeatFull(workspace)"
-            :title="isSeatFull(workspace) ? '席位已满，扩容后才能邀请' : '生成一次性邀请码'"
-            @click="generateInvite(workspace.workspace_id)"
-          >
-            生成邀请码
-          </Button>
+          <template v-if="workspace.my_role === 'owner' || workspace.my_role === 'admin'">
+            <select
+              :value="inviteRoleFor(workspace.workspace_id)"
+              :data-test="`workspace-invite-role-${workspace.workspace_id}`"
+              aria-label="受邀者角色"
+              :disabled="isSeatFull(workspace)"
+              class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              @change="setInviteRole(workspace.workspace_id, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="member">成员</option>
+              <option value="viewer">只读（导师）</option>
+            </select>
+            <Button
+              variant="secondary"
+              size="sm"
+              :disabled="isSeatFull(workspace)"
+              :title="isSeatFull(workspace) ? '席位已满，扩容后才能邀请' : '生成一次性邀请码'"
+              @click="generateInvite(workspace.workspace_id, inviteRoleFor(workspace.workspace_id))"
+            >
+              生成邀请码
+            </Button>
+          </template>
           <RouterLink
             :to="{ name: 'workspace-detail', params: { id: workspace.workspace_id } }"
             :class="buttonVariants({ variant: 'ghost', size: 'sm' })"
           >
             管理成员
           </RouterLink>
+        </div>
+
+        <!-- 刚生成的邀请码：直接锚定在对应团队卡片内并标明团队名，避免回滚页顶失去空间上下文 -->
+        <div
+          v-if="generatedInvite && generatedInvite.workspaceId === workspace.workspace_id"
+          class="mt-2.5 rounded-md border border-primary/40 bg-primary/8 px-2.5 py-2"
+          data-test="workspace-new-invite"
+        >
+          <p class="text-xs text-primary">
+            「{{ generatedInvite.workspaceName || workspace.name }}」邀请码（只显示这一次，请立即复制发给对方）
+          </p>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            <code class="rounded bg-card px-2 py-1 text-sm">{{ generatedInvite.code }}</code>
+            <Badge variant="outline">{{ ROLE_LABELS[generatedInvite.role as WorkspaceRole] }}</Badge>
+            <span v-if="generatedInvite.expiresAt" class="text-xs text-muted-foreground tabular-nums">
+              有效期至 {{ formatDateTime(generatedInvite.expiresAt) }}
+            </span>
+            <Button variant="ghost" size="sm" @click="copyCode">
+              <Copy />
+              {{ copied ? "已复制" : "复制" }}
+            </Button>
+          </div>
         </div>
       </li>
     </ul>

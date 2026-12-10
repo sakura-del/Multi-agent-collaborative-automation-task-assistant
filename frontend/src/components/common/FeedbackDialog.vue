@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { useRoute } from "vue-router";
+import { inject, ref, watch } from "vue";
+import { routeLocationKey } from "vue-router";
 import { Loader2, MessageSquarePlus, Send } from "lucide-vue-next";
 
 import { submitFeedback, type FeedbackCategory } from "@/api/growth";
@@ -12,17 +12,33 @@ import { toastSuccess } from "@/lib/toast";
 
 const props = defineProps<{
   open: boolean;
+  initialCategory?: FeedbackCategory;
+  initialContent?: string;
+  dialogTitle?: string;
+  dialogDescription?: string;
 }>();
 
 const emit = defineEmits<{
   (event: "update:open", value: boolean): void;
 }>();
 
-const route = useRoute();
+const route = inject(routeLocationKey, null);
 const category = ref<FeedbackCategory>("suggestion");
 const content = ref("");
 const submitting = ref(false);
 const errorMessage = ref("");
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      errorMessage.value = "";
+      category.value = props.initialCategory ?? "suggestion";
+      content.value = props.initialContent ?? "";
+    }
+  },
+  { immediate: true },
+);
 
 const CATEGORIES: { value: FeedbackCategory; label: string }[] = [
   { value: "suggestion", label: "功能建议" },
@@ -43,7 +59,7 @@ async function handleSubmit() {
     await submitFeedback({
       category: category.value,
       content: trimmed,
-      page_path: route.fullPath,
+      page_path: route?.fullPath ?? "/settings/plan",
     });
     content.value = "";
     category.value = "suggestion";
@@ -60,7 +76,7 @@ async function handleSubmit() {
 <template>
   <MotionDialog
     :open="props.open"
-    aria-label="提交意见反馈"
+    :aria-label="props.dialogTitle ?? '提交意见反馈'"
     class="max-w-md rounded-xl border border-border bg-card p-5 text-card-foreground shadow-raised"
     :panel-attrs="{ 'data-test': 'feedback-dialog' }"
     @update:open="emit('update:open', $event)"
@@ -69,10 +85,10 @@ async function handleSubmit() {
       <div>
         <h2 class="flex items-center gap-2 text-base font-semibold">
           <MessageSquarePlus :size="16" class="text-primary" aria-hidden="true" />
-          <span>意见反馈</span>
+          <span>{{ props.dialogTitle ?? "意见反馈" }}</span>
         </h2>
         <p class="mt-1 text-xs text-muted-foreground">
-          遇到 Bug、有产品建议或希望优先支持某项功能，欢迎直接告诉开发者。
+          {{ props.dialogDescription ?? "遇到 Bug、有产品建议或希望优先支持某项功能，欢迎直接告诉开发者。" }}
         </p>
       </div>
     </div>

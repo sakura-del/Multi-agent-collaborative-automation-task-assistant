@@ -328,12 +328,21 @@ describe("筛选与搜索", () => {
       task({ task_id: "b", title: "综述乙（Issue #7）" }),
     ]);
 
-    const input = wrapper.find('[data-test="task-search"]');
-    expect(input.exists()).toBe(true);
-    await input.setValue("Issue #7");
+    vi.useFakeTimers();
+    try {
+      const input = wrapper.find('[data-test="task-search"]');
+      expect(input.exists()).toBe(true);
+      await input.setValue("Issue #7");
 
-    expect(wrapper.find('[data-test="task-row-a"]').exists()).toBe(false);
-    expect(wrapper.find('[data-test="task-row-b"]').exists()).toBe(true);
+      // 防抖窗口内保持当前列表不突变；300ms 到期后应用过滤
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+
+      expect(wrapper.find('[data-test="task-row-a"]').exists()).toBe(false);
+      expect(wrapper.find('[data-test="task-row-b"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("筛选后无结果时给出可读提示（不是空白表格）", async () => {
@@ -445,16 +454,27 @@ describe("服务端分页", () => {
     expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
   });
 
-  it("筛选/搜索无结果时隐藏旧页脚与分页（Issue #94）", async () => {
+  it("筛选/搜索无结果时隐藏旧页脚与分页（Issue #94 / #146）", async () => {
     const wrapper = await mountWith([task({ title: "文献综述" })], { total: 23, page: 1 });
     expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(true);
 
-    const search = wrapper.find('[data-test="task-search"]');
-    await search.setValue("zzz-no-match-xyz123");
-    await nextTick();
+    vi.useFakeTimers();
+    try {
+      const search = wrapper.find('[data-test="task-search"]');
+      await search.setValue("zzz-no-match-xyz123");
+      await nextTick();
 
-    expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
+      // 300ms 防抖窗口内不抢跑闪现假空态
+      expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+
+      expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
+      expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("筛选切换加载中不闪现假空态，也不展示旧分页（Issue #94）", async () => {

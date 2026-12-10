@@ -11,12 +11,14 @@ vi.mock("@/api/collaboration", () => ({
   leaveWorkspace: vi.fn(),
   dissolveWorkspace: vi.fn(),
   createInvite: vi.fn(),
+  renameWorkspace: vi.fn(),
 }));
 
 const push = vi.fn();
+const routeParams = { id: "w1" };
 
 vi.mock("vue-router", () => ({
-  useRoute: () => ({ params: { id: "w1" } }),
+  useRoute: () => ({ params: routeParams }),
   useRouter: () => ({ push }),
 }));
 
@@ -28,6 +30,7 @@ import {
   leaveWorkspace,
   listMembers,
   removeMember,
+  renameWorkspace,
 } from "@/api/collaboration";
 
 const stubs = {
@@ -72,9 +75,11 @@ beforeEach(() => {
     leaveWorkspace,
     dissolveWorkspace,
     createInvite,
+    renameWorkspace,
   ]) {
     vi.mocked(fn).mockReset();
   }
+  routeParams.id = "w1";
 });
 
 describe("WorkspaceDetailView", () => {
@@ -511,5 +516,43 @@ describe("WorkspaceDetailView：拥有者解散团队（issue #77）", () => {
 
     expect(wrapper.find('[data-test="workspace-dissolve"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="workspace-leave"]').exists()).toBe(true);
+  });
+
+  it("owner 支持行内重命名团队，并标识当前成员「我」（Wave 4）", async () => {
+    const { createPinia, setActivePinia } = await import("pinia");
+    const { useAuthStore } = await import("@/stores/auth");
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore(pinia).user = {
+      id: "u1",
+      username: "张三",
+      email: "zhangsan@example.com",
+      role: "user",
+      is_active: true,
+      created_at: "2026-10-21T00:00:00Z",
+    };
+
+    vi.mocked(getWorkspace).mockResolvedValue(workspace() as never);
+    vi.mocked(listMembers).mockResolvedValue([
+      member({ user_id: "u1" }),
+      member({ user_id: "u2", username: "李四", role: "member" }),
+    ] as never);
+    vi.mocked(renameWorkspace).mockResolvedValue(workspace({ name: "新课题组名称" }) as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    // 当前成员标注「我」
+    expect(wrapper.get('[data-test="member-row-u1"]').find('[data-test="member-self-badge"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="member-row-u2"]').find('[data-test="member-self-badge"]').exists()).toBe(false);
+
+    // owner 行内重命名
+    await wrapper.get('[data-test="workspace-rename-trigger"]').trigger("click");
+    await wrapper.get('[data-test="workspace-rename-input"]').setValue("新课题组名称");
+    await wrapper.get('[data-test="workspace-rename-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(renameWorkspace).toHaveBeenCalledWith("w1", "新课题组名称");
+    expect(wrapper.get('[data-test="workspace-detail-name"]').text()).toBe("新课题组名称");
   });
 });

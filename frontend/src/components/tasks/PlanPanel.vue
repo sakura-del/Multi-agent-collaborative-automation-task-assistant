@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { CheckCircle2, Circle, Loader2 } from "lucide-vue-next";
+import { CheckCircle2, Circle, Loader2, SlidersHorizontal } from "lucide-vue-next";
+import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import BeAgentPlan from "@/components/motion/BeAgentPlan.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -110,11 +111,31 @@ onBeforeUnmount(stopTimer);
 
 const emit = defineEmits<{
   approve: [version: number];
-  regenerate: [];
+  regenerate: [instructions?: string];
   retry: [stepId: string];
   dismissError: [];
   dismissConflict: [];
 }>();
+
+const customReplanOpen = ref(false);
+const replanInstructions = ref("");
+
+function triggerDefaultRegenerate() {
+  customReplanOpen.value = false;
+  replanInstructions.value = "";
+  emit("regenerate");
+}
+
+function submitCustomRegenerate() {
+  const trimmed = replanInstructions.value.trim();
+  customReplanOpen.value = false;
+  replanInstructions.value = "";
+  if (trimmed) {
+    emit("regenerate", trimmed);
+  } else {
+    emit("regenerate");
+  }
+}
 
 /** 不可确认规划时按真实执行阶段给出准确说明，避免已完成任务误报「已暂停在执行阶段」（Issue #55）。 */
 const approveHint = computed(() => {
@@ -162,10 +183,24 @@ const approveHint = computed(() => {
             variant="outline"
             data-test="plan-regenerate"
             type="button"
+            title="丢弃当前规划并重新生成新版本"
             :disabled="props.pending"
-            @click="emit('regenerate')"
+            @click="triggerDefaultRegenerate"
           >
             重新生成
+          </Button>
+          <Button
+            v-if="props.canReplan"
+            variant="ghost"
+            size="sm"
+            data-test="plan-replan-custom-toggle"
+            type="button"
+            :disabled="props.pending"
+            :aria-expanded="customReplanOpen"
+            @click="customReplanOpen = !customReplanOpen"
+          >
+            <SlidersHorizontal :size="14" aria-hidden="true" />
+            <span>带要求重规划</span>
           </Button>
           <Button
             v-if="props.canApprove"
@@ -178,6 +213,60 @@ const approveHint = computed(() => {
           </Button>
         </div>
       </header>
+
+      <AnimatedCollapse v-if="props.canReplan" :open="customReplanOpen">
+        <div
+          data-test="plan-replan-custom-panel"
+          class="space-y-2 rounded-lg border border-border bg-muted/30 p-3"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="plan-replan-instructions" class="text-xs font-medium text-foreground">
+              定向重规划要求（选填）
+            </label>
+            <span class="text-[11px] text-muted-foreground">
+              将丢弃当前规划并按新要求重新拆解问题与 DAG（预计 15–40 秒）
+            </span>
+          </div>
+          <textarea
+            id="plan-replan-instructions"
+            v-model="replanInstructions"
+            data-test="plan-replan-instructions"
+            rows="2"
+            maxlength="500"
+            placeholder="例如：增加近三年中文核心期刊对比、侧重方法消融实验维度…"
+            class="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @keydown.ctrl.enter.prevent="submitCustomRegenerate"
+            @keydown.meta.enter.prevent="submitCustomRegenerate"
+          />
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              @click="customReplanOpen = false"
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              data-test="plan-replan-custom-submit"
+              :disabled="props.pending"
+              @click="submitCustomRegenerate"
+            >
+              按要求重新生成
+            </Button>
+          </div>
+        </div>
+      </AnimatedCollapse>
+
+      <p
+        v-if="props.canApprove"
+        data-test="plan-approve-expectation"
+        class="text-xs text-muted-foreground"
+      >
+        确认规划后将锁定研究问题与任务 DAG，并立即依次启动检索、证据抽取与综述撰写。
+      </p>
 
       <!-- 只有 waiting_approval 能确认；其它状态给出真实原因，而不是让用户点了报错 -->
       <p

@@ -116,6 +116,13 @@ interface ActiveCellContext {
 }
 const drawerCell = ref<ActiveCellContext | null>(null);
 
+watch(addColOpen, (open) => {
+  if (!open) return;
+  void nextTick(() => {
+    addColFormRef.value?.querySelector<HTMLInputElement>('[data-test="new-col-label"]')?.focus?.();
+  });
+});
+
 const STATUS_LABELS: Record<ExtractionTableStatus, string> = {
   draft: "草稿",
   running: "抽取中",
@@ -596,6 +603,53 @@ function openCellDrawer(source: ExtractionSourceOut, columnLabel: string, cell: 
   drawerCell.value = { source, columnLabel, cell };
 }
 
+/** 抽屉打开期间沿网格方向查找下一个已抽取单元格（支持 ↑↓←→ 切换）。 */
+function navigateDrawerCell(deltaRow: number, deltaCol: number): boolean {
+  const currentTable = table.value;
+  const active = drawerCell.value;
+  if (!currentTable || !active) return false;
+  const sources = currentTable.sources;
+  const columns = currentTable.columns;
+  if (!sources.length || !columns.length) return false;
+
+  const rowIdx = sources.findIndex(
+    (s) => s.source_type === active.source.source_type && s.source_id === active.source.source_id,
+  );
+  const colIdx = columns.findIndex((c) => c.key === active.cell.column_key);
+  if (rowIdx < 0 || colIdx < 0) return false;
+
+  let r = rowIdx + deltaRow;
+  let c = colIdx + deltaCol;
+  while (r >= 0 && r < sources.length && c >= 0 && c < columns.length) {
+    const src = sources[r]!;
+    const col = columns[c]!;
+    const candidate = getCell(src, col.key);
+    if (candidate && candidate.status === "extracted") {
+      drawerCell.value = { source: src, columnLabel: col.label, cell: candidate };
+      return true;
+    }
+    r += deltaRow;
+    c += deltaCol;
+  }
+  return false;
+}
+
+function onDrawerArrowKeydown(event: KeyboardEvent) {
+  if (!drawerCell.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+  if (event.key === "ArrowUp") {
+    if (navigateDrawerCell(-1, 0)) event.preventDefault();
+  } else if (event.key === "ArrowDown") {
+    if (navigateDrawerCell(1, 0)) event.preventDefault();
+  } else if (event.key === "ArrowLeft") {
+    if (navigateDrawerCell(0, -1)) event.preventDefault();
+  } else if (event.key === "ArrowRight") {
+    if (navigateDrawerCell(0, 1)) event.preventDefault();
+  }
+}
+
 watch(
   () => props.tableId,
   (nextId) => {
@@ -610,6 +664,9 @@ watch(
 );
 
 onMounted(() => {
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", onDrawerArrowKeydown);
+  }
   if (activeTableId.value) {
     void loadDetail(activeTableId.value);
   } else {
@@ -619,6 +676,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPolling();
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onDrawerArrowKeydown);
+  }
 });
 </script>
 
@@ -1039,11 +1099,14 @@ onBeforeUnmount(() => {
 
       <!-- 添加列折叠表单 -->
       <AnimatedCollapse v-if="table" :open="addColOpen">
-        <div
+        <form
           ref="addColFormRef"
           class="mb-4 space-y-2.5 rounded-lg border border-border bg-muted/30 p-3.5"
           data-test="extraction-add-col-form"
+          @submit.prevent="handleAddColumnSubmit"
+          @keydown.esc.stop.prevent="cancelAddCol"
         >
+          <button type="submit" class="hidden" aria-hidden="true" tabindex="-1" />
           <div class="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
             <div>
               <Label for="new-col-label" class="sr-only">列名称</Label>
@@ -1069,6 +1132,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="flex items-center gap-1.5">
               <Button
+                type="button"
                 size="sm"
                 :disabled="addingCol"
                 data-test="new-col-submit"
@@ -1117,7 +1181,7 @@ onBeforeUnmount(() => {
               />
             </div>
           </AnimatedCollapse>
-        </div>
+        </form>
       </AnimatedCollapse>
 
       <div
@@ -1234,42 +1298,6 @@ onBeforeUnmount(() => {
                   <span v-else class="text-destructive" data-test="cell-error">
                     抽取失败
                   </span>
-                  <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
-      <MotionDialog
-        v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
-        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
-      >
-        <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
-          <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
-          </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
-        </p>
-        <div class="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-test="extraction-rerun-all-cancel"
-            @click="confirmRerunAllOpen = false"
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-test="extraction-rerun-all-confirm"
-            :disabled="running"
-            @click="handleRunAll"
-          >
-            确认重跑全部
-          </Button>
-        </div>
-      </MotionDialog>
     </template>
                 <span v-else class="text-muted-foreground">待抽取</span>
               </td>
@@ -1400,42 +1428,31 @@ onBeforeUnmount(() => {
           </div>
           <p v-else class="text-muted-foreground">未附带原文片段。</p>
         </div>
-        <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
-      <MotionDialog
-        v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
-        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
-      >
-        <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
-          <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
-          </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
-        </p>
-        <div class="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-test="extraction-rerun-all-cancel"
-            @click="confirmRerunAllOpen = false"
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-test="extraction-rerun-all-confirm"
-            :disabled="running"
-            @click="handleRunAll"
-          >
-            确认重跑全部
-          </Button>
-        </div>
-      </MotionDialog>
+        <footer class="flex items-center justify-between gap-2 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
+          <span>方向键 ↑↓←→ 切换相邻已抽取单元格 · Esc 关闭</span>
+          <div class="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2 text-[11px]"
+              data-test="extraction-drawer-prev"
+              @click="navigateDrawerCell(-1, 0)"
+            >
+              上一篇
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2 text-[11px]"
+              data-test="extraction-drawer-next"
+              @click="navigateDrawerCell(1, 0)"
+            >
+              下一篇
+            </Button>
+          </div>
+        </footer>
     </template>
     </MotionDrawer>
   </section>

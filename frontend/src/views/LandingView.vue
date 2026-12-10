@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowRight, BookOpenCheck, Check, ChevronDown, Github, Monitor, Moon, Sun } from "lucide-vue-next";
 
@@ -52,6 +52,40 @@ function selectThemeMode(next: ThemeMode) {
   setTheme(next);
   themeMenuOpen.value = false;
   themeModeTrigger.value?.focus({ preventScroll: true });
+}
+
+watch(themeMenuOpen, (open) => {
+  if (!open) return;
+  void nextTick(() => {
+    const activeBtn = themeMenuWrap.value?.querySelector<HTMLButtonElement>(
+      `[data-test="landing-theme-mode-${mode.value}"]`,
+    );
+    activeBtn?.focus?.({ preventScroll: true });
+  });
+});
+
+function onListboxKeydown(event: KeyboardEvent) {
+  if (!themeMenuOpen.value || event.isComposing || event.keyCode === 229) return;
+  const buttons = Array.from(
+    themeMenuWrap.value?.querySelectorAll<HTMLButtonElement>('[data-test^="landing-theme-mode-"]') ?? [],
+  );
+  if (!buttons.length) return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  const currentIdx = buttons.findIndex((btn) => btn === activeEl);
+  let nextIdx = -1;
+  if (event.key === "ArrowDown") {
+    nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % buttons.length;
+  } else if (event.key === "ArrowUp") {
+    nextIdx = currentIdx < 0 ? buttons.length - 1 : (currentIdx - 1 + buttons.length) % buttons.length;
+  } else if (event.key === "Home") {
+    nextIdx = 0;
+  } else if (event.key === "End") {
+    nextIdx = buttons.length - 1;
+  }
+  if (nextIdx >= 0) {
+    event.preventDefault();
+    buttons[nextIdx]?.focus?.({ preventScroll: true });
+  }
 }
 
 function onDocumentPointerDown(event: Event) {
@@ -210,6 +244,7 @@ function jumpToShowcase(tab: ShowcaseTab) {
                 role="listbox"
                 aria-label="选择主题模式"
                 class="absolute right-0 top-full z-40 mt-1.5 w-32 rounded-lg border border-[#E5E7EB] bg-white p-1 text-[#111827] shadow-raised dark:border-border-strong dark:bg-popover dark:text-popover-foreground"
+                @keydown="onListboxKeydown"
               >
                 <li
                   v-for="option in THEME_OPTIONS"

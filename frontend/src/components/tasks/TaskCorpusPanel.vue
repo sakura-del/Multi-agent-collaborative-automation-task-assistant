@@ -127,12 +127,16 @@ const importNotice = ref<string | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const folderInput = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
+const uploadPhase = ref<"uploading" | "indexing">("uploading");
 const uploadProgress = ref(0);
+const indexingDone = ref(0);
+const indexingTotal = ref(0);
 const uploadError = ref<string | null>(null);
 const uploadNotice = ref<string | null>(null);
 const skippedFiles = ref<SkippedFile[]>([]);
 const dragActive = ref(false);
 let dragDepth = 0;
+const listFilter = ref<"all" | "pending_pdf">("all");
 /** 本会话刚上传的文档（供「手动关联 PDF」下拉即时可选） */
 const uploadedDocs = ref<Array<{ id: string; title: string }>>([]);
 const bindingItemId = ref<string | null>(null);
@@ -195,6 +199,17 @@ const abstractCount = computed(
 );
 
 const removedCount = computed(() => items.value.length - keptItems.value.length);
+
+const filteredListItems = computed(() =>
+  listFilter.value === "pending_pdf"
+    ? items.value.filter(
+        (item) =>
+          !removedIds.value.has(item.item_id) &&
+          item.status === "pending_pdf" &&
+          !abstractIds.value.has(item.item_id),
+      )
+    : items.value,
+);
 
 const step1Collapsed = ref(false);
 const step1AutoCollapsedOnce = ref(false);
@@ -579,7 +594,10 @@ async function uploadFiles(rawFiles: File[]) {
   }
 
   uploading.value = true;
+  uploadPhase.value = "uploading";
   uploadProgress.value = 0;
+  indexingDone.value = 0;
+  indexingTotal.value = 0;
   uploadError.value = null;
   const accepted: Array<{ id: string; title: string; indexStatus: string }> = [];
   const failures: string[] = [];
@@ -602,22 +620,31 @@ async function uploadFiles(rawFiles: File[]) {
   // 阶段 2：等后台解析/建索引完成（并发等待，不然 50 个文件会串行数十分钟）
   const uploaded: Array<{ id: string; title: string }> = [];
   if (accepted.length > 0) {
+    uploadPhase.value = "indexing";
+    indexingDone.value = 0;
+    indexingTotal.value = accepted.length;
+    uploadProgress.value = 0;
     uploadNotice.value = `已上传 ${accepted.length} 个文件，正在后台解析并建立索引…（大 PDF 可能需要几分钟）`;
     const settled = await Promise.allSettled(
       accepted.map(async (doc) => {
-        if (doc.indexStatus === "ready") {
-          return { id: doc.id, title: doc.title };
-        }
         try {
-          const ready = await knowledgeApi.waitForReady(doc.id);
-          return { id: ready.id, title: ready.title || doc.title };
-        } catch (error) {
-          // 轮询断网/超时后先核对：后台可能已成功入库，不能把已成功的文档报成失败
-          const recovered = await knowledgeApi.findRecentUpload(doc.title);
-          if (recovered && recovered.index_status === "ready") {
-            return { id: recovered.id, title: recovered.title || doc.title };
+          if (doc.indexStatus === "ready") {
+            return { id: doc.id, title: doc.title };
           }
-          throw error;
+          try {
+            const ready = await knowledgeApi.waitForReady(doc.id);
+            return { id: ready.id, title: ready.title || doc.title };
+          } catch (error) {
+            // 轮询断网/超时后先核对：后台可能已成功入库，不能把已成功的文档报成失败
+            const recovered = await knowledgeApi.findRecentUpload(doc.title);
+            if (recovered && recovered.index_status === "ready") {
+              return { id: recovered.id, title: recovered.title || doc.title };
+            }
+            throw error;
+          }
+        } finally {
+          indexingDone.value += 1;
+          uploadProgress.value = Math.round((indexingDone.value / Math.max(1, indexingTotal.value)) * 100);
         }
       }),
     );
@@ -976,7 +1003,13 @@ async function confirmCorpus() {
         >
           <template v-if="uploading">
             <Loader2 class="animate-spin text-primary motion-reduce:animate-none" :size="20" aria-hidden="true" />
-            <p class="text-xs text-muted-foreground tabular-nums">正在上传并建立索引（{{ uploadProgress }}%）…</p>
+            <p data-test="corpus-upload-phase" class="text-xs text-muted-foreground tabular-nums">
+              {{
+                uploadPhase === "indexing"
+                  ? `正在解析并建立索引（已完成 ${indexingDone} / ${indexingTotal} 篇）…`
+                  : `正在传输文件（${uploadProgress}%）…`
+              }}
+            </p>
             <div
               class="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted"
               role="progressbar"
@@ -1061,7 +1094,36 @@ async function confirmCorpus() {
       <!-- 清单 -->
       <section class="grid gap-2" data-test="corpus-step-list">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h4 class="text-sm font-medium text-foreground">待选文献清单</h4>
+          <div class="flex flex-wrap items-center gap-2">
+            <h4 class="text-sm font-medium text-foreground">待选文献清单</h4>
+            <div
+              v-if="pendingCount > 0 || listFilter === 'pending_pdf'"
+              class="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs"
+              role="group"
+              aria-label="按待传状态筛选"
+            >
+              <button
+                type="button"
+                data-test="corpus-filter-all"
+                :aria-pressed="listFilter === 'all'"
+                class="rounded px-2 py-0.5 transition-colors tabular-nums"
+                :class="listFilter === 'all' ? 'bg-background font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
+                @click="listFilter = 'all'"
+              >
+                全部 ({{ items.length }})
+              </button>
+              <button
+                type="button"
+                data-test="corpus-filter-pending"
+                :aria-pressed="listFilter === 'pending_pdf'"
+                class="rounded px-2 py-0.5 transition-colors tabular-nums"
+                :class="listFilter === 'pending_pdf' ? 'bg-background font-medium text-warning' : 'text-muted-foreground hover:text-foreground'"
+                @click="listFilter = 'pending_pdf'"
+              >
+                待传 PDF ({{ pendingCount }})
+              </button>
+            </div>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <span v-if="removedCount > 0" class="text-xs text-muted-foreground">
               已暂存移除 {{ removedCount }} 篇（确认时生效）
@@ -1098,6 +1160,20 @@ async function confirmCorpus() {
         >
           清单还是空的：先在知网/维普挑选文献，导出 `.ris` 或 `.net` 题录后点上方「导入题录」。
         </p>
+        <div
+          v-else-if="filteredListItems.length === 0"
+          data-test="corpus-filter-empty"
+          class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
+        >
+          <span>当前没有待传 PDF 的文献了。</span>
+          <button
+            type="button"
+            class="ml-1 text-primary underline underline-offset-2"
+            @click="listFilter = 'all'"
+          >
+            查看全部 ({{ items.length }})
+          </button>
+        </div>
         <div v-else class="overflow-x-auto">
           <table class="w-full min-w-[42rem] border-collapse text-left text-sm">
             <thead>
@@ -1110,7 +1186,7 @@ async function confirmCorpus() {
             </thead>
             <tbody>
               <tr
-                v-for="item in items"
+                v-for="item in filteredListItems"
                 :key="item.item_id"
                 class="border-b border-border/60 align-top"
                 :class="removedIds.has(item.item_id) ? 'opacity-50' : ''"

@@ -19,14 +19,15 @@ vi.mock("@/api/data-source-credentials", () => ({
     deleteDataSourceCredential: vi.fn(),
 }));
 
-const { updateNodeRouting } = vi.hoisted(() => ({
+const { listNodeRouting, updateNodeRouting } = vi.hoisted(() => ({
+    listNodeRouting: vi.fn(),
     updateNodeRouting: vi.fn(),
 }));
 vi.mock("@/api/llm-routing", async (importOriginal) => {
     const actual = await importOriginal<typeof import("@/api/llm-routing")>();
     return {
         ...actual,
-        listNodeRouting: vi.fn().mockResolvedValue([]),
+        listNodeRouting,
         updateNodeRouting,
     };
 });
@@ -116,6 +117,8 @@ beforeEach(() => {
     vi.mocked(listDataSourceCredentials).mockReset();
     vi.mocked(saveDataSourceCredential).mockReset();
     vi.mocked(deleteDataSourceCredential).mockReset();
+    listNodeRouting.mockReset();
+    listNodeRouting.mockResolvedValue([]);
     vi.mocked(listLLMProviders).mockResolvedValue(PROVIDERS as never);
     vi.mocked(listDataSourceCredentials).mockResolvedValue([] as never);
 });
@@ -599,7 +602,7 @@ describe("ModelSettingsView", () => {
         }
     });
 
-    it("搜索无结果时给出明确空态，而不是空白列表", async () => {
+    it("搜索无结果时隐藏空 ul 并给出明确空态与清除按钮，而不是空白列表", async () => {
         vi.mocked(listLLMCredentials).mockResolvedValue([
             credential(),
         ] as never);
@@ -615,13 +618,18 @@ describe("ModelSettingsView", () => {
             vi.advanceTimersByTime(300);
             await flushPromises();
 
-            expect(wrapper.find('[data-test="model-row-c1"]').exists()).toBe(false);
+            expect(wrapper.find('[data-test="models-list"]').exists()).toBe(false);
             const hint = wrapper.get('[data-test="models-no-match"]');
             expect(hint.text()).toContain("不存在的模型");
+            expect(wrapper.find('[data-test="models-clear-search"]').exists()).toBe(true);
             // 总数仍显示真实条数，便于用户知道「不是被删了」
             expect(wrapper.get('[data-test="model-count"]').text()).toContain(
                 "共 1 把",
             );
+
+            await wrapper.get('[data-test="models-clear-search"]').trigger("click");
+            await flushPromises();
+            expect(wrapper.find('[data-test="models-list"]').exists()).toBe(true);
         } finally {
             vi.useRealTimers();
         }
@@ -978,5 +986,22 @@ describe("ModelSettingsView", () => {
         expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
         expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
         expect(wrapper.get('[data-test="models-error"]').text()).toContain("设置默认失败");
+    });
+
+    it("Wave 4：节点路由加载失败时报错重试并禁用保存按钮，防误清空数据库", async () => {
+        vi.mocked(listLLMCredentials).mockResolvedValue([credential()] as never);
+        listNodeRouting.mockRejectedValueOnce(new Error("路由读取超时"));
+
+        const wrapper = mountView();
+        await flushPromises();
+
+        expect(wrapper.get('[data-test="routing-error"]').text()).toContain("路由读取超时");
+        expect(wrapper.get('[data-test="routing-save"]').attributes("disabled")).toBeDefined();
+
+        listNodeRouting.mockResolvedValueOnce([]);
+        await wrapper.get('[data-test="routing-error"] button').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-test="routing-error"]').exists()).toBe(false);
+        expect(wrapper.get('[data-test="routing-save"]').attributes("disabled")).toBeUndefined();
     });
 });

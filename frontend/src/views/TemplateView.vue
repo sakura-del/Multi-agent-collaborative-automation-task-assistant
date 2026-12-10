@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { CircleCheck, Download, FileText, Loader2, Trash2, Upload } from "lucide-vue-next";
+import { computed, inject, onMounted, ref } from "vue";
+import { routerKey } from "vue-router";
+import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, Copy, Download, FileText, Loader2, Trash2, Upload } from "lucide-vue-next";
 
+import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import FilePicker from "@/components/common/FilePicker.vue";
@@ -38,9 +40,36 @@ import type { TemplateOut } from "@/api/types";
 //
 // 第二个缺陷：删除无二次确认（后端会 unlink 磁盘文件），已加确认。
 const ACCEPTED = [".docx"];
+const router = inject(routerKey, null);
+const guideOpen = ref(false);
+
+const STANDARD_PLACEHOLDERS = [
+  { tag: "{{title}}", desc: "综述标题（必填）" },
+  { tag: "{{abstract}}", desc: "摘要段落（选填）" },
+  { tag: "{{body}}", desc: "综述正文内容（必填，自动继承样式映射）" },
+  { tag: "{{references}}", desc: "CSL 格式化参考文献列表（必填）" },
+] as const;
+
+async function copyPlaceholderTag(tag: string) {
+  try {
+    await navigator.clipboard?.writeText?.(tag);
+    toastSuccess(`已复制占位符 ${tag}`);
+  } catch {
+    // 无剪贴板权限时静默跳过
+  }
+}
+
+function goToTasksExport() {
+  if (router) {
+    void router.push({ name: "tasks" });
+  } else if (typeof window !== "undefined") {
+    window.location.assign("/tasks");
+  }
+}
 
 const templates = ref<TemplateOut[]>([]);
 const loading = ref(false);
+const loaded = ref(false);
 const showSkeleton = useDelayedLoading(() => loading.value && !templates.value.length);
 const loadError = ref<string | null>(null);
 const uploadError = ref<string | null>(null);
@@ -76,6 +105,7 @@ async function refresh() {
     loadError.value = (error as Error).message || "模板列表加载失败";
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -228,10 +258,6 @@ async function confirmDelete(template: TemplateOut) {
   }
 }
 
-function placeholderKeys(template: TemplateOut): string[] {
-  return template.placeholders.map((item) => item.key);
-}
-
 /**
  * 占位符的展示文本：**优先用后端给的 `label`**，没有才退回 key。
  *
@@ -314,8 +340,72 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
       @update:open="(v) => { if (!v) renderMessage = null; }"
     >
       <CircleCheck />
-      <span>{{ renderMessage }}</span>
+      <div class="flex flex-1 flex-wrap items-center justify-between gap-2">
+        <span>{{ renderMessage }}</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-test="template-goto-tasks"
+          @click="goToTasksExport"
+        >
+          <span>去任务导出成稿</span>
+          <ArrowUpRight :size="13" aria-hidden="true" />
+        </Button>
+      </div>
     </Alert>
+
+    <!-- 如何制作 .docx 模板：默认收起，需用时一键查看占位符速查 -->
+    <section class="mb-3 rounded-lg border border-border bg-card">
+      <button
+        type="button"
+        data-test="template-guide-toggle"
+        :aria-expanded="guideOpen"
+        class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted/40"
+        @click="guideOpen = !guideOpen"
+      >
+        <span class="flex items-center gap-1.5">
+          <BookOpen :size="14" class="text-primary" aria-hidden="true" />
+          <span>如何制作 .docx 模板（标准占位符速查）</span>
+        </span>
+        <ChevronDown
+          :size="14"
+          class="text-muted-foreground transition-transform duration-150 motion-reduce:transition-none"
+          :class="guideOpen ? 'rotate-180' : ''"
+          aria-hidden="true"
+        />
+      </button>
+      <AnimatedCollapse :open="guideOpen">
+        <div
+          data-test="template-guide-body"
+          class="space-y-2 border-t border-border px-3.5 py-3 text-xs text-muted-foreground"
+        >
+          <p>
+            在 Word 中直接输入双大括号占位符（如 <code class="rounded bg-muted px-1" v-text="'{{title}}'" />）并保存为
+            <strong>.docx</strong>（请勿保存为含宏的 <code>.docm</code>，上传会自动拦截）。点击占位符可复制：
+          </p>
+          <div class="grid gap-1.5 sm:grid-cols-2">
+            <button
+              v-for="item in STANDARD_PLACEHOLDERS"
+              :key="item.tag"
+              type="button"
+              :data-test="`template-guide-copy-${item.tag.replace(/[{}]/g, '')}`"
+              class="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-left transition-colors hover:bg-muted/50"
+              @click="copyPlaceholderTag(item.tag)"
+            >
+              <span>
+                <code class="font-mono text-foreground">{{ item.tag }}</code>
+                <span class="ml-1.5 text-[11px] text-muted-foreground">{{ item.desc }}</span>
+              </span>
+              <Copy :size="12" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
+          </div>
+          <p class="text-[11px]">
+            正文标题请尽量使用 Word 内置「标题 1 / 标题 2」样式，导出时将自动套用学校/期刊的字体与行距规范。
+          </p>
+        </div>
+      </AnimatedCollapse>
+    </section>
 
     <div v-if="showSkeleton" class="space-y-2" data-test="template-list-skeleton">
       <div
@@ -329,7 +419,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
       </div>
     </div>
     <EmptyState
-      v-else-if="!loading && !templates.length"
+      v-else-if="loaded && !loading && !templates.length"
       testid="template-empty"
       title="还没有模板"
       description="上传一个 .docx 文件，Markdown 成稿就能套用它的版式导出。"

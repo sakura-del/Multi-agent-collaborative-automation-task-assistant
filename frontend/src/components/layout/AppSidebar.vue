@@ -678,7 +678,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           <!-- 版本标识（Issue #139） -->
           <p
             data-test="app-version-mobile"
-            class="shrink-0 border-t border-border px-4 py-2 text-center font-mono text-[10px] text-muted-foreground/70"
+            class="shrink-0 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center font-mono text-[10px] text-muted-foreground/70"
             :title="versionTitle"
           >
             v{{ appVersion }} · {{ appCommitSha }}

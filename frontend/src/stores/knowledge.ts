@@ -17,12 +17,20 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loading.value = true;
     error.value = null;
     try {
-      const [list, summary] = await Promise.all([knowledgeApi.list(), knowledgeApi.stats()]);
-      documents.value = list.documents;
-      stats.value = summary;
-    } catch (caught) {
-      error.value = (caught as Error).message;
-      throw caught;
+      const [listResult, statsResult] = await Promise.allSettled([
+        knowledgeApi.list(),
+        knowledgeApi.stats(),
+      ]);
+      if (listResult.status === "fulfilled") {
+        documents.value = listResult.value.documents;
+      } else {
+        error.value = (listResult.reason as Error)?.message || "知识库文档加载失败";
+        throw listResult.reason;
+      }
+      // 统计接口独立失败不连坐文档列表（视图层对 total_docs 等有文档列表长度兜底）
+      if (statsResult.status === "fulfilled") {
+        stats.value = statsResult.value;
+      }
     } finally {
       loading.value = false;
     }
@@ -51,9 +59,16 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     } catch (caught) {
       // 网络中断或超时时，服务端可能已落库成功；静默刷新列表避免前端仍显示 0 篇诱导重复上传
       try {
-        const [list, summary] = await Promise.all([knowledgeApi.list(), knowledgeApi.stats()]);
-        documents.value = list.documents;
-        stats.value = summary;
+        const [listResult, statsResult] = await Promise.allSettled([
+          knowledgeApi.list(),
+          knowledgeApi.stats(),
+        ]);
+        if (listResult.status === "fulfilled") {
+          documents.value = listResult.value.documents;
+        }
+        if (statsResult.status === "fulfilled") {
+          stats.value = statsResult.value;
+        }
       } catch {
         // 静默同步失败时保留原始上传错误
       }

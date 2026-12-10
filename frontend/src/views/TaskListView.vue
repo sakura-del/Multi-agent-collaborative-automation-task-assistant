@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ChevronRight, ChevronUp, Clock, List, Loader2, Plus, Search, Sparkles, X } from "lucide-vue-next";
 
@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { useSearchShortcut } from "@/composables/useSearchShortcut";
+import { hasActiveOverlays } from "@/lib/overlay";
 import { trackEvent } from "@/api/growth";
 import { taskApi, type TaskStatusGroup } from "@/api/tasks";
 import { fromCloudDraftPayload, hasTaskDraft, isDraftEmpty } from "@/lib/task-draft";
@@ -212,12 +214,14 @@ const GROUP_MAP: Record<"all" | "needs-me" | "active" | "done", TaskStatusGroup>
 async function refresh(page = 1, query = keyword.value) {
   errorMessage.value = null;
   try {
-    await Promise.all([
+    // 列表与分组计数独立容错：计数偶发失败不应吞掉已拉回的任务列表
+    const [listResult] = await Promise.allSettled([
       store.loadList(page, { group: GROUP_MAP[filter.value], query }),
       store.loadCounts(query),
     ]);
-  } catch (error) {
-    errorMessage.value = (error as Error).message;
+    if (listResult.status === "rejected") {
+      errorMessage.value = (listResult.reason as Error)?.message || "任务列表加载失败";
+    }
   } finally {
     loaded.value = true;
   }
@@ -257,6 +261,8 @@ watch(viewMode, () => {
 });
 
 // 搜索防抖：非空输入防抖避免慢网乱序；清空时立即恢复完整列表（Issue #57）
+// searchPending 标记防抖窗口内暂不做客户端二次过滤，消除 300ms 内先闪「无匹配」的假空态（#146）
+const searchPending = ref(false);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch(keyword, (value) => {
   if (searchTimer) {
@@ -264,11 +270,14 @@ watch(keyword, (value) => {
     searchTimer = undefined;
   }
   if (!value.trim()) {
+    searchPending.value = false;
     syncListQuery(1);
     void refresh(1, "");
     return;
   }
+  searchPending.value = true;
   searchTimer = setTimeout(() => {
+    searchPending.value = false;
     syncListQuery(1);
     void refresh(1, value);
   }, 300);
@@ -436,7 +445,7 @@ const FILTERS = [
 // ===== 筛选 + 搜索 =====
 
 const visibleTasks = computed<TaskSummary[]>(() => {
-  const text = keyword.value.trim().toLowerCase();
+  const text = searchPending.value ? "" : keyword.value.trim().toLowerCase();
   return store.items.filter((task) => {
     if (filter.value === "needs-me" && !needsUserAction(task.status)) {
       return false;
@@ -463,6 +472,87 @@ const rows = computed(() =>
   visibleTasks.value.map((task) => ({ task, ...splitTaskTitle(task.title) })),
 );
 const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.length);
+
+// ===== 列表键盘流（/ 搜、N 新建、J/K 移动、Enter 打开，#143）=====
+useSearchShortcut('[data-test="task-search"]');
+const focusedTaskIndex = ref(-1);
+
+watch(
+  () => rows.value.map((r) => r.task.task_id).join(","),
+  () => {
+    focusedTaskIndex.value = -1;
+  },
+);
+
+function isListTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable;
+}
+
+function onTaskListKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (isListTypingTarget(event.target) || hasActiveOverlays()) return;
+
+  if (event.key === "n" || event.key === "N") {
+    event.preventDefault();
+    if (!showForm.value) {
+      toggleCreateForm();
+    }
+    void nextTick(() => {
+      document.querySelector<HTMLInputElement>('[data-test="topic"]')?.focus?.();
+    });
+    return;
+  }
+
+  const total = rows.value.length;
+  if (total === 0) return;
+
+  if (event.key === "j" || event.key === "J" || event.key === "ArrowDown") {
+    event.preventDefault();
+    focusedTaskIndex.value = Math.min(total - 1, Math.max(0, focusedTaskIndex.value + 1));
+    void nextTick(() => {
+      const id = rows.value[focusedTaskIndex.value]?.task.task_id;
+      if (id) {
+        document.querySelector(`[data-test="task-row-${id}"]`)?.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    return;
+  }
+
+  if (event.key === "k" || event.key === "K" || event.key === "ArrowUp") {
+    event.preventDefault();
+    focusedTaskIndex.value =
+      focusedTaskIndex.value <= 0 ? 0 : Math.max(0, focusedTaskIndex.value - 1);
+    void nextTick(() => {
+      const id = rows.value[focusedTaskIndex.value]?.task.task_id;
+      if (id) {
+        document.querySelector(`[data-test="task-row-${id}"]`)?.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    return;
+  }
+
+  if (event.key === "Enter" && focusedTaskIndex.value >= 0) {
+    const targetRow = rows.value[focusedTaskIndex.value];
+    if (targetRow) {
+      event.preventDefault();
+      openTask(targetRow.task.task_id);
+    }
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", onTaskListKeydown);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onTaskListKeydown);
+  }
+});
 </script>
 
 <template>
@@ -690,7 +780,7 @@ const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.le
             v-model="keyword"
             data-test="task-search"
             type="search"
-            placeholder="搜索标题…"
+            placeholder="搜索标题…（按 / 聚焦）"
             aria-label="搜索任务标题"
             class="h-8 pl-8 text-xs"
           />
@@ -755,7 +845,7 @@ const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.le
 
     <!-- 筛选/搜索无结果：给出「怎么回到有结果」的引导，加载中不闪假空态（Issue #94） -->
     <div
-      v-else-if="loaded && !store.listLoading && !rows.length"
+      v-else-if="loaded && !store.listLoading && !searchPending && !rows.length"
       data-test="filtered-empty"
       class="rounded-lg border border-border bg-card px-4 py-10 text-center"
     >
@@ -806,14 +896,16 @@ const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.le
         </thead>
         <tbody class="max-md:block">
           <tr
-            v-for="row in rows"
+            v-for="(row, rowIndex) in rows"
             :key="row.task.task_id"
             :data-test="`task-row-${row.task.task_id}`"
+            :data-kb-focused="focusedTaskIndex === rowIndex ? 'true' : undefined"
             :class="[
               'group cursor-pointer border-y-0 border-r-0 border-b border-l-2 border-border last:border-b-0 hover:bg-muted/40 focus-within:bg-muted/40 max-md:block max-md:px-3 max-md:py-2.5',
               needsUserAction(row.task.status)
                 ? 'border-l-warning bg-warning/5'
                 : 'border-l-transparent',
+              focusedTaskIndex === rowIndex ? 'bg-accent/50 ring-1 ring-inset ring-primary/40' : '',
             ]"
             @click="openTask(row.task.task_id)"
           >

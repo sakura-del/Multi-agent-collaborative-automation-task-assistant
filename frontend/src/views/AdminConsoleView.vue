@@ -20,7 +20,7 @@
  * `admin-user-search` / `admin-user-role` / `admin-user-row` /
  * `admin-prev` / `admin-next` / `admin-total` / `admin-error`。
  */
-import { computed, onMounted, ref, useId, watch } from "vue";
+import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { Motion, useReducedMotion } from "motion-v";
 import { Loader2, RefreshCw } from "lucide-vue-next";
 
@@ -46,6 +46,7 @@ import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
 import { useDebouncedCallback } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { useSearchShortcut } from "@/composables/useSearchShortcut";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
 import { formatDateTime } from "@/utils/task-status";
@@ -65,7 +66,36 @@ const error = ref("");
 
 // ===== 表 =====
 type Tab = "tasks" | "users" | "growth";
+const ADMIN_TABS: readonly Tab[] = ["tasks", "users", "growth"];
 const tab = ref<Tab>("tasks");
+
+useSearchShortcut(() => {
+  if (tab.value === "users") return '[data-test="admin-user-search"]';
+  if (tab.value === "tasks") return '[data-test="admin-task-search"]';
+  return null;
+});
+
+function onAdminTabKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  const idx = Math.max(0, ADMIN_TABS.indexOf(tab.value));
+  let nextIdx = -1;
+  if (event.key === "ArrowRight") {
+    nextIdx = (idx + 1) % ADMIN_TABS.length;
+  } else if (event.key === "ArrowLeft") {
+    nextIdx = (idx - 1 + ADMIN_TABS.length) % ADMIN_TABS.length;
+  } else if (event.key === "Home") {
+    nextIdx = 0;
+  } else if (event.key === "End") {
+    nextIdx = ADMIN_TABS.length - 1;
+  }
+  if (nextIdx < 0) return;
+  event.preventDefault();
+  const nextTab = ADMIN_TABS[nextIdx]!;
+  tab.value = nextTab;
+  void nextTick(() => {
+    document.querySelector<HTMLButtonElement>(`[data-test="admin-tab-${nextTab}"]`)?.focus?.();
+  });
+}
 
 const funnel = ref<AdminFunnelOut | null>(null);
 const feedbacks = ref<AdminFeedbackRow[]>([]);
@@ -396,9 +426,11 @@ onMounted(async () => {
       <CardHeader class="pb-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle class="text-sm">全站数据</CardTitle>
-          <div class="inline-flex rounded-md border border-border p-0.5">
+          <div class="inline-flex rounded-md border border-border p-0.5" role="tablist" aria-label="全站数据视角" @keydown="onAdminTabKeydown">
             <button
               type="button"
+              role="tab"
+              :aria-selected="tab === 'tasks'"
               data-test="admin-tab-tasks"
               class="relative rounded px-2.5 py-1 text-xs transition-colors"
               :class="tab === 'tasks' ? 'font-medium text-primary' : 'text-muted-foreground hover:text-foreground'"
@@ -415,6 +447,8 @@ onMounted(async () => {
             </button>
             <button
               type="button"
+              role="tab"
+              :aria-selected="tab === 'users'"
               data-test="admin-tab-users"
               class="relative rounded px-2.5 py-1 text-xs transition-colors"
               :class="tab === 'users' ? 'font-medium text-primary' : 'text-muted-foreground hover:text-foreground'"
@@ -431,6 +465,8 @@ onMounted(async () => {
             </button>
             <button
               type="button"
+              role="tab"
+              :aria-selected="tab === 'growth'"
               data-test="admin-tab-growth"
               class="relative rounded px-2.5 py-1 text-xs transition-colors"
               :class="tab === 'growth' ? 'font-medium text-primary' : 'text-muted-foreground hover:text-foreground'"
@@ -466,7 +502,7 @@ onMounted(async () => {
               v-model="taskQuery"
               data-test="admin-task-search"
               class="h-8 w-56 text-xs"
-              placeholder="按标题搜索（回车）"
+              placeholder="按标题搜索（回车或按 / 聚焦）"
               @keyup.enter="applyTaskFilter"
             />
             <Button
@@ -607,7 +643,7 @@ onMounted(async () => {
               v-model="userQuery"
               data-test="admin-user-search"
               class="h-8 w-56 text-xs"
-              placeholder="用户名 / 邮箱（回车）"
+              placeholder="用户名 / 邮箱（回车或按 / 聚焦）"
               @keyup.enter="applyUserFilter"
             />
             <Button

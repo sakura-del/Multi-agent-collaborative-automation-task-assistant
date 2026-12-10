@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ArrowLeft, Copy, Trash2, UserMinus } from "lucide-vue-next";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import { ArrowLeft, Copy, Pencil, Trash2, UserMinus } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
@@ -8,8 +9,10 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { useAuthStore } from "@/stores/auth";
 import {
   changeMemberRole,
   createInvite,
@@ -18,6 +21,7 @@ import {
   leaveWorkspace,
   listMembers,
   removeMember,
+  renameWorkspace,
 } from "@/api/collaboration";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@/api/types";
 import { formatDateTime } from "@/utils/task-status";
@@ -45,6 +49,7 @@ const workspaceId = computed(() => String(route.params.id ?? ""));
 const workspace = ref<Workspace | null>(null);
 const members = ref<WorkspaceMember[]>([]);
 const loading = ref(false);
+const loaded = ref(false);
 const showSkeleton = useDelayedLoading(() => loading.value && !workspace.value);
 const error = ref<string | null>(null);
 const success = ref<string | null>(null);
@@ -86,6 +91,14 @@ function triggerRollbackFlash(userId: string) {
 const generatedInvite = ref<{ code: string; role: string; expiresAt: string | null } | null>(null);
 const copied = ref(false);
 const inviteRole = ref<Exclude<WorkspaceRole, "owner">>("member");
+const renaming = ref(false);
+const renameDraft = ref("");
+const savingRename = ref(false);
+
+const currentUserId = computed(() => {
+  const pinia = getActivePinia();
+  return pinia ? (useAuthStore(pinia).user?.id ?? null) : null;
+});
 
 const ROLE_LABELS: Record<WorkspaceRole, string> = {
   owner: "拥有者",
@@ -132,6 +145,65 @@ onMounted(() => {
   void refresh();
 });
 
+function startRename() {
+  if (!workspace.value || myRole.value !== "owner") return;
+  renameDraft.value = workspace.value.name;
+  renaming.value = true;
+  error.value = null;
+  void nextTick(() => {
+    if (typeof document !== "undefined") {
+      document.querySelector<HTMLInputElement>('[data-test="workspace-rename-input"]')?.focus?.();
+    }
+  });
+}
+
+function cancelRename() {
+  renaming.value = false;
+  renameDraft.value = "";
+}
+
+async function saveRename() {
+  if (!workspace.value || savingRename.value) return;
+  const trimmed = renameDraft.value.trim();
+  if (!trimmed) {
+    error.value = "团队名称不能为空";
+    return;
+  }
+  if (trimmed === workspace.value.name) {
+    cancelRename();
+    return;
+  }
+  savingRename.value = true;
+  error.value = null;
+  try {
+    const updated = await renameWorkspace(workspaceId.value, trimmed);
+    workspace.value = updated && typeof updated === "object" && "name" in updated
+      ? updated
+      : { ...workspace.value, name: trimmed };
+    cancelRename();
+    toastSuccess("已更新团队名称");
+  } catch (err) {
+    const msg = (err as Error).message || "重命名失败";
+    error.value = msg;
+    toastError(msg);
+  } finally {
+    savingRename.value = false;
+  }
+}
+
+watch(workspaceId, (next, prev) => {
+  if (!next || next === prev) return;
+  workspace.value = null;
+  members.value = [];
+  generatedInvite.value = null;
+  confirmRemoveUserId.value = null;
+  confirmLeave.value = false;
+  confirmDissolve.value = false;
+  renaming.value = false;
+  loaded.value = false;
+  void refresh();
+});
+
 onBeforeUnmount(() => {
   if (rollbackTimer !== null) {
     clearTimeout(rollbackTimer);
@@ -149,6 +221,7 @@ async function refresh() {
     error.value = (err as Error).message || "工作区加载失败";
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -308,9 +381,44 @@ function formatDate(value: string): string {
         <ArrowLeft class="size-3.5" />
         返回团队列表
       </RouterLink>
-      <h1 class="mt-1 text-lg font-semibold tracking-tight" data-test="workspace-detail-name">
-        {{ workspace?.name ?? "工作区" }}
-      </h1>
+      <form
+        v-if="renaming"
+        class="mt-1 flex flex-wrap items-center gap-2"
+        data-test="workspace-rename-form"
+        @submit.prevent="saveRename"
+        @keydown.esc.stop.prevent="cancelRename"
+      >
+        <Input
+          v-model="renameDraft"
+          data-test="workspace-rename-input"
+          class="h-8 max-w-xs text-sm"
+          aria-label="团队名称"
+          maxlength="80"
+        />
+        <Button type="submit" size="sm" :disabled="savingRename" data-test="workspace-rename-save">
+          {{ savingRename ? "保存中…" : "保存" }}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" data-test="workspace-rename-cancel" @click="cancelRename">
+          取消
+        </Button>
+      </form>
+      <div v-else class="mt-1 flex flex-wrap items-center gap-1.5">
+        <h1 class="text-lg font-semibold tracking-tight" data-test="workspace-detail-name">
+          {{ workspace?.name ?? "工作区" }}
+        </h1>
+        <Button
+          v-if="workspace && myRole === 'owner'"
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          data-test="workspace-rename-trigger"
+          aria-label="重命名团队"
+          title="重命名团队"
+          @click="startRename"
+        >
+          <Pencil class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
       <p
         v-if="workspace"
         class="mt-0.5 text-sm text-muted-foreground tabular-nums"
@@ -406,7 +514,7 @@ function formatDate(value: string): string {
     </div>
 
     <EmptyState
-      v-else-if="!loading && !members.length && !error"
+      v-else-if="loaded && !loading && !members.length && !error"
       title="还没有成员"
       description="生成邀请码发给同学，对方粘贴后即可加入。"
     />
@@ -441,6 +549,13 @@ function formatDate(value: string): string {
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-medium text-foreground">{{ member.username }}</span>
+                <Badge
+                  v-if="currentUserId && currentUserId === member.user_id"
+                  variant="outline"
+                  data-test="member-self-badge"
+                >
+                  我
+                </Badge>
                 <Badge
                   :variant="ROLE_TONE[member.role]"
                   :data-test="`member-role-${member.user_id}`"

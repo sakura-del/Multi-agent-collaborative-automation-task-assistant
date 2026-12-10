@@ -536,4 +536,24 @@ describe("ReferenceLibraryView 编辑条目", () => {
     const wrapper = await mountView(vi.fn());
     expect(wrapper.find('[data-test="library-create-task"]').exists()).toBe(false);
   });
+
+  it("非法年份展示行内提示，行内编辑支持就近报错、Enter 保存与 Esc 取消（Wave 4）", async () => {
+    const wrapper = await mountView();
+
+    await wrapper.get('[data-test="library-year-filter"]').setValue("20");
+    await flushPromises();
+    expect(wrapper.find('[data-test="library-year-invalid"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="library-year-filter"]').attributes("aria-invalid")).toBe("true");
+
+    await wrapper.get('[data-test="library-edit-item-1"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="library-edit-year-item-1"]').setValue("abc");
+    await wrapper.get('[data-test="library-edit-form-item-1"]').trigger("submit");
+    await flushPromises();
+    expect(wrapper.get('[data-test="library-edit-error-item-1"]').text()).toMatch(/年份/);
+
+    await wrapper.get('[data-test="library-edit-form-item-1"]').trigger("keydown", { key: "Escape" });
+    await flushPromises();
+    expect(wrapper.find('[data-test="library-edit-form-item-1"]').exists()).toBe(false);
+  });
 });

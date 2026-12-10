@@ -45,6 +45,7 @@ import { Input } from "@/components/ui/input";
 import { useDebouncedCallback } from "@/composables/useDebouncedRef";
 import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { useSearchShortcut } from "@/composables/useSearchShortcut";
 import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { CSL_TYPE_LABELS, enumLabel } from "@/utils/enum-labels";
 import {
@@ -73,6 +74,7 @@ const editingId = ref<string | null>(null);
 const editTitle = ref("");
 const editYear = ref("");
 const editContainerTitle = ref("");
+const editError = ref<string | null>(null);
 const savingEdit = ref(false);
 
 const hint = computed(() => {
@@ -99,6 +101,12 @@ const filteredTotal = ref<number | null>(null);
 const hasActiveFilter = computed(
   () => searchQuery.value.trim().length > 0 || yearFilter.value.trim().length > 0,
 );
+const yearFilterInvalid = computed(() => {
+  const trimmed = yearFilter.value.trim();
+  return trimmed.length > 0 && !/^\d{4}$/.test(trimmed);
+});
+
+useSearchShortcut('[data-test="library-search"]');
 const effectiveTotal = computed(() => filteredTotal.value ?? summary.value?.total ?? 0);
 const totalPages = computed(() => Math.max(1, Math.ceil(effectiveTotal.value / PAGE_SIZE)));
 
@@ -167,6 +175,14 @@ watch([searchQuery, yearFilter], ([q, y], [prevQ, prevY]) => {
 function applyFilter() {
   searchDebounce.cancel();
   void refresh(1);
+}
+
+async function handlePageChange(nextPage: number) {
+  await refresh(nextPage);
+  if (typeof window !== "undefined") {
+    const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    window.scrollTo?.({ top: 0, behavior: prefersReduced ? "auto" : "smooth" });
+  }
 }
 
 function resetFilter() {
@@ -282,15 +298,25 @@ async function confirmClear() {
 
 function startEdit(item: LibraryItemOut) {
   actionError.value = null;
+  editError.value = null;
   successMessage.value = null;
   editingId.value = item.item_id;
   editTitle.value = item.title;
   editYear.value = item.year === null ? "" : String(item.year);
   editContainerTitle.value = item.container_title ?? "";
+  void nextTick(() => {
+    if (typeof document !== "undefined") {
+      const input = document.querySelector<HTMLInputElement>(
+        `[data-test="library-edit-title-${item.item_id}"]`,
+      );
+      input?.focus?.();
+    }
+  });
 }
 
 function cancelEdit() {
   editingId.value = null;
+  editError.value = null;
 }
 
 async function saveEdit(item: LibraryItemOut) {
@@ -305,7 +331,9 @@ async function saveEdit(item: LibraryItemOut) {
   const yearNumber = yearText === "" ? null : Number(yearText);
   if (yearNumber !== item.year) {
     if (yearNumber !== null && (!Number.isInteger(yearNumber) || yearNumber < 1000 || yearNumber > 2200)) {
-      actionError.value = "年份需为 1000–2200 之间的整数";
+      const msg = "年份需为 1000–2200 之间的整数";
+      actionError.value = msg;
+      editError.value = msg;
       return;
     }
     changes.issued_year = yearNumber;
@@ -317,11 +345,13 @@ async function saveEdit(item: LibraryItemOut) {
 
   if (Object.keys(changes).length === 0) {
     editingId.value = null;
+    editError.value = null;
     return;
   }
 
   savingEdit.value = true;
   actionError.value = null;
+  editError.value = null;
   successMessage.value = null;
   try {
     const updated = await updateLibraryItem(item.item_id, changes);
@@ -334,14 +364,17 @@ async function saveEdit(item: LibraryItemOut) {
     successMessage.value = msg;
     toastSuccess("已更新文献信息");
     editingId.value = null;
+    editError.value = null;
     getLibrarySummary()
       .then((latest) => {
         summary.value = latest;
       })
       .catch(() => undefined);
   } catch (error) {
-    // 后端会重新跑准入检查（把年份改空 → 400），原因要如实展示
-    actionError.value = (error as Error).message || "保存失败";
+    // 后端会重新跑准入检查（把年份改空 → 400），原因就近与顶部同时展示
+    const msg = (error as Error).message || "保存失败";
+    actionError.value = msg;
+    editError.value = msg;
   } finally {
     savingEdit.value = false;
   }
@@ -456,7 +489,7 @@ async function saveEdit(item: LibraryItemOut) {
           v-model="searchQuery"
           data-test="library-search"
           type="search"
-          placeholder="搜索题名 / 作者 / DOI / 期刊…"
+          placeholder="搜索题名 / 作者 / DOI / 期刊…（按 / 聚焦）"
           aria-label="搜索引用库"
           class="h-8 pl-8 text-xs"
         />
@@ -469,6 +502,7 @@ async function saveEdit(item: LibraryItemOut) {
         maxlength="4"
         placeholder="年份（如 2024）"
         aria-label="按年份筛选"
+        :aria-invalid="yearFilterInvalid ? 'true' : undefined"
         class="h-8 w-32 text-xs"
       />
       <Button type="submit" variant="outline" size="sm" data-test="library-filter-submit">
@@ -485,7 +519,15 @@ async function saveEdit(item: LibraryItemOut) {
         <X :size="13" aria-hidden="true" />
         清除
       </Button>
-      <span v-if="hasActiveFilter && filteredTotal !== null" class="text-xs text-muted-foreground tabular-nums">
+      <span
+        v-if="yearFilterInvalid"
+        data-test="library-year-invalid"
+        role="alert"
+        class="text-xs text-destructive"
+      >
+        请输入 4 位数字年份（如 2024）
+      </span>
+      <span v-else-if="hasActiveFilter && filteredTotal !== null" class="text-xs text-muted-foreground tabular-nums">
         匹配 {{ filteredTotal }} 条
       </span>
     </form>
@@ -577,12 +619,15 @@ async function saveEdit(item: LibraryItemOut) {
           </div>
         </div>
 
-        <!-- 编辑表单：只开三个最常改的字段（见文件头注释） -->
-        <div
+        <!-- 编辑表单：只开三个最常改的字段（见文件头注释）；支持 Enter 保存、Esc 取消 -->
+        <form
           v-if="editingId === item.item_id"
           class="mt-2 space-y-2 rounded-md border border-border bg-muted/30 px-2.5 py-2"
           :data-test="`library-edit-form-${item.item_id}`"
+          @submit.prevent="saveEdit(item)"
+          @keydown.esc.stop.prevent="cancelEdit"
         >
+          <button type="submit" class="hidden" aria-hidden="true" tabindex="-1" />
           <label class="block text-xs">
             <span class="text-muted-foreground">题名</span>
             <Input
@@ -610,6 +655,14 @@ async function saveEdit(item: LibraryItemOut) {
               />
             </label>
           </div>
+          <p
+            v-if="editError"
+            :data-test="`library-edit-error-${item.item_id}`"
+            role="alert"
+            class="text-xs text-destructive"
+          >
+            {{ editError }}
+          </p>
           <div class="flex items-center gap-2">
             <Button
               type="button"
@@ -630,7 +683,7 @@ async function saveEdit(item: LibraryItemOut) {
               取消
             </Button>
           </div>
-        </div>
+        </form>
       </Card>
     </ul>
 
@@ -644,8 +697,9 @@ async function saveEdit(item: LibraryItemOut) {
       <Pagination
         :model-value="page"
         :total-pages="totalPages"
+        :disabled="loading"
         aria-label="引用库分页"
-        @update:model-value="refresh"
+        @update:model-value="handlePageChange"
       />
     </div>
   </section>

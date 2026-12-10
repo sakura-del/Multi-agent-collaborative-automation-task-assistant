@@ -24,9 +24,12 @@ import { MotionDrawer } from "@/components/ui/drawer";
 import { registerCommands } from "@/composables/useCommandRegistry";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { SPRING_LAYOUT } from "@/lib/ease";
+import { toastInfo } from "@/lib/toast";
+import { listAnnotations } from "@/api/collaboration";
+import { listScreeningRecords } from "@/api/screening";
 import { useAuthStore } from "@/stores/auth";
 import { useTaskStore } from "@/stores/tasks";
-import type { PlanNode, SubtaskStatus, TaskControl, TaskEvent } from "@/api/types";
+import type { Annotation, PlanNode, SubtaskStatus, TaskControl, TaskEvent } from "@/api/types";
 import {
   canApprovePlan,
   formatDateTime,
@@ -279,6 +282,30 @@ function selectTab(tab: TabKey) {
   void router.replace({ query: { ...route.query, tab } });
 }
 
+function onTablistKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  const enabledTabs = TABS.filter((t) => !(t === "result" && !resultAvailable.value));
+  if (!enabledTabs.length) return;
+  const currentIdx = Math.max(0, enabledTabs.indexOf(activeTab.value));
+  let nextIdx = -1;
+  if (event.key === "ArrowRight") {
+    nextIdx = (currentIdx + 1) % enabledTabs.length;
+  } else if (event.key === "ArrowLeft") {
+    nextIdx = (currentIdx - 1 + enabledTabs.length) % enabledTabs.length;
+  } else if (event.key === "Home") {
+    nextIdx = 0;
+  } else if (event.key === "End") {
+    nextIdx = enabledTabs.length - 1;
+  }
+  if (nextIdx < 0) return;
+  event.preventDefault();
+  const nextTab = enabledTabs[nextIdx]!;
+  selectTab(nextTab);
+  void nextTick(() => {
+    document.querySelector<HTMLButtonElement>(`[data-test="tab-${nextTab}"]`)?.focus?.();
+  });
+}
+
 const isPlanning = computed(() => store.snapshot?.status === "planning");
 
 const planningProgress = computed<{ stage: string; message: string } | null>(() => {
@@ -381,13 +408,17 @@ async function handleApprove(version?: number) {
   }
 }
 
-async function handleRegenerate() {
+async function handleRegenerate(instructions?: string) {
   pending.value = true;
   errorMessage.value = null;
   try {
     // 必须是 replan 而不是 retry_node n1：规划失败时任务还没有任何子任务，
     // 按节点重跑只会 404（生产实测 2026-11-17），用户唯一能点的动作是坏的。
-    await store.control(props.taskId, { command: "replan" });
+    const trimmed = typeof instructions === "string" ? instructions.trim() : "";
+    await store.control(
+      props.taskId,
+      trimmed ? { command: "replan", input: { instructions: trimmed } } : { command: "replan" },
+    );
     await refresh();
   } catch (error) {
     errorMessage.value = (error as Error).message;
@@ -450,8 +481,97 @@ watch(
     selectedNodeId.value = null;
     justCompletedNotice.value = false;
     void refresh();
+    void loadInspectorMeta(props.taskId);
   }
 );
+
+// ===== 右侧检查器轻计数与阶段主 CTA（#147 项 5）=====
+const annotationStats = ref<{ total: number; unresolved: number } | null>(null);
+const screeningStats = ref<{ pending: number; included: number; total: number } | null>(null);
+let inspectorMetaReqId = 0;
+
+async function loadInspectorMeta(targetTaskId: string) {
+  const reqId = ++inspectorMetaReqId;
+  const [annRes, scrRes] = await Promise.allSettled([
+    listAnnotations(targetTaskId),
+    listScreeningRecords(targetTaskId),
+  ]);
+  if (reqId !== inspectorMetaReqId) return;
+  if (annRes.status === "fulfilled" && Array.isArray(annRes.value)) {
+    const unresolved = annRes.value.filter((item) => !item.resolved_at).length;
+    annotationStats.value = { total: annRes.value.length, unresolved };
+  }
+  if (scrRes.status === "fulfilled" && Array.isArray(scrRes.value)) {
+    const records = scrRes.value;
+    const pendingCount = records.filter((r) => r.current_verdict === null).length;
+    const includedCount = records.filter(
+      (r) => r.current_verdict === "include" || r.current_stage === "included",
+    ).length;
+    screeningStats.value = {
+      pending: pendingCount,
+      included: includedCount,
+      total: records.length,
+    };
+  }
+}
+
+watch(annotationOpen, (open, prev) => {
+  if (prev && !open) {
+    void loadInspectorMeta(props.taskId);
+  }
+});
+
+interface InspectorPrimaryCta {
+  label: string;
+  run: () => void;
+}
+
+const inspectorPrimaryCta = computed<InspectorPrimaryCta | null>(() => {
+  const status = store.snapshot?.status ?? "";
+  if (status === "waiting_approval" && store.snapshot?.plan) {
+    return {
+      label: activeTab.value === "plan" ? "确认规划并执行" : "去确认规划",
+      run: () => {
+        if (activeTab.value === "plan") {
+          void handleApprove();
+        } else {
+          selectTab("plan");
+        }
+      },
+    };
+  }
+  if (["running", "reviewing", "planning"].includes(status) && activeTab.value !== "execution") {
+    return {
+      label: "查看执行进度",
+      run: () => selectTab("execution"),
+    };
+  }
+  if (status === "completed" && resultAvailable.value && activeTab.value !== "result") {
+    return {
+      label: "查看最终综述",
+      run: () => selectTab("result"),
+    };
+  }
+  if ((status === "waiting_human" || status === "failed") && firstProblemSubtask.value) {
+    const problemId = firstProblemSubtask.value.node_id;
+    return {
+      label: "定位受阻节点",
+      run: () => {
+        void selectExecutionNode(problemId);
+        selectTab("execution");
+      },
+    };
+  }
+  return null;
+});
+
+function handleLocateAnnotation(_annotation: Annotation) {
+  annotationOpen.value = false;
+  if (resultAvailable.value) {
+    selectTab("result");
+    toastInfo("已跳转到最终综述，可对照对应章节内容修改");
+  }
+}
 
 // ===== 需要人工介入时的原因 =====
 
@@ -611,6 +731,7 @@ registerCommands(() => {
 
 onMounted(() => {
   void refresh();
+  void loadInspectorMeta(props.taskId);
   store.watch(props.taskId);
 });
 
@@ -811,6 +932,7 @@ onBeforeUnmount(() => {
       <nav
         class="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
         role="tablist"
+        @keydown="onTablistKeydown"
       >
         <button
           v-for="tab in TABS"
@@ -1074,24 +1196,51 @@ onBeforeUnmount(() => {
       </dl>
 
       <div class="grid grid-cols-2 gap-2 border-t border-border pt-3 lg:grid-cols-1">
+        <Button
+          v-if="inspectorPrimaryCta"
+          type="button"
+          size="sm"
+          data-test="inspector-stage-cta"
+          class="col-span-2 w-full lg:col-span-1"
+          :disabled="pending"
+          @click="inspectorPrimaryCta.run"
+        >
+          {{ inspectorPrimaryCta.label }}
+        </Button>
+
         <button
           type="button"
           data-test="toggle-annotation"
           :aria-expanded="annotationOpen"
-          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
+          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted tabular-nums"
           @click="annotationOpen = !annotationOpen"
         >
           <MessageSquare :size="13" aria-hidden="true" />
           <span>批注</span>
+          <span
+            v-if="annotationStats && annotationStats.total > 0"
+            data-test="inspector-annotation-count"
+            class="rounded-full px-1.5 py-0.2 text-[10px] font-semibold tabular-nums"
+            :class="annotationStats.unresolved > 0 ? 'bg-warning/15 text-warning' : 'bg-muted text-muted-foreground'"
+          >
+            {{ annotationStats.unresolved > 0 ? `${annotationStats.unresolved} 待处理` : annotationStats.total }}
+          </span>
         </button>
 
         <RouterLink
           :to="{ name: 'task-screening', params: { taskId: props.taskId } }"
           data-test="open-screening"
-          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
+          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted tabular-nums"
         >
           <ListFilter :size="13" aria-hidden="true" />
           <span>PRISMA 筛选</span>
+          <span
+            v-if="screeningStats && screeningStats.total > 0"
+            data-test="inspector-screening-count"
+            class="text-[10px] text-muted-foreground tabular-nums"
+          >
+            ({{ screeningStats.pending }}/{{ screeningStats.included }})
+          </span>
         </RouterLink>
       </div>
 
@@ -1129,7 +1278,12 @@ onBeforeUnmount(() => {
         </Button>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto p-4">
-        <AnnotationPanel :task-id="props.taskId" :current-user-id="currentUserId" bare />
+        <AnnotationPanel
+          :task-id="props.taskId"
+          :current-user-id="currentUserId"
+          bare
+          @locate-anchor="handleLocateAnnotation"
+        />
       </div>
     </MotionDrawer>
   </section>

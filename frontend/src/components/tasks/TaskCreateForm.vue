@@ -1069,13 +1069,50 @@ function onSeedDoiKeydown(event: KeyboardEvent) {
     addSeedDoi();
 }
 
-/** 表单级兜底：拦截来自关键词/种子输入框的 Enter，防止任何浏览器/输入法路径误触整表提交。 */
+/**
+ * 表单级键盘处理：
+ * 1) 支持 `Ctrl/Cmd + Enter` 快捷提交创建任务；
+ * 2) 拦截来自关键词/种子输入框的普通 Enter，防止误触整表提交。
+ */
 function onFormKeydown(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === "Enter") {
+        event.preventDefault();
+        if (canSubmit.value) {
+            void handleSubmit();
+        }
+        return;
+    }
     if (!isEnterKey(event)) return;
     const target = event.target as HTMLElement | null;
     if (target?.id === "task-keyword" || target?.id === "task-seed-doi") {
         event.preventDefault();
     }
+}
+
+/** WAI-ARIA radiogroup 方向键切换工作流预设并同步焦点。 */
+function onPresetKeydown(event: KeyboardEvent, currentIndex: number) {
+    if (event.isComposing || event.keyCode === 229) return;
+    const total = WORKFLOW_PRESETS.length;
+    if (total === 0) return;
+    let nextIndex = -1;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        nextIndex = (currentIndex + 1) % total;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        nextIndex = (currentIndex - 1 + total) % total;
+    } else if (event.key === "Home") {
+        nextIndex = 0;
+    } else if (event.key === "End") {
+        nextIndex = total - 1;
+    }
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const targetPreset = WORKFLOW_PRESETS[nextIndex];
+    if (!targetPreset) return;
+    selectPreset(targetPreset.id);
+    const groupEl = (event.currentTarget as HTMLElement | null)?.closest('[role="radiogroup"]');
+    const radios = groupEl?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    radios?.[nextIndex]?.focus?.();
 }
 
 /** 将批量输入按常见逗号/分号拆分、去空白并保序去重 */
@@ -1568,12 +1605,13 @@ async function handleSubmit() {
                 class="grid gap-2 sm:grid-cols-2"
             >
                 <button
-                    v-for="preset in WORKFLOW_PRESETS"
+                    v-for="(preset, index) in WORKFLOW_PRESETS"
                     :key="preset.id"
                     type="button"
                     role="radio"
                     :data-test="`preset-${preset.id}`"
                     :aria-checked="workflowPreset === preset.id"
+                    :tabindex="workflowPreset === preset.id ? 0 : -1"
                     :class="[
                         'flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors',
                         workflowPreset === preset.id
@@ -1581,6 +1619,7 @@ async function handleSubmit() {
                             : 'border-border bg-background text-muted-foreground hover:border-border-strong hover:text-foreground',
                     ]"
                     @click="selectPreset(preset.id)"
+                    @keydown="onPresetKeydown($event, index)"
                 >
                     <span class="text-sm font-medium text-foreground">
                         {{ preset.label }}
@@ -2407,15 +2446,19 @@ async function handleSubmit() {
             </AnimatedCollapse>
         </div>
 
-        <div class="flex gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <!-- 使用 type="button" + @click 显式提交，彻底禁用多字段表单的浏览器原生回车隐式提交（Issue #58） -->
             <Button
                 data-test="submit"
                 type="button"
+                title="创建任务（Ctrl/Cmd + Enter）"
                 :disabled="!canSubmit"
                 @click="handleSubmit"
             >
                 <span>{{ props.pending ? "创建中…" : "创建任务" }}</span>
+                <kbd class="ml-1 hidden rounded bg-primary-foreground/15 px-1 py-0.5 font-mono text-[10px] sm:inline">
+                    ⌘/Ctrl + ↵
+                </kbd>
             </Button>
         </div>
     </Card>
