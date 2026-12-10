@@ -27,9 +27,102 @@ export interface FeedbackOut {
 }
 
 const VISITOR_ID_KEY = "vp:visitor_id";
+const UTM_KEY = "vp:utm";
 let umamiInitialized = false;
 
-function getOrCreateVisitorId(): string {
+/** 首屏落地时截获的推广归因（sessionStorage，首次有效值优先，Issue #168）。 */
+export interface UtmAttribution {
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  utm_content?: string;
+  referrer?: string;
+}
+
+function trimLimited(value: string | null | undefined, maxLength = 120): string | undefined {
+  const text = value?.trim();
+  if (!text) return undefined;
+  return text.slice(0, maxLength);
+}
+
+function readStoredUtm(): UtmAttribution {
+  try {
+    const raw = sessionStorage.getItem(UTM_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as UtmAttribution) : {};
+  } catch {
+    return {};
+  }
+}
+
+function readUtmFromLocation(): UtmAttribution {
+  const params = new URLSearchParams(window.location.search);
+  const attribution: UtmAttribution = {
+    utm_source: trimLimited(params.get("utm_source")),
+    utm_medium: trimLimited(params.get("utm_medium")),
+    utm_campaign: trimLimited(params.get("utm_campaign")),
+    utm_content: trimLimited(params.get("utm_content")),
+  };
+  if (document.referrer) {
+    try {
+      const referrerUrl = new URL(document.referrer);
+      // 站内跳转不算推广来源，只记外站 hostname / 站点路径
+      attribution.referrer =
+        referrerUrl.origin === window.location.origin
+          ? trimLimited(referrerUrl.pathname)
+          : trimLimited(referrerUrl.hostname);
+    } catch {
+      attribution.referrer = trimLimited(document.referrer);
+    }
+  }
+  return attribution;
+}
+
+function hasAttribution(attribution: UtmAttribution): boolean {
+  return Boolean(
+    attribution.utm_source ||
+      attribution.utm_medium ||
+      attribution.utm_campaign ||
+      attribution.utm_content ||
+      attribution.referrer,
+  );
+}
+
+/**
+ * 首屏调用：把 `?utm_source=...` 与外部 referrer 存进 sessionStorage。
+ *
+ * 规则（Issue #168 验收 b）：
+ * - **首次有效值优先**：同一会话内已存过归因就不再覆盖，避免用户站内跳转时
+ *   referrer 变成自家域名把真实渠道冲掉；
+ * - 首次只拿到 referrer（没有 utm_*）时，后续如果出现真正的 utm_source，
+ *   允许补全 utm_*（`{...stored, ...current}` 且保留已存值与新 utm 字段）。
+ */
+export function initUtmAttribution(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const stored = readStoredUtm();
+    const current = readUtmFromLocation();
+    if (!hasAttribution(current)) return;
+    if (!hasAttribution(stored)) {
+      sessionStorage.setItem(UTM_KEY, JSON.stringify(current));
+      return;
+    }
+    if (!stored.utm_source && !stored.utm_medium && !stored.utm_campaign && !stored.utm_content) {
+      sessionStorage.setItem(UTM_KEY, JSON.stringify({ ...stored, ...current }));
+    }
+  } catch {
+    /* sessionStorage 不可用时静默跳过（隐私模式等） */
+  }
+}
+
+/** 读取当前会话的推广归因（`trackEvent` 自动并入 meta）。 */
+export function getUtmAttribution(): UtmAttribution {
+  if (typeof window === "undefined") return {};
+  return readStoredUtm();
+}
+
+export function getOrCreateVisitorId(): string {
   try {
     if (typeof localStorage === "undefined") return "anon-ssr";
     const existing = localStorage.getItem(VISITOR_ID_KEY);
@@ -71,11 +164,17 @@ export function trackEvent(
 ): void {
   if (typeof window === "undefined") return;
   const path = typeof window.location?.pathname === "string" ? window.location.pathname : undefined;
+  // 推广归因随事件上报（meta.utm_source 供管理台按渠道拆分漏斗）
+  const enrichedMeta: Record<string, unknown> = {
+    ...getUtmAttribution(),
+    ...(meta ?? {}),
+  };
+  const hasMeta = Object.keys(enrichedMeta).length > 0;
 
   const umami = (window as unknown as { umami?: { track?: (n: string, d?: Record<string, unknown>) => void } }).umami;
   if (umami && typeof umami.track === "function") {
     try {
-      umami.track(eventName, meta);
+      umami.track(eventName, hasMeta ? enrichedMeta : undefined);
     } catch {
       /* 忽略第三方探针异常 */
     }
@@ -89,7 +188,7 @@ export function trackEvent(
         event_name: eventName,
         visitor_id: getOrCreateVisitorId(),
         path,
-        meta: meta ?? null,
+        meta: hasMeta ? enrichedMeta : null,
       }),
     ).catch(() => {
       /* 埋点失败绝不弹窗打扰用户 */
