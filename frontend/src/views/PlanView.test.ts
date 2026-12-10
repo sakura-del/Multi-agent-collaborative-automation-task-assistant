@@ -746,7 +746,8 @@ describe("PlanView 兑换码自助升级（Issue #167 Phase A）", () => {
 
     expect(redeemBillingCode).toHaveBeenCalledWith("VP-ABCD-EFGH-JKMN");
     expect(toastSuccess).toHaveBeenCalledWith("兑换成功：专业版 已生效");
-    expect((input.element as HTMLInputElement).value).toBe("");
+    // 兑换成功会触发 load()，卡片随 loading 重建，必须重新取 DOM 再断言输入已清空
+    expect((wrapper.get('[data-test="redeem-code-input"]').element as HTMLInputElement).value).toBe("");
     expect(wrapper.get('[data-test="redeem-code-success"]').text()).toContain("专业版");
     // 兑换后必须重新拉取套餐/用量，不能停在旧套餐上
     expect(getBillingUsage).toHaveBeenCalledTimes(2);
