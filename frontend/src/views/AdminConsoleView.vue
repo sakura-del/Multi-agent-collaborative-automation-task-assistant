@@ -25,11 +25,13 @@ import { Motion, useReducedMotion } from "motion-v";
 import { Loader2, RefreshCw } from "lucide-vue-next";
 
 import {
+  getAdminErrors,
   getAdminFunnel,
   getAdminOverview,
   listAdminFeedback,
   listAdminTasks,
   listAdminUsers,
+  type AdminErrorsOut,
   type AdminFeedbackRow,
   type AdminFunnelOut,
   type AdminOverview,
@@ -101,6 +103,24 @@ const funnel = ref<AdminFunnelOut | null>(null);
 const feedbacks = ref<AdminFeedbackRow[]>([]);
 const feedbackTotal = ref(0);
 const growthLoading = ref(false);
+
+// ===== 异常聚合（Issue #168）=====
+type ErrorSourceFilter = "" | "frontend" | "backend";
+const ERROR_SOURCE_OPTIONS: readonly { value: ErrorSourceFilter; label: string }[] = [
+  { value: "", label: "全部" },
+  { value: "frontend", label: "前端" },
+  { value: "backend", label: "后端" },
+];
+const errorSource = ref<ErrorSourceFilter>("");
+const errorGroups = ref<AdminErrorsOut | null>(null);
+const errorGroupsLoading = ref(false);
+const errorGroupsFailed = ref(false);
+
+/** UTM 渠道名：空字符串代表无归因（直接访问 / 站内直达）。 */
+function channelLabel(utmSource: string): string {
+  const trimmed = utmSource.trim();
+  return trimmed === "" ? "直接访问（无归因）" : trimmed;
+}
 
 const tasks = ref<AdminTaskRow[]>([]);
 const taskTotal = ref(0);
@@ -300,6 +320,29 @@ async function loadGrowth(): Promise<void> {
   } finally {
     growthLoading.value = false;
   }
+  // 异常面板独立加载：失败只影响本面板，不拖垮漏斗与反馈（Promise.all 的教训 #23）
+  await loadErrorGroups();
+}
+
+async function loadErrorGroups(): Promise<void> {
+  errorGroupsLoading.value = true;
+  errorGroupsFailed.value = false;
+  try {
+    errorGroups.value = await getAdminErrors({
+      days: days.value,
+      ...(errorSource.value ? { source: errorSource.value } : {}),
+    });
+  } catch {
+    errorGroupsFailed.value = true;
+  } finally {
+    errorGroupsLoading.value = false;
+  }
+}
+
+function setErrorSource(value: ErrorSourceFilter): void {
+  if (errorSource.value === value) return;
+  errorSource.value = value;
+  void loadErrorGroups();
 }
 
 async function refreshManual(): Promise<void> {
@@ -811,8 +854,7 @@ onMounted(async () => {
             <div v-if="funnel" data-test="admin-funnel-panel" class="space-y-2">
               <h3 class="text-xs font-semibold text-muted-foreground">
                 近 {{ funnel.days }} 天转化漏斗
-              </h3>
-              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              </h3>              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="rounded-lg border border-border px-3 py-2.5">
                   <p class="text-[11px] text-muted-foreground">落地页 / 示例访客</p>
                   <p class="mt-0.5 text-base font-semibold tabular-nums">
@@ -844,6 +886,134 @@ onMounted(async () => {
                   </p>
                 </div>
               </div>
+            </div>
+
+            <!-- ===== 按推广渠道拆分（Issue #168 UTM 归因）===== -->
+            <div v-if="funnel && funnel.channels.length > 0" class="space-y-2" data-test="admin-funnel-channels">
+              <h3 class="text-xs font-semibold text-muted-foreground">
+                按推广渠道拆分（近 {{ funnel.days }} 天，utm_source）
+              </h3>
+              <div class="overflow-x-auto rounded-lg border border-border">
+                <table class="w-full text-left text-xs">
+                  <thead class="border-b border-border bg-muted/30 text-muted-foreground">
+                    <tr>
+                      <th class="px-3 py-2 font-medium">渠道</th>
+                      <th class="px-3 py-2 text-right font-medium">访客</th>
+                      <th class="px-3 py-2 text-right font-medium">注册用户</th>
+                      <th class="px-3 py-2 text-right font-medium">创建任务用户</th>
+                      <th class="px-3 py-2 text-right font-medium">完成过任务用户</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-border">
+                    <tr
+                      v-for="channel in funnel.channels"
+                      :key="channel.utm_source || 'direct'"
+                      data-test="admin-funnel-channel-row"
+                    >
+                      <td class="px-3 py-2">
+                        <span class="font-medium">{{ channelLabel(channel.utm_source) }}</span>
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">
+                        {{ formatNumber(channel.visitors) }}
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">
+                        {{ formatNumber(channel.registered_users) }}
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">
+                        {{ formatNumber(channel.task_creators) }}
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">
+                        {{ formatNumber(channel.task_completed_users) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ===== 前后端异常聚合（Issue #168）===== -->
+            <div class="space-y-2" data-test="admin-errors-panel">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-xs font-semibold text-muted-foreground">前后端异常聚合</h3>
+                <span
+                  v-if="errorGroups"
+                  class="text-[11px] text-muted-foreground tabular-nums"
+                >
+                  近 {{ errorGroups.days }} 天 · 共 {{ formatNumber(errorGroups.total_reports) }} 条上报 ·
+                  {{ formatNumber(errorGroups.groups.length) }} 组
+                </span>
+                <div class="ml-auto flex gap-1">
+                  <Button
+                    v-for="option in ERROR_SOURCE_OPTIONS"
+                    :key="option.value || 'all'"
+                    type="button"
+                    size="sm"
+                    :variant="errorSource === option.value ? 'default' : 'outline'"
+                    :data-test="`admin-error-source-${option.value || 'all'}`"
+                    @click="setErrorSource(option.value)"
+                  >
+                    {{ option.label }}
+                  </Button>
+                </div>
+              </div>
+              <div
+                v-if="errorGroupsLoading"
+                role="status"
+                aria-busy="true"
+                aria-label="异常聚合加载中"
+                data-test="admin-errors-loading"
+                class="space-y-2 rounded-lg border border-border px-3 py-2.5"
+              >
+                <div
+                  v-for="idx in 2"
+                  :key="`err-skel-${idx}`"
+                  class="space-y-1.5"
+                >
+                  <div class="h-3.5 w-2/5 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+                  <div class="h-3 w-4/5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+                </div>
+              </div>
+              <EmptyState
+                v-else-if="errorGroupsFailed"
+                data-test="admin-errors-failed"
+                title="异常数据加载失败"
+                description="监控数据暂时不可用，可稍后点「刷新」重试；不影响其他后台数据。"
+              />
+              <EmptyState
+                v-else-if="!errorGroups || errorGroups.groups.length === 0"
+                data-test="admin-errors-empty"
+                title="暂无异常上报"
+                description="前端全局异常与后端未处理异常会自动聚合到这里，按指纹归组并脱敏。"
+              />
+              <ul v-else class="divide-y divide-border rounded-lg border border-border">
+                <li
+                  v-for="group in errorGroups.groups"
+                  :key="group.fingerprint"
+                  data-test="admin-error-group-row"
+                  class="space-y-1 px-3.5 py-2.5 text-xs"
+                >
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" class="text-[10px]">
+                      {{ group.source === "frontend" ? "前端" : "后端" }}
+                    </Badge>
+                    <span class="font-mono text-[10px] text-muted-foreground">{{ group.error_type }}</span>
+                    <span
+                      v-if="group.route"
+                      class="max-w-[16rem] truncate font-mono text-[10px] text-muted-foreground"
+                      :title="group.route"
+                    >
+                      {{ group.route }}
+                    </span>
+                    <span class="ml-auto text-[11px] text-muted-foreground tabular-nums">
+                      {{ formatNumber(group.count) }} 次 · 最近 {{ formatDateTime(group.last_seen) }}
+                    </span>
+                  </div>
+                  <p class="break-words leading-relaxed text-foreground">{{ group.message }}</p>
+                  <p v-if="group.app_version" class="text-[10px] text-muted-foreground">
+                    版本 {{ group.app_version }}
+                  </p>
+                </li>
+              </ul>
             </div>
 
             <div class="space-y-2">

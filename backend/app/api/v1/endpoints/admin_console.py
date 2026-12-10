@@ -37,8 +37,11 @@ from app.db.session import get_db
 from app.schemas.admin_console import (
     AdminAuditPage,
     AdminAuditRow,
+    AdminErrorGroupOut,
+    AdminErrorsOut,
     AdminFeedbackPage,
     AdminFeedbackRow,
+    AdminFunnelChannelOut,
     AdminFunnelOut,
     AdminOverviewOut,
     AdminTaskPage,
@@ -48,6 +51,7 @@ from app.schemas.admin_console import (
     AdminUserRow,
     AdminUserStats,
 )
+from app.services import monitoring_service
 
 router = APIRouter(prefix="/admin/console", tags=["admin"])
 
@@ -363,6 +367,63 @@ async def get_funnel(
         or 0
     )
 
+    # 渠道拆解（Issue #168）：用户/任务表没有渠道字段，归因只能来自
+    # analytics_event.meta["utm_source"]（前端 growth.ts 采集并与每个事件一起上报）。
+    # 一次查询后在内存分组：近期事件量级小（7 天几百条），分开查反而 4 次往返。
+    channel_events = ("landing_view", "auth_success", "task_created", "task_completed")
+    channel_rows = (
+        await db.execute(
+            select(
+                AnalyticsEvent.event_name,
+                AnalyticsEvent.visitor_id,
+                AnalyticsEvent.user_id,
+                AnalyticsEvent.meta,
+            )
+            .where(
+                AnalyticsEvent.created_at >= since,
+                AnalyticsEvent.event_name.in_(channel_events),
+            )
+            .order_by(AnalyticsEvent.created_at.desc())
+            .limit(20_000)
+        )
+    ).all()
+    buckets: dict[str, dict[str, set[str]]] = {}
+    for event_name, visitor_id, user_id, meta in channel_rows:
+        source = ""
+        if isinstance(meta, dict) and meta.get("utm_source"):
+            source = str(meta["utm_source"]).strip()[:64]
+        bucket = buckets.setdefault(
+            source,
+            {
+                "visitors": set(),
+                "registered_users": set(),
+                "task_creators": set(),
+                "task_completed_users": set(),
+            },
+        )
+        if event_name == "landing_view" and visitor_id:
+            bucket["visitors"].add(str(visitor_id))
+        elif event_name == "auth_success" and user_id:
+            bucket["registered_users"].add(str(user_id))
+        elif event_name == "task_created" and user_id:
+            bucket["task_creators"].add(str(user_id))
+        elif event_name == "task_completed" and user_id:
+            bucket["task_completed_users"].add(str(user_id))
+    channels = sorted(
+        (
+            AdminFunnelChannelOut(
+                utm_source=source,
+                visitors=len(bucket["visitors"]),
+                registered_users=len(bucket["registered_users"]),
+                task_creators=len(bucket["task_creators"]),
+                task_completed_users=len(bucket["task_completed_users"]),
+            )
+            for source, bucket in buckets.items()
+        ),
+        key=lambda item: (item.visitors, item.registered_users),
+        reverse=True,
+    )
+
     return AdminFunnelOut(
         days=days,
         landing_visitors=landing_visitors,
@@ -372,6 +433,29 @@ async def get_funnel(
         task_creators=task_creators,
         task_completed_users=task_completed_users,
         demo_task_clicks=demo_task_clicks,
+        channels=channels,
+    )
+
+
+@router.get("/errors", response_model=AdminErrorsOut, summary="异常聚合面板（只读，Issue #168）")
+async def list_errors(
+    _admin: AdminDep,
+    db: DbDep,
+    days: Annotated[int, Query(ge=1, le=90, description="统计窗口（天）")] = 7,
+    source: Annotated[
+        Literal["frontend", "backend"] | None,
+        Query(description="按上报来源过滤；不传则前后端合并"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200, description="最多返回多少个聚合组")] = 50,
+) -> AdminErrorsOut:
+    """按 fingerprint 聚合最近 N 天的前后端异常；消息/堆栈入库前已脱敏。"""
+    total_reports, groups = await monitoring_service.list_error_groups(
+        db, days=days, limit=limit, source=source
+    )
+    return AdminErrorsOut(
+        days=days,
+        total_reports=total_reports,
+        groups=[AdminErrorGroupOut(**group) for group in groups],
     )
 
 

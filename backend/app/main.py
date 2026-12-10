@@ -37,6 +37,7 @@ from app.core.exceptions import AppException
 from app.core.logging import bind_request_context, configure_logging, get_logger
 from app.core.redis import RedisManager
 from app.db.session import engine
+from app.services import monitoring_service
 
 logger = get_logger(__name__)
 
@@ -463,6 +464,27 @@ def create_app() -> FastAPI:
                 "message": message,
                 "details": {"errors": encoded_errors},
                 "detail": encoded_errors,
+            },
+        )
+
+    # 兜底：未捕获异常先脱敏落库（Issue #168），再返回统一 500 JSON。
+    # 注册顺序不重要（FastAPI 按异常类型选最具体 handler），但必须晚于具体 handler
+    # 的语义约定：AppException / HTTPException / 422 各自返回自己的结构与状态码。
+    @app.exception_handler(Exception)
+    async def handle_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
+        logger = get_logger(__name__)
+        logger.exception("未捕获异常", exc_info=exc)
+        try:
+            # 监控自身失败绝不能影响本条 500 响应（内部已用独立会话 + fail-open）
+            await monitoring_service.record_unhandled_exception(exc, request)
+        except Exception:
+            logger.warning("未捕获异常上报失败（忽略）", exc_info=True)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error_code": "INTERNAL_ERROR",
+                "message": "服务器内部错误，请稍后重试",
+                "details": None,
             },
         )
 

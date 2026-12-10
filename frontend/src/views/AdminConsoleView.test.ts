@@ -4,6 +4,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import AdminConsoleView from "@/views/AdminConsoleView.vue";
 
 vi.mock("@/api/admin", () => ({
+  getAdminErrors: vi.fn(),
   getAdminOverview: vi.fn(),
   getAdminFunnel: vi.fn(),
   listAdminFeedback: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 import {
+  getAdminErrors,
   getAdminFunnel,
   getAdminOverview,
   listAdminFeedback,
@@ -103,6 +105,24 @@ describe("AdminConsoleView", () => {
     vi.mocked(getAdminOverview).mockResolvedValue(overview() as never);
     vi.mocked(listAdminTasks).mockResolvedValue(taskPage as never);
     vi.mocked(listAdminUsers).mockResolvedValue(userPage as never);
+    vi.mocked(getAdminErrors).mockResolvedValue({
+      days: 7,
+      total_reports: 0,
+      groups: [],
+    } as never);
+    // 防止前序用例遗留的 pending mock（clearAllMocks 不清实现）把 growth 加载卡在骨架屏
+    vi.mocked(getAdminFunnel).mockResolvedValue({
+      days: 7,
+      landing_visitors: 0,
+      demo_views: 0,
+      register_views: 0,
+      registered_users: 0,
+      task_creators: 0,
+      task_completed_users: 0,
+      demo_task_clicks: 0,
+      channels: [],
+    } as never);
+    vi.mocked(listAdminFeedback).mockResolvedValue({ total: 0, items: [] } as never);
   });
 
   it("使用 Pagination 分页（点击 admin-next 翻页）并在手动刷新后调用 toastSuccess", async () => {
@@ -352,6 +372,83 @@ describe("AdminConsoleView", () => {
     expect(skeleton.exists()).toBe(true);
     expect(skeleton.attributes("role")).toBe("status");
     expect(skeleton.attributes("aria-busy")).toBe("true");
+  });
+
+  it("展示按 utm_source 拆分的渠道漏斗与脱敏后的异常聚合（Issue #168）", async () => {
+    vi.mocked(getAdminFunnel).mockResolvedValue({
+      days: 7,
+      landing_visitors: 120,
+      demo_views: 30,
+      register_views: 12,
+      registered_users: 5,
+      task_creators: 4,
+      task_completed_users: 3,
+      demo_task_clicks: 8,
+      channels: [
+        {
+          utm_source: "zhihu",
+          visitors: 80,
+          registered_users: 4,
+          task_creators: 3,
+          task_completed_users: 2,
+        },
+        {
+          utm_source: "",
+          visitors: 40,
+          registered_users: 1,
+          task_creators: 1,
+          task_completed_users: 1,
+        },
+      ],
+    } as never);
+    vi.mocked(getAdminErrors).mockResolvedValue({
+      days: 7,
+      total_reports: 3,
+      groups: [
+        {
+          fingerprint: "f".repeat(32),
+          source: "frontend",
+          error_type: "TypeError",
+          message: "Cannot read properties of undefined (reading 'title')",
+          route: "task-detail",
+          app_version: "0.7.0",
+          count: 3,
+          first_seen: "2026-12-10T10:00:00Z",
+          last_seen: "2026-12-10T10:05:00Z",
+        },
+      ],
+    } as never);
+
+    const wrapper = mount(AdminConsoleView);
+    await flushPromises();
+    await wrapper.get('[data-test="admin-tab-growth"]').trigger("click");
+    await flushPromises();
+
+    const channelRows = wrapper.findAll('[data-test="admin-funnel-channel-row"]');
+    expect(channelRows).toHaveLength(2);
+    expect(channelRows[0].text()).toContain("zhihu");
+    expect(channelRows[0].text()).toContain("80");
+    expect(channelRows[1].text()).toContain("直接访问（无归因）");
+
+    const errorRows = wrapper.findAll('[data-test="admin-error-group-row"]');
+    expect(errorRows).toHaveLength(1);
+    expect(errorRows[0].text()).toContain("前端");
+    expect(errorRows[0].text()).toContain("TypeError");
+    expect(errorRows[0].text()).toContain("3 次");
+
+    // source 过滤按钮触发一次带 source 的请求
+    await wrapper.get('[data-test="admin-error-source-frontend"]').trigger("click");
+    await flushPromises();
+    expect(getAdminErrors).toHaveBeenLastCalledWith({ days: 7, source: "frontend" });
+  });
+
+  it("无异常上报时展示异常面板空态（Issue #168）", async () => {
+    const wrapper = mount(AdminConsoleView);
+    await flushPromises();
+    await wrapper.get('[data-test="admin-tab-growth"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="admin-errors-empty"]').exists()).toBe(true);
   });
 
   it("已有数据时切换时间窗期间保留旧 KPI 卡片并叠加弱化过渡，不出现 0~180ms 布局塌陷（Wave 2B）", async () => {

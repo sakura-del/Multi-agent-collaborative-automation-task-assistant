@@ -64,6 +64,14 @@ export interface AdminUserPage {
   items: AdminUserRow[];
 }
 
+export interface AdminFunnelChannel {
+  utm_source: string;
+  visitors: number;
+  registered_users: number;
+  task_creators: number;
+  task_completed_users: number;
+}
+
 export interface AdminFunnelOut {
   days: number;
   landing_visitors: number;
@@ -73,6 +81,26 @@ export interface AdminFunnelOut {
   task_creators: number;
   task_completed_users: number;
   demo_task_clicks: number;
+  /** 按 utm_source 拆分的渠道漏斗（Issue #168） */
+  channels: AdminFunnelChannel[];
+}
+
+export interface AdminErrorGroup {
+  fingerprint: string;
+  source: "frontend" | "backend" | string;
+  error_type: string;
+  message: string;
+  route: string | null;
+  app_version: string | null;
+  count: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface AdminErrorsOut {
+  days: number;
+  total_reports: number;
+  groups: AdminErrorGroup[];
 }
 
 export interface AdminFeedbackRow {
@@ -140,6 +168,22 @@ export async function listAdminUsers(params: {
 export async function getAdminFunnel(days: number): Promise<AdminFunnelOut> {
   const response = await api.get<AdminFunnelOut>("/admin/console/funnel", {
     params: { days },
+  });
+  return response.data;
+}
+
+/** 前后端异常聚合面板（Issue #168） */
+export async function getAdminErrors(params: {
+  days: number;
+  source?: "frontend" | "backend";
+  limit?: number;
+}): Promise<AdminErrorsOut> {
+  const response = await api.get<AdminErrorsOut>("/admin/console/errors", {
+    params: {
+      days: params.days,
+      ...(params.source ? { source: params.source } : {}),
+      limit: params.limit ?? 50,
+    },
   });
   return response.data;
 }

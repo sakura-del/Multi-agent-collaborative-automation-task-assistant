@@ -85,6 +85,8 @@ _ROUTE_RULES: tuple[tuple[str, str, str], ...] = (
     ("feedback", "POST", "/api/v1/feedback"),
     # ===== 兑换码核销（Issue #167）：登录后写端点，防单账号枚举卡密 =====
     ("billing_redeem", "POST", "/api/v1/billing/redeem"),
+    # ===== 前端异常上报（Issue #168）：浏览器异常风暴/恶意灌库都要在最前面限流 =====
+    ("monitoring_report", "POST", "/api/v1/telemetry/errors"),
 )
 
 

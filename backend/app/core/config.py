@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -532,6 +532,13 @@ class RateLimitRules(BaseModel):
     （正常用户一次成功就结束，失败也多是手抄错）。
     """
 
+    monitoring_report: RateLimitRule = RateLimitRule(limit=30, window_seconds=3600)
+    """前端异常上报（Issue #168）：浏览器异常风暴/恶意灌入都需要源头限流。
+
+    正常前台一个用户一天撞不到几次未捕获异常；30 次/小时/IP 足够排障，
+    又不会让单客户端把「异常表」刷爆。
+    """
+
 
 class CaptchaConfig(BaseModel):
     """注册人机验证（ALTCHA 自托管 PoW，2026-11-13）。
@@ -912,6 +919,23 @@ class OAuthConfig(BaseModel):
     """后端公网根地址（用于拼接精确的 redirect_uri，留空则由请求 URL 推导）。"""
 
 
+class MonitoringConfig(BaseModel):
+    """异常监控配置（Issue #168）。
+
+    使用内置聚合（`error_report` 表 + 管理台面板）而不是必须外接 SaaS：
+    生产环境当前没有 Sentry/GlitchTip 账号，内置方案可离线验收、数据不出境；
+    如需外接，后续可在同一采集点加 exporter，不影响本配置语义。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    """总开关；关闭后前端上报仍返回 202，但不再落库（也便于压测/演练）。"""
+
+    max_message_chars: int = Field(default=2000, ge=200, le=10_000)
+    max_stack_chars: int = Field(default=8000, ge=1000, le=50_000)
+
+
 class Settings(BaseSettings):
     """全局配置入口。
 
@@ -953,6 +977,7 @@ class Settings(BaseSettings):
     secrets: SecretsConfig = SecretsConfig()
     billing: BillingConfig = BillingConfig()
     rate_limit: RateLimitConfig = RateLimitConfig()
+    monitoring: MonitoringConfig = MonitoringConfig()
     quota: QuotaConfig = QuotaConfig()
     search: SearchConfig = SearchConfig()
     cors: CORSConfig = CORSConfig()
