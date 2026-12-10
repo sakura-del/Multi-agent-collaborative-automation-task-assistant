@@ -141,4 +141,21 @@ describe("IdeaCardsPanel", () => {
     expect(wrapper.findAll('[data-test="idea-card"]')).toHaveLength(0);
     expect(wrapper.find('[data-test="idea-cards-empty"]').exists()).toBe(true);
   });
+
+  it("点击选题卡片中的 [refId] 按钮触发 openCitation 联动来源核验抽屉（Wave 2B）", async () => {
+    getIdeaCards.mockResolvedValueOnce({
+      task_id: "task-1",
+      cards: [CARD],
+      generated_at: "2026-12-07T00:00:00Z",
+    });
+
+    const wrapper = mountPanel();
+    await flushPromises();
+
+    const refBtn = wrapper.get('[data-test="idea-card-ref"]');
+    expect(refBtn.element.tagName).toBe("BUTTON");
+    await refBtn.trigger("click");
+
+    expect(wrapper.emitted("openCitation")).toEqual([[CARD.cited_ref_ids[0]]]);
+  });
 });

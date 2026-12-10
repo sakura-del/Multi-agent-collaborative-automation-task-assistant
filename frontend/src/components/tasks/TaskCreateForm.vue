@@ -60,8 +60,18 @@ const props = withDefaults(
         initialTopic?: string | null;
         // Issue #85：从任务结果页的选题构思卡片跳转时带入的开题思路
         initialIdeaSummary?: string | null;
+        /** 从知识库勾选跳转带入的预选文档 ID 列表 */
+        initialDocumentIds?: string[];
+        /** 从引用库/导入页跳转带入「使用我的引用库」 */
+        initialUseReferenceLibrary?: boolean;
     }>(),
-    { pending: false, error: null, documents: () => [] },
+    {
+        pending: false,
+        error: null,
+        documents: () => [],
+        initialDocumentIds: () => [],
+        initialUseReferenceLibrary: false,
+    },
 );
 
 const emit = defineEmits<{ submit: [payload: TaskCreate]; dismissError: [] }>();
@@ -414,6 +424,26 @@ watch(
     () => props.documents,
     (docs) => pruneStaleDocuments(docs),
     { immediate: true },
+);
+
+function applyInitialSources() {
+    if (props.initialDocumentIds.length) {
+        const merged = new Set([...selectedDocuments.value, ...props.initialDocumentIds]);
+        selectedDocuments.value = [...merged];
+    }
+    if (props.initialUseReferenceLibrary) {
+        offlineDataset.value = false;
+        manualCollect.value = false;
+        useReferenceLibrary.value = true;
+    }
+}
+
+applyInitialSources();
+
+watch(
+    () => [props.initialDocumentIds, props.initialUseReferenceLibrary] as const,
+    () => applyInitialSources(),
+    { deep: true },
 );
 
 /** 将表单现状异步推送至云端（指纹去重 + 乐观锁 + 空草稿即删）。 */
@@ -912,8 +942,12 @@ onBeforeUnmount(() => {
     formUnmounted = true;
     stopCloudSyncTimer();
     flushPendingDiscardIfAny();
-    document.removeEventListener("visibilitychange", handleVisibilityChange);
-    window.removeEventListener("storage", handleWindowStorage);
+    if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+        window.removeEventListener("storage", handleWindowStorage);
+    }
 });
 
 // 勾选「使用我的引用库」时，互斥清空离线演示语料，并同步可用条数（Issue #58 / UX-P1-03）

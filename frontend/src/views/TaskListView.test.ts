@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
 
 import TaskListView from "@/views/TaskListView.vue";
+import { getLibrarySummary } from "@/api/reference-library";
 import type { TaskSummary } from "@/api/types";
 import { saveTaskDraft, taskDraftStorageKey } from "@/lib/task-draft";
 
@@ -103,11 +104,13 @@ async function mountWith(
     user?: { id: string } | null;
     /** 首轮请求挂起（验证加载期间不闪空态）。 */
     pendingLoad?: boolean;
+    /** 自定义初始路由地址（含 query 参数）。 */
+    routePath?: string;
   },
 ) {
   setActivePinia(createPinia());
   const router = makeRouter();
-  await router.push("/tasks");
+  await router.push(options?.routePath ?? "/tasks");
   await router.isReady();
 
   // 登录态：草稿命名空间与「有草稿 → 自动展开表单」都依赖 auth.user.id
@@ -735,5 +738,62 @@ describe("任务创建草稿保留", () => {
     expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe(
       "另一台设备填写并保存到云端的主题",
     );
+  });
+
+  it("携带 ?action=create&source=library&docIds=doc-a 进入时自动展开并带源勾选（Wave 2A）", async () => {
+    vi.mocked(getLibrarySummary).mockResolvedValueOnce({ total: 3, usable_as_source: 3 });
+
+    const wrapper = await mountWith([task()], {
+      realForm: true,
+      user: draftUser,
+      documents: [
+        { id: "doc-a", title: "参考论文 A" },
+        { id: "doc-b", title: "参考论文 B" },
+      ],
+      routePath: "/tasks?action=create&source=library&docIds=doc-a",
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="topic"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="draft-restored"]').exists()).toBe(false);
+    expect(
+      (wrapper.get('[data-test="reference-library"]').element as HTMLInputElement).checked,
+    ).toBe(true);
+    expect((wrapper.get('[data-test="doc-doc-a"]').element as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((wrapper.get('[data-test="doc-doc-b"]').element as HTMLInputElement).checked).toBe(
+      false,
+    );
+    wrapper.unmount();
+  });
+
+  it("从 URL query 初始化恢复筛选/页码/关键词/视图并双向同步筛选变化（Wave 2B）", async () => {
+    const router = makeRouter();
+    await router.push("/tasks?filter=needs-me&page=2&q=RAG&view=timeline");
+    await router.isReady();
+
+    setActivePinia(createPinia());
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    const loadListSpy = vi.fn(async () => {});
+    const loadCountsSpy = vi.fn(async () => {});
+    store.loadList = loadListSpy;
+    store.loadCounts = loadCountsSpy;
+
+    const wrapper = mount(TaskListView, {
+      global: { plugins: [router], stubs: { TaskCreateForm: true } },
+    });
+    await flushPromises();
+
+    expect(loadListSpy).toHaveBeenCalledWith(2, { group: "needs_me", query: "RAG" });
+    expect((wrapper.get('[data-test="task-search"]').element as HTMLInputElement).value).toBe("RAG");
+
+    // 切换筛选条件应回写 URL query（去掉 defaults 后 filter=done，页码重置不带 page）
+    await wrapper.get('[data-test="filter-done"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.filter).toBe("done");
+    expect(router.currentRoute.value.query.page).toBeUndefined();
+    wrapper.unmount();
   });
 });

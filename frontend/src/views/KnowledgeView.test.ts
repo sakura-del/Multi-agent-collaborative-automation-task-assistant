@@ -351,4 +351,37 @@ describe("Issue #71：全页拖拽文件与文件夹导入", () => {
     expect(enqueueFiles).toHaveBeenCalledTimes(1);
     expect(enqueueFiles.mock.calls[0][0].map((f: File) => f.name)).toEqual(["dragged.pdf"]);
   });
+
+  it("点击「需要处理」统计卡可过滤索引失败文档，且选中就绪文档支持「新建综述任务」携带 docIds 跳转（#148 #2）", async () => {
+    const routerPush = vi.fn();
+    const wrapper = await mountWith(
+      [
+        doc({ id: "doc-ok", title: "正常论文", index_status: "ready" }),
+        doc({ id: "doc-fail", title: "解析失败论文", index_status: "failed", failure_reason: "损坏" }),
+      ],
+      stats({ total_docs: 2, index_failed_count: 1 }),
+      { routerPush },
+    );
+
+    const failedCard = wrapper.get('[data-test="kb-stat-failed"]');
+    expect(failedCard.attributes("role")).toBe("button");
+    await failedCard.trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-test="document-row-doc-fail"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="document-row-doc-ok"]').exists()).toBe(false);
+
+    // 取消失败筛选并勾选就绪文档发起新建综述任务
+    await failedCard.trigger("click");
+    await wrapper.vm.$nextTick();
+    await wrapper.get('[data-test="document-select-doc-ok"]').setValue(true);
+    await wrapper.vm.$nextTick();
+
+    const createTaskBtn = wrapper.get('[data-test="kb-create-task"]');
+    expect(createTaskBtn.text()).toContain("已选 1 篇");
+    await createTaskBtn.trigger("click");
+    expect(routerPush).toHaveBeenCalledWith({
+      name: "tasks",
+      query: { action: "create", docIds: "doc-ok" },
+    });
+  });
 });

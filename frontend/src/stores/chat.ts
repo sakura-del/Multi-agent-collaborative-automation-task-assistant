@@ -90,6 +90,18 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  /** 打开全局 AI 壳层并直接发一条提问（供全局 AI 入口与命令面板调用） */
+  async function askInShell(question: string): Promise<boolean> {
+    const text = question.trim();
+    if (!text) return false;
+    openShell();
+    if (!detail.value) {
+      const id = await create();
+      if (!id) return false;
+    }
+    return send(text);
+  }
+
   function isConfirmingTool(messageId: string): boolean {
     return confirmingMessageIds.value.has(messageId);
   }
@@ -740,6 +752,7 @@ export const useChatStore = defineStore("chat", () => {
     resetShellHydration,
     setShellVariant,
     rememberNonChatRoute,
+    askInShell,
     streamingMessageId,
     streamingText,
     streamingTools,

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCopy,
   Download,
+  FileSearch,
   FileText,
   Loader2,
   UploadCloud,
@@ -17,6 +18,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
+import {
+  MANUSCRIPT_REVIEW_PREFILL_KEY,
+  type ManuscriptReviewPrefillPayload,
+} from "@/utils/prompt-router";
 import {
   exportManuscriptReviewMarkdown,
   reviewManuscript,
@@ -105,6 +110,8 @@ const filteredFindings = computed<ManuscriptReviewFinding[]>(() => {
 
 const totalIssues = computed(() => report.value?.findings.length ?? 0);
 
+const prefillSource = ref<{ taskId: string; title: string } | null>(null);
+
 function pickFile(candidate: File | null | undefined): void {
   if (!candidate) {
     return;
@@ -121,10 +128,31 @@ function pickFile(candidate: File | null | undefined): void {
     error.value = "文件超过 10MB 上限，请压缩或拆分后重试";
     return;
   }
+  prefillSource.value = null;
   error.value = null;
   report.value = null;
   file.value = candidate;
 }
+
+onMounted(() => {
+  try {
+    const raw = sessionStorage.getItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
+    const payload = JSON.parse(raw) as Partial<ManuscriptReviewPrefillPayload>;
+    if (!payload.markdown?.trim()) return;
+    const rawTitle = (payload.title || "文献综述").trim() || "文献综述";
+    const safeName = rawTitle.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60);
+    const mdFile = new File([payload.markdown], `${safeName}.md`, { type: "text/markdown" });
+    pickFile(mdFile);
+    prefillSource.value = {
+      taskId: payload.taskId ?? "",
+      title: rawTitle,
+    };
+  } catch {
+    /* 损坏的暂存数据忽略即可 */
+  }
+});
 
 function onFileInput(event: Event): void {
   const input = event.target as HTMLInputElement;
@@ -166,6 +194,7 @@ function clearFile(): void {
     report: report.value,
     activeSeverity: activeSeverity.value,
   };
+  prefillSource.value = null;
   file.value = null;
   report.value = null;
   error.value = null;
@@ -305,6 +334,24 @@ const referenceSummary = computed(() => {
     <div class="grid gap-4 lg:grid-cols-[380px_1fr]">
       <Card class="h-fit p-4" data-test="manuscript-review-upload-card">
         <div class="flex flex-col gap-4">
+          <div
+            v-if="prefillSource"
+            data-test="manuscript-prefill-banner"
+            class="flex items-start justify-between gap-2 rounded-md border border-primary/30 bg-primary/8 px-3 py-2 text-xs text-foreground"
+          >
+            <span class="flex items-start gap-1.5 leading-relaxed">
+              <FileSearch class="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <span>已从任务《{{ prefillSource.title }}》载入综述正文，点击下方「开始预审」即可评估。</span>
+            </span>
+            <button
+              type="button"
+              aria-label="关闭来源提示"
+              class="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              @click="prefillSource = null"
+            >
+              <X class="size-3.5" />
+            </button>
+          </div>
           <div
             class="relative flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center transition-colors"
             :class="dragging ? 'border-primary bg-primary/5' : ''"

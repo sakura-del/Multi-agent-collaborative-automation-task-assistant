@@ -1,12 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { taskApi } from "@/api/tasks";
 import type { TaskSnapshot } from "@/api/types";
 import TaskDetailView from "@/views/TaskDetailView.vue";
-import { useTaskStore } from "@/stores/tasks";
+
+enableAutoUnmount(afterEach);
 
 vi.mock("@/api/tasks", () => ({
   taskApi: {
@@ -603,5 +604,73 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     expect(wrapper.find('[data-test="hint-retry-node"]').exists()).toBe(true);
     // 自动预选失败节点后，工具栏上的「重试节点」立即可见
     expect(wrapper.find('[data-test="control-retry-node"]').exists()).toBe(true);
+  });
+
+  it("确认规划后自动切入 execution、运行完成提示条一键查看结果并注册上下文命令（Wave 2B）", async () => {
+    vi.clearAllMocks();
+    const waitingSnapshot: TaskSnapshot = {
+      ...COMPLETED_SNAPSHOT,
+      status: "waiting_approval",
+      revision: 1,
+      review_report: null,
+    };
+    const runningSnapshot: TaskSnapshot = {
+      ...COMPLETED_SNAPSHOT,
+      status: "running",
+      revision: 2,
+      review_report: null,
+    };
+    vi.mocked(taskApi.get)
+      .mockResolvedValueOnce(waitingSnapshot)
+      .mockResolvedValueOnce(runningSnapshot)
+      .mockResolvedValueOnce(COMPLETED_SNAPSHOT);
+    vi.mocked(taskApi.approve).mockResolvedValue(runningSnapshot);
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        { path: "/tasks/:taskId/screening", name: "task-screening", component: { template: "<div />" } },
+      ],
+    });
+    await router.push({
+      name: "task-detail",
+      params: { taskId: "task-done-1" },
+      query: { tab: "plan" },
+    });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    // 确认规划后自动切往 execution 页签
+    await wrapper.get('[data-test="plan-approve"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.tab).toBe("execution");
+
+    // 模拟轮询/刷新跃迁到 completed：展示「综述已生成」提示条且可一键看结果
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    await store.load("task-done-1");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="task-completed-banner"]').exists()).toBe(true);
+    await wrapper.get('[data-test="task-completed-goto-result"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.tab).toBe("result");
+
+    // 上下文命令已注册到 useCommandRegistry，卸载后自动注销
+    const { useRegisteredCommands } = await import("@/composables/useCommandRegistry");
+    const registered = useRegisteredCommands();
+    expect(registered.value.some((c) => c.id === "task-tab-execution")).toBe(true);
+    wrapper.unmount();
+    await flushPromises();
+    expect(registered.value.some((c) => c.id === "task-tab-execution")).toBe(false);
   });
 });

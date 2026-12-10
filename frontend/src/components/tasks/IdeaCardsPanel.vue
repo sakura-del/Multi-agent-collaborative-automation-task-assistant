@@ -20,7 +20,10 @@ const props = defineProps<{
   taskId: string;
 }>();
 
-const emit = defineEmits<{ useCard: [card: IdeaCard] }>();
+const emit = defineEmits<{
+  useCard: [card: IdeaCard];
+  openCitation: [refId: string];
+}>();
 
 const cards = ref<IdeaCard[]>([]);
 const loading = ref(true);
@@ -207,14 +210,17 @@ function locatorText(card: IdeaCard): string {
                 {{ card.title }}
               </h4>
               <div class="flex shrink-0 flex-wrap items-center gap-1">
-                <span
+                <button
                   v-for="refId in card.cited_ref_ids"
                   :key="refId"
-                  class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                  type="button"
+                  :title="`核验来源 [${refId}]`"
+                  class="cursor-pointer rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   data-test="idea-card-ref"
+                  @click="emit('openCitation', refId)"
                 >
                   [{{ refId }}]
-                </span>
+                </button>
               </div>
             </div>
             <dl class="flex flex-col gap-1.5 text-xs leading-5">

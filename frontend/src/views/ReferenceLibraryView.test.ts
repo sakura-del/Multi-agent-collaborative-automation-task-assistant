@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { routerKey } from "vue-router";
 
 import {
   clearLibrary,
@@ -38,8 +39,12 @@ function libraryItem(overrides: Partial<LibraryItemOut> = {}): LibraryItemOut {
   };
 }
 
-async function mountView() {
-  const wrapper = mount(ReferenceLibraryView);
+async function mountView(routerPush?: ReturnType<typeof vi.fn>) {
+  const wrapper = mount(ReferenceLibraryView, {
+    global: routerPush
+      ? { provide: { [routerKey as symbol]: { push: routerPush } } }
+      : undefined,
+  });
   await flushPromises();
   return wrapper;
 }
@@ -492,5 +497,27 @@ describe("ReferenceLibraryView 编辑条目", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("最新快响应结果");
     expect(wrapper.text()).not.toContain("过期慢响应结果");
+  });
+
+  it("顶部提供「导入题录」与「以引用库建任务」快捷闭环入口（Wave 2A）", async () => {
+    const pushMock = vi.fn();
+    const wrapper = await mountView(pushMock);
+
+    await wrapper.get('[data-test="library-goto-import"]').trigger("click");
+    expect(pushMock).toHaveBeenCalledWith("/references/import");
+
+    await wrapper.get('[data-test="library-create-task"]').trigger("click");
+    expect(pushMock).toHaveBeenCalledWith({
+      name: "tasks",
+      query: { action: "create", source: "library" },
+    });
+  });
+
+  it("无可用条目时不显示「以引用库建任务」按钮（Wave 2A）", async () => {
+    vi.mocked(listLibraryItems).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(getLibrarySummary).mockResolvedValue({ total: 0, usable_as_source: 0 });
+
+    const wrapper = await mountView(vi.fn());
+    expect(wrapper.find('[data-test="library-create-task"]').exists()).toBe(false);
   });
 });

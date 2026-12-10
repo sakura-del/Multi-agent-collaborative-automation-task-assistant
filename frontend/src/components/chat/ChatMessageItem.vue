@@ -5,9 +5,11 @@
  * 渲染走 `chat-markdown.ts` 的两段式安全链（marked → DOMPurify），
  * 样式统一挂载在 `main.css` `.chat-markdown`（零 scoped CSS）。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { routerKey } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
+  ArrowUpRight,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -73,6 +75,8 @@ function toolLabel(name: string): string {
 const toolRecords = computed<ChatToolCall[]>(
   () => props.streamingTools ?? props.message.tool_calls ?? [],
 );
+const router = inject(routerKey, null);
+const editTextareaRef = ref<HTMLTextAreaElement | null>(null);
 let copyTimer: number | null = null;
 let isUnmounted = false;
 
@@ -140,9 +144,11 @@ async function copyContent() {
   }
 }
 
-function startEdit() {
+async function startEdit() {
   draft.value = props.message.content;
   editing.value = true;
+  await nextTick();
+  editTextareaRef.value?.focus();
 }
 
 function submitEdit() {
@@ -150,6 +156,81 @@ function submitEdit() {
   if (!text) return;
   editing.value = false;
   emit("editResend", props.message.id, text);
+}
+
+function onEditKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    submitEdit();
+    return;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    editing.value = false;
+  }
+}
+
+interface ToolActionCard {
+  id: string;
+  label: string;
+  to: string;
+}
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const TASK_ID_JSON_RE = /"task_id"\s*:\s*"([0-9a-f-]{8,36})"/i;
+
+function extractTaskId(record: ChatToolCall): string | null {
+  const fromArg = record.arguments?.task_id;
+  if (typeof fromArg === "string" && fromArg.trim()) return fromArg.trim();
+  const preview = record.result_preview ?? "";
+  const match = TASK_ID_JSON_RE.exec(preview) ?? UUID_RE.exec(preview);
+  return match ? (match[1] ?? match[0]) : null;
+}
+
+const toolActions = computed<ToolActionCard[]>(() => {
+  const list: ToolActionCard[] = [];
+  const seenTargets = new Set<string>();
+  for (const record of toolRecords.value) {
+    if (record.status !== "ok") continue;
+    if (
+      record.name === "create_task" ||
+      record.name === "get_task" ||
+      record.name === "approve_task_plan" ||
+      record.name === "retry_task_node"
+    ) {
+      const taskId = extractTaskId(record);
+      if (taskId) {
+        const to = `/tasks/${taskId}`;
+        if (!seenTargets.has(to)) {
+          seenTargets.add(to);
+          list.push({
+            id: `task-${record.id}`,
+            label: record.name === "create_task" ? "查看任务规划与进度" : "打开任务详情",
+            to,
+          });
+        }
+      }
+    } else if (record.name === "import_references") {
+      const to = "/references/library";
+      if (!seenTargets.has(to)) {
+        seenTargets.add(to);
+        list.push({
+          id: `lib-${record.id}`,
+          label: "前往引用库查看",
+          to,
+        });
+      }
+    }
+  }
+  return list;
+});
+
+function navigateAction(to: string) {
+  if (router && typeof router.push === "function") {
+    void router.push(to);
+  }
 }
 </script>
 
@@ -187,10 +268,12 @@ function submitEdit() {
       <!-- 编辑态（user 消息） -->
       <template v-if="editing">
         <textarea
+          ref="editTextareaRef"
           v-model="draft"
           data-test="chat-edit-input"
-          class="w-full resize-y rounded-lg border border-border bg-background p-2 font-mono text-xs text-foreground"
+          class="w-full resize-y rounded-lg border border-border bg-background p-2 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           rows="4"
+          @keydown="onEditKeydown"
         />
         <div class="mt-1.5 flex items-center gap-2">
           <button
@@ -353,6 +436,25 @@ function submitEdit() {
           </button>
         </div>
         <p v-else-if="!displayContent" class="text-xs text-muted-foreground">（空）</p>
+
+        <!-- 工具执行成功后的快捷跳转 Action Cards（#148 #6） -->
+        <div
+          v-if="toolActions.length && !isStreaming"
+          data-test="chat-tool-actions"
+          class="mt-2 flex flex-wrap gap-1.5"
+        >
+          <button
+            v-for="action in toolActions"
+            :key="action.id"
+            type="button"
+            data-test="chat-tool-action"
+            class="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/8 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @click="navigateAction(action.to)"
+          >
+            <span>{{ action.label }}</span>
+            <ArrowUpRight class="size-3 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
       </template>
 
       <!-- 失败原因 -->

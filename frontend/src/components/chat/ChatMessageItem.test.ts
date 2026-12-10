@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { nextTick } from "vue";
+import { routerKey } from "vue-router";
 
 const { toastSuccessMock, renderMermaidBlocksMock } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
@@ -262,5 +264,75 @@ describe("ChatMessageItem 单条消息", () => {
     expect(renderMermaidBlocksMock).toHaveBeenCalledTimes(1);
     expect(streamWrapper.text()).toContain("Y-->Z");
     streamWrapper.unmount();
+  });
+
+  it("编辑消息支持自动聚焦、Cmd/Ctrl+Enter 提交与 Esc 取消（#143 #4）", async () => {
+    const wrapper = mount(ChatMessageItem, {
+      attachTo: document.body,
+      props: {
+        editable: true,
+        message: makeMessage({ id: "msg-u1", role: "user", content: "原始提问" }),
+      },
+    });
+    await wrapper.get('[data-test="chat-edit"]').trigger("click");
+    await nextTick();
+    const textarea = wrapper.get('[data-test="chat-edit-input"]');
+    expect(document.activeElement).toBe(textarea.element);
+
+    // 按 Esc 取消编辑
+    await textarea.trigger("keydown", { key: "Escape" });
+    expect(wrapper.find('[data-test="chat-edit-input"]').exists()).toBe(false);
+
+    // 重新进入编辑并按 Ctrl+Enter 提交
+    await wrapper.get('[data-test="chat-edit"]').trigger("click");
+    await nextTick();
+    const textarea2 = wrapper.get('[data-test="chat-edit-input"]');
+    await textarea2.setValue("修改后的提问");
+    await textarea2.trigger("keydown", { key: "Enter", ctrlKey: true });
+    expect(wrapper.emitted("editResend")?.[0]).toEqual(["msg-u1", "修改后的提问"]);
+    wrapper.unmount();
+  });
+
+  it("工具执行成功后渲染直达 Action Card，点击跳转到任务详情或引用库（#148 #6）", async () => {
+    const pushMock = vi.fn();
+    const wrapper = mount(ChatMessageItem, {
+      global: {
+        provide: {
+          [routerKey as symbol]: { push: pushMock },
+        },
+      },
+      props: {
+        message: makeMessage({
+          tool_calls: [
+            {
+              id: "tc-1",
+              name: "create_task",
+              summary: "创建综述任务",
+              status: "ok",
+              arguments: {},
+              result_preview: '{"task_id":"12345678-1234-1234-1234-123456789abc"}',
+            },
+            {
+              id: "tc-2",
+              name: "import_references",
+              summary: "导入参考文献",
+              status: "ok",
+              arguments: {},
+              result_preview: "已导入 2 条",
+            },
+          ],
+        }),
+      },
+    });
+
+    const actions = wrapper.findAll('[data-test="chat-tool-action"]');
+    expect(actions).toHaveLength(2);
+    expect(actions[0]?.text()).toContain("查看任务规划与进度");
+    expect(actions[1]?.text()).toContain("前往引用库查看");
+
+    await actions[0]!.trigger("click");
+    expect(pushMock).toHaveBeenCalledWith("/tasks/12345678-1234-1234-1234-123456789abc");
+    await actions[1]!.trigger("click");
+    expect(pushMock).toHaveBeenCalledWith("/references/library");
   });
 });

@@ -24,19 +24,23 @@ from app.schemas.intent import (
     KeywordSuggestResponse,
 )
 
-#: 意图分类可返回的预设白名单（Issue #32 Phase 1）
-_ALLOWED_INTENT_PRESETS: frozenset[str] = frozenset({"literature_review", "research_gaps"})
+#: 意图分类可返回的预设白名单（Issue #32 Phase 1 + Issue #148 Wave 2A 扩至 4 预设）
+_ALLOWED_INTENT_PRESETS: frozenset[str] = frozenset(
+    {"literature_review", "research_gaps", "citation_snowballing", "thesis_proposal"}
+)
 
 _CLASSIFY_SYSTEM = (
     "你是学术写作平台的意图路由器。用户会输入一句话，"
-    "判断它是否是要生成文献综述或研究空白分析（intent 均为 literature_review）任务，"
+    "判断它是否是要生成学术综述或衍生研究任务（intent 均为 literature_review），"
     "并识别预设工作流 workflow_preset："
     "若用户聚焦寻找研究空白、证据缺口、尚未解决的问题或未来方向，输出 research_gaps；"
-    "其余常规综述请求输出 literature_review。"
+    "若用户聚焦引文滚雪球、从种子文献/DOI 顺藤摸瓜溯源追踪前后向引用，输出 citation_snowballing；"
+    "若用户明确聚焦撰写开题报告、选题论证或研究计划，输出 thesis_proposal；"
+    "其余常规文献综述请求输出 literature_review。"
     "同时提取规范的研究主题（topic，去口语化，≤60 字）与检索关键词（keywords，2~6 个，"
     "中英文均可，单个 ≤20 字）。只输出 JSON："
     '{"intent":"literature_review","workflow_preset":"literature_review","topic":"...","keywords":["..."]}，'
-    '非综述请求输出 {"intent":"other"}。不要输出任何其他文字。'
+    '非任务类的问答、查配额、闲聊或工具操作请求输出 {"intent":"other"}。不要输出任何其他文字。'
 )
 
 

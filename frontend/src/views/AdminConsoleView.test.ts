@@ -353,4 +353,30 @@ describe("AdminConsoleView", () => {
     expect(skeleton.attributes("role")).toBe("status");
     expect(skeleton.attributes("aria-busy")).toBe("true");
   });
+
+  it("已有数据时切换时间窗期间保留旧 KPI 卡片并叠加弱化过渡，不出现 0~180ms 布局塌陷（Wave 2B）", async () => {
+    vi.mocked(getAdminOverview).mockResolvedValueOnce(overview() as never);
+    vi.mocked(listAdminTasks).mockResolvedValueOnce({ total: 1, items: [] } as never);
+
+    const wrapper = mount(AdminConsoleView);
+    await flushPromises();
+    expect(wrapper.find('[data-test="admin-kpi-users"]').exists()).toBe(true);
+
+    // 切换时间窗时挂起二次请求
+    let resolveNext!: (val: unknown) => void;
+    vi.mocked(getAdminOverview).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveNext = resolve; }) as never,
+    );
+    await wrapper.get('[data-test="admin-days-30"]').trigger("click");
+    await wrapper.vm.$nextTick();
+
+    // 旧 KPI 卡片必须依然保留在 DOM 中且容器带上 opacity-60，不能被卸载成空白
+    expect(wrapper.find('[data-test="admin-kpi-users"]').exists()).toBe(true);
+    const kpiSection = wrapper.find('[data-test="admin-kpi-users"]').element.closest("section");
+    expect(kpiSection?.className).toContain("opacity-60");
+
+    resolveNext(overview({ days: 30, users: { total: 99, new_in_window: 10, active_in_window: 20 } }));
+    await flushPromises();
+    expect(wrapper.get('[data-test="admin-kpi-users"]').text()).toContain("99");
+  });
 });

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref } from "vue";
 import { routerKey } from "vue-router";
-import { AlertTriangle, CheckCircle2, FileText, Layers, Search, Table2, UploadCloud } from "lucide-vue-next";
+import { AlertTriangle, CheckCircle2, FileText, Layers, Plus, Search, Table2, UploadCloud } from "lucide-vue-next";
 
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -40,6 +40,8 @@ const actionError = ref<string | null>(null);
 const keyword = ref("");
 /** 类型筛选：`all` 或具体 doc_type。 */
 const typeFilter = ref<string>("all");
+/** 仅筛选索引失败需要处理的文档（#148 #2） */
+const onlyFailed = ref(false);
 /** 勾选用于新建论文抽取表的已就绪文档 ID 列表。 */
 const selectedDocIds = ref<string[]>([]);
 const extractionDialogOpen = ref(false);
@@ -175,11 +177,28 @@ const typeOptions = computed(() => {
     .map(([type, count]) => ({ type, count, label: docTypeLabel(type) }));
 });
 
+function toggleFailedFilter() {
+  if (failedCount.value === 0 && !onlyFailed.value) return;
+  onlyFailed.value = !onlyFailed.value;
+}
+
+function createTaskFromSelected() {
+  const ids = selectedExtractionSources.value.map((item) => item.source_id);
+  if (!ids.length || !router) return;
+  void router.push({
+    name: "tasks",
+    query: { action: "create", docIds: ids.join(",") },
+  });
+}
+
 // ===== 搜索 + 筛选 =====
 
 const visibleDocuments = computed<KnowledgeDocument[]>(() => {
   const text = keyword.value.trim().toLowerCase();
   return documents.value.filter((item) => {
+    if (onlyFailed.value && !needsAttention(item)) {
+      return false;
+    }
     if (typeFilter.value !== "all" && (item.doc_type || "").toLowerCase() !== typeFilter.value) {
       return false;
     }
@@ -194,7 +213,9 @@ const visibleDocuments = computed<KnowledgeDocument[]>(() => {
   });
 });
 
-const isFiltered = computed(() => typeFilter.value !== "all" || keyword.value.trim().length > 0);
+const isFiltered = computed(
+  () => onlyFailed.value || typeFilter.value !== "all" || keyword.value.trim().length > 0,
+);
 </script>
 
 <template>
@@ -269,15 +290,26 @@ const isFiltered = computed(() => typeFilter.value !== "all" || keyword.value.tr
 
       <div
         data-test="kb-stat-failed"
+        :role="failedCount > 0 || onlyFailed ? 'button' : undefined"
+        :tabindex="failedCount > 0 || onlyFailed ? 0 : undefined"
+        :aria-pressed="failedCount > 0 || onlyFailed ? onlyFailed : undefined"
         :class="[
-          'rounded-lg border p-3',
+          'rounded-lg border p-3 transition-colors',
           failedCount > 0
-            ? 'border-warning/30 bg-warning/8'
+            ? 'cursor-pointer border-warning/30 bg-warning/8 hover:bg-warning/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
             : 'border-border bg-card',
+          onlyFailed ? 'ring-2 ring-warning' : '',
         ]"
+        @click="toggleFailedFilter"
+        @keydown.enter.prevent="toggleFailedFilter"
+        @keydown.space.prevent="toggleFailedFilter"
       >
-        <p class="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          <AlertTriangle :size="12" aria-hidden="true" /> 需要处理
+        <p class="flex items-center justify-between gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+          <span class="flex items-center gap-1.5">
+            <AlertTriangle :size="12" aria-hidden="true" /> 需要处理
+          </span>
+          <span v-if="onlyFailed" class="text-[10px] font-medium text-warning">已筛选失败 · 点击还原</span>
+          <span v-else-if="failedCount > 0" class="text-[10px] font-normal text-warning/85">点击筛选</span>
         </p>
         <p
           :class="[
@@ -357,6 +389,17 @@ const isFiltered = computed(() => typeFilter.value !== "all" || keyword.value.tr
           v-if="selectedExtractionSources.length > 0"
           type="button"
           size="sm"
+          data-test="kb-create-task"
+          @click="createTaskFromSelected"
+        >
+          <Plus :size="13" aria-hidden="true" />
+          新建综述任务（已选 {{ selectedExtractionSources.length }} 篇）
+        </Button>
+        <Button
+          v-if="selectedExtractionSources.length > 0"
+          type="button"
+          size="sm"
+          variant="outline"
           data-test="kb-create-extraction"
           @click="extractionDialogOpen = true"
         >
@@ -419,6 +462,7 @@ const isFiltered = computed(() => typeFilter.value !== "all" || keyword.value.tr
         data-test="kb-reset-filters"
         class="mt-3"
         @click="
+          onlyFailed = false;
           typeFilter = 'all';
           keyword = '';
         "

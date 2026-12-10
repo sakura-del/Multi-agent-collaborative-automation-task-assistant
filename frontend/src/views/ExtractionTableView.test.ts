@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { routerKey } from "vue-router";
 
 import ExtractionTableView from "@/views/ExtractionTableView.vue";
 import type { ExtractionTableOut } from "@/api/extractions";
@@ -500,5 +501,25 @@ describe("ExtractionTableView（Issue #36）", () => {
     expect(errText).toContain("已添加");
     expect(errText).toContain("重跑全部");
     expect(errText).toContain("模型限流");
+  });
+
+  it("关联了 task_id 的抽取表详情展示「返回所属任务」并可跳转任务详情（Wave 2B）", async () => {
+    vi.mocked(getExtractionTable).mockResolvedValueOnce({ ...SAMPLE_TABLE, task_id: "task-9" });
+    const pushMock = vi.fn();
+
+    const wrapper = mount(ExtractionTableView, {
+      props: { tableId: "tbl-1" },
+      global: {
+        provide: { [routerKey as symbol]: { push: pushMock } },
+        stubs: { Teleport: true },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-test="extraction-back-task"]').trigger("click");
+    expect(pushMock).toHaveBeenCalledWith({
+      name: "task-detail",
+      params: { taskId: "task-9" },
+    });
   });
 });

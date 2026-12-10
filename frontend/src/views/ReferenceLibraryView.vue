@@ -28,8 +28,9 @@
  * 开全部 15 个字段会让这一行变成表单墙，反而没人用。
  * 需要改冷门字段时删了重导更直接。
  */
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { CircleCheck, Pencil, Search, Trash2, X } from "lucide-vue-next";
+import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { routerKey } from "vue-router";
+import { CircleCheck, FileInput, Pencil, Plus, Search, Trash2, X } from "lucide-vue-next";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
@@ -54,6 +55,7 @@ import {
 } from "@/api/reference-library";
 import type { LibraryItemOut, LibrarySummaryOut } from "@/api/types";
 
+const router = inject(routerKey, null);
 const items = ref<LibraryItemOut[]>([]);
 const summary = ref<LibrarySummaryOut | null>(null);
 const loading = ref(false);
@@ -289,12 +291,35 @@ async function saveEdit(item: LibraryItemOut) {
 
 <template>
   <section>
-    <PageHeader
-      eyebrow="引用库"
-      title="引用库"
-      :description="hint"
-      description-testid="library-hint"
-    />
+    <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <PageHeader
+        class="mb-0"
+        eyebrow="引用库"
+        title="引用库"
+        :description="hint"
+        description-testid="library-hint"
+      />
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          data-test="library-goto-import"
+          @click="router?.push('/references/import')"
+        >
+          <FileInput :size="14" aria-hidden="true" />
+          导入文献
+        </Button>
+        <Button
+          v-if="summary && summary.usable_as_source > 0"
+          size="sm"
+          data-test="library-create-task"
+          @click="router?.push({ name: 'tasks', query: { action: 'create', source: 'library' } })"
+        >
+          <Plus :size="14" aria-hidden="true" />
+          用引用库新建综述
+        </Button>
+      </div>
+    </div>
 
     <ErrorBanner
       :message="loadError"

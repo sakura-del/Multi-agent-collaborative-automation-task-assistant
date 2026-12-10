@@ -231,6 +231,16 @@ function backToList() {
   void loadList();
 }
 
+function goToSourceTask() {
+  const sourceTaskId = table.value?.task_id;
+  if (!sourceTaskId) return;
+  if (router) {
+    void router.push({ name: "task-detail", params: { taskId: sourceTaskId } });
+  } else {
+    window.location.assign(`/tasks/${sourceTaskId}`);
+  }
+}
+
 // ===== 列表页新建抽取表（issue #77） =====
 async function toggleCreateForm() {
   createOpen.value = !createOpen.value;
@@ -776,6 +786,15 @@ onBeforeUnmount(() => {
           <Button variant="ghost" size="sm" @click="backToList">
             <ArrowLeft :size="14" aria-hidden="true" />
             全部抽取表
+          </Button>
+          <Button
+            v-if="table?.task_id"
+            variant="outline"
+            size="sm"
+            data-test="extraction-back-task"
+            @click="goToSourceTask"
+          >
+            返回所属任务
           </Button>
           <h1 class="text-lg font-semibold text-foreground" data-test="extraction-table-title">
             {{ table?.title || "加载抽取表…" }}

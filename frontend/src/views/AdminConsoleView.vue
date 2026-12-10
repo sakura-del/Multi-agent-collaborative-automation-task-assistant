@@ -338,54 +338,55 @@ onMounted(async () => {
 
     <!-- KPI 条：一屏看全，数字同快照 -->
     <section
-      class="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+      class="mb-5 grid gap-2 transition-opacity duration-150 motion-reduce:transition-none sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+      :class="overview && overviewLoading ? 'opacity-60' : ''"
       :aria-busy="overviewLoading ? 'true' : undefined"
     >
       <StatCard
-        v-if="overview && !overviewLoading"
+        v-if="overview"
         label="用户总数"
         :value="formatNumber(overview.users.total)"
         :hint="`窗口新增 ${formatNumber(overview.users.new_in_window)} · 活跃 ${formatNumber(overview.users.active_in_window)}`"
         value-testid="admin-kpi-users"
       />
       <StatCard
-        v-if="overview && !overviewLoading"
+        v-if="overview"
         label="任务总数"
         :value="formatNumber(overview.tasks.total)"
         :hint="`窗口内新增 ${formatNumber(overview.tasks.created_in_window)}`"
         value-testid="admin-kpi-tasks"
       />
       <StatCard
-        v-if="overview && !overviewLoading"
+        v-if="overview"
         label="失败率（窗口）"
         :value="percent(overview.tasks.failure_rate)"
         :hint="`${formatNumber(overview.tasks.failed_in_window)} / ${formatNumber(overview.tasks.finished_in_window)} 已结束`"
         value-testid="admin-kpi-failure"
       />
       <StatCard
-        v-if="overview && !overviewLoading"
+        v-if="overview"
         label="待处理任务"
         :value="formatNumber(overview.tasks.pending_action)"
         hint="待确认规划 + 待人工"
         value-testid="admin-kpi-pending"
       />
       <StatCard
-        v-if="overview && !overviewLoading"
+        v-if="overview"
         label="Token 消耗（窗口）"
         :value="formatNumber(overview.tokens_used_in_window)"
         hint="按任务实际用量汇总"
         value-testid="admin-kpi-tokens"
       />
       <StatCard
-        v-if="overview && !overviewLoading"
+        v-if="overview"
         label="BYOK 任务占比"
         :value="percent(overview.byok_ratio)"
         :hint="`${formatNumber(overview.byok_tasks_in_window)} 个任务 · ${formatNumber(overview.active_credentials)} 把活跃凭据`"
         value-testid="admin-kpi-byok"
       />
-      <!-- 骨架屏：等宽占位，避免数字跳变 -->
+      <!-- 骨架屏：仅首屏无数据时占位，刷新时间窗保留旧值防 0~180ms 塌陷 -->
       <div
-        v-for="index in showOverviewSkeleton && overviewLoading ? 6 : 0"
+        v-for="index in !overview && showOverviewSkeleton && overviewLoading ? 6 : 0"
         :key="`skeleton-${index}`"
         class="h-[86px] animate-pulse rounded-xl border border-border bg-muted/40 motion-reduce:animate-none"
       />
@@ -482,7 +483,7 @@ onMounted(async () => {
           </div>
 
           <div
-            v-if="showTasksSkeleton"
+            v-if="!tasksLoaded && showTasksSkeleton"
             role="status"
             aria-busy="true"
             aria-label="任务列表加载中"
@@ -513,11 +514,15 @@ onMounted(async () => {
             </div>
           </div>
           <EmptyState
-            v-else-if="!tasksLoading && !showTasksSkeleton && tasks.length === 0"
+            v-else-if="tasksLoaded && !tasksLoading && tasks.length === 0"
             title="没有符合条件的任务"
             description="换个状态或关键词试试。"
           />
-          <div v-else-if="!tasksLoading && !showTasksSkeleton" class="w-full overflow-x-auto">
+          <div
+            v-else-if="tasksLoaded"
+            class="w-full overflow-x-auto transition-opacity duration-150 motion-reduce:transition-none"
+            :class="tasksLoading ? 'opacity-60' : ''"
+          >
             <table class="w-full min-w-[46rem] text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
@@ -534,7 +539,7 @@ onMounted(async () => {
                   v-for="row in tasks"
                   :key="row.task_id"
                   data-test="admin-task-row"
-                  class="border-b border-border/60 last:border-0"
+                  class="border-b border-border/60 transition-colors hover:bg-muted/40 last:border-0"
                 >
                   <td class="max-w-[16rem] py-2 pr-3 xl:max-w-[20rem]">
                     <p class="truncate" :title="row.title">{{ row.title }}</p>
@@ -619,7 +624,7 @@ onMounted(async () => {
           </div>
 
           <div
-            v-if="showUsersSkeleton"
+            v-if="!usersLoaded && showUsersSkeleton"
             role="status"
             aria-busy="true"
             aria-label="用户列表加载中"
@@ -652,11 +657,15 @@ onMounted(async () => {
             </div>
           </div>
           <EmptyState
-            v-else-if="!usersLoading && !showUsersSkeleton && users.length === 0"
+            v-else-if="usersLoaded && !usersLoading && users.length === 0"
             title="没有符合条件的用户"
             description="换个角色或关键词试试。"
           />
-          <div v-else-if="!usersLoading && !showUsersSkeleton" class="w-full overflow-x-auto">
+          <div
+            v-else-if="usersLoaded"
+            class="w-full overflow-x-auto transition-opacity duration-150 motion-reduce:transition-none"
+            :class="usersLoading ? 'opacity-60' : ''"
+          >
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
@@ -674,7 +683,7 @@ onMounted(async () => {
                   v-for="row in users"
                   :key="row.user_id"
                   data-test="admin-user-row"
-                  class="border-b border-border/60 last:border-0"
+                  class="border-b border-border/60 transition-colors hover:bg-muted/40 last:border-0"
                 >
                   <td class="py-2 pr-3">
                     <p class="text-xs font-medium">{{ row.username }}</p>

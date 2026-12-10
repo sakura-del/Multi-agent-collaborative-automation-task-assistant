@@ -32,18 +32,22 @@ import {
   watch,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { getActivePinia } from "pinia";
 
 import AppSidebar from "@/components/layout/AppSidebar.vue";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
 import FeedbackDialog from "@/components/common/FeedbackDialog.vue";
+import ShortcutsHelpDialog from "@/components/layout/ShortcutsHelpDialog.vue";
 import TopBar from "@/components/layout/TopBar.vue";
 import { DURATION, EASE_IN, EASE_OUT, OFFSET } from "@/lib/ease";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { useAuthStore } from "@/stores/auth";
 import { useChatStore } from "@/stores/chat";
+import { useTaskStore } from "@/stores/tasks";
 
 const auth = useAuthStore();
 const chat = useChatStore();
+const taskStore = getActivePinia() ? useTaskStore() : null;
 const router = useRouter();
 const route = useRoute();
 const reduced = useReducedMotion();
@@ -212,6 +216,7 @@ const COMPACT_DESKTOP_QUERY = "(min-width: 768px) and (max-width: 1279px)";
 const navCollapsed = ref(localStorage.getItem(COLLAPSE_KEY) === "1");
 const mobileOpen = ref(false);
 const commandOpen = ref(false);
+const shortcutsOpen = ref(false);
 const feedbackOpen = ref(false);
 const isCompactDesktop = ref(false);
 const userExpandedWithDock = ref(false);
@@ -264,7 +269,12 @@ const GROUP_ICONS: Record<string, typeof ListChecks> = {
 };
 
 const leafItems = computed(() =>
-  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []),
+  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []).map((item) => {
+    if (item.name === "tasks" && (taskStore?.counts.needs_me ?? 0) > 0) {
+      return { ...item, badge: taskStore?.counts.needs_me };
+    }
+    return item;
+  }),
 );
 const sidebarGroups = computed(() =>
   NAV_GROUPS.filter((group) => group.label).map((group) => ({
@@ -273,14 +283,30 @@ const sidebarGroups = computed(() =>
     items: visibleItems(group.items),
   })),
 );
-const currentNav = computed(() => String(route.name ?? "tasks"));
+const NAV_PARENT_MAP: Record<string, string> = {
+  "task-detail": "tasks",
+  "task-screening": "tasks",
+  extractions: "knowledge",
+  "workspace-detail": "workspaces",
+};
+const currentNav = computed(() => {
+  const raw = String(route.name ?? "tasks");
+  return NAV_PARENT_MAP[raw] ?? raw;
+});
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+}
 
 function onGlobalKeydown(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return;
+  if (event.isComposing || event.keyCode === 229 || event.repeat || event.altKey) return;
   if (event.key === "Escape") {
     if (event.defaultPrevented || hasActiveOverlays()) return;
     mobileOpen.value = false;
     commandOpen.value = false;
+    shortcutsOpen.value = false;
     return;
   }
   // Ctrl/Cmd+K：打开命令面板（若移动抽屉开启，先收起避免叠层冲突）
@@ -292,6 +318,17 @@ function onGlobalKeydown(event: KeyboardEvent) {
     commandOpen.value = !commandOpen.value;
     return;
   }
+  // Ctrl/Cmd+J：在非全屏聊天页快捷唤起 / 收起 AI 助手
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
+    if (isChatPage.value) return;
+    event.preventDefault();
+    if (chat.shellOpen) {
+      chat.closeShell();
+    } else {
+      chat.openShell();
+    }
+    return;
+  }
   // Ctrl/Cmd+B：桌面折叠侧栏，移动端开关 sheet
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
     event.preventDefault();
@@ -300,6 +337,18 @@ function onGlobalKeydown(event: KeyboardEvent) {
     } else {
       handleSidebarCollapsedUpdate(!effectiveNavCollapsed.value);
     }
+    return;
+  }
+  // Shift + ?：非编辑态弹出快捷键速查
+  if (
+    event.key === "?" &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !isEditableTarget(event.target) &&
+    !hasActiveOverlays()
+  ) {
+    event.preventDefault();
+    shortcutsOpen.value = true;
   }
 }
 
@@ -459,7 +508,9 @@ function handleLogout() {
     <CommandPalette
       v-model:open="commandOpen"
       @logout="handleLogout"
+      @open-shortcuts="shortcutsOpen = true"
     />
+    <ShortcutsHelpDialog v-model:open="shortcutsOpen" />
     <FeedbackDialog v-model:open="feedbackOpen" />
 
     <!-- 全局会话小窗（Issue #8 P0）：默认收起时仅渲染轻量 FAB，避免首屏加载 292KB ChatShell 并抢占并发带宽 -->

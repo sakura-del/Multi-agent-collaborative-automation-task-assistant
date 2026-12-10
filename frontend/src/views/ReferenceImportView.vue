@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Motion, useReducedMotion } from "motion-v";
 import { CircleCheck, FileInput, FileUp, Loader2, RotateCcw, Save } from "lucide-vue-next";
@@ -22,6 +22,7 @@ import type {
   ReferenceImportFormat,
   ReferenceImportResponse,
 } from "@/api/types";
+import { REFERENCE_IMPORT_PREFILL_KEY } from "@/utils/prompt-router";
 import { toCslItemPayloads } from "@/utils/reference-payload";
 import { MAX_IMPORT_FILE_BYTES, decodeReferenceFile } from "@/utils/reference-file";
 
@@ -54,6 +55,21 @@ const saveError = ref<string | null>(null);
 const saveResult = ref<LibrarySaveResponse | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const pickedFileName = ref<string | null>(null);
+
+onMounted(() => {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    const prefill = sessionStorage.getItem(REFERENCE_IMPORT_PREFILL_KEY);
+    if (prefill) {
+      if (!content.value) {
+        content.value = prefill;
+      }
+      sessionStorage.removeItem(REFERENCE_IMPORT_PREFILL_KEY);
+    }
+  } catch {
+    // 隐私模式下忽略读取错误
+  }
+});
 
 const FORMAT_OPTIONS: { value: ReferenceImportFormat; label: string }[] = [
   { value: "auto", label: "自动识别" },
@@ -180,9 +196,9 @@ function goToLibrary() {
   void router.push("/references/library");
 }
 
-/** 保存后回建任务页：那里会自动展开表单并恢复未提交的草稿（用户 m00465） */
+/** 保存后回建任务页：携带 ?action=create&source=library 自动展开表单并勾选「我的引用库」 */
 function goToCreateTask() {
-  void router.push("/tasks");
+  void router.push({ name: "tasks", query: { action: "create", source: "library" } });
 }
 
 function handleReset() {

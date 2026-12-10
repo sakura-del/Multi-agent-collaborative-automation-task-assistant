@@ -71,4 +71,24 @@ describe("ClaimEvidenceDrawer（Issue #35 出处定位）", () => {
       "出处定位：PDF 第 5 页 · 3.2 实验设置 · Table 2",
     );
   });
+
+  it("支持抽屉内上一条/下一条切换引用及「在正文中定位」反向跳转（Wave 2B）", async () => {
+    const wrapper = mount(ClaimEvidenceDrawer, {
+      props: {
+        open: true,
+        index: 2,
+        entry: sampleEntry,
+        claims: [],
+        availableIndices: [1, 2, 3],
+      },
+      global: { stubs: { Teleport: true } },
+    });
+
+    await wrapper.get('[data-test="claim-prev-citation"]').trigger("click");
+    await wrapper.get('[data-test="claim-next-citation"]').trigger("click");
+    await wrapper.get('[data-test="claim-locate-paper"]').trigger("click");
+
+    expect(wrapper.emitted("selectCitation")).toEqual([[1], [3]]);
+    expect(wrapper.emitted("locateInPaper")).toEqual([[2]]);
+  });
 });
