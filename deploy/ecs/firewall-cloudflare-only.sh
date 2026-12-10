@@ -2,7 +2,7 @@
 # 只允许 Cloudflare 回源访问 80/443（Issue #11 M-2 的另一半，2026-11-12）
 #
 # 为什么需要它：ucloud 的端口发布走 iptables NAT（DOCKER 链），**不经过 UFW 的 INPUT**，
-# 所以「开 UFW」并不能阻止别人直连源站 IP。实测（改动前）用 --resolve 直打 47.253.81.6
+# 所以「开 UFW」并不能阻止别人直连源站 IP。实测（改动前）用 --resolve 直打源站 IP
 # 返回 200 —— 任何人知道 IP 就能绕过 Cloudflare 的 WAF / DDoS 防护 / 按真实 IP 的限流。
 #
 # 做法：在 docker 的 DOCKER-USER 链里限制 80/443 的来源只能是 Cloudflare 网段。

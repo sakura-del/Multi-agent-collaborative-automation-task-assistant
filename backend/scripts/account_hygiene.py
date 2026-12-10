@@ -2,7 +2,7 @@
 
 ## 背景
 
-2026-11-11 安全排查（`docs/security/2026-11-11-security-audit.md` H-1/H-2）实测：
+2026-11-11 安全排查（内部安全档案 H-1/H-2）实测：
 
 - `demo` 用公开在仓库文档里的口令就能登录，且 `role=admin`
   （名下 86 个任务、11 篇文档、4 个工作区、1 个 API Key、1 个订阅）；
@@ -34,7 +34,7 @@
 python -m scripts.account_hygiene audit --leaked-passwords-file /root/.weak-passwords
 
 # 2) 轮换（强随机口令写到 600 文件，不回显）
-python -m scripts.account_hygiene rotate --username demo --out-file /opt/veripaper/.demo-password
+python -m scripts.account_hygiene rotate --username demo --out-file <demo-password-file>
 
 # 3) 清理（先看清单）
 python -m scripts.account_hygiene purge --usernames e2efull,e2ereconn,exitgate1792241768
@@ -323,7 +323,7 @@ async def rotate(username: str, out_file: Path | None, length: int) -> int:
             return 2
 
         # **先落盘，再改库**（2026-11-11 实测踩坑）：
-        # 首版先 commit 再写文件，容器里写 /opt/veripaper（未挂载）直接 FileNotFoundError，
+        # 首版先 commit 再写文件，容器里写主机目录（未挂载）直接 FileNotFoundError，
         # 结果口令已经改了、新口令却没人知道——等于把账号锁死。
         # 顺序反过来，写不出文件就根本不动库。
         if out_file is not None:

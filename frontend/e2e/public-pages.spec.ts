@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // 公开页 UI 打磨（Issue #26）+ 2026-11-23 登录入口统一的浏览器级验收。
 // 全部只读：不发验证码、不提交表单，不依赖任何账号。
 //
-// 运行：E2E_BASE_URL=http://10.0.10.2:48081 pnpm exec playwright test e2e/public-pages.spec.ts
+// 运行：E2E_BASE_URL=http://<test-host>:48081 pnpm exec playwright test e2e/public-pages.spec.ts
 test.describe("公开页（Issue #26）", () => {
   test("/register 分享链接仍直达统一入口，不再有独立注册表单", async ({ page }) => {
     await page.goto("/register");

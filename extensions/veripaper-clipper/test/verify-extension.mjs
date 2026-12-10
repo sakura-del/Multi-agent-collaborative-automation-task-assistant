@@ -26,7 +26,7 @@
  *   PLAYWRIGHT_ROOT=/home/ylin/vp-test/frontend \
  *   xvfb-run -a /tmp/node22/bin/node extensions/veripaper-clipper/test/verify-extension.mjs
  *
- * 只在测试机（10.0.10.2）运行；本机不跑测试。
+ * 只在隔离测试机运行；本机不跑测试。
  */
 
 import { createRequire } from "node:module";

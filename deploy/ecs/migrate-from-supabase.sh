@@ -32,7 +32,7 @@ SUP_PASS="${SUPABASE_PG_PASSWORD}"
 SUP_PORT="${SUPABASE_PG_PORT:-5432}"
 SUP_DB="${SUPABASE_PG_DB:-postgres}"
 
-BACKUP_DIR="/opt/veripaper/backup"
+BACKUP_DIR="${BACKUP_DIR:-./backup}"
 mkdir -p "$BACKUP_DIR"
 DUMP="$BACKUP_DIR/supabase-$(date +%Y%m%d-%H%M%S).sql.gz"
 

@@ -154,11 +154,13 @@ python -m app.cli run-literature-demo --offline --max-documents 10
 
 | 文档 | 说明 |
 | --- | --- |
+| [文档总索引](docs/README.md) | ADR、产品、评测、发布、复盘与运行手册的入口 |
 | [开发规范 (AGENTS.md)](AGENTS.md) | 前后端工程约定、测试门禁与设计系统规则 |
+| [安全政策 (SECURITY.md)](SECURITY.md) | 漏洞报告渠道、凭据政策与历史扫描脚本 |
 | [前端设计规范](docs/superpowers/specs/2026-11-20-linear-notion-redesign.md) | 极简工作台布局、图表与 Elicit 风格落地页规范 |
 | [CSL 双语策略 ADR](docs/adr/0001-csl-bilingual-strategy.md) | 标准化 CSL 1.0 引擎选型与许可合规决策 |
 | [实验复现手册](docs/runbooks/experiment-reproduction.md) | 评测矩阵、指标采集与论文统计图表复现步骤 |
-| [部署与运维手册](docs/runbooks/deployment.md) | Compose 部署、备份恢复与健康检查指南 |
+| [自托管部署手册](docs/runbooks/deployment.md) | Compose 部署、备份恢复与健康检查指南 |
 
 ---
 

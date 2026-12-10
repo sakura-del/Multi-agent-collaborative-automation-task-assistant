@@ -8,5 +8,6 @@ Requires=docker.service
 Type=oneshot
 # 用 bash 显式调用：git 检出后文件权限是 644，直接 ExecStart 会 203/EXEC
 ExecStart=/bin/bash /opt/veripaper/deploy/ecs/disk-guard.sh
+# ↑ 按实际部署目录调整（模板默认值与文档示例一致）
 Nice=10
 IOSchedulingClass=idle

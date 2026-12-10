@@ -98,8 +98,8 @@ describe("VerifyEmailView", () => {
   it("已验证登录账号访问时不展示重发表单，明确提示当前邮箱已通过验证（Issue #56）", async () => {
     mockAuthState.user = {
       id: "u1",
-      username: "Lingrove",
-      email: "lingrove@example.com",
+      username: "workbench-user",
+      email: "workbench-user@example.com",
       role: "admin",
       is_active: true,
       email_verified_at: "2026-11-13T08:00:00Z",
@@ -112,7 +112,7 @@ describe("VerifyEmailView", () => {
     const banner = wrapper.find('[data-test="verify-already-verified"]');
     expect(banner.exists()).toBe(true);
     expect(banner.text()).toContain("已通过验证");
-    expect(banner.text()).toContain("lingrove@example.com");
+    expect(banner.text()).toContain("workbench-user@example.com");
     expect(wrapper.find('[data-test="verify-request"]').exists()).toBe(false);
   });
 
@@ -129,8 +129,8 @@ describe("VerifyEmailView", () => {
     routerPush.mockReset();
     mockAuthState.user = {
       id: "u1",
-      username: "Lingrove",
-      email: "lingrove@example.com",
+      username: "workbench-user",
+      email: "workbench-user@example.com",
       role: "user",
       is_active: true,
       email_verified_at: null,

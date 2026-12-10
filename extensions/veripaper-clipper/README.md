@@ -210,7 +210,7 @@ node extensions/veripaper-clipper/scripts/package.mjs
 # 产物：extensions/veripaper-clipper/release/veripaper-clipper-<version>.zip
 ```
 
-自动化冒烟（不触真实知网/维普，不发真实请求；只在测试机 10.0.10.2 跑）：
+自动化冒烟（不触真实知网/维普，不发真实请求；只在隔离测试机跑）：
 
 ```bash
 PLAYWRIGHT_ROOT=$HOME/vp-test/frontend \

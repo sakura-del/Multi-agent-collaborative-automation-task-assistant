@@ -1,6 +1,6 @@
 [Unit]
 Description=VeriPaper: 每日心跳日报
-Documentation=file:///opt/veripaper/ops/watchdog.py
+# Documentation：按实际部署目录指向 ops/watchdog.py
 After=docker.service
 
 [Service]

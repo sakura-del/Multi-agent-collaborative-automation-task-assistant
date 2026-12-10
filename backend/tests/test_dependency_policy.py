@@ -7,7 +7,7 @@
 
 | 包 | 公告 | 能否修 | 本项目的处置 |
 | --- | --- | --- | --- |
-| `chromadb` 1.5.9 | 4 个 CVE（矩阵见 `docs/security/dependency-risk.md`） | 不能 | 移出主依赖，改成可选 `[chroma]`，**生产镜像不装** |
+| `chromadb` 1.5.9 | 4 个 CVE（矩阵见 `SECURITY.md`（依赖策略）） | 不能 | 移出主依赖，改成可选 `[chroma]`，**生产镜像不装** |
 | `python-jose` 3.5.0 | CVE-2024-33663（算法混淆） | 不能 | 无法替换 JWT 库 → 锁死 `algorithms=[HS256]`（已有测试） |
 | `ecdsa` 0.19.2 | CVE-2024-23342（Minerva 计时侧信道） | 不能（维护者明确不修） | 只用 HS256，ES 系列算法分支不可达 |
 

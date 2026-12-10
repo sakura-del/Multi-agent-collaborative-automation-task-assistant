@@ -6,7 +6,7 @@
 #
 # 原则：**只删可再生成的东西**。
 #   - 不删数据卷（pgdata/redisdata/uploads/artifacts/model_cache）
-#   - 不删 /opt/veripaper/backup（数据库备份要人工确认）
+#   - 不删 <deploy-dir>/backup（数据库备份要人工确认）
 #   - 不删 .env、证书、仓库文件
 #   - 只用 `docker image prune -f`（或严格带时间过滤）保留 `veripaper-backend:latest`
 #     和 `veripaper-backend:rollback`，确保随时可回滚

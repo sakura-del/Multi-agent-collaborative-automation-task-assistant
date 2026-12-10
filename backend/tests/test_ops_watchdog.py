@@ -235,7 +235,7 @@ class TestNotificationStateMachine:
 
 class TestMessageRendering:
     def test_alert_message_contains_severity_and_detail(self, wd) -> None:
-        cfg = wd.Config(host_label="47.253.81.6")
+        cfg = wd.Config(host_label="203.0.113.10")
         content = wd.format_message(
             issues=[wd.Issue("disk", "red", "磁盘 95%（严重）", "剩 2 GB")],
             recovered=[],
@@ -243,7 +243,7 @@ class TestMessageRendering:
             now=datetime(2026, 11, 12, 6, 0, tzinfo=UTC),
         )
         assert "🚨" in content and "磁盘 95%" in content and "剩 2 GB" in content
-        assert "47.253.81.6" in content
+        assert "203.0.113.10" in content
 
     def test_recovery_message(self, wd) -> None:
         content = wd.format_message(

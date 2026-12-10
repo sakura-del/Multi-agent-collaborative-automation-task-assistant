@@ -163,3 +163,6 @@ docs/thesis/
 .agent-flow/
 .agent-handoff.md
 .agent-feedback.md
+
+# 私有运维档案（生产主机/账号/回滚锚点等，Issue #166）：本地保留，不入库
+docs/ops-private/

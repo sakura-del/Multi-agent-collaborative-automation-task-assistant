@@ -8,7 +8,7 @@
   版本、部署提交、变更摘要、回滚点、验证证据。
 - 版本号三处必须一致：`backend/pyproject.toml`、`frontend/package.json`、
   `backend/app/__init__.py` 的 `__version__`（`/health` 回显的就是它）。
-- 回滚点写**上一个稳定版本的提交哈希**；回滚操作见 `docs/runbooks/ecs-deployment.md`。
+- 回滚点写**上一个稳定版本的提交哈希**；回滚操作见 `docs/runbooks/deployment.md`。
 
 ## 记录列表
 

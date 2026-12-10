@@ -29,7 +29,7 @@ def selector():
 
 class TestModeSelection:
     def test_docs_only_runs_nothing(self, selector) -> None:
-        selection = selector.select(["docs/runbooks/ecs-deployment.md", "AGENTS.md"])
+        selection = selector.select(["docs/runbooks/deployment.md", "AGENTS.md"])
         assert selection.mode == "none"
 
     def test_frontend_only_skips_backend(self, selector) -> None:
