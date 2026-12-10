@@ -110,6 +110,19 @@ describe("AdminConsoleView", () => {
       total_reports: 0,
       groups: [],
     } as never);
+    // 防止前序用例遗留的 pending mock（clearAllMocks 不清实现）把 growth 加载卡在骨架屏
+    vi.mocked(getAdminFunnel).mockResolvedValue({
+      days: 7,
+      landing_visitors: 0,
+      demo_views: 0,
+      register_views: 0,
+      registered_users: 0,
+      task_creators: 0,
+      task_completed_users: 0,
+      demo_task_clicks: 0,
+      channels: [],
+    } as never);
+    vi.mocked(listAdminFeedback).mockResolvedValue({ total: 0, items: [] } as never);
   });
 
   it("使用 Pagination 分页（点击 admin-next 翻页）并在手动刷新后调用 toastSuccess", async () => {

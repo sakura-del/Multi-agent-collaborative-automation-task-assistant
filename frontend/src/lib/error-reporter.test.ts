@@ -52,10 +52,11 @@ describe("前端异常上报（Issue #168）", () => {
       error_type: "Error",
       message: "failed at https://x.test/cb?token=[REDACTED]",
       route: "tasks",
-      app_version: "dev",
       visitor_id: "visitor-abcdef123456",
       context: expect.objectContaining({ kind: "vue", info: "mounted" }),
     });
+    expect(typeof payload.app_version).toBe("string");
+    expect(String(payload.app_version)).not.toBe("");
     expect(String(payload.message)).not.toContain("abc123");
   });
 

@@ -14,7 +14,7 @@ import type { App } from "vue";
 import { api } from "@/api/client";
 import { getOrCreateVisitorId } from "@/api/growth";
 import router from "@/router";
-import { scrubContext } from "@/utils/error-scrub";
+import { scrubContext, scrubText } from "@/utils/error-scrub";
 
 const MAX_REPORTS_PER_PAGE = 10;
 const MAX_MESSAGE_CHARS = 2000;
@@ -81,8 +81,10 @@ export function reportFrontendError(
     reportCount += 1;
     const payload = {
       error_type: errorTypeOf(error),
-      message: truncate(messageOf(error), MAX_MESSAGE_CHARS),
-      ...(stackOf(error) ? { stack: truncate(stackOf(error) as string, MAX_STACK_CHARS) } : {}),
+      message: truncate(scrubText(messageOf(error)), MAX_MESSAGE_CHARS),
+      ...(stackOf(error)
+        ? { stack: truncate(scrubText(stackOf(error) as string), MAX_STACK_CHARS) }
+        : {}),
       ...(currentRoute() ? { route: currentRoute() } : {}),
       app_version: currentVersion(),
       visitor_id: getOrCreateVisitorId(),

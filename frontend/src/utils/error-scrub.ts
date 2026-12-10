@@ -36,6 +36,11 @@ function scrubTextText(value: string): string {
   return text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}…` : text;
 }
 
+/** 脱敏单段文本（JWT / Bearer / 前缀密钥 / URL 敏感查询参数）。 */
+export function scrubText(value: string): string {
+  return scrubTextText(value);
+}
+
 /** 脱敏任意值（深度/数量受限，避免异常 context 过大）。 */
 export function scrubValue(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value;
