@@ -18,6 +18,7 @@ import { useSearchShortcut } from "@/composables/useSearchShortcut";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { trackEvent } from "@/api/growth";
 import { taskApi, type TaskStatusGroup } from "@/api/tasks";
+import { describeTaskCreateError } from "@/lib/task-create-error";
 import { fromCloudDraftPayload, hasTaskDraft, isDraftEmpty } from "@/lib/task-draft";
 import { useAuthStore } from "@/stores/auth";
 import { useKnowledgeStore } from "@/stores/knowledge";
@@ -121,6 +122,13 @@ const viewMode = ref<"list" | "timeline">(parseViewQuery(route.query.view));
 const submitting = ref(false);
 const demoRunning = ref(false);
 const errorMessage = ref<string | null>(null);
+/** Issue #165：创建失败时是否引导用户去「我的模型」切换 BYOK（额度/平台模型不可用） */
+const errorByokHint = ref(false);
+
+function dismissError() {
+  errorMessage.value = null;
+  errorByokHint.value = false;
+}
 const keyword = ref(parseSearchQuery(route.query.q));
 /** 筛选：`all` / `needs-me` / `active` / `done`。 */
 const filter = ref<FilterValue>(parseFilterQuery(route.query.filter));
@@ -296,6 +304,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(store.listTotal / store.
 async function handleCreate(payload: TaskCreate) {
   submitting.value = true;
   errorMessage.value = null;
+  errorByokHint.value = false;
   try {
     const created = await store.create(payload);
     trackEvent("task_created", { is_demo: Boolean(payload.is_demo) });
@@ -305,7 +314,10 @@ async function handleCreate(payload: TaskCreate) {
     showForm.value = false;
     await router.push({ name: "task-detail", params: { taskId: created.task_id } });
   } catch (error) {
-    errorMessage.value = (error as Error).message;
+    // Issue #165：额度耗尽 / 平台模型不可用时给出「下一步能做什么」，而不是只甩后端报错。
+    const hint = describeTaskCreateError(error);
+    errorMessage.value = hint.message;
+    errorByokHint.value = hint.suggestByok;
   } finally {
     submitting.value = false;
   }
@@ -332,7 +344,9 @@ async function handleRunDemoTask() {
     auth.dismissWelcome();
     await router.push({ name: "task-detail", params: { taskId: created.task_id } });
   } catch (error) {
-    errorMessage.value = (error as Error).message || "示例任务创建失败，请重试";
+    const hint = describeTaskCreateError(error);
+    errorMessage.value = hint.message || "示例任务创建失败，请重试";
+    errorByokHint.value = hint.suggestByok;
   } finally {
     demoRunning.value = false;
   }
@@ -608,7 +622,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <ErrorBanner v-if="!showForm" :message="errorMessage" @dismiss="errorMessage = null" />
+    <ErrorBanner v-if="!showForm" :message="errorMessage" @dismiss="dismissError" />
 
     <!-- 新用户首次建号欢迎引导条（Issue #61 P1-4） -->
     <div
@@ -654,6 +668,7 @@ onBeforeUnmount(() => {
         class="mb-5"
         :pending="submitting"
         :error="errorMessage"
+        :show-byok-hint="errorByokHint"
         :documents="knowledge.documents"
         :draft-user-id="draftUserId"
         :initial-preset="derivedPreset"
@@ -663,7 +678,7 @@ onBeforeUnmount(() => {
         :initial-document-ids="derivedDocIds"
         :initial-use-reference-library="derivedSource === 'library'"
         @submit="handleCreate"
-        @dismiss-error="errorMessage = null"
+        @dismiss-error="dismissError"
       />
     </AnimatedCollapse>
 

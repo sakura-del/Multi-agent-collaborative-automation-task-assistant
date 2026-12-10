@@ -49,6 +49,8 @@ const props = withDefaults(
     defineProps<{
         pending?: boolean;
         error?: string | null;
+        /** Issue #165：额度耗尽/平台模型不可用时，在错误横幅下给出「我的模型（BYOK）」入口 */
+        showByokHint?: boolean;
         documents?: Array<{ id: string; title: string }>;
         // 草稿按用户隔离（localStorage 命名空间）；父组件传 auth.user?.id，
         // 未登录/单测未注入时为 undefined → 落 anonymous 命名空间
@@ -68,6 +70,7 @@ const props = withDefaults(
     {
         pending: false,
         error: null,
+        showByokHint: false,
         documents: () => [],
         initialDocumentIds: () => [],
         initialUseReferenceLibrary: false,
@@ -1502,6 +1505,21 @@ async function handleSubmit() {
                 testid="form-error"
                 @dismiss="emit('dismissError')"
             />
+            <!-- Issue #165：额度耗尽 / 平台模型不可用 → 引导切换 BYOK，而不是只报错 -->
+            <p
+                v-if="props.showByokHint && props.error"
+                data-test="form-error-byok-link"
+                class="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
+            >
+                <span>也可在</span>
+                <a
+                    href="/settings/models"
+                    class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
+                >
+                    我的模型
+                </a>
+                <span>添加自带 API Key（BYOK）后继续。</span>
+            </p>
         </div>
         <!-- 跨设备草稿冲突提示条（Issue #68） -->
         <div

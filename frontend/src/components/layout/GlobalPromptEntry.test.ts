@@ -223,6 +223,22 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
     );
   });
 
+  it("Issue #165：平台额度耗尽时展示「我的模型（BYOK）」引导入口", async () => {
+    const quotaError = new Error("今日 token 预算已用尽，请明天再试") as Error & {
+      code?: string;
+    };
+    quotaError.code = "TOKEN_BUDGET_EXCEEDED";
+    createTaskMock.mockRejectedValue(quotaError);
+    const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    const bePrompt = wrapper.findComponent({ name: "BePromptInput" });
+    await bePrompt.vm.$emit("submit", "再来一篇");
+    await flushPromises();
+    const banner = wrapper.get('[data-test="global-prompt-error"]');
+    expect(banner.text()).toContain("BYOK");
+    const link = wrapper.get('[data-test="global-prompt-byok-link"]');
+    expect(link.attributes("href")).toBe("/settings/models");
+  });
+
   it("折叠态：渲染 Sparkles 圆按钮并 emit expand", async () => {
     const wrapper = mount(GlobalPromptEntry, { props: { collapsed: true } });
     expect(wrapper.find('[data-test="global-prompt-collapsed"]').exists()).toBe(true);

@@ -154,8 +154,11 @@ class LLMManager:
             str(provider): {str(key): str(value) for key, value in headers.items()}
             for provider, headers in provider_headers.items()
         }
-        # 读取各厂商 API Key 与 base_url
-        for provider in ("openai", "glm", "qwen", "deepseek"):
+        # 读取各厂商 API Key 与 base_url。
+        # siliconflow 是 Issue #165 的跨厂商兜底通道：fallback_chain 里出现
+        # provider=siliconflow 时，必须能拿到 LLM 配置里的独立 key/base_url，
+        # 否则实例会以空 key 请求 api.siliconflow.cn。
+        for provider in ("openai", "glm", "qwen", "deepseek", "siliconflow"):
             self._api_keys[provider] = getattr(config, f"{provider}_api_key", None)
             self._base_urls[provider] = getattr(config, f"{provider}_base_url", "")
         # 设置主模型

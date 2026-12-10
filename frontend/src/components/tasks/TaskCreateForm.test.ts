@@ -222,6 +222,23 @@ describe("TaskCreateForm", () => {
         );
     });
 
+    it("Issue #165：showByokHint 时在错误横幅下给出「我的模型」入口", () => {
+        const wrapper = mountForm({
+            error: "今日 token 预算已用尽，请明天再试",
+            showByokHint: true,
+        });
+        const hint = wrapper.get('[data-test="form-error-byok-link"]');
+        expect(hint.text()).toContain("我的模型");
+        expect(hint.find("a").attributes("href")).toBe("/settings/models");
+    });
+
+    it("Issue #165：普通表单错误不渲染 BYOK 入口", () => {
+        const wrapper = mountForm({ error: "后端不可用" });
+        expect(wrapper.find('[data-test="form-error-byok-link"]').exists()).toBe(
+            false,
+        );
+    });
+
     // ===== 动态样式下拉（Issue #4 M2 §1.5）=====
 
     it("loads the style list and preselects default_style_id", async () => {

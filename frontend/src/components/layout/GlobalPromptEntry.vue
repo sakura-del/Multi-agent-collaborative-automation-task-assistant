@@ -213,6 +213,7 @@ import {
   getWorkflowPreset,
 } from "@/config/workflow-presets";
 import type { WorkflowPreset } from "@/api/types";
+import { describeTaskCreateError } from "@/lib/task-create-error";
 import { toastInfo } from "@/lib/toast";
 import { useChatStore } from "@/stores/chat";
 import { useTaskStore } from "@/stores/tasks";
@@ -231,6 +232,13 @@ const topic = ref("");
 const lockedPreset = ref<WorkflowPreset | null>(null);
 const submitting = ref(false);
 const error = ref<string | null>(null);
+/** Issue #165：额度/平台模型不可用时引导切换 BYOK（我的模型） */
+const errorByok = ref(false);
+
+function clearError() {
+  error.value = null;
+  errorByok.value = false;
+}
 
 if (mountedCount === 0 && !hasHydratedFromStorage) {
   sharedActiveTasks.value = loadStoredTasks();
@@ -257,7 +265,7 @@ async function submit(value: string) {
   const text = value.trim();
   if (!text || submitting.value) return;
   submitting.value = true;
-  error.value = null;
+  clearError();
   let tempTaskId: string | null = null;
   const prevText = text;
   try {
@@ -301,6 +309,7 @@ async function submit(value: string) {
         topic.value = prevText;
       }
       error.value = "当前入口只支持文献综述任务；其他自动化能力在路上，敬请期待。";
+      errorByok.value = false;
       return;
     }
 
@@ -349,7 +358,9 @@ async function submit(value: string) {
     if (!topic.value.trim()) {
       topic.value = prevText;
     }
-    error.value = (err as Error).message || "任务创建失败";
+    const hint = describeTaskCreateError(err);
+    error.value = hint.message || "任务创建失败";
+    errorByok.value = hint.suggestByok;
   } finally {
     submitting.value = false;
   }
@@ -487,13 +498,24 @@ function taskRowClass(status: string): string {
       role="alert"
       class="mt-1 flex items-start justify-between gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1 text-[11px] leading-4 text-destructive"
     >
-      <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="error">{{ error }}</span>
+      <span class="min-w-0 flex-1 space-y-0.5">
+        <span class="line-clamp-3 break-words" :title="error">{{ error }}</span>
+        <!-- Issue #165：额度耗尽 / 平台模型不可用时给出可行动入口 -->
+        <a
+          v-if="errorByok"
+          data-test="global-prompt-byok-link"
+          href="/settings/models"
+          class="block font-medium underline underline-offset-2"
+        >
+          前往「我的模型」添加自带 API Key →
+        </a>
+      </span>
       <button
         type="button"
         data-test="global-prompt-error-dismiss"
         class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="关闭错误提示"
-        @click="error = null"
+        @click="clearError"
       >
         <X class="size-3" />
       </button>
