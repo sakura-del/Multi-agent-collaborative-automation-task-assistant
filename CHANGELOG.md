@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.4.0...v0.5.0) (2026-12-10)
+
+
+### Features
+
+* **ux:** Wave 3 自解释、渐进式披露、乐观更新与撤销优于确认全量收口 ([#160](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/160)) ([1496f05](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/1496f0521e96236760ce1e484ee0d751e706b1e9))
+
+
+### Bug Fixes
+
+* resolve [#153](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/153) ([#159](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/159)) ([9e7eeb8](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/9e7eeb8b0ce2b104955e4cb42580c77e8ae242c1))
+
 ## [0.4.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.3.2...v0.4.0) (2026-12-10)
 
 
