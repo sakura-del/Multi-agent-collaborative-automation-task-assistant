@@ -79,6 +79,8 @@ class TestAllWriteEndpointsAreCovered:
             # 漏斗埋点与站内反馈
             ("POST", "/api/v1/analytics/events", "analytics"),
             ("POST", "/api/v1/feedback", "feedback"),
+            # 兑换码核销（Issue #167）：独立桶，防暴力枚举卡密
+            ("POST", "/api/v1/billing/redeem", "billing_redeem"),
         ],
     )
     def test_write_endpoint_has_rule(self, method: str, path: str, expected_label: str) -> None:

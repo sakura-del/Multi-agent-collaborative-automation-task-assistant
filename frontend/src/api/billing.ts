@@ -1,5 +1,11 @@
 import api from "./client";
-import type { BillingPlan, BillingUsage, ModelCost, SubscriptionInfo } from "./types";
+import type {
+  BillingPlan,
+  BillingUsage,
+  ModelCost,
+  RedeemCodeResult,
+  SubscriptionInfo,
+} from "./types";
 
 /**
  * 计费套餐 API（Phase 2 最后一项）。
@@ -54,5 +60,17 @@ export async function subscribePlan(payload: {
   seats?: number;
 }): Promise<SubscriptionInfo> {
   const response = await api.post<SubscriptionInfo>("/billing/subscribe", payload);
+  return response.data;
+}
+
+/**
+ * 自助核销套餐兑换码（Issue #167 Phase A）。
+ *
+ * 兑换码为一次性凭据，明文只在生成时展示；失败按 `error_code` 区分：
+ * `REDEMPTION_CODE_INVALID` / `REDEMPTION_CODE_EXPIRED` /
+ * `REDEMPTION_CODE_USED` / `REDEMPTION_CODE_REVOKED`。
+ */
+export async function redeemBillingCode(code: string): Promise<RedeemCodeResult> {
+  const response = await api.post<RedeemCodeResult>("/billing/redeem", { code });
   return response.data;
 }

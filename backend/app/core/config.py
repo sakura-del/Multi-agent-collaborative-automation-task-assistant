@@ -525,6 +525,13 @@ class RateLimitRules(BaseModel):
     feedback: RateLimitRule = RateLimitRule(limit=10, window_seconds=3600)
     """站内反馈提交：防刷限流。"""
 
+    billing_redeem: RateLimitRule = RateLimitRule(limit=10, window_seconds=3600)
+    """兑换码核销（Issue #167）：登录后可写，防单账号暴力枚举卡密。
+
+    32^12 组合本身不可枚举，但撞库/脚本仍应被计量；10 次/小时 != 不能正常使用
+    （正常用户一次成功就结束，失败也多是手抄错）。
+    """
+
 
 class CaptchaConfig(BaseModel):
     """注册人机验证（ALTCHA 自托管 PoW，2026-11-13）。

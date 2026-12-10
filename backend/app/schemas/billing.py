@@ -161,5 +161,71 @@ class SubscriptionOut(BaseModel):
     period_start: datetime
     period_end: datetime
     seats_purchased: int
-    source: str = Field(description="manual / payment")
+    source: str = Field(description="manual / payment / redeem")
     note: str | None = None
+
+
+# ===== 兑换码（Issue #167 Phase A：最小可用自助变现）=====
+
+
+class GenerateRedemptionCodesRequest(BaseModel):
+    """批量生成兑换码（仅管理员）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: str = Field(min_length=1, max_length=32, description="兑换后开通的套餐")
+    count: int = Field(default=1, ge=1, le=100, description="本批生成数量（上限 100）")
+    duration_days: int = Field(default=30, ge=1, le=3650, description="每张码开通/续期天数")
+    expires_at: datetime | None = Field(
+        default=None, description="码自身的过期时间；null = 永久有效"
+    )
+    note: str | None = Field(default=None, max_length=200, description="生成备注（渠道/订单号）")
+
+
+class RedemptionCodeOut(BaseModel):
+    """兑换码记录（**不含明文**，仅掩码）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code_id: uuid.UUID
+    code_hint: str
+    plan_id: str
+    duration_days: int
+    status: str = Field(description="unused / redeemed / revoked")
+    expires_at: datetime | None = None
+    redeemed_by: uuid.UUID | None = None
+    redeemed_at: datetime | None = None
+    batch_id: str | None = None
+    note: str | None = None
+    created_at: datetime
+
+
+class GenerateRedemptionCodesOut(BaseModel):
+    """生成结果：明文码只在这里返回一次。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: str
+    codes: list[str] = Field(description="明文兑换码，仅本次返回；请立即交予购买人并妥善保存")
+    items: list[RedemptionCodeOut]
+
+
+class RedeemCodeRequest(BaseModel):
+    """核销兑换码。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=4, max_length=64, description="兑换码明文（大小写/连字符不敏感）")
+
+
+class RedeemCodeOut(BaseModel):
+    """核销结果（最新订阅快照）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: str
+    plan_name: str
+    period_start: datetime
+    period_end: datetime
+    duration_days: int = Field(description="本次兑换增加的时长（含续期天数）")
+    source: str = "redeem"

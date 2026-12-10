@@ -8,6 +8,7 @@ vi.mock("@/api/billing", () => ({
   listBillingPlans: vi.fn(),
   exportBillingUsageCsv: vi.fn(),
   getBillingUsageCost: vi.fn(),
+  redeemBillingCode: vi.fn(),
 }));
 
 const { toastSuccess } = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ import {
   getBillingUsage,
   getBillingUsageCost,
   listBillingPlans,
+  redeemBillingCode,
 } from "@/api/billing";
 
 function usage(overrides: Record<string, unknown> = {}) {
@@ -161,6 +163,7 @@ beforeEach(() => {
   vi.mocked(listBillingPlans).mockReset();
   vi.mocked(exportBillingUsageCsv).mockReset();
   vi.mocked(getBillingUsageCost).mockReset();
+  vi.mocked(redeemBillingCode).mockReset();
   toastSuccess.mockReset();
 });
 
@@ -716,5 +719,72 @@ describe("PlanView 重设计（2026-10-26）", () => {
     expect(textarea).not.toBeNull();
     expect(textarea?.value).toContain("专业版");
     wrapper.unmount();
+  });
+});
+
+describe("PlanView 兑换码自助升级（Issue #167 Phase A）", () => {
+  it("输入兑换码提交：调用核销、提示成功、清空输入并刷新套餐数据", async () => {
+    vi.mocked(getBillingUsage).mockResolvedValue(usage() as never);
+    vi.mocked(listBillingPlans).mockResolvedValue(PLANS as never);
+    vi.mocked(getBillingUsageCost).mockResolvedValue(null as never);
+    vi.mocked(redeemBillingCode).mockResolvedValue({
+      plan_id: "pro",
+      plan_name: "专业版",
+      period_start: "2026-12-10T00:00:00+00:00",
+      period_end: "2027-01-09T00:00:00+00:00",
+      duration_days: 30,
+      source: "redeem",
+    } as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    const input = wrapper.get('[data-test="redeem-code-input"]');
+    await input.setValue("VP-ABCD-EFGH-JKMN");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(redeemBillingCode).toHaveBeenCalledWith("VP-ABCD-EFGH-JKMN");
+    expect(toastSuccess).toHaveBeenCalledWith("兑换成功：专业版 已生效");
+    // 兑换成功会触发 load()，卡片随 loading 重建，必须重新取 DOM 再断言输入已清空
+    expect((wrapper.get('[data-test="redeem-code-input"]').element as HTMLInputElement).value).toBe("");
+    expect(wrapper.get('[data-test="redeem-code-success"]').text()).toContain("专业版");
+    // 兑换后必须重新拉取套餐/用量，不能停在旧套餐上
+    expect(getBillingUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("空兑换码不请求接口，提示先输入", async () => {
+    vi.mocked(getBillingUsage).mockResolvedValue(usage() as never);
+    vi.mocked(listBillingPlans).mockResolvedValue(PLANS as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(redeemBillingCode).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-test="redeem-code-error"]').text()).toContain("请输入兑换码");
+  });
+
+  it("核销失败展示后端 error message，且不清空已输入兑换码", async () => {
+    vi.mocked(getBillingUsage).mockResolvedValue(usage() as never);
+    vi.mocked(listBillingPlans).mockResolvedValue(PLANS as never);
+    const failure = Object.assign(new Error("兑换码已被使用"), {
+      code: "REDEMPTION_CODE_USED",
+    });
+    vi.mocked(redeemBillingCode).mockRejectedValue(failure as never);
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    const input = wrapper.get('[data-test="redeem-code-input"]');
+    await input.setValue("VP-USED-CODE-0001");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="redeem-code-error"]').text()).toContain("兑换码已被使用");
+    expect((input.element as HTMLInputElement).value).toBe("VP-USED-CODE-0001");
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

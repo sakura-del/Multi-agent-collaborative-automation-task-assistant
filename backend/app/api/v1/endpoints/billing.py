@@ -1,6 +1,6 @@
-"""计费端点（Phase 2 · 计费套餐 Task 5）。
+"""计费端点（Phase 2 · 计费套餐 Task 5；Issue #167 增补兑换码）。
 
-## 五个端点
+## 端点
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -9,6 +9,10 @@
 | `GET` | `/billing/usage/export` | 双通道 | 导出指定月份账单 CSV（汇总 + 明细） |
 | `GET` | `/billing/plans` | **公开** | 套餐列表（定价页要用） |
 | `POST` | `/billing/subscribe` | **admin only** | 手工开通/变更套餐 |
+| `POST` | `/billing/redeem` | 登录用户 | 核销兑换码（Issue #167 Phase A） |
+| `POST` | `/billing/redemption-codes` | **admin only** | 批量生成兑换码（明文只返回一次） |
+| `GET` | `/billing/redemption-codes` | **admin only** | 兑换码列表（只含掩码，可筛选状态/套餐） |
+| `POST` | `/billing/redemption-codes/{id}/revoke` | **admin only** | 作废未使用的兑换码 |
 
 ## 为什么 `plans` 是公开的
 
@@ -16,10 +20,13 @@
 
 ## 为什么 `subscribe` 只给 admin
 
-本轮不接支付网关（见计划 §4），开通靠管理员手工操作。
-普通用户能自己开通 = 免费升级到机构版。
+普通用户能自己开通 = 免费升级到机构版。Phase A 的自助升级走兑换码：
+码由管理员/渠道生成，用户在 `/billing/redeem` 核销——**钱的入口仍由运营控制**。
 
-`source='manual'` + `note` 记录「谁开的、为什么」，为将来对账留依据。
+## 兑换码为什么是独立限流桶
+
+`/billing/redeem` 是登录后可写的端点，必须防「拿一个账号暴力枚举卡密」。
+它不属于任务/上传/搜索任何既有类别，所以单独加 `billing_redeem`（10 次/小时/用户或 IP）。
 """
 
 from __future__ import annotations
@@ -33,9 +40,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_admin_user, get_current_user_or_api_key
 from app.billing.export import build_usage_csv
 from app.billing.services.plan_service import DEFAULT_PERIOD_DAYS, PlanService
+from app.billing.services.redemption_service import RedemptionService
+from app.db.models.billing import REDEMPTION_STATUSES, RedemptionCode
 from app.db.models.user import User
 from app.db.session import get_db
-from app.schemas.billing import ModelCostOut, PlanOut, SubscribeRequest, SubscriptionOut, UsageOut
+from app.schemas.billing import (
+    GenerateRedemptionCodesOut,
+    GenerateRedemptionCodesRequest,
+    ModelCostOut,
+    PlanOut,
+    RedeemCodeOut,
+    RedeemCodeRequest,
+    RedemptionCodeOut,
+    SubscribeRequest,
+    SubscriptionOut,
+    UsageOut,
+)
 from app.security.audit import record_audit
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -55,6 +75,32 @@ def _service(db: AsyncSession) -> PlanService:
         yield db
 
     return PlanService(_factory)  # type: ignore[arg-type]
+
+
+def _redemption_service(db: AsyncSession) -> RedemptionService:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _factory():  # type: ignore[no-untyped-def]
+        yield db
+
+    return RedemptionService(_factory)  # type: ignore[arg-type]
+
+
+def _code_out(row: RedemptionCode) -> RedemptionCodeOut:
+    return RedemptionCodeOut(
+        code_id=row.id,
+        code_hint=row.code_hint,
+        plan_id=row.plan_id,
+        duration_days=row.duration_days,
+        status=row.status,
+        expires_at=row.expires_at,
+        redeemed_by=row.redeemed_by,
+        redeemed_at=row.redeemed_at,
+        batch_id=row.batch_id,
+        note=row.note,
+        created_at=row.created_at,
+    )
 
 
 @router.get("/usage", response_model=UsageOut, summary="我的套餐与本月用量")
@@ -225,6 +271,147 @@ async def cancel_subscription(
         target_id=user_id,
         metadata={"user_id": str(user_id)},
         request=request,
+    )
+
+
+# ===== 兑换码（Issue #167 Phase A）=====
+
+
+@router.post(
+    "/redemption-codes",
+    response_model=GenerateRedemptionCodesOut,
+    status_code=201,
+    summary="批量生成兑换码（管理员；明文只返回一次）",
+)
+async def generate_redemption_codes(
+    payload: GenerateRedemptionCodesRequest,
+    current_admin: AdminDep,
+    db: DbDep,
+    request: Request,
+) -> GenerateRedemptionCodesOut:
+    """批量生成卡密，**明文仅在本响应出现一次**，之后库里只有 SHA-256。
+
+    生成即完成：码生成了就是有效的，作废要走 `POST /redemption-codes/{id}/revoke`。
+    """
+    service = _redemption_service(db)
+    batch_id, rows = await service.generate(
+        actor_id=current_admin.id,
+        plan_id=payload.plan_id,
+        count=payload.count,
+        duration_days=payload.duration_days,
+        expires_at=payload.expires_at,
+        note=payload.note,
+    )
+    await record_audit(
+        db,
+        actor_id=current_admin.id,
+        actor_name=current_admin.username,
+        action="billing.redemption_codes.generate",
+        target_type="redemption_code",
+        target_id=batch_id,
+        metadata={
+            "batch_id": batch_id,
+            "plan_id": payload.plan_id,
+            "count": payload.count,
+            "duration_days": payload.duration_days,
+            "expires_at": payload.expires_at.isoformat() if payload.expires_at else None,
+        },
+        request=request,
+    )
+    return GenerateRedemptionCodesOut(
+        batch_id=batch_id,
+        codes=[plaintext for plaintext, _row in rows],
+        items=[_code_out(row) for _plaintext, row in rows],
+    )
+
+
+@router.get(
+    "/redemption-codes",
+    response_model=list[RedemptionCodeOut],
+    summary="兑换码列表（管理员；只含掩码）",
+)
+async def list_redemption_codes(
+    current_admin: AdminDep,
+    db: DbDep,
+    status: Annotated[
+        str | None, Query(pattern="^(" + "|".join(REDEMPTION_STATUSES) + ")$")
+    ] = None,
+    plan_id: Annotated[str | None, Query(max_length=32)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[RedemptionCodeOut]:
+    """按状态/套餐筛选兑换码；明文不可见（只返回 `code_hint` 掩码）。"""
+    service = _redemption_service(db)
+    rows, _total = await service.list_codes(
+        status=status, plan_id=plan_id, limit=limit, offset=offset
+    )
+    return [_code_out(row) for row in rows]
+
+
+@router.post(
+    "/redemption-codes/{code_id}/revoke",
+    response_model=RedemptionCodeOut,
+    summary="作废未使用的兑换码（管理员）",
+)
+async def revoke_redemption_code(
+    code_id: UUID,
+    current_admin: AdminDep,
+    db: DbDep,
+    request: Request,
+) -> RedemptionCodeOut:
+    """作废未使用的码（已核销/已作废 → 409）。"""
+    service = _redemption_service(db)
+    row = await service.revoke(code_id)
+    await record_audit(
+        db,
+        actor_id=current_admin.id,
+        actor_name=current_admin.username,
+        action="billing.redemption_codes.revoke",
+        target_type="redemption_code",
+        target_id=row.id,
+        metadata={"code_hint": row.code_hint, "plan_id": row.plan_id},
+        request=request,
+    )
+    return _code_out(row)
+
+
+@router.post("/redeem", response_model=RedeemCodeOut, summary="核销兑换码（登录用户）")
+async def redeem_code(
+    payload: RedeemCodeRequest,
+    current_user: ApiUserDep,
+    db: DbDep,
+    request: Request,
+) -> RedeemCodeOut:
+    """核销卡密并开通/续期套餐（自助升级）。
+
+    - 同套餐未到期：在当前到期日上顺延（不损失剩余天数）；
+    - 换套餐或已到期：旧订阅 cancelled，新建 active 订阅（`source='redeem'`）。
+
+    幂等性：同一张码第二次核销返回 409 `REDEMPTION_CODE_USED`，不会重复加时长。
+    """
+    service = _redemption_service(db)
+    result = await service.redeem(current_user.id, payload.code)
+    await record_audit(
+        db,
+        actor_id=current_user.id,
+        actor_name=current_user.username,
+        action="billing.redeem",
+        target_type="subscription",
+        target_id=current_user.id,
+        metadata={
+            "plan_id": result["plan_id"],
+            "duration_days": result["duration_days"],
+            "period_end": result["period_end"].isoformat(),
+        },
+        request=request,
+    )
+    return RedeemCodeOut(
+        plan_id=result["plan_id"],
+        plan_name=result["plan_name"],
+        period_start=result["period_start"],
+        period_end=result["period_end"],
+        duration_days=result["duration_days"],
+        source=result["source"],
     )
 
 

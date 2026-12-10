@@ -1,4 +1,4 @@
-"""PLAN / SUBSCRIPTION / USAGE_COUNTER：计费套餐（Phase 2 · 最后一项）。
+"""PLAN / SUBSCRIPTION / USAGE_COUNTER / REDEMPTION_CODE：计费套餐与自助升级（Issue #167）。
 
 ## 核心设计：篇数为主，token 为辅
 
@@ -65,7 +65,11 @@ DEFAULT_PLAN_ID = "free"
 SUBSCRIPTION_STATUSES: tuple[str, ...] = ("active", "expired", "cancelled")
 
 #: 合法订阅来源（`payment` 为未来接支付网关预留）。
-SUBSCRIPTION_SOURCES: tuple[str, ...] = ("manual", "payment")
+SUBSCRIPTION_SOURCES: tuple[str, ...] = ("manual", "payment", "redeem")
+"""订阅来源：manual=管理员手工开通，payment=支付网关，redeem=兑换码核销（Issue #167）。"""
+
+REDEMPTION_STATUSES: tuple[str, ...] = ("unused", "redeemed", "revoked")
+"""兑换码状态：unused=可核销，redeemed=已核销，revoked=管理员作废。"""
 
 #: 篇数「不限」的哨兵值（与 `quota.daily_token_limit=-1` 同风格）。
 UNLIMITED_REVIEWS = -1
@@ -244,4 +248,79 @@ class UsageCounter(Base):
     )
     reviews_used: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, comment="本期已用篇数"
+    )
+
+
+class RedemptionCode(Base):
+    """套餐兑换码（卡密）——Phase A 最小可用自助变现（Issue #167）。
+
+    ## 为什么只存哈希
+
+    数据库泄露、备份外流或只读账号被滥用时，明文码等价于可消费的钱。
+    生成时只把明文返回一次（管理端），库中存 `sha256(规范化码)`；
+    管理端后续只能看到掩码 `code_hint`，**没有任何接口能再取回明文**。
+
+    ## 防重放 / 防并发
+
+    1. `code_hash` 唯一索引：同一张卡不可能被两个用户「各核销一次」；
+    2. 核销用条件更新 `UPDATE ... WHERE status='unused'` 并检查 `rowcount`：
+       PostgreSQL 行锁保证并发请求里只有一个真正改成功，输家得到 409；
+       不依赖应用层内存锁（多 worker 下无效）。
+
+    ## 为什么核销与订阅写入同一事务
+
+    「码已核销但套餐没生效」是用户最不能接受的失败形态（付了钱没货）。
+    两件事在同一个 session/事务里提交，任何一步失败都回滚。
+
+    ## 周期语义
+
+    同套餐且未过期 → 在当前 `period_end` 上**顺延** `duration_days`；
+    换套餐或已过期 → 旧订阅置 `cancelled`，新建 `source='redeem'` 的 active 订阅
+    （与 `PlanService.subscribe` 的「单一 active」约束一致）。
+    """
+
+    __tablename__ = "redemption_code"
+
+    __table_args__ = (UniqueConstraint("code_hash", name="uq_redemption_code_hash"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4, comment="记录ID")
+    code_hash: Mapped[str] = mapped_column(
+        String(64), nullable=False, index=True, comment="SHA-256(规范化明文码)，不存明文"
+    )
+    code_hint: Mapped[str] = mapped_column(
+        String(16), nullable=False, comment="掩码（如 VP-****-ABCD），仅用于管理端辨识"
+    )
+    plan_id: Mapped[str] = mapped_column(
+        ForeignKey("plan.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+        comment="兑换后开通的套餐ID",
+    )
+    duration_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, comment="开通/续期天数"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="unused",
+        index=True,
+        comment="unused/redeemed/revoked",
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="码自身过期时间；null=永久有效"
+    )
+    redeemed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("user.id", ondelete="SET NULL"), nullable=True, index=True, comment="核销用户ID"
+    )
+    redeemed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="核销时间"
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("user.id", ondelete="SET NULL"), nullable=True, comment="生成人（管理员）"
+    )
+    batch_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True, comment="同批生成标识（便于整批追溯）"
+    )
+    note: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="生成备注（渠道/活动/订单号）"
     )
