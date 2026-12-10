@@ -76,6 +76,11 @@ docker compose exec -T backend python3 - < backend/scripts/drill_llm_fallback.py
 演练通过判据：退出码 0、`ok=true`、`response_model` 属于 `fallback_chain`，
 且 backend 日志出现 `llm_fallback_triggered` / `llm_fallback_succeeded`。
 
+**2026-12-10 生产实测**：`ok=true`、`response_model=Qwen/Qwen2.5-72B-Instruct`、
+`elapsed_seconds=1.02`；主模型 `Connection error` → `llm_fallback_triggered` → `llm_fallback_succeeded`。
+注意演练脚本以仓库版本为准——早期版本存在「消息用 dict」「`_max_retries=0`」两处缺陷，
+已在 PR #178 修复。
+
 ## 5. 成本护栏现状（**已知限制，别误以为已全量生效**）
 
 - **已生效**：Redis 日 token 成本护栏（`LLM__...` 平台额度，默认 1,000,000 tokens/日、
