@@ -27,6 +27,7 @@ from app.api.v1.endpoints import (
     llm_credentials,
     llm_routing,
     manuscript_review,
+    monitoring,
     observability,
     reference_library,
     references,
@@ -88,3 +89,5 @@ api_router.include_router(admin_byok.router)
 api_router.include_router(admin_console.router)
 # 漏斗埋点与站内用户反馈（Issue #61 P2）
 api_router.include_router(growth.router)
+# 前后端异常聚合上报（Issue #168）：匿名可报，服务端统一脱敏
+api_router.include_router(monitoring.router)

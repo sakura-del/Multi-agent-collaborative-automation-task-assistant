@@ -26,6 +26,32 @@ from app.db.models.user import User
 from app.db.session import get_db
 
 
+def optional_request_user_id(request: Request) -> uuid.UUID | None:
+    """尽力解析请求 JWT 中的 user_id；没有令牌/令牌非法时返回 None。
+
+    用于免登录端点（漏斗埋点、异常上报）做「登录后可归因」：
+    解析失败**绝不抛错**，否则匿名埋点会因为过期令牌整批丢失。
+    """
+    state_user_id = getattr(request.state, "user_id", None)
+    if state_user_id:
+        try:
+            return uuid.UUID(str(state_user_id))
+        except (ValueError, TypeError):
+            return None
+    auth_header = request.headers.get("Authorization") or ""
+    if not auth_header.lower().startswith("bearer "):
+        return None
+    token = auth_header[7:].strip()
+    if not token:
+        return None
+    try:
+        payload = decode_token(token, expected_type=TOKEN_TYPE_ACCESS)
+        sub = payload.get("sub")
+        return uuid.UUID(str(sub)) if sub else None
+    except Exception:
+        return None
+
+
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db),

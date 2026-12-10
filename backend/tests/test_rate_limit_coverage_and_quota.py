@@ -81,6 +81,8 @@ class TestAllWriteEndpointsAreCovered:
             ("POST", "/api/v1/feedback", "feedback"),
             # 兑换码核销（Issue #167）：独立桶，防暴力枚举卡密
             ("POST", "/api/v1/billing/redeem", "billing_redeem"),
+            # 前端异常上报（Issue #168）：匿名可写端点，异常风暴必须限流
+            ("POST", "/api/v1/telemetry/errors", "monitoring_report"),
         ],
     )
     def test_write_endpoint_has_rule(self, method: str, path: str, expected_label: str) -> None:

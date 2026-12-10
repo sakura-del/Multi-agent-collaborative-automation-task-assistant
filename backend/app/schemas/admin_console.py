@@ -130,6 +130,23 @@ class AdminAuditPage(BaseModel):
     items: list[AdminAuditRow] = Field(default_factory=list)
 
 
+class AdminFunnelChannelOut(BaseModel):
+    """按推广渠道（utm_source）拆分的漏斗（Issue #168）。
+
+    口径：`utm_source` 为空字符串表示「直接访问/未归因」。
+    渠道归因来自前端 `growth.ts` 采集的 UTM（存 sessionStorage 并随事件 meta 上报），
+    用户/任务表没有渠道字段——所以这里按 `analytics_event.meta.utm_source` 聚合。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    utm_source: str
+    visitors: int
+    registered_users: int
+    task_creators: int
+    task_completed_users: int
+
+
 class AdminFunnelOut(BaseModel):
     """推广转化漏斗统计（Issue #61 P2-10）。"""
 
@@ -143,6 +160,35 @@ class AdminFunnelOut(BaseModel):
     task_creators: int
     task_completed_users: int
     demo_task_clicks: int
+    channels: list[AdminFunnelChannelOut] = Field(
+        default_factory=list, description="按 utm_source 分组的渠道漏斗（Issue #168）"
+    )
+
+
+class AdminErrorGroupOut(BaseModel):
+    """异常聚合组（Issue #168）：同一 fingerprint 的异常合并显示。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fingerprint: str
+    source: str = Field(description="上报来源：frontend / backend")
+    error_type: str
+    message: str
+    route: str | None = None
+    app_version: str | None = None
+    count: int
+    first_seen: datetime
+    last_seen: datetime
+
+
+class AdminErrorsOut(BaseModel):
+    """异常监控面板响应（Issue #168）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: int
+    total_reports: int
+    groups: list[AdminErrorGroupOut] = Field(default_factory=list)
 
 
 class AdminFeedbackRow(BaseModel):
