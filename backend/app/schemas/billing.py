@@ -185,6 +185,8 @@ class GenerateRedemptionCodesRequest(BaseModel):
 class RedemptionCodeOut(BaseModel):
     """兑换码记录（**不含明文**，仅掩码）。"""
 
+    model_config = ConfigDict(extra="forbid")
+
     code_id: uuid.UUID
     code_hint: str
     plan_id: str
@@ -201,6 +203,8 @@ class RedemptionCodeOut(BaseModel):
 class GenerateRedemptionCodesOut(BaseModel):
     """生成结果：明文码只在这里返回一次。"""
 
+    model_config = ConfigDict(extra="forbid")
+
     batch_id: str
     codes: list[str] = Field(description="明文兑换码，仅本次返回；请立即交予购买人并妥善保存")
     items: list[RedemptionCodeOut]
@@ -216,6 +220,8 @@ class RedeemCodeRequest(BaseModel):
 
 class RedeemCodeOut(BaseModel):
     """核销结果（最新订阅快照）。"""
+
+    model_config = ConfigDict(extra="forbid")
 
     plan_id: str
     plan_name: str
