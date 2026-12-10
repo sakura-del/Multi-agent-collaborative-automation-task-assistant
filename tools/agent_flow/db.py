@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS ci_incidents (
     last_run_id         INTEGER NOT NULL,
     created_at          INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS worker_failures (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    issue_number        INTEGER NOT NULL,
+    epoch               INTEGER NOT NULL,
+    failed_at           INTEGER NOT NULL
+);
 """
 
 
@@ -189,3 +196,17 @@ class TaskStore:
         cols = ", ".join(f"{k} = ?" for k in fields)
         vals = list(fields.values()) + [issue_number]
         self.conn.execute(f"UPDATE issue_tasks SET {cols} WHERE issue_number = ?", vals)
+
+    def record_worker_failure(self, issue_number: int, epoch: int) -> None:
+        self.conn.execute(
+            "INSERT INTO worker_failures (issue_number, epoch, failed_at) VALUES (?, ?, ?)",
+            (issue_number, epoch, int(time.time())),
+        )
+
+    def count_recent_failures(self, issue_number: int, window_hours: int) -> int:
+        since = int(time.time()) - window_hours * 3600
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM worker_failures WHERE issue_number = ? AND failed_at >= ?",
+            (issue_number, since),
+        ).fetchone()
+        return int(row["n"]) if row else 0

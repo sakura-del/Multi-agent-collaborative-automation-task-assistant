@@ -30,7 +30,8 @@ echo "==> [4/6] Backend 架构边界 & 属性测试 & 红线门禁"
     tests/test_architecture_boundaries.py \
     tests/test_property_invariants.py \
     tests/test_dependency_policy.py \
-    tests/test_ci_selection.py
+    tests/test_ci_selection.py \
+    tests/test_agent_flow_reliability.py
 )
 
 echo "==> [5/6] Frontend ESLint + vue-tsc"

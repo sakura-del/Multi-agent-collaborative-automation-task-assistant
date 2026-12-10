@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .config import Config
@@ -59,7 +60,48 @@ def run_cmd(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check:
     )
 
 
+# 网关经共享代理（mihomo fake-ip）时，长会话偶发连接被重置：命中这些特征按整次调用重试
+TRANSIENT_FAILURE_MARKERS = (
+    "econnreset",
+    "connection dropped",
+    "connection error",
+    "socket hang up",
+    "etimedout",
+    "econnrefused",
+    "epipe",
+    "ssl_error",
+    "ssl error",
+    "fetch failed",
+    "api error: 5",
+    "overloaded",
+)
+
+
+def _is_transient_failure(text: str) -> bool:
+    blob = text.lower()
+    return any(marker in blob for marker in TRANSIENT_FAILURE_MARKERS)
+
+
 def invoke_claude(cfg: Config, worktree: Path, prompt: str, resume_session: str | None) -> tuple[str | None, str]:
+    """调用无头 Claude Code；瞬时网络故障按整次调用重试，避免一次连接抖动就退回待认领池。"""
+    attempts = max(0, cfg.claude_invoke_retries) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            return _invoke_claude_once(cfg, worktree, prompt, resume_session)
+        except RuntimeError as exc:
+            if attempt >= attempts or not _is_transient_failure(str(exc)):
+                raise
+            delay = max(1, cfg.claude_retry_backoff_sec) * attempt
+            print(
+                f"[worker] claude 第 {attempt}/{attempts} 次调用遇瞬时故障，{delay}s 后重试: {exc}"[:600],
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+    raise RuntimeError("claude 重试耗尽")  # pragma: no cover
+
+
+def _invoke_claude_once(cfg: Config, worktree: Path, prompt: str, resume_session: str | None) -> tuple[str | None, str]:
     """调用无头 Claude Code；不开启新 session 以便与 worker.py 共享 PGID"""
     cmd = [
         "claude",
@@ -84,6 +126,7 @@ def invoke_claude(cfg: Config, worktree: Path, prompt: str, resume_session: str 
         capture_output=True,
         timeout=cfg.claude_timeout_sec,
         check=False,
+        stdin=subprocess.DEVNULL,
     )
 
     # 若 --resume 因本地会话文件被清理失败，自动降级读取 .agent-handoff.md 冷启动
@@ -91,10 +134,12 @@ def invoke_claude(cfg: Config, worktree: Path, prompt: str, resume_session: str 
         handoff_file = worktree / ".agent-handoff.md"
         handoff_ctx = handoff_file.read_text(encoding="utf-8") if handoff_file.exists() else ""
         fallback_prompt = f"【前序会话恢复摘要】\n{handoff_ctx}\n\n【当前任务】\n{prompt}"
-        return invoke_claude(cfg, worktree, fallback_prompt, resume_session=None)
+        return _invoke_claude_once(cfg, worktree, fallback_prompt, resume_session=None)
 
     if res.returncode != 0:
-        raise RuntimeError(f"claude 退出码 {res.returncode}: {res.stderr.strip() or res.stdout.strip()}")
+        # stderr 常只有 unrecognized_model 警告，真正的错误在 stdout 的 JSON 里，一并带出
+        detail = "\n".join(part.strip() for part in (res.stderr, res.stdout) if part and part.strip())
+        raise RuntimeError(f"claude 退出码 {res.returncode}: {detail[-4000:]}")
 
     payload = json.loads(res.stdout)
     return payload.get("session_id"), payload.get("result", "").strip()
@@ -210,6 +255,25 @@ def transition_released(
     )
 
 
+def transition_failed(
+    cfg: Config, store: TaskStore, issue_num: int, epoch: int, wt_path: Path, reason: str
+) -> None:
+    """连续失败熔断：不再退回待认领池，避免 daemon 立即重新认领造成无限重试。"""
+    if not store.verify_epoch(issue_num, epoch):
+        return
+    cleanup_worktree(cfg.repo_root, wt_path)
+    store.update_fields(issue_num, status="FAILED", worker_pgid=None)
+    set_issue_status_label(cfg.repo_root, issue_num, "status:failed")
+    post_fsm_comment(
+        cfg.repo_root,
+        issue_num,
+        f"❌ **连续失败达到上限，已熔断置 `status:failed`**（窗口 {cfg.failure_window_hours}h，上限 {cfg.max_failed_attempts} 次）\n\n"
+        f"最后一次失败原因：\n```\n{reason[-1500:]}\n```\n\n"
+        "👉 排查后重新打 `status:claim-ready` 即可再次唤醒。",
+        {"event": "failed", "epoch": epoch},
+    )
+
+
 def execute_worker(action: str, issue_num: int, epoch: int) -> None:
     cfg = Config()
     cfg.ensure_dirs()
@@ -292,7 +356,13 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
             transition_needs_decision(cfg, store, issue_num, epoch, wt_path, branch, gate_out)
             return
         if gate_code != 0:
-            transition_released(cfg, store, issue_num, epoch, wt_path, f"本地门禁多次修复未通过:\n{gate_out}")
+            store.record_worker_failure(issue_num, epoch)
+            failures = store.count_recent_failures(issue_num, cfg.failure_window_hours)
+            reason = f"本地门禁多次修复未通过:\n{gate_out}"
+            if failures >= cfg.max_failed_attempts:
+                transition_failed(cfg, store, issue_num, epoch, wt_path, reason)
+            else:
+                transition_released(cfg, store, issue_num, epoch, wt_path, reason)
             return
 
         # Push 前最终校验 Epoch Fencing，防止超时后发生双写覆盖
@@ -345,7 +415,13 @@ def execute_worker(action: str, issue_num: int, epoch: int) -> None:
 
     except Exception as exc:
         if store.verify_epoch(issue_num, epoch):
-            transition_released(cfg, store, issue_num, epoch, wt_path, f"Worker 执行异常: {exc}")
+            store.record_worker_failure(issue_num, epoch)
+            failures = store.count_recent_failures(issue_num, cfg.failure_window_hours)
+            reason = f"Worker 执行异常: {exc}"
+            if failures >= cfg.max_failed_attempts:
+                transition_failed(cfg, store, issue_num, epoch, wt_path, reason)
+            else:
+                transition_released(cfg, store, issue_num, epoch, wt_path, reason)
         raise
 
 
