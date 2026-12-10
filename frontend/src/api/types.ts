@@ -1117,16 +1117,29 @@ export interface BillingUsage {
 }
 
 /** 订阅信息（管理员开通后返回）。 */
-export interface SubscriptionInfo {  subscription_id: string;
+export interface SubscriptionInfo {
+  subscription_id: string;
   user_id: string;
   plan_id: string;
   status: string;
   period_start: string;
   period_end: string;
   seats_purchased: number;
-  /** manual / payment */
+  /** manual / payment / redeem */
   source: string;
   note: string | null;
+}
+
+/** 兑换码核销结果（Issue #167 Phase A）。 */
+export interface RedeemCodeResult {
+  plan_id: string;
+  plan_name: string;
+  period_start: string;
+  period_end: string;
+  /** 本次兑换新增/顺延的天数 */
+  duration_days: number;
+  /** 固定为 redeem */
+  source: string;
 }
 
 // ===== 用户自带模型凭据（Issue #15 BYOK）=====

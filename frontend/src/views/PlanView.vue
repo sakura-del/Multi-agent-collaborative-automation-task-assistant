@@ -42,7 +42,9 @@ import {
   getBillingUsage,
   getBillingUsageCost,
   listBillingPlans,
+  redeemBillingCode,
 } from "@/api/billing";
+import type { ApiError } from "@/api/client";
 import type { BillingPlan, BillingUsage, ModelCost } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,6 +68,47 @@ const plansSection = ref<HTMLElement | null>(null);
 /** 套餐升级申请反馈弹窗（#148 项 7） */
 const upgradeDialogOpen = ref(false);
 const upgradeTargetPlan = ref<BillingPlan | null>(null);
+
+/** 兑换码自助升级（Issue #167 Phase A）。 */
+const redeemCode = ref("");
+const redeeming = ref(false);
+const redeemError = ref("");
+/** 最近一次兑换成功（用于即时反馈，不等 reload 的接口返回）。 */
+const lastRedeemed = ref<{ planName: string; periodEnd: string } | null>(null);
+
+/** 本地化日期展示；非法值给「—」而不是伪造日期。 */
+function formatLocalDate(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return "—";
+  }
+  return parsed.toLocaleDateString("zh-CN");
+}
+
+async function submitRedeem() {
+  const code = redeemCode.value.trim();
+  if (!code) {
+    redeemError.value = "请输入兑换码";
+    return;
+  }
+  redeeming.value = true;
+  redeemError.value = "";
+  try {
+    const result = await redeemBillingCode(code);
+    redeemCode.value = "";
+    lastRedeemed.value = {
+      planName: result.plan_name,
+      periodEnd: result.period_end,
+    };
+    toastSuccess(`兑换成功：${result.plan_name} 已生效`);
+    // 兑换会改变套餐与用量口径，刷新整页数据；失败只影响本次反馈，不阻塞其它卡片。
+    await load();
+  } catch (err) {
+    redeemError.value = (err as ApiError)?.message || "兑换失败，请稍后重试";
+  } finally {
+    redeeming.value = false;
+  }
+}
 
 function requestPlanUpgrade(targetPlan: BillingPlan) {
   upgradeTargetPlan.value = targetPlan;
@@ -492,6 +535,58 @@ onMounted(load);
         title="暂无套餐信息"
         description="请先登录后查看套餐。"
       />
+
+      <!-- 兑换码自助升级（Issue #167 Phase A）：不依赖在线支付，管理员先售卖/发放兑换码 -->
+      <Card v-if="!loading" class="rounded-lg" data-test="plan-redeem">
+        <CardHeader>
+          <CardTitle class="flex flex-wrap items-baseline justify-between gap-2 text-base">
+            <span>兑换码升级</span>
+            <span class="text-xs font-normal text-muted-foreground">
+              已购买兑换码可在此自助开通，无需等待人工审核
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-2">
+          <form class="flex flex-wrap items-start gap-2" @submit.prevent="submitRedeem">
+            <div class="min-w-0 flex-1">
+              <label for="redeem-code" class="sr-only">兑换码</label>
+              <input
+                id="redeem-code"
+                v-model="redeemCode"
+                data-test="redeem-code-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="输入兑换码，例如 VP-XXXX-XXXX-XXXX"
+                class="h-8 w-full rounded-md border border-border bg-background px-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                :disabled="redeeming"
+              />
+            </div>
+            <Button
+              type="submit"
+              size="sm"
+              data-test="redeem-code-submit"
+              :disabled="redeeming || !redeemCode.trim()"
+            >
+              {{ redeeming ? "兑换中…" : "兑换" }}
+            </Button>
+          </form>
+          <p v-if="redeemError" data-test="redeem-code-error" class="text-xs text-destructive">
+            {{ redeemError }}
+          </p>
+          <p
+            v-else-if="lastRedeemed"
+            data-test="redeem-code-success"
+            class="text-xs text-success"
+          >
+            兑换成功：{{ lastRedeemed.planName }}，有效期至
+            {{ formatLocalDate(lastRedeemed.periodEnd) }}。
+          </p>
+          <p class="text-xs text-muted-foreground">
+            还没有兑换码？请联系管理员购买（当前暂无在线支付渠道），兑换成功后套餐权益立即生效。
+          </p>
+        </CardContent>
+      </Card>
 
       <!-- 模型用量分账（Issue #15 P2）：平台模型 vs 自带模型 -->
       <Card v-if="usage && modelUsage" class="rounded-lg" data-test="plan-model-usage">

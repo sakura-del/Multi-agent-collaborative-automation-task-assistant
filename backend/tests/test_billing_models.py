@@ -164,10 +164,10 @@ class TestSubscriptionModel:
 
     @pytest.mark.asyncio
     async def test_source_enum_values(self) -> None:
-        """`source` 只允许 `manual` / `payment`（未来接网关用 `payment`）。"""
+        """`source` 允许 manual / payment / redeem（Issue #167 兑换码核销）。"""
         from app.db.models.billing import SUBSCRIPTION_SOURCES
 
-        assert set(SUBSCRIPTION_SOURCES) == {"manual", "payment"}
+        assert set(SUBSCRIPTION_SOURCES) == {"manual", "payment", "redeem"}
 
     @pytest.mark.asyncio
     async def test_status_enum_values(self) -> None:
