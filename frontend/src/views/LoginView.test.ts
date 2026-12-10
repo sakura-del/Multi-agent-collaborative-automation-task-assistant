@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   verifyEmailOtp: vi.fn(),
   login: vi.fn(),
   me: vi.fn(),
+  trackEvent: vi.fn(),
+}));
+
+vi.mock("@/api/growth", () => ({
+  trackEvent: mocks.trackEvent,
 }));
 
 vi.mock("@/api/auth", () => ({
@@ -254,5 +259,26 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(wrapper.get('[data-test="auth-hint"]').text()).not.toContain("自动建号");
     expect(wrapper.get('[data-test="auth-unified-callout"]').text()).toContain("自动建号");
     expect(wrapper.get('[data-test="auth-unified-callout"]').text()).toContain("每月免费获得 3 篇额度");
+  });
+
+  it("账号密码登录成功后上报 auth_success（Issue #168 渠道漏斗）", async () => {
+    mocks.login.mockResolvedValue({
+      access_token: "acc-123",
+      refresh_token: "ref-123",
+      token_type: "bearer",
+      expires_in: 1800,
+    });
+    const { wrapper } = await mountLogin();
+
+    await wrapper.get('[data-test="toggle-password-login"]').trigger("click");
+    await wrapper.get("#account").setValue("alice_1234");
+    await wrapper.get("#password").setValue("password123");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(mocks.trackEvent).toHaveBeenCalledWith("auth_success", {
+      method: "password",
+      is_new_user: false,
+    });
   });
 });
