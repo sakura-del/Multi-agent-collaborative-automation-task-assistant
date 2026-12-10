@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { defineComponent, ref } from "vue";
+import { defineComponent, nextTick, ref } from "vue";
 
 import CommandPalette from "@/components/layout/CommandPalette.vue";
+import { registerCommands } from "@/composables/useCommandRegistry";
 
 function buildRouter() {
   const stub = { template: "<div />" };
@@ -213,5 +214,96 @@ describe("CommandPalette 命令面板", () => {
     await flushPromises();
 
     expect(pushSpy).toHaveBeenCalledWith({ name: "knowledge" });
+  });
+
+  it("支持动态上下文指令注册与卸载清理、空格分词筛选及 Home/End 导航（Wave 2A）", async () => {
+    const onCtxRun = vi.fn();
+    const CtxHarness = defineComponent({
+      setup() {
+        registerCommands(() => [
+          {
+            id: "ctx:export-docx",
+            group: "当前页面",
+            label: "导出当前综述 DOCX",
+            keywords: "docx export",
+            run: onCtxRun,
+          },
+        ]);
+        return () => null;
+      },
+    });
+    const ctxWrapper = mount(CtxHarness);
+    wrappers.push(ctxWrapper);
+
+    const open = ref(true);
+    const wrapper = mount(CommandPalette, {
+      props: {
+        open: open.value,
+        "onUpdate:open": (v: boolean) => {
+          open.value = v;
+        },
+      },
+      global: { plugins: [buildRouter()] },
+    });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const dialog = document.body.querySelector('[data-test="command-palette"]') as HTMLElement;
+    const input = dialog.querySelector('input[role="combobox"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.getAttribute("aria-activedescendant")).toBeTruthy();
+
+    // 空格分词 AND 匹配
+    input.value = "综述 docx";
+    input.dispatchEvent(new Event("input"));
+    await nextTick();
+
+    const optionsAfterFilter = Array.from(dialog.querySelectorAll('li[role="option"]'));
+    expect(optionsAfterFilter.some((li) => li.textContent?.includes("导出当前综述 DOCX"))).toBe(true);
+
+    // End 与 Home 键移动高亮项
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    await nextTick();
+    const lastId = optionsAfterFilter[optionsAfterFilter.length - 1]?.id;
+    expect(input.getAttribute("aria-activedescendant")).toBe(lastId);
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+    await nextTick();
+    expect(input.getAttribute("aria-activedescendant")).toBe(optionsAfterFilter[0]?.id);
+
+    // 卸载上下文宿主后指令应自动注销
+    ctxWrapper.unmount();
+    input.value = "导出当前综述";
+    input.dispatchEvent(new Event("input"));
+    await nextTick();
+    const afterUnmountOptions = Array.from(dialog.querySelectorAll('li[role="option"]'));
+    expect(afterUnmountOptions.some((li) => li.textContent?.includes("导出当前综述 DOCX"))).toBe(
+      false,
+    );
+  });
+
+  it("无静态命中且输入>=2字时提供「意图直达」兜底选项（Wave 2A）", async () => {
+    const router = buildRouter();
+    const open = ref(true);
+    const wrapper = mount(CommandPalette, {
+      props: {
+        open: open.value,
+        "onUpdate:open": (v: boolean) => {
+          open.value = v;
+        },
+      },
+      global: { plugins: [router] },
+    });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const dialog = document.body.querySelector('[data-test="command-palette"]') as HTMLElement;
+    const input = dialog.querySelector('input[role="combobox"]') as HTMLInputElement;
+    input.value = "Transformer 可解释性";
+    input.dispatchEvent(new Event("input"));
+    await nextTick();
+
+    expect(dialog.textContent).toContain("意图直达");
+    expect(dialog.textContent).toContain("Transformer 可解释性");
   });
 });

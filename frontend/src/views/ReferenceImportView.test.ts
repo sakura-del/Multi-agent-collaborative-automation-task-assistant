@@ -4,6 +4,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { saveLibraryItems } from "@/api/reference-library";
 import { importReferences } from "@/api/references";
 import type { ReferenceImportResponse } from "@/api/types";
+import { REFERENCE_IMPORT_PREFILL_KEY } from "@/utils/prompt-router";
 import ReferenceImportView from "@/views/ReferenceImportView.vue";
 
 vi.mock("@/api/references", () => ({
@@ -261,7 +262,10 @@ describe("ReferenceImportView 保存到引用库", () => {
     const back = wrapper.find('[data-test="import-goto-task-create"]');
     expect(back.exists()).toBe(true);
     await back.trigger("click");
-    expect(pushMock).toHaveBeenCalledWith("/tasks");
+    expect(pushMock).toHaveBeenCalledWith({
+      name: "tasks",
+      query: { action: "create", source: "library" },
+    });
   });
 
   it("部分成功时逐条展示拒绝原因", async () => {
@@ -436,5 +440,20 @@ describe("ReferenceImportView · NoteExpress / 本地文件 / 摘要（Issue #67
     expect(wrapper.find('[data-test="import-file-button"]').exists()).toBe(true);
     expect(wrapper.text()).toMatch(/\.net/);
     expect(wrapper.text()).toContain("GB18030");
+  });
+
+  it("挂载时读取并消费 sessionStorage 预填文本，不重复残留（Wave 2A）", async () => {
+    const bibtex = "@article{k2026, title={Wave 2A Test}}";
+    sessionStorage.setItem(REFERENCE_IMPORT_PREFILL_KEY, bibtex);
+    try {
+      const wrapper = mount(ReferenceImportView);
+      await flushPromises();
+
+      const textarea = wrapper.get('[data-test="import-content"]').element as HTMLTextAreaElement;
+      expect(textarea.value).toBe(bibtex);
+      expect(sessionStorage.getItem(REFERENCE_IMPORT_PREFILL_KEY)).toBeNull();
+    } finally {
+      sessionStorage.removeItem(REFERENCE_IMPORT_PREFILL_KEY);
+    }
   });
 });

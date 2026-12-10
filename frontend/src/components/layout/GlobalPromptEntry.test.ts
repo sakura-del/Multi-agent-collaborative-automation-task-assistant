@@ -1,16 +1,75 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { enableAutoUnmount, mount, flushPromises } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 
 // 创建 API 与路由都 mock：入口组件只关心「提交 → 跳转 / 错误展示」
 const createTaskMock = vi.fn();
 const getTaskMock = vi.fn();
 const pushMock = vi.fn();
+const listCredentialsMock = vi.fn();
 
 vi.mock("@/api/tasks", () => ({
   taskApi: {
     create: (...args: unknown[]) => createTaskMock(...args),
     get: (...args: unknown[]) => getTaskMock(...args),
+    list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    counts: vi.fn().mockResolvedValue({ all: 0, needs_me: 0, active: 0, done: 0 }),
   },
+}));
+
+vi.mock("@/api/llm-credentials", () => ({
+  listLLMCredentials: (...args: unknown[]) => listCredentialsMock(...args),
+}));
+
+vi.mock("@/api/conversations", () => ({
+  conversationApi: {
+    list: vi.fn().mockResolvedValue([]),
+    get: vi.fn(),
+    create: vi.fn().mockResolvedValue({
+      id: "conv-intent-1",
+      title: "新会话",
+      archived: false,
+      message_count: 0,
+      leaf_id: null,
+      last_message_at: null,
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+    }),
+    update: vi.fn().mockResolvedValue({}),
+    remove: vi.fn(),
+    sendMessage: vi.fn().mockResolvedValue({
+      user_message: {
+        id: "m-u1",
+        conversation_id: "conv-intent-1",
+        parent_id: null,
+        role: "user",
+        content: "hi",
+        status: "completed",
+        model: null,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        error: null,
+        created_at: "2026-12-10T00:00:00Z",
+      },
+      assistant_message: {
+        id: "m-a1",
+        conversation_id: "conv-intent-1",
+        parent_id: "m-u1",
+        role: "assistant",
+        content: "",
+        status: "pending",
+        model: null,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        error: null,
+        created_at: "2026-12-10T00:00:00Z",
+      },
+    }),
+    confirmTool: vi.fn(),
+    requestStop: vi.fn(),
+    capabilities: vi.fn(),
+  },
+  streamChatMessage: vi.fn().mockResolvedValue(undefined),
 }));
 
 const classifyMock = vi.fn();
@@ -24,9 +83,14 @@ vi.mock("vue-router", () => ({
 }));
 
 import GlobalPromptEntry from "@/components/layout/GlobalPromptEntry.vue";
+import { useChatStore } from "@/stores/chat";
+import { REFERENCE_IMPORT_PREFILL_KEY } from "@/utils/prompt-router";
 
 beforeEach(() => {
+  setActivePinia(createPinia());
   sessionStorage.clear();
+  localStorage.clear();
+  listCredentialsMock.mockReset().mockResolvedValue([]);
   getTaskMock.mockReset().mockResolvedValue({ status: "planning" });
   classifyMock.mockReset().mockResolvedValue({
     intent: "literature_review",
@@ -93,7 +157,7 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
     expect(pushMock).not.toHaveBeenCalled();
   });
 
-  it("非综述意图：就地提示且不创建任务", async () => {
+  it("非综述意图：自动唤起 AI 助手壳层代发提问且不创建任务（#148 #1）", async () => {
     classifyMock.mockResolvedValue({
       intent: "other",
       topic: "随便聊聊",
@@ -101,12 +165,48 @@ describe("GlobalPromptEntry（Issue #8 P0 全局入口）", () => {
       source: "llm",
     });
     const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    const chat = useChatStore();
+    const askSpy = vi.spyOn(chat, "askInShell").mockResolvedValue(true);
+
     const bePrompt = wrapper.findComponent({ name: "BePromptInput" });
     await bePrompt.vm.$emit("submit", "帮我写个购物清单");
     await flushPromises();
     expect(createTaskMock).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="global-prompt-error"]').text()).toContain(
-      "只支持文献综述任务",
+    expect(askSpy).toHaveBeenCalledWith("帮我写个购物清单");
+  });
+
+  it("识别 BibTeX / 草稿预审直达意图并自动继承默认 BYOK 凭据（#148 #1）", async () => {
+    const wrapper = mount(GlobalPromptEntry, { props: { collapsed: false } });
+    const bePrompt = wrapper.findComponent({ name: "BePromptInput" });
+
+    // 1. BibTeX 直达导入页预填
+    await bePrompt.vm.$emit("submit", "@article{rag2026, title={RAG Survey}, year={2026}}");
+    await flushPromises();
+    expect(pushMock).toHaveBeenCalledWith({ name: "reference-import" });
+    expect(sessionStorage.getItem(REFERENCE_IMPORT_PREFILL_KEY)).toContain("@article{rag2026");
+
+    // 2. 草稿预审直达 /review
+    pushMock.mockClear();
+    await bePrompt.vm.$emit("submit", "帮我做草稿预审");
+    await flushPromises();
+    expect(pushMock).toHaveBeenCalledWith({ name: "manuscript-review" });
+
+    // 3. 综述请求自动带上默认活跃 BYOK 凭据
+    listCredentialsMock.mockResolvedValueOnce([
+      {
+        credential_id: "cred-default-1",
+        provider: "deepseek",
+        label: "主力 DeepSeek",
+        model: "deepseek-chat",
+        is_default: true,
+        status: "active",
+      },
+    ]);
+    createTaskMock.mockResolvedValueOnce({ task_id: "tid-byok", status: "created" });
+    await bePrompt.vm.$emit("submit", "综述 RAG 评估方法");
+    await flushPromises();
+    expect(createTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({ llm_credential_id: "cred-default-1" }),
     );
   });
 

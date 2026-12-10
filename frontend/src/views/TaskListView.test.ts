@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
 
 import TaskListView from "@/views/TaskListView.vue";
+import { getLibrarySummary } from "@/api/reference-library";
 import type { TaskSummary } from "@/api/types";
 import { saveTaskDraft, taskDraftStorageKey } from "@/lib/task-draft";
 
@@ -103,11 +104,13 @@ async function mountWith(
     user?: { id: string } | null;
     /** 首轮请求挂起（验证加载期间不闪空态）。 */
     pendingLoad?: boolean;
+    /** 自定义初始路由地址（含 query 参数）。 */
+    routePath?: string;
   },
 ) {
   setActivePinia(createPinia());
   const router = makeRouter();
-  await router.push("/tasks");
+  await router.push(options?.routePath ?? "/tasks");
   await router.isReady();
 
   // 登录态：草稿命名空间与「有草稿 → 自动展开表单」都依赖 auth.user.id
@@ -734,6 +737,33 @@ describe("任务创建草稿保留", () => {
     expect(wrapper.find('[data-test="draft-restored"]').text()).toContain("已恢复云端草稿");
     expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe(
       "另一台设备填写并保存到云端的主题",
+    );
+  });
+
+  it("携带 ?action=create&source=library&docIds=doc-a 进入时自动展开并带源勾选（Wave 2A）", async () => {
+    vi.mocked(getLibrarySummary).mockResolvedValueOnce({ total: 3, usable_as_source: 3 });
+
+    const wrapper = await mountWith([task()], {
+      realForm: true,
+      user: draftUser,
+      documents: [
+        { id: "doc-a", title: "参考论文 A" },
+        { id: "doc-b", title: "参考论文 B" },
+      ],
+      routePath: "/tasks?action=create&source=library&docIds=doc-a",
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="topic"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="draft-restored"]').exists()).toBe(false);
+    expect(
+      (wrapper.get('[data-test="reference-library"]').element as HTMLInputElement).checked,
+    ).toBe(true);
+    expect((wrapper.get('[data-test="doc-doc-a"]').element as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((wrapper.get('[data-test="doc-doc-b"]').element as HTMLInputElement).checked).toBe(
+      false,
     );
   });
 });

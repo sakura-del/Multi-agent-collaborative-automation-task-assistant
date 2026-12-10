@@ -15,12 +15,21 @@ const capabilitiesMock = vi.fn();
 const sendMessageMock = vi.fn();
 
 // 必须用 reactive：组件按 pathname 监听跨路由收起浮窗，同时忽略 ?tab= 等同页 query 变化。
-const routeState = reactive({ fullPath: "/tasks" });
+const routeState = reactive({
+  name: "tasks",
+  fullPath: "/tasks",
+  query: {} as Record<string, string>,
+});
 
-vi.mock("vue-router", () => ({
-  useRouter: () => ({ push: pushMock }),
-  useRoute: () => routeState,
-}));
+vi.mock("vue-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...actual,
+    routeLocationKey: actual.routeLocationKey,
+    useRouter: () => ({ push: pushMock }),
+    useRoute: () => routeState,
+  };
+});
 
 vi.mock("@/lib/toast", () => ({
   toastSuccess: (...args: unknown[]) => toastSuccessMock(...args),
@@ -56,7 +65,9 @@ describe("ChatShell 会话内核", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    routeState.name = "tasks";
     routeState.fullPath = "/tasks";
+    routeState.query = {};
     setActivePinia(createPinia());
     pushMock.mockReset();
     toastSuccessMock.mockReset();
@@ -477,5 +488,82 @@ describe("ChatShell 会话内核", () => {
     await wrapper.get('[data-test="chat-error-dismiss"]').trigger("click");
     await flushPromises();
     expect(wrapper.find('[data-test="chat-error"]').exists()).toBe(false);
+  });
+
+  it("任务详情页接入 usePageContext 上下文胶囊，发送附带上下文且可关闭，并支持 Esc 收起浮窗（#147 #1, #143 #4）", async () => {
+    localStorage.setItem("vp:chat:open", "1");
+    routeState.name = "task-detail";
+    routeState.fullPath = "/tasks/task-ctx-1?tab=result";
+    routeState.query = { tab: "result" };
+
+    const { useTaskStore } = await import("@/stores/tasks");
+    const taskStore = useTaskStore();
+    taskStore.snapshot = {
+      task_id: "task-ctx-1",
+      title: "多智能体文献综述",
+      status: "completed",
+      plan_version: 1,
+      revision: 1,
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+      subtasks: [],
+    } as never;
+
+    const { routeLocationKey } = await import("vue-router");
+    const wrapper = mount(ChatShell, {
+      props: { variant: "floating" },
+      global: {
+        provide: {
+          [routeLocationKey as symbol]: routeState,
+        },
+      },
+    });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const store = useChatStore();
+    const sendSpy = vi.spyOn(store, "send").mockResolvedValue(true);
+
+    // 上下文胶囊显示当前任务标题与推荐语
+    const ctxBanner = document.body.querySelector('[data-test="chat-page-context"]');
+    expect(ctxBanner?.textContent).toContain("当前任务：多智能体文献综述");
+    expect(document.body.textContent).toContain("总结这篇综述的核心局限与研究空白");
+
+    // 提交消息时携带上下文前缀
+    store.detail = {
+      id: "conv-ctx",
+      title: "上下文会话",
+      archived: false,
+      message_count: 0,
+      leaf_id: null,
+      last_message_at: null,
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+      messages: [],
+    };
+    const input = document.body.querySelector('[data-test="chat-input"]') as HTMLTextAreaElement;
+    input.value = "有哪些研究盲区？";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await flushPromises();
+
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(sendSpy.mock.calls[0]?.[0]).toContain("task_id=task-ctx-1");
+    expect(sendSpy.mock.calls[0]?.[0]).toContain("有哪些研究盲区？");
+
+    // 关闭上下文胶囊后再按 Esc 收起浮窗
+    const dismissBtn = document.body.querySelector(
+      '[data-test="chat-page-context-dismiss"]',
+    ) as HTMLButtonElement;
+    dismissBtn.click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="chat-page-context"]')).toBeNull();
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="chat-shell"]')).toBeNull();
   });
 });

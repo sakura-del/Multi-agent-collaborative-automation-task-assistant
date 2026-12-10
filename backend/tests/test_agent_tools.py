@@ -160,3 +160,29 @@ async def test_route_intent_falls_back_when_model_unavailable(
     assert result.intent == "literature_review"
     assert result.source == "fallback"
     assert result.topic.startswith("帮我综述")
+
+
+def test_intent_parse_supports_all_four_presets_and_falls_back_on_unknown() -> None:
+    """Wave 2A：支持 4 预设，非法 workflow_preset 仍 fail-open 回落 literature_review。"""
+    from app.services import intent_service
+
+    proposal = intent_service.parse_llm_json(
+        '{"intent":"literature_review","workflow_preset":"thesis_proposal","topic":"基于 RAG 的开题报告","keywords":["RAG"]}',
+        "写一篇 RAG 开题报告",
+    )
+    assert proposal is not None
+    assert proposal.workflow_preset == "thesis_proposal"
+
+    snowball = intent_service.parse_llm_json(
+        '{"intent":"literature_review","workflow_preset":"citation_snowballing","topic":"追踪 RAG 种子引文","keywords":["RAG"]}',
+        "帮我做引文滚雪球",
+    )
+    assert snowball is not None
+    assert snowball.workflow_preset == "citation_snowballing"
+
+    invalid = intent_service.parse_llm_json(
+        '{"intent":"literature_review","workflow_preset":"unknown_mode","topic":"测试主题","keywords":["测试"]}',
+        "测试主题",
+    )
+    assert invalid is not None
+    assert invalid.workflow_preset == "literature_review"

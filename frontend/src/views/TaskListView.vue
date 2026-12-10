@@ -68,6 +68,28 @@ const derivedTopic = computed(() =>
 const derivedIdeaSummary = computed(() =>
   typeof route.query.ideaSummary === "string" ? route.query.ideaSummary : null,
 );
+const derivedAction = computed(() =>
+  typeof route.query.action === "string" ? route.query.action : null,
+);
+const derivedSource = computed(() =>
+  typeof route.query.source === "string" ? route.query.source : null,
+);
+const derivedDocIds = computed(() =>
+  typeof route.query.docIds === "string"
+    ? route.query.docIds
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+    : [],
+);
+const shouldAutoOpenCreate = computed(
+  () =>
+    derivedPreset.value === "thesis_proposal" ||
+    derivedAction.value === "create" ||
+    Boolean(derivedTopic.value) ||
+    derivedDocIds.value.length > 0 ||
+    derivedSource.value === "library",
+);
 
 const showForm = ref(false);
 const viewMode = ref<"list" | "timeline">("list");
@@ -123,16 +145,25 @@ function toggleCreateForm() {
 
 onMounted(() => {
   void refresh(1);
-  // Phase 2：从结果页「生成开题报告」跳转时自动展开表单并加载知识库文档
-  if (derivedPreset.value === "thesis_proposal") {
+  // 从开题衍生、全局入口或知识库/引用库带源跳转时自动展开表单并加载知识库文档
+  if (shouldAutoOpenCreate.value) {
     showForm.value = true;
     if (knowledge.documents.length === 0 && !knowledge.loading) {
       void knowledge.loadAll().catch(() => {
-        /* 文档列表加载失败不阻塞开题报告创建 */
+        /* 文档列表加载失败不阻塞开题报告/带源任务创建 */
       });
     }
   }
   void revealDraftIfAny();
+});
+
+watch(shouldAutoOpenCreate, (open) => {
+  if (open && !showForm.value) {
+    showForm.value = true;
+    if (knowledge.documents.length === 0 && !knowledge.loading) {
+      void knowledge.loadAll().catch(() => undefined);
+    }
+  }
 });
 
 // 登录态可能晚于首屏就绪（缓存用户/会话校验）：用户就绪后再检查一次草稿
@@ -481,6 +512,8 @@ const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.le
         :initial-source-task-id="derivedSourceTaskId"
         :initial-topic="derivedTopic"
         :initial-idea-summary="derivedIdeaSummary"
+        :initial-document-ids="derivedDocIds"
+        :initial-use-reference-library="derivedSource === 'library'"
         @submit="handleCreate"
         @dismiss-error="errorMessage = null"
       />

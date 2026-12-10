@@ -669,6 +669,75 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     expect(document.body.style.overflow).toBe("");
     wrapper.unmount();
   });
+
+  it("Cmd/Ctrl+J 在非对话页开关 AI 侧边壳层，在 /chat 页保持无操作（Wave 2A）", async () => {
+    const router = buildRouter();
+    await router.push("/tasks");
+    await router.isReady();
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const { useChatStore } = await import("@/stores/chat");
+    const chat = useChatStore();
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [pinia, router],
+        stubs: { RouterView: true, ChatShell: { template: '<div data-test="chat-shell" />' } },
+      },
+    });
+    await flushPromises();
+
+    expect(chat.shellOpen).toBe(false);
+    expect(wrapper.find('[data-test="chat-shell"]').exists()).toBe(false);
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(chat.shellOpen).toBe(true);
+    expect(wrapper.find('[data-test="chat-shell"]').exists()).toBe(true);
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(chat.shellOpen).toBe(false);
+
+    await router.push("/chat");
+    await flushPromises();
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(chat.shellOpen).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("Shift+? 打开快捷键速查弹窗，输入框内按键不误触（Wave 2A）", async () => {
+    const wrapper = await mountLayout();
+
+    // 在输入框里按 ? 不应触发帮助弹窗
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    try {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      await flushPromises();
+      expect(document.body.querySelector('[data-test="shortcuts-help-dialog"]')).toBeNull();
+    } finally {
+      input.remove();
+    }
+
+    // 非可编辑区按 ? 打开速查弹窗
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="shortcuts-help-dialog"]')).not.toBeNull();
+    wrapper.unmount();
+  });
 });
 
 // 避免未使用告警（vi 在 watch 版断言时会用到）

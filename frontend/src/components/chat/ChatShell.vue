@@ -34,7 +34,9 @@ import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
 import BePromptInput from "@/components/motion/BePromptInput.vue";
 import ChatMessageItem from "@/components/chat/ChatMessageItem.vue";
+import { DEFAULT_CHAT_SEED_PROMPTS, usePageContext } from "@/composables/usePageContext";
 import { DURATION, EASE_DRAWER, EASE_IN, EASE_OUT } from "@/lib/ease";
+import { isTopOverlay, pushOverlay, removeOverlay } from "@/lib/overlay";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useChatStore } from "@/stores/chat";
 import { knowledgeApi } from "@/api/knowledge";
@@ -61,16 +63,20 @@ const BIBTEX_TEMPLATE = `@article{example2024,
   year = {2024}
 }`;
 
-const SEED_PROMPTS = [
-  { label: "综述 RAG 质量评估方法", action: "submit" as const },
-  { label: "我的套餐还剩几篇？", action: "submit" as const },
-  { label: "导入这篇 BibTeX", action: "prefill" as const },
-];
-
 const router = useRouter();
 const route = useRoute();
 const store = useChatStore();
 const reduced = useReducedMotion();
+const pageContext = usePageContext();
+const dismissedContextKey = ref<string | null>(null);
+const activeContext = computed(() =>
+  pageContext.value && pageContext.value.key !== dismissedContextKey.value
+    ? pageContext.value
+    : null,
+);
+const activeSeedPrompts = computed(
+  () => pageContext.value?.seedPrompts ?? DEFAULT_CHAT_SEED_PROMPTS,
+);
 
 const isFull = computed(() => props.variant === "full");
 const open = computed({
@@ -80,6 +86,36 @@ const open = computed({
     else store.closeShell();
   },
 });
+
+const chatOverlayToken = Symbol("ChatShellOverlay");
+let chatOverlayRegistered = false;
+
+function syncChatOverlay(shouldRegister: boolean) {
+  if (shouldRegister && !chatOverlayRegistered) {
+    pushOverlay(chatOverlayToken);
+    chatOverlayRegistered = true;
+  } else if (!shouldRegister && chatOverlayRegistered) {
+    removeOverlay(chatOverlayToken);
+    chatOverlayRegistered = false;
+  }
+}
+
+function onShellKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.key !== "Escape") return;
+  if (isFull.value || !open.value || !isTopOverlay(chatOverlayToken)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (editingConvId.value !== null) {
+    cancelRename();
+    return;
+  }
+  if (showList.value) {
+    showList.value = false;
+    return;
+  }
+  store.closeShell();
+}
 const activeVariant = computed<"floating" | "dock" | "full">(() =>
   isFull.value ? "full" : store.shellVariant,
 );
@@ -194,7 +230,14 @@ function startTaskFromChat() {
     toastError("先输入一句研究需求，或发送一条消息后再发起任务");
     return;
   }
-  void router.push({ name: "tasks", query: { topic: topic.slice(0, 200) } });
+  const docIds = store.attachments.map((item) => item.document_id).filter(Boolean);
+  void router.push({
+    name: "tasks",
+    query: {
+      topic: topic.slice(0, 200),
+      ...(docIds.length ? { docIds: docIds.join(",") } : {}),
+    },
+  });
 }
 
 // ===== 附件（P2）：文档上传走知识库管线，消息只带引用 =====
@@ -350,14 +393,26 @@ function toggleVoice(): void {
   }
 }
 
-watch(open, (value) => {
-  if (value && !store.detail && !store.loading) {
-    const target = store.conversations[0]?.id;
-    if (target) void store.open(target);
-  }
-});
+watch(
+  [open, isFull],
+  async ([isOpen, full]) => {
+    syncChatOverlay(isOpen && !full);
+    if (isOpen) {
+      if (!store.detail && !store.loading) {
+        const target = store.conversations[0]?.id;
+        if (target) void store.open(target);
+      }
+      await nextTick();
+      promptInputRef.value?.focus();
+    }
+  },
+  { immediate: true },
+);
 
 onMounted(async () => {
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", onShellKeydown);
+  }
   voiceSupported.value = getRecognitionCtor() !== null;
   void conversationApi
     .capabilities()
@@ -371,6 +426,10 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onShellKeydown);
+  }
+  syncChatOverlay(false);
   recognition?.stop();
   if (scrollRafId !== null && typeof cancelAnimationFrame === "function") {
     cancelAnimationFrame(scrollRafId);
@@ -403,6 +462,11 @@ async function submit(value: string) {
   showScrollBottom.value = false;
   const pendingText = text;
   const pendingAttachments = store.attachments.slice();
+  const prefix = activeContext.value?.promptPrefix;
+  const outgoingText =
+    prefix && !pendingText.startsWith("[页面上下文：")
+      ? `${prefix}\n\n${pendingText}`
+      : pendingText;
   store.draft = "";
   store.attachments = [];
   attachmentError.value = null;
@@ -416,7 +480,7 @@ async function submit(value: string) {
       }
       return;
     }
-    const ok = await store.send(pendingText, undefined, pendingAttachments);
+    const ok = await store.send(outgoingText, undefined, pendingAttachments);
     if (ok === false) {
       store.draft = store.draft.trim() ? `${pendingText}\n${store.draft}` : pendingText;
       if (!store.attachments.length && pendingAttachments.length) {
@@ -875,7 +939,7 @@ const panelTransition = computed(() => {
               </p>
               <div class="mt-1 flex flex-wrap justify-center gap-1.5">
                 <button
-                  v-for="seed in SEED_PROMPTS"
+                  v-for="seed in activeSeedPrompts"
                   :key="seed.label"
                   type="button"
                   :disabled="isBusy"
@@ -974,6 +1038,26 @@ const panelTransition = computed(() => {
 
         <!-- 输入区 -->
         <div class="border-t border-border p-2">
+          <!-- 当前页面上下文感知胶囊（#147 #1） -->
+          <div
+            v-if="activeContext"
+            data-test="chat-page-context"
+            class="mb-1.5 flex items-center justify-between gap-1.5 rounded-md border border-primary/25 bg-primary/6 px-2 py-1 text-[10px] text-primary"
+          >
+            <span class="min-w-0 flex-1 truncate" :title="activeContext.badgeLabel">
+              {{ activeContext.badgeLabel }}
+            </span>
+            <button
+              type="button"
+              data-test="chat-page-context-dismiss"
+              class="shrink-0 rounded p-0.5 text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="本次不使用页面上下文"
+              title="本次不附带页面上下文"
+              @click="dismissedContextKey = activeContext.key"
+            >
+              <X class="size-3" />
+            </button>
+          </div>
           <!-- 已选附件 / 上传状态 / 错误（P2） -->
           <div v-if="attachments.length || uploadingCount || attachmentError" class="mb-1.5 px-1">
             <div v-if="attachments.length || uploadingCount" class="flex flex-wrap gap-1">

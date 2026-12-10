@@ -160,17 +160,26 @@ function removeTask(taskId: string) {
  * P1：① 提交前意图分类（fail-open）——非综述请求就地提示；② 提交后不跳页，
  * 入口内显示进行中任务条（4s 轮询，按状态精确分流并持久化至 sessionStorage，最多 3 条）。
  */
+import { getActivePinia } from "pinia";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { Sparkles, X } from "lucide-vue-next";
 
 import BePromptInput from "@/components/motion/BePromptInput.vue";
 import { classifyIntent } from "@/api/intent";
+import { listLLMCredentials } from "@/api/llm-credentials";
 import {
   GLOBAL_PROMPT_PRESETS,
   getWorkflowPreset,
 } from "@/config/workflow-presets";
 import type { WorkflowPreset } from "@/api/types";
+import { toastInfo } from "@/lib/toast";
+import { useChatStore } from "@/stores/chat";
+import { useTaskStore } from "@/stores/tasks";
+import {
+  REFERENCE_IMPORT_PREFILL_KEY,
+  detectDirectRouteIntent,
+} from "@/utils/prompt-router";
 import { taskStatusLabel } from "@/utils/task-status";
 
 const props = defineProps<{ collapsed: boolean }>();
@@ -210,12 +219,55 @@ async function submit(value: string) {
   submitting.value = true;
   error.value = null;
   try {
+    // Wave 2A #148 #1：未手动锁定预设前，优先识别直达意图（题录/DOI → 导入预填、草稿预审 → /review）
+    if (!lockedPreset.value) {
+      const direct = detectDirectRouteIntent(text);
+      if (direct?.kind === "import_references") {
+        if (typeof sessionStorage !== "undefined") {
+          sessionStorage.setItem(REFERENCE_IMPORT_PREFILL_KEY, direct.content);
+        }
+        topic.value = "";
+        emit("navigate");
+        toastInfo("已识别题录内容，已跳转导入页预填");
+        void router.push({ name: "reference-import" });
+        return;
+      }
+      if (direct?.kind === "manuscript_review") {
+        topic.value = "";
+        emit("navigate");
+        void router.push({ name: "manuscript-review" });
+        return;
+      }
+    }
+
     // P1-1 意图分类（fail-open：后端不可用时回落 literature_review）
     const intent = await classifyIntent(text);
-    if (intent.intent !== "literature_review") {
+    if (intent.intent !== "literature_review" && !lockedPreset.value) {
+      if (getActivePinia()) {
+        const chatStore = useChatStore();
+        topic.value = "";
+        emit("navigate");
+        void chatStore.askInShell(text);
+        return;
+      }
       error.value = "当前入口只支持文献综述任务；其他自动化能力在路上，敬请期待。";
       return;
     }
+
+    // 默认 BYOK 继承：用户设有默认活跃凭据时自动透传 llm_credential_id
+    let defaultCredentialId: string | undefined;
+    try {
+      const credentials = await listLLMCredentials();
+      const activeDefault = Array.isArray(credentials)
+        ? credentials.find((item) => item.is_default && item.status === "active")
+        : undefined;
+      if (activeDefault) {
+        defaultCredentialId = activeDefault.credential_id;
+      }
+    } catch {
+      // 凭据读取失败时降级使用平台默认模型，不阻塞创建
+    }
+
     const resolvedPreset = getWorkflowPreset(
       lockedPreset.value ?? intent.workflow_preset ?? "literature_review",
     );
@@ -225,14 +277,20 @@ async function submit(value: string) {
       workflow_preset: resolvedPreset.id,
       max_documents: resolvedPreset.defaults.maxDocuments,
       verify_references: resolvedPreset.defaults.verifyReferences,
+      ...(defaultCredentialId ? { llm_credential_id: defaultCredentialId } : {}),
     });
     topic.value = "";
-    // P1-2 不跳页：任务条进入队列并持久化、开始轮询状态
+    // P1-2 不跳页：任务条进入队列并持久化、开始轮询状态；同步刷新任务列表与计数（#147 #4）
     addTask({
       task_id: created.task_id,
       title: intent.topic,
       status: created.status,
     });
+    if (getActivePinia()) {
+      const taskStore = useTaskStore();
+      void taskStore.loadList(1).catch(() => undefined);
+      void taskStore.loadCounts().catch(() => undefined);
+    }
   } catch (err) {
     error.value = (err as Error).message || "任务创建失败";
   } finally {

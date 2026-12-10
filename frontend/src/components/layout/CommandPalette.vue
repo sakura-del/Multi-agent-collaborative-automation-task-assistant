@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getActivePinia } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -10,20 +11,28 @@ import {
   FileText,
   Gauge,
   KeyRound,
+  Keyboard,
   Library,
   ListChecks,
   LogOut,
+  MessageSquare,
   Moon,
   Palette,
+  Plus,
   Search,
+  Sparkles,
   Sun,
   Table2,
   Users,
 } from "lucide-vue-next";
 
 import { MotionDialog } from "@/components/ui/dialog";
+import { useRegisteredCommands } from "@/composables/useCommandRegistry";
 import { useTheme } from "@/composables/useTheme";
 import { useAuthStore } from "@/stores/auth";
+import { useChatStore } from "@/stores/chat";
+import { useTaskStore } from "@/stores/tasks";
+import { formatShortcut } from "@/utils/platform";
 
 const props = defineProps<{
   open: boolean;
@@ -32,6 +41,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: "update:open", value: boolean): void;
   (event: "logout"): void;
+  (event: "openShortcuts"): void;
 }>();
 
 interface CommandItem {
@@ -40,6 +50,8 @@ interface CommandItem {
   group: string;
   keywords: string;
   icon: typeof ListChecks;
+  shortcut?: string;
+  subtitle?: string;
   run: () => void;
 }
 
@@ -50,6 +62,7 @@ interface CommandGroup {
 
 const router = useRouter();
 const auth = useAuthStore();
+const registeredCommands = useRegisteredCommands();
 const { isDark, toggleTheme } = useTheme();
 
 const query = ref("");
@@ -181,6 +194,107 @@ const commands = computed<CommandItem[]>(() => {
     },
   ];
 
+  const piniaReady = Boolean(getActivePinia());
+  const chatStore = piniaReady ? useChatStore() : null;
+  const taskStore = piniaReady ? useTaskStore() : null;
+
+  const contextItems: CommandItem[] = registeredCommands.value.map((cmd) => ({
+    id: cmd.id,
+    label: cmd.label,
+    group: cmd.group ?? "当前页操作",
+    keywords: cmd.keywords ?? cmd.label,
+    icon: (cmd.icon as typeof ListChecks) ?? Sparkles,
+    shortcut: cmd.shortcut,
+    run: cmd.run,
+  }));
+
+  const quickActions: CommandItem[] = [
+    {
+      id: "action-create-task",
+      label: "新建文献综述任务",
+      group: "快捷操作",
+      keywords: "new create task review 新建 综述 研究",
+      icon: Plus,
+      run: () => void router.push({ name: "tasks", query: { action: "create" } }),
+    },
+    ...(chatStore
+      ? [
+          {
+            id: "action-toggle-ai",
+            label: chatStore.shellOpen ? "收起 AI 助手" : "打开 AI 助手",
+            group: "快捷操作",
+            keywords: "chat ai toggle 助手 对话 唤起",
+            icon: MessageSquare,
+            shortcut: formatShortcut("J"),
+            run: () => {
+              if (chatStore.shellOpen) chatStore.closeShell();
+              else chatStore.openShell();
+            },
+          },
+          {
+            id: "action-new-chat",
+            label: "新建 AI 会话",
+            group: "快捷操作",
+            keywords: "new chat conversation 新建 会话 提问",
+            icon: Plus,
+            run: () => {
+              chatStore.openShell();
+              void chatStore.create();
+            },
+          },
+        ]
+      : []),
+    {
+      id: "action-import-refs",
+      label: "导入文献（BibTeX / RIS）",
+      group: "快捷操作",
+      keywords: "import bib ris 导入 文献",
+      icon: FileInput,
+      run: () => void router.push({ name: "reference-import" }),
+    },
+    {
+      id: "action-add-model",
+      label: "添加模型凭据（BYOK）",
+      group: "快捷操作",
+      keywords: "add model byok key 模型 凭据",
+      icon: Cpu,
+      run: () => void router.push({ name: "models" }),
+    },
+    {
+      id: "action-shortcuts",
+      label: "快捷键速查",
+      group: "快捷操作",
+      keywords: "shortcuts hotkeys help 快捷键 帮助",
+      icon: Keyboard,
+      shortcut: "?",
+      run: () => emit("openShortcuts"),
+    },
+  ];
+
+  const recentTasks: CommandItem[] = (taskStore?.items ?? []).slice(0, 6).map((task) => ({
+    id: `task-${task.task_id}`,
+    label: task.title,
+    group: "最近任务",
+    keywords: `task 任务 ${task.title} ${task.status}`,
+    icon: ListChecks,
+    subtitle: task.status,
+    run: () => void router.push(`/tasks/${task.task_id}`),
+  }));
+
+  const recentChats: CommandItem[] = chatStore
+    ? chatStore.conversations.slice(0, 5).map((conv) => ({
+        id: `conv-${conv.id}`,
+        label: conv.title || "未命名会话",
+        group: "最近会话",
+        keywords: `chat conversation 会话 ${conv.title}`,
+        icon: MessageSquare,
+        run: () => {
+          chatStore.openShell();
+          void chatStore.open(conv.id);
+        },
+      }))
+    : [];
+
   if (auth.user?.role === "admin") {
     navItems.push(
       {
@@ -202,7 +316,7 @@ const commands = computed<CommandItem[]>(() => {
     );
   }
 
-  navItems.push(
+  quickActions.push(
     {
       id: "action-theme",
       label: isDark.value ? "切换到浅色主题" : "切换到深色主题",
@@ -221,18 +335,61 @@ const commands = computed<CommandItem[]>(() => {
     },
   );
 
-  return navItems;
+  // 空词时保持 navItems 前 3 项（研究任务 / AI 助手对话 / 知识库）顺位不变
+  return [...navItems, ...contextItems, ...quickActions, ...recentTasks, ...recentChats];
 });
 
 const filtered = computed(() => {
-  const q = query.value.trim().toLowerCase();
-  if (!q) return commands.value;
-  return commands.value.filter(
-    (item) =>
-      item.label.toLowerCase().includes(q) ||
-      item.group.toLowerCase().includes(q) ||
-      item.keywords.toLowerCase().includes(q),
-  );
+  const rawQuery = query.value.trim();
+  const q = rawQuery.toLowerCase();
+  const baseMatches = !q
+    ? commands.value
+    : commands.value.filter((item) => {
+        const terms = q.split(/\s+/).filter(Boolean);
+        const haystack =
+          `${item.label} ${item.subtitle ?? ""} ${item.group} ${item.keywords}`.toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      });
+
+  if (rawQuery.length < 2) {
+    return baseMatches;
+  }
+
+  const piniaReady = Boolean(getActivePinia());
+  const chatStore = piniaReady ? useChatStore() : null;
+  const intentFallbacks: CommandItem[] = [
+    ...(chatStore
+      ? [
+          {
+            id: "intent-ask-ai",
+            label: `向 AI 助手提问：「${rawQuery}」`,
+            group: "意图直达",
+            keywords: rawQuery,
+            icon: MessageSquare,
+            run: () => void chatStore.askInShell(rawQuery),
+          },
+        ]
+      : []),
+    {
+      id: "intent-create-task",
+      label: `以「${rawQuery}」发起研究任务`,
+      group: "意图直达",
+      keywords: rawQuery,
+      icon: Sparkles,
+      run: () =>
+        void router.push({
+          name: "tasks",
+          query: { action: "create", topic: rawQuery.slice(0, 200) },
+        }),
+    },
+  ];
+
+  return [...baseMatches, ...intentFallbacks];
+});
+
+const activeOptionId = computed(() => {
+  const current = filtered.value[activeIndex.value];
+  return current ? `cmd-opt-${current.id}` : undefined;
 });
 
 const groupedCommands = computed<CommandGroup[]>(() => {
@@ -298,6 +455,27 @@ function onKeydown(event: KeyboardEvent) {
     void moveActive(-1);
     return;
   }
+  if (event.key === "Home") {
+    if (filtered.value.length > 0) {
+      event.preventDefault();
+      activeIndex.value = 0;
+      void nextTick(() => {
+        optionRefs.get(0)?.scrollIntoView?.({ block: "nearest" });
+      });
+    }
+    return;
+  }
+  if (event.key === "End") {
+    const last = filtered.value.length - 1;
+    if (last >= 0) {
+      event.preventDefault();
+      activeIndex.value = last;
+      void nextTick(() => {
+        optionRefs.get(last)?.scrollIntoView?.({ block: "nearest" });
+      });
+    }
+    return;
+  }
   if (event.key === "Enter") {
     const target = filtered.value[activeIndex.value];
     if (target) {
@@ -325,7 +503,12 @@ function onKeydown(event: KeyboardEvent) {
           ref="inputEl"
           v-model="query"
           type="text"
-          placeholder="输入页面名称或操作（如：任务、知识库、主题）…"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          aria-controls="command-palette-listbox"
+          :aria-activedescendant="activeOptionId"
+          placeholder="输入页面、任务名称、操作或直接提问（空格可多词匹配）…"
           class="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         <kbd class="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
@@ -333,7 +516,7 @@ function onKeydown(event: KeyboardEvent) {
         </kbd>
       </div>
 
-      <ul class="max-h-72 overflow-y-auto p-1.5" role="listbox">
+      <ul id="command-palette-listbox" class="max-h-72 overflow-y-auto p-1.5" role="listbox">
         <li v-if="filtered.length === 0" class="px-3 py-6 text-center text-xs text-muted-foreground">
           没有匹配的页面或命令
         </li>
@@ -346,6 +529,7 @@ function onKeydown(event: KeyboardEvent) {
           </li>
           <li
             v-for="entry in group.items"
+            :id="`cmd-opt-${entry.item.id}`"
             :key="entry.item.id"
             :ref="(el) => setOptionRef(entry.flatIndex, el)"
             role="option"
@@ -372,7 +556,15 @@ function onKeydown(event: KeyboardEvent) {
                 />
                 <span class="truncate">{{ entry.item.label }}</span>
               </span>
-              <span class="shrink-0 text-[11px] text-muted-foreground">{{ entry.item.group }}</span>
+              <kbd
+                v-if="entry.item.shortcut"
+                class="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+              >
+                {{ entry.item.shortcut }}
+              </kbd>
+              <span v-else class="shrink-0 text-[11px] text-muted-foreground">{{
+                entry.item.group
+              }}</span>
             </button>
           </li>
         </template>
