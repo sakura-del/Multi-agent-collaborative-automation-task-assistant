@@ -3,6 +3,13 @@ import { flushPromises, mount } from "@vue/test-utils";
 
 import SurveyDiagramsPanel from "./SurveyDiagramsPanel.vue";
 
+const mermaidMock = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  render: vi.fn(),
+}));
+
+vi.mock("mermaid", () => ({ default: mermaidMock }));
+
 vi.mock("@/api/tasks", () => ({
   taskApi: {
     getSurveyDiagrams: vi.fn(),
@@ -19,6 +26,8 @@ import { taskApi } from "@/api/tasks";
 describe("SurveyDiagramsPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mermaidMock.initialize.mockReset();
+    mermaidMock.render.mockReset();
   });
 
   it("加载态展示贴合三列栅格的骨架屏与无障碍属性，完成后渲染内容", async () => {
@@ -86,5 +95,75 @@ describe("SurveyDiagramsPanel", () => {
     await flushPromises();
     expect(taskApi.getSurveyDiagrams).toHaveBeenLastCalledWith("task-2");
     expect(wrapper.find('[data-test="taxonomy-mermaid-source"]').exists()).toBe(false);
+  });
+
+  it("分类树首次渲染遇到瞬时加载失败时自动重试一次并恢复渲染（Issue #154）", async () => {
+    mermaidMock.render
+      .mockRejectedValueOnce(new Error("Failed to fetch dynamically imported module: mermaid"))
+      .mockResolvedValueOnce({ svg: '<svg data-test="taxonomy-rendered"></svg>' });
+    vi.mocked(taskApi.getSurveyDiagrams).mockResolvedValue({
+      diagrams: [
+        {
+          kind: "taxonomy_mermaid",
+          title: "方法分类树",
+          mermaid_code: 'flowchart LR\n  ROOT["方法分类树"]',
+          chart_data: { available: true },
+          source_ref_ids: [],
+        },
+      ],
+    } as never);
+
+    const wrapper = mount(SurveyDiagramsPanel, {
+      props: { taskId: "task-1" },
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => expect(mermaidMock.render).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(wrapper.find('[data-test="diagram-taxonomy"] svg').exists()).toBe(true);
+    expect(wrapper.find('[data-test="taxonomy-render-error"]').exists()).toBe(false);
+    expect(
+      wrapper.get('[data-test="download-diagram-taxonomy"]').attributes("disabled"),
+    ).toBeUndefined();
+  });
+
+  it("分类树持续失败时展示具体错误摘要并保留源码，手动重试可恢复（Issue #154）", async () => {
+    mermaidMock.render.mockRejectedValue(new Error("Parse error on line 2: Expecting 'SQE'"));
+    vi.mocked(taskApi.getSurveyDiagrams).mockResolvedValue({
+      diagrams: [
+        {
+          kind: "taxonomy_mermaid",
+          title: "方法分类树",
+          mermaid_code: "flowchart LR\n  ROOT -->",
+          chart_data: { available: true },
+          source_ref_ids: [],
+        },
+      ],
+    } as never);
+
+    const wrapper = mount(SurveyDiagramsPanel, {
+      props: { taskId: "task-1" },
+    });
+    await flushPromises();
+
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-test="taxonomy-render-error"]').exists()).toBe(true),
+      { timeout: 3000 },
+    );
+    expect(wrapper.get('[data-test="taxonomy-render-error"]').text()).toContain(
+      "Parse error on line 2",
+    );
+    expect(wrapper.find('[data-test="taxonomy-mermaid-source"]').exists()).toBe(true);
+    expect(
+      wrapper.get('[data-test="download-diagram-taxonomy"]').attributes("disabled"),
+    ).toBeDefined();
+
+    mermaidMock.render.mockResolvedValueOnce({ svg: '<svg data-test="taxonomy-recovered"></svg>' });
+    await wrapper.get('[data-test="taxonomy-render-retry"]').trigger("click");
+
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-test="diagram-taxonomy"] svg').exists()).toBe(true),
+      { timeout: 3000 },
+    );
+    expect(wrapper.find('[data-test="taxonomy-render-error"]').exists()).toBe(false);
   });
 });

@@ -20,6 +20,36 @@ const props = defineProps<{
   disableMermaid?: boolean;
 }>();
 
+type MermaidModule = typeof import("mermaid").default;
+
+/** 分类树渲染最多尝试次数（首次 + 一次重试，覆盖动态 chunk 偶发加载失败）。 */
+const TAXONOMY_RENDER_ATTEMPTS = 2;
+const TAXONOMY_RENDER_RETRY_DELAY_MS = 250;
+let mermaidLoader: Promise<MermaidModule> | null = null;
+
+/**
+ * 动态加载 mermaid 模块（体积较大，按需加载）。
+ *
+ * 失败时清掉缓存的 rejected promise，否则一次网络抖动会让后续重试永远失败。
+ */
+function loadMermaid(): Promise<MermaidModule> {
+  if (!mermaidLoader) {
+    mermaidLoader = import("mermaid")
+      .then((module) => module.default)
+      .catch((caught: unknown) => {
+        mermaidLoader = null;
+        throw caught;
+      });
+  }
+  return mermaidLoader;
+}
+
+function renderErrorMessage(caught: unknown): string {
+  const message = caught instanceof Error ? caught.message : String(caught ?? "");
+  const normalized = message.replace(/\s+/g, " ").trim();
+  return normalized.length > 160 ? `${normalized.slice(0, 159)}…` : normalized || "未知错误";
+}
+
 interface TimelineItem {
   label: string;
   ref_id: string;
@@ -63,6 +93,7 @@ const error = ref<string | null>(null);
 const diagrams = ref<SurveyDiagramItem[]>([]);
 const taxonomySvg = ref<string | null>(null);
 const taxonomyRenderFailed = ref(false);
+const taxonomyRenderError = ref<string | null>(null);
 let loadSeq = 0;
 let mermaidSeq = 0;
 
@@ -220,21 +251,35 @@ async function renderTaxonomyMermaid(): Promise<void> {
     return;
   }
   taxonomyRenderFailed.value = false;
-  try {
-    const mermaid = (await import("mermaid")).default;
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: isDark.value ? "dark" : "neutral",
-      securityLevel: "strict",
-      fontFamily: "Arial, 'Microsoft YaHei', sans-serif",
-    });
-    const rendered = await mermaid.render(`survey-taxonomy-${Date.now()}-${currentSeq}`, code);
-    if (currentSeq !== mermaidSeq) return;
-    taxonomySvg.value = rendered.svg;
-  } catch {
-    if (currentSeq !== mermaidSeq) return;
-    taxonomyRenderFailed.value = true;
-    taxonomySvg.value = null;
+  taxonomyRenderError.value = null;
+  for (let attempt = 1; attempt <= TAXONOMY_RENDER_ATTEMPTS; attempt += 1) {
+    try {
+      const mermaid = await loadMermaid();
+      if (currentSeq !== mermaidSeq) return;
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: isDark.value ? "dark" : "neutral",
+        securityLevel: "strict",
+        fontFamily: "Arial, 'Microsoft YaHei', sans-serif",
+      });
+      const rendered = await mermaid.render(`survey-taxonomy-${Date.now()}-${currentSeq}`, code);
+      if (currentSeq !== mermaidSeq) return;
+      taxonomySvg.value = rendered.svg;
+      taxonomyRenderFailed.value = false;
+      taxonomyRenderError.value = null;
+      return;
+    } catch (caught) {
+      if (currentSeq !== mermaidSeq) return;
+      if (attempt < TAXONOMY_RENDER_ATTEMPTS) {
+        // 首次失败多为动态 chunk 加载/瞬时解析异常，短暂等待后重试一次。
+        await new Promise((resolve) => setTimeout(resolve, TAXONOMY_RENDER_RETRY_DELAY_MS));
+        if (currentSeq !== mermaidSeq) return;
+        continue;
+      }
+      taxonomyRenderFailed.value = true;
+      taxonomyRenderError.value = renderErrorMessage(caught);
+      taxonomySvg.value = null;
+    }
   }
 }
 
@@ -466,9 +511,26 @@ watch(isDark, () => {
               data-test="taxonomy-mermaid-source"
             >{{ taxonomy.mermaid_code }}</pre>
             <p v-else class="text-xs text-muted-foreground">报告暂无可分类章节。</p>
-            <p v-if="taxonomyRenderFailed" class="mt-1 text-[11px] text-warning">
-              图形渲染失败，已展示 Mermaid 源码。
-            </p>
+            <div
+              v-if="taxonomyRenderFailed"
+              class="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-warning"
+            >
+              <p data-test="taxonomy-render-error">
+                图形渲染失败{{ taxonomyRenderError ? `：${taxonomyRenderError}` : "" }}，已展示
+                Mermaid 源码。
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-test="taxonomy-render-retry"
+                class="h-6 px-2 text-[11px]"
+                @click="renderTaxonomyMermaid()"
+              >
+                <RefreshCw class="mr-1 size-3" aria-hidden="true" />
+                重试渲染
+              </Button>
+            </div>
           </div>
         </div>
         <div class="mt-3 flex flex-wrap gap-1.5">
