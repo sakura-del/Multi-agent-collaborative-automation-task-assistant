@@ -23,7 +23,7 @@ function required(name: string, hint: string): string {
   return value;
 }
 
-/** 演示账号（生产上是 admin，口令见部署环境 /opt/veripaper/.demo-password）。 */
+/** 演示账号（口令通过部署环境注入）。 */
 export const E2E_DEMO_ACCOUNT = process.env.E2E_DEMO_ACCOUNT ?? "demo";
 
 /** 第二个账号：用于跨用户隔离、免费额度用尽（1/1）等场景。 */

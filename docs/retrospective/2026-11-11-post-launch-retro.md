@@ -1,7 +1,7 @@
 # 复盘：上线后收尾（2026-11-11）
 
 > 本会话任务跨度大（嵌入上线 → 磁盘 → Cloudflare → 安全排查 → RCE 修复 → 交接），
-> 这里只记「做错了什么」和「下次怎么做」，不重复执行细节（细节在 handoff 与 execution-notes）。
+> 这里只记「做错了什么」和「下次怎么做」，不重复执行细节（细节在内部交接档案）。
 
 ## 1. 任务清单与结果
 
@@ -28,8 +28,8 @@
 
 ### 2.2 在错误的目录构建镜像（白构建一次）
 
-生产编排文件在 `/opt/veripaper/deploy/ecs/docker-compose.yml`，
-我在 `/opt/veripaper` 根目录跑 `docker compose build`，产出
+生产编排文件在 私有部署档案中的编排文件，
+我在 <deploy-dir> 根目录跑 `docker compose build`，产出
 `multi-agent-assistant-backend`（另一个项目名），生产镜像没变。
 **判断部署生效看镜像 ID，不看 compose 输出。**
 
@@ -69,7 +69,7 @@
 
 | 结论 | 落点 |
 | --- | --- |
-| build 目录、SSH 缓冲、限流副作用、模板安全 | `AGENTS.md` §5 铁律 #41–#44 |
-| 当前状态、待办、命令、部署流程 | `docs/runbooks/2026-11-11-handoff.md` |
-| 安全分级清单与修复优先级 | `docs/security/2026-11-11-security-audit.md` + Issue #9/#10/#11 |
-| Pages Git 集成的两个坑 | `docs/runbooks/ecs-deployment.md` §13 |
+| build 目录、SSH 缓冲、限流副作用、模板安全 | 工程约定与踩坑记录 |
+| 当前状态、待办、命令、部署流程 | 内部交接档案 |
+| 安全分级清单与修复优先级 | 内部安全档案 + Issue #9/#10/#11 |
+| Pages Git 集成的两个坑 | 内部部署档案 |

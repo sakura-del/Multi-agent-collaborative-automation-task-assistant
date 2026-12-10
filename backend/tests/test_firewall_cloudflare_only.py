@@ -7,7 +7,7 @@
 2. **网段与 nginx 的 `set_real_ip_from` 不一致**：限流会按错的 IP 计数（#50 那个坑）。
 
 部署脚本本身跑在服务器上，这里只能校验**仓库里的配置形态**；运行期效果见
-`docs/runbooks/ecs-deployment.md` §19.6 的实测证据。
+内部部署档案的实测证据。
 """
 
 from __future__ import annotations

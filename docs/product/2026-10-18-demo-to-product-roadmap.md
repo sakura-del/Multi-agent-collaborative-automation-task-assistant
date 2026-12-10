@@ -251,7 +251,7 @@ RenderJob(id, project_id, status, output_uri, error, trace)
 四态判定（已验证 / 元数据不符 / 未找到 / 未验证降级）、核验缓存、校验报告检查项、
 导出报告统计与「拦截未通过条目」开关；本地全量门禁 1159 passed / 覆盖率 88.83%，
 真实 API 验收 6/6。**尚未做**：前端展示核验结果（Phase 1 后续）、`contact_email` 的
-`.env` 注入（被既有配置优先级缺陷阻塞，见 execution-notes）。
+`.env` 注入（被既有配置优先级缺陷阻塞，详见内部执行记录）。
 
 ### Phase 2 · 做闭环（约 3 个月）
 
@@ -259,15 +259,14 @@ RenderJob(id, project_id, status, output_uri, error, trace)
 —— 三张表 + 迁移 + Repository（`seq` 稳定排序）+ 服务层（三级去重 / 计数派生）+
 流程图渲染器（中英 Markdown + Mermaid，golden 锁定）+ 4 个 HTTP 端点 + 前端工作台
 `/tasks/:taskId/screening`。服务器端到端 33 项检查全绿；浏览器双视口走查通过。
-详见 [执行记录](../superpowers/plans/2026-08-09-00-execution-notes.md#phase-2--做闭环-执行记录2026-10-20-起)。
+详见 内部执行记录。
 
 **✅ 可观测性 · 指标与成本看板（2026-10-21 完成）**
 —— 8 个 Prometheus 指标（HTTP 请求数/延迟、任务状态/token/耗时/节点、
 检索源错误、限流与配额拒绝）+ `GET /metrics`（经 nginx 代理）+ 用户看板
 `/observability`（owner-scoped）。**基数控制**：HTTP 标签用路由模板而非真实路径；
 **无 PII**：`/metrics` 无鉴权但绝不含 user_id/标题/路径。详见
-[执行记录](../superpowers/plans/2026-08-09-00-execution-notes.md#phase-2--可观测性2026-10-21-9f42d7a--664452f--8d51d4b) 与
-[runbook](../runbooks/observability.md)。
+内部执行记录与内部运维档案。
 
 **✅ 团队工作区 + 席位 + 导师批注（2026-10-21 完成）**
 —— `workspace` / `workspace_member`（= 席位，owner 也占一席）/ `workspace_invite`
@@ -275,8 +274,7 @@ RenderJob(id, project_id, status, output_uri, error, trace)
 个人任务，非空 = 工作区共享，配额仍按发起人扣）；**viewer 也能写批注**（导师核心
 场景）；批注用**段落指纹**锚点（重跑后失配显示「原文已变更」而非静默错挂）。
 服务器端到端 37 项检查全绿；浏览器双视口走查通过。详见
-[执行记录](../superpowers/plans/2026-08-09-00-execution-notes.md#phase-2--团队工作区--席位--导师批注2026-10-21-de4c6aa) 与
-[runbook](../runbooks/team-workspace.md)。
+内部执行记录与内部运维档案。
 
 **✅ 开放 API + MCP + API Key（2026-10-21 完成）**
 —— `api_key` 表（**只存 sha256**、固定前缀 `maa_` 便于泄漏扫描、吊销/过期软删除）
@@ -284,8 +282,7 @@ RenderJob(id, project_id, status, output_uri, error, trace)
 **双通道鉴权**（`X-API-Key` 与 Bearer 物理隔离，scope 只对 Key 生效）+
 **MCP server**（官方 SDK；stdio + HTTP 两种传输；5 个工具覆盖发起→查→取→导出）+
 前端 `/settings/api-keys` 管理页。服务器端到端 35 项检查全绿。详见
-[执行记录](../superpowers/plans/2026-08-09-00-execution-notes.md#phase-2--开放-api--mcp--api-key2026-10-21-c01cd16) 与
-[runbook](../runbooks/open-api-mcp.md)。
+内部执行记录与内部运维档案。
 
 **✅ 计费套餐（2026-10-22 完成，Phase 2 收官）**
 —— 四档套餐（free 1 篇 / student 10 / pro 50 / institution 不限）+
@@ -293,8 +290,7 @@ RenderJob(id, project_id, status, output_uri, error, trace)
 错误码 `PLAN_QUOTA_EXCEEDED` 与 `TOKEN_BUDGET_EXCEEDED` 严格区分）+
 四条功能门禁（团队/工作区数量/席位/开放 API）+ 手工开通 + 前端 `/settings/plan`。
 服务器三阶段验收 42 项全绿。详见
-[执行记录](../superpowers/plans/2026-08-09-00-execution-notes.md#phase-2--计费套餐2026-10-22phase-2-收官) 与
-[runbook](../runbooks/billing-plans.md)。
+内部执行记录与内部运维档案。
 
 **Phase 2 五项全部交付完成**（PRISMA / 可观测性 / 团队工作区 / 开放 API / 计费套餐）。
 

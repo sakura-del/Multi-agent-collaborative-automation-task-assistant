@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // 浏览器级验收：默认打本机 80 端口的 Compose 入口（nginx 同时托管前端与 /api）。
-// 覆盖：E2E_BASE_URL=http://10.0.10.2:48080 npm run test:e2e
+// 覆盖：E2E_BASE_URL=http://<test-host>:48080 npm run test:e2e
 // 不在配置里安装浏览器依赖；CI 由显式步骤执行 `npx playwright install --with-deps chromium`。
 export default defineConfig({
   testDir: "./e2e",

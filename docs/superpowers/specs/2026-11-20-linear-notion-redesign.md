@@ -37,4 +37,4 @@
 ## 3. 质量与验证纪律
 
 - 严格遵守 `AGENTS.md` §6.5（Vue 3 + Tailwind v4 + shadcn-vue + Lucide + motion-v，不新增 scoped CSS）。
-- 严格遵守 `AGENTS.md` §5 铁律 #0：本机仅运行 `vue-tsc -b` 与 `npm run build` 检查，所有 `vitest` 测试全部在 `10.0.10.2` 执行。
+- 测试纪律：开发机仅运行 `vue-tsc -b` 与 `npm run build` 等静态检查，`vitest` 测试在隔离测试环境执行。

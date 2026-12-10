@@ -8,7 +8,7 @@
 >
 > - 当前实际执行口径：[组合交付路线图](docs/superpowers/plans/2026-10-17-00-combined-delivery-roadmap.md)（十周最短可行排期；旧的 23 周/19 周说法已废弃）
 > - 当前交付状态：[README 交付状态表](README.md#交付状态四态口径)（implemented / tested / integrated / accepted）
-> - 每个任务的实测证据与偏差：[执行记录](docs/superpowers/plans/2026-08-09-00-execution-notes.md)
+> - 每个任务的实测证据与偏差：执行记录（内部档案）
 >
 > 本文档中"阶段九：业务场景实现"里的代码生成、电商文案等场景**不在当前交付范围**，
 > 仅作为论文中的扩展讨论；当前正式业务场景只有**文献综述**。

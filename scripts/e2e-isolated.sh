@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 10.0.10.2 上隔离运行全量 Playwright E2E（含 UX Matrix / Reduced Motion / Perf）
+# 在隔离测试机上运行全量 Playwright E2E（含 UX Matrix / Reduced Motion / Perf）
 #
 # 用法：
 #   bash scripts/e2e-isolated.sh                    # 全量运行（chromium + mobile-chrome）

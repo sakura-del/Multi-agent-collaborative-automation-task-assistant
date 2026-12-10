@@ -2,7 +2,7 @@
 
 > 关联阶段：Issue #47（阶段一：版本冻结与论文大纲）
 > 归档路径说明：`docs/thesis/` 因含个人学籍与论文草稿已在 `7646f7e` 加入 `.gitignore`；本快照仅含公开技术参数与可复现校验和，统一归档于 `docs/evaluation-runs/`。
-> 采集环境：测试机 `ylin-dev`（10.0.10.2），`~/vp-test/backend`，Python 3.12.3；采集时工作树 = 冻结提交 `515fdf5` + 本单常量补丁（`evaluation/models.py`、4 份画像 YAML、`test_evaluation_inputs.py`），补丁即本迭代提交内容。
+> 采集环境：隔离测试环境（独立检出，Python 3.12）；采集时工作树 = 冻结提交 `515fdf5` + 本单常量补丁（`evaluation/models.py`、4 份画像 YAML、`test_evaluation_inputs.py`），补丁即本迭代提交内容。
 
 ## 1. 冻结分支、Tag 与门禁基线
 

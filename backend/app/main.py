@@ -494,7 +494,7 @@ def create_app() -> FastAPI:
     # ⚠️ **刻意无鉴权**（Prometheus 抓取器不带业务 token），因此
     # `app/core/metrics.py` 的指标标签里绝不允许出现 user_id / 任务标题 / 真实路径
     # （只允许状态、节点类型、源名、路由模板这类低基数枚举）。
-    # 生产部署应只在内网暴露本端点 —— 见 docs/runbooks/observability.md。
+    # 生产部署应只在内网暴露本端点 —— 见内部运维档案。
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics() -> Response:
         from app.core import metrics as metrics_module

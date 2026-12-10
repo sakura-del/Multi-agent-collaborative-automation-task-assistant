@@ -1,6 +1,6 @@
 [Unit]
 Description=VeriPaper: 站内自检（健康/5xx/磁盘/容器/备份）
-Documentation=file:///opt/veripaper/ops/watchdog.py
+# Documentation：按实际部署目录指向 ops/watchdog.py
 After=docker.service network-online.target
 Wants=network-online.target
 

@@ -18,10 +18,15 @@
 #
 # ## 需要的仓库 secret
 #
-# - `DEPLOY_SSH_KEY`：专用部署私钥（**不是**个人密钥，见 docs/runbooks/ci-cd.md）
+# - `DEPLOY_SSH_KEY`：专用部署私钥（**不是**个人密钥）
 # - `DEPLOY_HOST`：服务器地址
 # - `DEPLOY_USER`：登录用户（root）
 # - `WECOM_WEBHOOK_URL`（可选）：部署结果通知，未配置则只写日志
+#
+# ## 需要的仓库 variables（Settings → Variables）
+# - `DEPLOY_DIR`：服务器上的仓库目录
+# - `SMOKE_ACCOUNT`：部署后冒烟用的演示账号
+# - `DEMO_PASSWORD_FILE`：演示账号口令文件路径（服务器本地，不入库）
 name: Deploy
 
 on:
@@ -69,7 +74,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           if [ -z "$DEPLOY_SSH_KEY" ]; then
-            echo "::error::缺少 DEPLOY_SSH_KEY secret，见 docs/runbooks/ci-cd.md"
+            echo "::error::缺少 DEPLOY_SSH_KEY secret"
             exit 1
           fi
           mkdir -p ~/.ssh
@@ -100,6 +105,9 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+          SMOKE_ACCOUNT: ${{ vars.SMOKE_ACCOUNT }}
+          DEMO_PASSWORD_FILE: ${{ vars.DEMO_PASSWORD_FILE }}
           TARGET_SHA: ${{ steps.target.outputs.sha }}
           REPO_URL: https://github.com/${{ github.repository }}.git
         run: |
@@ -110,10 +118,14 @@ jobs:
             -o ServerAliveInterval=15 \
             -o ServerAliveCountMax=4 \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "TARGET_SHA='$TARGET_SHA' REPO_URL='$REPO_URL' bash -s" <<'REMOTE'
+            "TARGET_SHA='$TARGET_SHA' REPO_URL='$REPO_URL' DEPLOY_DIR='$DEPLOY_DIR' SMOKE_ACCOUNT='$SMOKE_ACCOUNT' DEMO_PASSWORD_FILE='$DEMO_PASSWORD_FILE' bash -s" <<'REMOTE'
           set -euo pipefail
 
-          cd /opt/veripaper
+          : "${DEPLOY_DIR:?仓库 variable DEPLOY_DIR 未配置}"
+          : "${SMOKE_ACCOUNT:?仓库 variable SMOKE_ACCOUNT 未配置}"
+          : "${DEMO_PASSWORD_FILE:?仓库 variable DEMO_PASSWORD_FILE 未配置}"
+
+          cd "$DEPLOY_DIR"
           PREV_SHA="$(git rev-parse HEAD)"
           echo "部署前: $PREV_SHA"
           echo "目标:   $TARGET_SHA"
@@ -146,7 +158,7 @@ jobs:
             echo "::error::健康检查失败（$code），回滚"
             docker tag veripaper-backend:rollback veripaper-backend:latest
             docker compose up -d backend
-            cd /opt/veripaper && git reset --hard "$PREV_SHA"
+            cd "$DEPLOY_DIR" && git reset --hard "$PREV_SHA"
             exit 1
           fi
 
@@ -157,20 +169,20 @@ jobs:
             echo "::error::平台默认 LLM 路由探针失败（Issue #112），回滚"
             docker tag veripaper-backend:rollback veripaper-backend:latest
             docker compose up -d backend
-            cd /opt/veripaper && git reset --hard "$PREV_SHA"
+            cd "$DEPLOY_DIR" && git reset --hard "$PREV_SHA"
             exit 1
           fi
 
           echo "== 冒烟：真实检索 =="
           python3 - <<'PY'
-          import json, urllib.request
+          import json, os, urllib.request
 
           BASE = "http://127.0.0.1/api/v1"
           HDR = {"Content-Type": "application/json", "Host": "api.veripaper.me"}
-          pwd = open("/opt/veripaper/.demo-password").read().strip()
+          pwd = open(os.environ["DEMO_PASSWORD_FILE"]).read().strip()
           req = urllib.request.Request(
               BASE + "/auth/login",
-              data=json.dumps({"account": "Lingrove", "password": pwd}).encode(),
+              data=json.dumps({"account": os.environ["SMOKE_ACCOUNT"], "password": pwd}).encode(),
               method="POST",
               headers=dict(HDR),
           )
@@ -192,7 +204,7 @@ jobs:
           docker image prune -f || true
           docker builder prune -af --max-used-space 1500MB || true
 
-          echo "部署完成: $(git -C /opt/veripaper log --oneline -1)"
+          echo "部署完成: $(git -C "$DEPLOY_DIR" log --oneline -1)"
           REMOTE
 
       - name: 通知（成功）
