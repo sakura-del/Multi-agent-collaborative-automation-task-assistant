@@ -45,6 +45,7 @@ import type { ApiKeyInfo, ApiKeyScope } from "@/api/types";
 const router = useRouter();
 const keys = ref<ApiKeyInfo[]>([]);
 const loading = ref(false);
+const loaded = ref(false);
 const showSkeleton = useDelayedLoading(loading);
 const error = ref<string | null>(null);
 const reduced = useReducedMotion();
@@ -58,7 +59,42 @@ const creating = ref(false);
 /** 刚生成的明文（只显示一次，关闭后清空）。 */
 const createdKey = ref<string | null>(null);
 const copied = ref(false);
+const hasCopiedCreatedKey = ref(false);
+const confirmDismissWithoutCopy = ref(false);
+const quickstartOpen = ref(true);
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+const apiBaseUrl = computed(() => {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/api/v1`;
+  }
+  return "https://veripaper.me/api/v1";
+});
+
+const curlExample = computed(() => {
+  const key = createdKey.value ?? "<YOUR_API_KEY>";
+  return `curl -H "Authorization: Bearer ${key}" \\\n  ${apiBaseUrl.value}/tasks?limit=10`;
+});
+
+const mcpExample = computed(() => {
+  const key = createdKey.value ?? "<YOUR_API_KEY>";
+  return JSON.stringify(
+    {
+      mcpServers: {
+        veripaper: {
+          command: "npx",
+          args: ["-y", "@veripaper/mcp-server"],
+          env: {
+            VERIPAPER_API_KEY: key,
+            VERIPAPER_BASE_URL: apiBaseUrl.value,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+});
 
 const busyId = ref<string | null>(null);
 const confirmRevokeId = ref<string | null>(null);
@@ -113,6 +149,7 @@ async function refresh() {
     error.value = (err as Error).message || "Key 列表加载失败";
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -163,6 +200,9 @@ async function submitCreate() {
       ...(expiresInDays.value ? { expires_in_days: Number(expiresInDays.value) } : {}),
     });
     createdKey.value = created.key;
+    hasCopiedCreatedKey.value = false;
+    confirmDismissWithoutCopy.value = false;
+    quickstartOpen.value = true;
     showCreate.value = false;
     newName.value = "";
     selectedScopes.value = ["tasks:read", "tasks:write"];
@@ -187,6 +227,8 @@ async function copyKey() {
   try {
     await navigator.clipboard.writeText(createdKey.value);
     copied.value = true;
+    hasCopiedCreatedKey.value = true;
+    confirmDismissWithoutCopy.value = false;
     toastSuccess("已复制密钥");
     if (copyResetTimer !== null) clearTimeout(copyResetTimer);
     copyResetTimer = setTimeout(() => {
@@ -198,15 +240,36 @@ async function copyKey() {
   }
 }
 
-/** 用户确认已保存后关闭弹窗（此后明文永久丢失）。 */
-function dismissCreated() {
+async function copySnippet(text: string, message: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    hasCopiedCreatedKey.value = true;
+    confirmDismissWithoutCopy.value = false;
+    toastSuccess(message);
+  } catch {
+    error.value = "复制失败，请手动选中代码复制";
+  }
+}
+
+function finalizeDismissCreated() {
   createdKey.value = null;
   copied.value = false;
+  hasCopiedCreatedKey.value = false;
+  confirmDismissWithoutCopy.value = false;
   if (copyResetTimer !== null) {
     clearTimeout(copyResetTimer);
     copyResetTimer = null;
   }
   toastSuccess("Key 已生成，请确认已妥善保存");
+}
+
+/** 用户点「我已保存」时：若尚未点击复制，先弹出轻确认防误销毁唯一明文。 */
+function dismissCreated() {
+  if (!hasCopiedCreatedKey.value) {
+    confirmDismissWithoutCopy.value = true;
+    return;
+  }
+  finalizeDismissCreated();
 }
 
 async function handleRevoke(key: ApiKeyInfo) {
@@ -337,6 +400,84 @@ function formatTime(value: string | null): string {
           我已保存
         </Button>
       </div>
+
+      <!-- 防误关轻确认条：尚未点击复制就点「我已保存」时拦截确认 -->
+      <div
+        v-if="confirmDismissWithoutCopy"
+        data-test="apikey-dismiss-confirm-bar"
+        role="alert"
+        class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs"
+      >
+        <span class="font-medium text-warning">尚未复制此密钥，关闭后无法再次查看或找回，确认已手动记录？</span>
+        <div class="flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-test="apikey-dismiss-copy-now"
+            @click="copyKey"
+          >
+            立即复制
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            data-test="apikey-dismiss-force"
+            @click="finalizeDismissCreated"
+          >
+            仍要关闭
+          </Button>
+        </div>
+      </div>
+
+      <!-- 一键复制 curl / MCP 客户端示例片段 -->
+      <div data-test="apikey-quickstart" class="mt-2.5 border-t border-primary/20 pt-2">
+        <button
+          type="button"
+          data-test="apikey-quickstart-toggle"
+          class="text-[11px] font-medium text-primary underline underline-offset-2"
+          @click="quickstartOpen = !quickstartOpen"
+        >
+          {{ quickstartOpen ? "收起接入示例" : "展开 curl / MCP 接入示例" }}
+        </button>
+        <div v-if="quickstartOpen" class="mt-2 grid gap-2 md:grid-cols-2">
+          <div class="rounded-md border border-border bg-card p-2">
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-medium text-muted-foreground">curl 调用示例</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                class="h-6 px-2 text-[11px]"
+                data-test="apikey-copy-curl"
+                @click="copySnippet(curlExample, '已复制 curl 示例')"
+              >
+                <Copy class="size-3" aria-hidden="true" />
+                <span>复制</span>
+              </Button>
+            </div>
+            <pre class="overflow-x-auto font-mono text-[11px] leading-4 text-foreground">{{ curlExample }}</pre>
+          </div>
+          <div class="rounded-md border border-border bg-card p-2">
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-medium text-muted-foreground">MCP 客户端配置（JSON）</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                class="h-6 px-2 text-[11px]"
+                data-test="apikey-copy-mcp"
+                @click="copySnippet(mcpExample, '已复制 MCP 配置 JSON')"
+              >
+                <Copy class="size-3" aria-hidden="true" />
+                <span>复制</span>
+              </Button>
+            </div>
+            <pre class="overflow-x-auto font-mono text-[11px] leading-4 text-foreground">{{ mcpExample }}</pre>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 创建表单（平滑折叠展开） -->
@@ -417,7 +558,7 @@ function formatTime(value: string | null): string {
     </div>
 
     <EmptyState
-      v-else-if="!loading && !showSkeleton && isEmpty && !error"
+      v-else-if="loaded && !loading && !showSkeleton && isEmpty && !error && !apiBlocked"
       data-test="apikeys-empty"
       title="还没有 API Key"
       description="生成一个 Key 后，就可以从脚本或 MCP 客户端调用本服务了。"

@@ -697,4 +697,24 @@ describe("PlanView 重设计（2026-10-26）", () => {
     expect(toastSuccess).toHaveBeenCalledWith("已导出用量账单 CSV");
     click.mockRestore();
   });
+
+  it("高档套餐卡片显示「申请升级此套餐」并预填站内反馈弹窗（Wave 4）", async () => {
+    vi.mocked(getBillingUsage).mockResolvedValue(usage({ plan_id: "student", plan_name: "学生版", price_cents: 1900 }) as never);
+    vi.mocked(listBillingPlans).mockResolvedValue(PLANS as never);
+
+    const wrapper = mount(PlanView, { attachTo: document.body });
+    await flushPromises();
+
+    // 免费版与当前学生版不应出现「申请升级此套餐」按钮，专业版/机构版应出现
+    expect(wrapper.find('[data-test="plan-apply-upgrade-free"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="plan-apply-upgrade-student"]').exists()).toBe(false);
+    const proUpgradeBtn = wrapper.get('[data-test="plan-apply-upgrade-pro"]');
+    await proUpgradeBtn.trigger("click");
+    await flushPromises();
+
+    const textarea = document.body.querySelector('[data-test="feedback-content"]') as HTMLTextAreaElement | null;
+    expect(textarea).not.toBeNull();
+    expect(textarea?.value).toContain("专业版");
+    wrapper.unmount();
+  });
 });

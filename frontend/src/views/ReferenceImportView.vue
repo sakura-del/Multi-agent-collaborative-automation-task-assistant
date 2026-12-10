@@ -211,6 +211,14 @@ function handleReset() {
   pickedFileName.value = null;
 }
 
+function onImportTextareaKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !importing.value) {
+    event.preventDefault();
+    void handleImport();
+  }
+}
+
 function authorText(item: ImportedReferenceItem): string {
   return item.authors.length ? item.authors.join("；") : "（无作者）";
 }
@@ -256,9 +264,10 @@ function metaText(item: ImportedReferenceItem): string {
           rows="10"
           placeholder="粘贴 BibTeX（@article{...}）、RIS（TY  - JOUR ... ER  - ）或 NoteExpress（{Reference Type}: ...）"
           class="min-h-40 w-full resize-y rounded-lg border border-input bg-background p-3 text-sm text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+          @keydown="onImportTextareaKeydown"
         />
         <p class="text-xs text-muted-foreground">
-          支持 @article / @inproceedings 等；RIS 以 TY  - 开头；NoteExpress 为 {Tag}: 值 形式
+          支持 @article / @inproceedings 等；RIS 以 TY  - 开头；NoteExpress 为 {Tag}: 值 形式（Ctrl/Cmd + Enter 快捷解析）
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-3">

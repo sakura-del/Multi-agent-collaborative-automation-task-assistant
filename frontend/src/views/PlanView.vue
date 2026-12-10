@@ -34,6 +34,7 @@ import { computed, onMounted, ref } from "vue";
 import { useReducedMotion } from "motion-v";
 import { ArrowUpRight, Check, Download, X } from "lucide-vue-next";
 import DonutChart, { type DonutSegment } from "@/components/charts/DonutChart.vue";
+import FeedbackDialog from "@/components/common/FeedbackDialog.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
 
 import {
@@ -62,6 +63,21 @@ const error = ref("");
 const exporting = ref(false);
 /** 套餐对比区的锚点：升级引导按钮滚到这里。 */
 const plansSection = ref<HTMLElement | null>(null);
+/** 套餐升级申请反馈弹窗（#148 项 7） */
+const upgradeDialogOpen = ref(false);
+const upgradeTargetPlan = ref<BillingPlan | null>(null);
+
+function requestPlanUpgrade(targetPlan: BillingPlan) {
+  upgradeTargetPlan.value = targetPlan;
+  upgradeDialogOpen.value = true;
+}
+
+const upgradePrefillContent = computed(() => {
+  const target = upgradeTargetPlan.value;
+  if (!target) return "";
+  const currentName = usage.value?.plan_name ?? "当前套餐";
+  return `申请将当前套餐（${currentName}）升级为「${target.name}」（${formatPrice(target.price_cents)}），请协助开通。`;
+});
 
 /** 不限篇数的哨兵值（与后端 `UNLIMITED_REVIEWS` 对齐）。 */
 const UNLIMITED = -1;
@@ -691,10 +707,33 @@ onMounted(load);
               <p v-if="item.description" class="pt-1 text-xs text-muted-foreground">
                 {{ item.description }}
               </p>
+              <div
+                v-if="usage && item.plan_id !== usage.plan_id && item.price_cents > (usage.price_cents ?? 0)"
+                class="pt-2"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  class="w-full"
+                  :data-test="`plan-apply-upgrade-${item.plan_id}`"
+                  @click="requestPlanUpgrade(item)"
+                >
+                  申请升级此套餐
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>
       </section>
     </template>
+
+    <FeedbackDialog
+      v-model:open="upgradeDialogOpen"
+      initial-category="question"
+      :initial-content="upgradePrefillContent"
+      dialog-title="申请升级套餐"
+      dialog-description="当前为人工审核开通，提交后开发者将按您的账号邮箱核对并协助变更档位。"
+    />
   </div>
 </template>

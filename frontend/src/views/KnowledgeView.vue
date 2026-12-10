@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { routerKey } from "vue-router";
 import { AlertTriangle, CheckCircle2, FileText, Layers, Plus, Search, Table2, UploadCloud } from "lucide-vue-next";
 
@@ -14,6 +14,7 @@ import DocumentUpload from "@/components/knowledge/DocumentUpload.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { useSearchShortcut } from "@/composables/useSearchShortcut";
 import { toastSuccess } from "@/lib/toast";
 import type { ExtractionTableOut } from "@/api/extractions";
 import { useKnowledgeStore } from "@/stores/knowledge";
@@ -222,9 +223,52 @@ const visibleDocuments = computed<KnowledgeDocument[]>(() => {
   });
 });
 
+/** 索引中文档数 > 0 时开启 5s 轻量静默轮询，就绪后自动停止 */
+let indexingPollTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopIndexingPoll() {
+  if (indexingPollTimer !== null) {
+    clearInterval(indexingPollTimer);
+    indexingPollTimer = null;
+  }
+}
+
+watch(
+  () => indexingCount.value,
+  (count) => {
+    if (count > 0) {
+      if (indexingPollTimer === null) {
+        indexingPollTimer = setInterval(() => {
+          if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+            return;
+          }
+          if (!store.loading) {
+            void store.loadAll().catch(() => undefined);
+          }
+        }, 5000);
+      }
+    } else {
+      stopIndexingPoll();
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  stopIndexingPoll();
+});
+
 const isFiltered = computed(
   () => onlyFailed.value || typeFilter.value !== "all" || keyword.value.trim().length > 0,
 );
+
+const hiddenSelectedCount = computed(() => {
+  if (!selectedDocIds.value.length) return 0;
+  const visibleIds = new Set(visibleDocuments.value.map((item) => item.id));
+  return selectedDocIds.value.filter((id) => !visibleIds.has(id)).length;
+});
+
+useSearchShortcut('[data-test="kb-search"]');
 </script>
 
 <template>
@@ -415,6 +459,25 @@ const isFiltered = computed(
           <Table2 :size="13" aria-hidden="true" />
           新建抽取表（已选 {{ selectedExtractionSources.length }} 篇）
         </Button>
+        <div
+          v-if="selectedDocIds.length > 0"
+          data-test="kb-selection-status"
+          class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+        >
+          <span v-if="hiddenSelectedCount > 0" data-test="kb-hidden-selected-hint">
+            （含 {{ hiddenSelectedCount }} 篇被当前筛选隐藏）
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2 text-xs"
+            data-test="kb-clear-selection"
+            @click="selectedDocIds = []"
+          >
+            清空选择
+          </Button>
+        </div>
 
         <div class="relative w-full sm:w-64">
           <Search
@@ -426,7 +489,7 @@ const isFiltered = computed(
             v-model="keyword"
             data-test="kb-search"
             type="search"
-            placeholder="搜索标题或文件名…"
+            placeholder="搜索标题或文件名…（按 / 聚焦）"
             aria-label="搜索文档"
             class="h-8 pl-8 text-xs"
           />

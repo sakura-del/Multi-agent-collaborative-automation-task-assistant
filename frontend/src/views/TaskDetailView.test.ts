@@ -3,11 +3,26 @@ import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import { listAnnotations } from "@/api/collaboration";
+import { listScreeningRecords } from "@/api/screening";
 import { taskApi } from "@/api/tasks";
 import type { TaskSnapshot } from "@/api/types";
 import TaskDetailView from "@/views/TaskDetailView.vue";
 
 enableAutoUnmount(afterEach);
+
+vi.mock("@/api/collaboration", () => ({
+  listAnnotations: vi.fn().mockResolvedValue([]),
+  createAnnotation: vi.fn(),
+  resolveAnnotation: vi.fn(),
+  reopenAnnotation: vi.fn(),
+  deleteAnnotation: vi.fn(),
+  updateAnnotation: vi.fn(),
+}));
+
+vi.mock("@/api/screening", () => ({
+  listScreeningRecords: vi.fn().mockResolvedValue([]),
+}));
 
 vi.mock("@/api/tasks", () => ({
   taskApi: {
@@ -672,5 +687,71 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     wrapper.unmount();
     await flushPromises();
     expect(registered.value.some((c) => c.id === "task-tab-execution")).toBe(false);
+  });
+
+  it("Wave 4：检查器显示批注/PRISMA 计数与阶段主 CTA，Tablist 支持方向键切换，带要求重规划透传 instructions", async () => {
+    vi.clearAllMocks();
+    const waitingSnapshot: TaskSnapshot = {
+      ...COMPLETED_SNAPSHOT,
+      status: "waiting_approval",
+      revision: 1,
+      review_report: null,
+    };
+    vi.mocked(taskApi.get).mockResolvedValue(waitingSnapshot);
+    vi.mocked(taskApi.control).mockResolvedValue({ ...waitingSnapshot, status: "planning", plan: null });
+    vi.mocked(listAnnotations).mockResolvedValue([
+      { annotation_id: "a1", task_id: "task-done-1", author_id: "u1", author_name: "导师", anchor_type: "task", anchor_key: null, content: "待改", resolved_at: null, created_at: "2026-12-01T00:00:00Z" },
+      { annotation_id: "a2", task_id: "task-done-1", author_id: "u1", author_name: "导师", anchor_type: "task", anchor_key: null, content: "已改", resolved_at: "2026-12-01T01:00:00Z", created_at: "2026-12-01T00:00:00Z" },
+    ] as never);
+    vi.mocked(listScreeningRecords).mockResolvedValue([
+      { record_id: "r1", current_verdict: null, current_stage: "title_abstract" },
+      { record_id: "r2", current_verdict: "include", current_stage: "included" },
+    ] as never);
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        { path: "/tasks/:taskId/screening", name: "task-screening", component: { template: "<div />" } },
+      ],
+    });
+    await router.push({
+      name: "task-detail",
+      params: { taskId: "task-done-1" },
+      query: { tab: "plan" },
+    });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    // 1) 右侧检查器轻计数与主阶段 CTA
+    expect(wrapper.get('[data-test="inspector-annotation-count"]').text()).toContain("1 待处理");
+    expect(wrapper.get('[data-test="inspector-screening-count"]').text()).toContain("1/1");
+    expect(wrapper.get('[data-test="inspector-stage-cta"]').text()).toContain("确认规划");
+
+    // 2) Tablist ArrowRight 自动切到下一个可用页签（execution）
+    await wrapper.get('nav[role="tablist"]').trigger("keydown", { key: "ArrowRight" });
+    await flushPromises();
+    expect(router.currentRoute.value.query.tab).toBe("execution");
+    await wrapper.get('nav[role="tablist"]').trigger("keydown", { key: "Home" });
+    await flushPromises();
+    expect(router.currentRoute.value.query.tab).toBe("plan");
+
+    // 3) 带要求重规划透传 instructions 给 backend control({ command: "replan", input: { instructions } })
+    await wrapper.get('[data-test="plan-replan-custom-toggle"]').trigger("click");
+    await wrapper.get('[data-test="plan-replan-instructions"]').setValue("补充近三年多模态综述对比");
+    await wrapper.get('[data-test="plan-replan-custom-submit"]').trigger("click");
+    await flushPromises();
+    expect(taskApi.control).toHaveBeenCalledWith("task-done-1", {
+      command: "replan",
+      input: { instructions: "补充近三年多模态综述对比" },
+    });
   });
 });

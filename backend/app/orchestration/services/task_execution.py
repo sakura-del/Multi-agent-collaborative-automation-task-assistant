@@ -774,7 +774,9 @@ class TaskExecution:
                 prereserve_after_commit = retrack
             elif command is TaskCommand.REPLAN:
                 replan_base_version = task.plan_version or 0
-                events.append(await self._control_replan(session, repo, task, status))
+                events.append(
+                    await self._control_replan(session, repo, task, status, request.input)
+                )
                 replan_after_commit = True
             else:  # pragma: no cover - 枚举已穷尽
                 raise ValidationException(f"不支持的任务命令: {command}")
@@ -3338,6 +3340,7 @@ class TaskExecution:
         repo: TaskRepository,
         task: Task,
         status: TaskStatus,
+        human_input: Mapping[str, Any] | None = None,
     ) -> TaskEvent:
         """退回规划阶段并丢弃旧规划/DAG（`replan` 命令）。
 
@@ -3361,6 +3364,14 @@ class TaskExecution:
                 details={"status": status.value},
             )
         previous_version = task.plan_version or 0
+        # 选填定向重规划要求：传入时写入 config 供 _requirement() 注入规划上下文，未传则清除旧指令
+        instructions = str((human_input or {}).get("instructions") or "").strip()[:500]
+        updated_cfg = dict(task.config or {})
+        if instructions:
+            updated_cfg["replan_instructions"] = instructions
+        else:
+            updated_cfg.pop("replan_instructions", None)
+        task.config = updated_cfg
         # 旧规划与旧子任务必须一起清：只清 plan 会留下上一版 DAG 的节点，
         # 新规划成功前用户点开执行页看到的是过期状态。
         task.plan = None
@@ -3374,7 +3385,11 @@ class TaskExecution:
             task.id,
             event_type="plan_regenerate",
             status=TaskStatus.PLANNING.value,
-            payload={"from": status.value, "previous_version": previous_version},
+            payload={
+                "from": status.value,
+                "previous_version": previous_version,
+                "has_instructions": bool(instructions),
+            },
         )
 
     async def _control_supply_input(
@@ -3958,6 +3973,9 @@ class TaskExecution:
         idea_summary = str(config.get("idea_summary") or "").strip()
         if idea_summary:
             parts.append(f"选题构思：{idea_summary[:600]}")
+        replan_instructions = str(config.get("replan_instructions") or "").strip()
+        if replan_instructions:
+            parts.append(f"重新规划调整要求：{replan_instructions[:500]}")
         return "；".join(parts)
 
     @staticmethod

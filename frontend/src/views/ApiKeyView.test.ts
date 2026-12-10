@@ -117,7 +117,11 @@ describe("ApiKeyView", () => {
     expect(created.text()).toContain("只显示这一次");
   });
 
-  it("点「我已保存」后明文消失（此后无法再取）", async () => {
+  it("已复制后点「我已保存」立即清空明文，未复制先点则弹出防误关确认", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
     vi.mocked(listApiKeys).mockResolvedValue([] as never);
     vi.mocked(createApiKey).mockResolvedValue({
       ...keyInfo(),
@@ -135,11 +139,36 @@ describe("ApiKeyView", () => {
     await wrapper.get('[data-test="apikey-create-form"]').trigger("submit");
     await flushPromises();
 
+    // 1) 未复制直接点「我已保存」：弹出防误关轻确认条，保留明文与 curl/MCP 示例
+    expect(wrapper.get('[data-test="apikey-quickstart"]').text()).toContain("maa_FULL_PLAINTEXT_VALUE_HERE");
     await wrapper.get('[data-test="apikey-dismiss"]').trigger("click");
     await flushPromises();
+    expect(wrapper.find('[data-test="apikey-dismiss-confirm-bar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="apikey-created"]').exists()).toBe(true);
 
+    // 2) 点击「仍要关闭」后彻底销毁明文；再测「复制示例后直接关闭」
+    await wrapper.get('[data-test="apikey-dismiss-force"]').trigger("click");
+    await flushPromises();
     expect(wrapper.find('[data-test="apikey-created"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain("maa_FULL_PLAINTEXT_VALUE_HERE");
+
+    vi.mocked(createApiKey).mockResolvedValue({
+      ...keyInfo({ key_id: "k2" }),
+      key: "maa_SECOND_KEY_HERE",
+    } as never);
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text().includes("生成 Key"))!
+      .trigger("click");
+    await wrapper.get('[data-test="apikey-name"]').setValue("k2");
+    await wrapper.get('[data-test="apikey-create-form"]').trigger("submit");
+    await flushPromises();
+
+    await wrapper.get('[data-test="apikey-copy-curl"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="apikey-dismiss"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="apikey-created"]').exists()).toBe(false);
   });
 
   it("默认勾选 tasks:read + tasks:write", async () => {
@@ -306,7 +335,7 @@ describe("ApiKeyView", () => {
     expect(wrapper.find('[data-test="apikey-row-k1"]').text()).toContain("已过期");
   });
 
-  it("套餐不含开放 API 时展示升级引导并收起生成入口（issue #76）", async () => {
+  it("套餐不含开放 API 时展示升级引导、收起生成入口且隐藏矛盾的「生成 Key」空态（issue #76 / #146）", async () => {
     vi.mocked(listApiKeys).mockResolvedValue([] as never);
     vi.mocked(getBillingUsage).mockResolvedValue({
       allow_api_access: false,
@@ -323,6 +352,7 @@ describe("ApiKeyView", () => {
     expect(gate.text()).toContain("升级");
     expect(wrapper.find('[data-test="apikeys-create-toggle"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="apikey-create-form"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="apikeys-empty"]').exists()).toBe(false);
   });
 
   it("后端不返回 allow_api_access 时按可用处理（旧后端兼容）", async () => {

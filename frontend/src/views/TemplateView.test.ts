@@ -400,4 +400,26 @@ describe("TemplateView 示例标注与删除确认（2026-10-26）", () => {
     expect(userRow.find('[data-test="template-builtin-badge"]').exists()).toBe(false);
     expect(userRow.find('[data-test="template-delete-tpl-user-1"]').exists()).toBe(true);
   });
+
+  it("提供占位符速查折叠面板，并在校验通过后提供「去任务导出成稿」入口（Wave 4）", async () => {
+    vi.mocked(renderTemplate).mockResolvedValue(new Blob(["docx"]));
+    Object.defineProperty(URL, "createObjectURL", { value: () => "blob:mock", configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: () => undefined, configurable: true });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    const wrapper = await mountView();
+    const toggle = wrapper.get('[data-test="template-guide-toggle"]');
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(wrapper.get('[data-test="template-guide-body"]').text()).toContain("{{title}}");
+
+    await wrapper.get('[data-test="template-render-tpl-9e961b86377bb8b1"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="template-goto-tasks"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("生成成稿");
+    clickSpy.mockRestore();
+  });
 });

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDebouncedRef } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { useSearchShortcut } from "@/composables/useSearchShortcut";
 import { toastError, toastSuccess } from "@/lib/toast";
 import {
     deleteDataSourceCredential,
@@ -71,11 +72,16 @@ function emptyRouteDraft(): Record<string, string> {
 }
 
 const routeDraft = ref<Record<string, string>>(emptyRouteDraft());
+const routingLoaded = ref(false);
+const routeLoading = ref(false);
+const routeLoadError = ref<string | null>(null);
 const routeSaving = ref(false);
 const routeSuccess = ref<string | null>(null);
 const routeError = ref<string | null>(null);
 
 async function loadRouting() {
+  routeLoading.value = true;
+  routeLoadError.value = null;
   try {
     const routes = await listNodeRouting();
     const draft = emptyRouteDraft();
@@ -83,9 +89,14 @@ async function loadRouting() {
       draft[route.node_type] = route.credential_id;
     }
     routeDraft.value = draft;
-  } catch {
-    // 路由加载失败不阻塞凭据页：静默保持「全部跟随任务勾选」
+    routingLoaded.value = true;
+  } catch (err) {
+    // 路由加载失败不能静默置空后仍允许保存，否则用户一点保存会误清空库里已有路由
     routeDraft.value = emptyRouteDraft();
+    routingLoaded.value = false;
+    routeLoadError.value = (err as Error).message || "节点路由配置加载失败";
+  } finally {
+    routeLoading.value = false;
   }
 }
 
@@ -105,6 +116,7 @@ const routingMeterCategories = computed(() =>
 );
 
 async function saveRouting() {
+  if (!routingLoaded.value || routeLoadError.value) return;
   routeSaving.value = true;
   routeSuccess.value = null;
   routeError.value = null;
@@ -185,6 +197,7 @@ const { debounced: debouncedSearch } = useDebouncedRef(search, {
     delay: 300,
     immediateOnEmpty: true,
 });
+useSearchShortcut('[data-test="model-search"]');
 
 /**
  * 测试连接状态（Issue #15 P1）。
@@ -1284,7 +1297,7 @@ function statusOf(credential: LLMCredentialInfo): {
                     v-model="search"
                     data-test="model-search"
                     class="sm:max-w-xs"
-                    placeholder="搜索名称 / 厂商 / 模型"
+                    placeholder="搜索名称 / 厂商 / 模型（按 / 聚焦）"
                     aria-label="搜索模型凭据"
                 />
                 <span
@@ -1296,6 +1309,7 @@ function statusOf(credential: LLMCredentialInfo): {
             </div>
 
             <ul
+                v-if="filteredCredentials.length > 0"
                 class="divide-y divide-border rounded-lg border border-border"
                 data-test="models-list"
             >
@@ -1470,13 +1484,22 @@ function statusOf(credential: LLMCredentialInfo): {
                 </li>
             </ul>
 
-            <p
+            <div
                 v-if="filteredCredentials.length === 0"
                 data-test="models-no-match"
-                class="mt-3 text-sm text-muted-foreground"
+                class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground"
             >
-                没有匹配「{{ debouncedSearch.trim() }}」的凭据。
-            </p>
+                <span>没有匹配「{{ debouncedSearch.trim() }}」的凭据。</span>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-test="models-clear-search"
+                    @click="search = ''"
+                >
+                    清除搜索
+                </Button>
+            </div>
         </template>
 
         <p v-if="!isEmpty" class="mt-3 text-xs text-muted-foreground">
@@ -1502,7 +1525,7 @@ function statusOf(credential: LLMCredentialInfo): {
                 type="button"
                 variant="outline"
                 size="sm"
-                :disabled="routeSaving"
+                :disabled="routeSaving || !routingLoaded || Boolean(routeLoadError)"
                 @click="saveRouting"
             >
                 {{ routeSaving ? "保存中…" : "保存路由" }}
@@ -1523,10 +1546,13 @@ function statusOf(credential: LLMCredentialInfo): {
                 model="按执行阶段独立指定模型"
             />
             <ErrorBanner
-                :message="routeError"
+                :message="routeLoadError || routeError"
                 testid="routing-error"
                 class="mt-3 mb-0"
-                @dismiss="routeError = null"
+                :retryable="Boolean(routeLoadError)"
+                :retrying="routeLoading"
+                @dismiss="routeLoadError = null; routeError = null"
+                @retry="loadRouting()"
             />
             <p
                 v-if="routeSuccess"
