@@ -621,3 +621,183 @@ class TestBillingMigration:
                     "('c2', 'u1', '2026-10', 2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                 )
         engine.dispose()
+
+
+class TestRedemptionCodeMigration:
+    """`f7c2d4e6a8b1` + `b3e7f1a9c4d2`（兑换码表与 created_at 默认值）。
+
+    必须成立的性质：
+
+    1. **幂等**：全新部署（`f7c2d4e6a8b1` 已直接修正、带默认值）与已部署库
+       （缺默认值，靠修复迁移补）两条路径都要能跑通；
+    2. **迁移结构 == ORM metadata**：`Base` 自动加 `created_at`/`updated_at`，
+       且两者都由数据库 `now()` 填充；
+    3. **不显式写 `created_at` 也能插入**：2026-12-10 生产 500 的真实形态——
+       ORM INSERT 不含 `created_at`，依赖数据库默认值；SQLite 按 ORM 建表时
+       测不出来，只有走 Alembic 的库才暴露；
+    4. 不得有明文列。
+    """
+
+    BILLING_MIGRATION = VERSIONS_DIR / "f7c2d4e6a8b1_add_redemption_code.py"
+    FIX_MIGRATION = VERSIONS_DIR / "b3e7f1a9c4d2_fix_redemption_code_created_at_default.py"
+
+    @staticmethod
+    def _base_ddl() -> list[str]:
+        """最小前置结构：user + plan（迁移要建外键指向它们）。"""
+        return [
+            'CREATE TABLE "user" (id CHAR(32) PRIMARY KEY, username VARCHAR(64))',
+            "CREATE TABLE plan (id VARCHAR(32) PRIMARY KEY, name VARCHAR(64))",
+        ]
+
+    @staticmethod
+    def _migrated_engine(*, billing_default_already_present: bool = True) -> sa.Engine:
+        """跑「建表 + 修复」两个迁移。
+
+        `billing_default_already_present=False` 模拟已部署库：先按旧版建表语句
+        （`created_at` 无默认值）建表，再跑修复迁移。
+        """
+        engine = create_engine("sqlite://")
+        with engine.begin() as connection:
+            for ddl in TestRedemptionCodeMigration._base_ddl():
+                connection.exec_driver_sql(ddl)
+            context = MigrationContext.configure(connection)
+            with Operations.context(context):
+                billing = _load(TestRedemptionCodeMigration.BILLING_MIGRATION)
+                fix = _load(TestRedemptionCodeMigration.FIX_MIGRATION)
+                if billing_default_already_present:
+                    billing.upgrade()
+                    fix.upgrade()  # 默认值已存在 → 必须跳过（幂等）
+                else:
+                    # 旧版建表语句：created_at 裸 NOT NULL（生产缺陷现场）
+                    connection.exec_driver_sql(
+                        "CREATE TABLE redemption_code ("
+                        "id CHAR(32) PRIMARY KEY, "
+                        "code_hash VARCHAR(64) NOT NULL UNIQUE, "
+                        "code_hint VARCHAR(16) NOT NULL, "
+                        "plan_id VARCHAR(32) NOT NULL, "
+                        "duration_days INTEGER NOT NULL, "
+                        "status VARCHAR(16) NOT NULL, "
+                        "expires_at DATETIME, redeemed_by CHAR(32), "
+                        "redeemed_at DATETIME, created_by CHAR(32), "
+                        "batch_id VARCHAR(36), note TEXT, "
+                        "created_at DATETIME NOT NULL, "
+                        "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL)"
+                    )
+                    fix.upgrade()
+        return engine
+
+    def test_creates_table_with_unique_hash_and_no_plaintext(self) -> None:
+        engine = self._migrated_engine()
+        with engine.connect() as connection:
+            tables = set(inspect(connection).get_table_names())
+            columns = {
+                column["name"] for column in inspect(connection).get_columns("redemption_code")
+            }
+            unique_names = {
+                constraint["name"]
+                for constraint in inspect(connection).get_unique_constraints("redemption_code")
+            }
+        engine.dispose()
+
+        assert "redemption_code" in tables
+        assert {
+            "id",
+            "code_hash",
+            "code_hint",
+            "plan_id",
+            "duration_days",
+            "status",
+            "expires_at",
+            "redeemed_by",
+            "redeemed_at",
+            "created_by",
+            "batch_id",
+            "note",
+            "created_at",
+            "updated_at",
+        } <= columns
+        assert "uq_redemption_code_hash" in unique_names
+        # 绝不能有明文列（明文只在生成响应当中出现一次）
+        assert not (columns & {"code", "plaintext", "raw_code", "token"})
+
+    def test_migration_matches_orm_metadata(self) -> None:
+        from app.db.models.billing import RedemptionCode
+
+        engine = self._migrated_engine()
+        with engine.connect() as connection:
+            migrated = {
+                column["name"] for column in inspect(connection).get_columns("redemption_code")
+            }
+        engine.dispose()
+
+        expected = set(RedemptionCode.__table__.columns.keys())
+        assert (
+            migrated == expected
+        ), f"redemption_code 迁移与 ORM 不一致：缺 {expected - migrated}，多 {migrated - expected}"
+
+    def test_insert_without_created_at_uses_server_default(self) -> None:
+        """生产缺陷回归：ORM INSERT 不含 created_at 时，数据库必须自动填充。"""
+        from app.db.models.billing import RedemptionCode
+
+        orm_created_at = RedemptionCode.__table__.c.created_at
+        assert orm_created_at.server_default is not None, "ORM 的 created_at 应由数据库填充"
+
+        table = RedemptionCode.__table__
+        with self._migrated_engine().begin() as connection:
+            connection.execute(
+                table.insert().values(
+                    code_hash="a" * 64,
+                    code_hint="VP-****-TEST",
+                    plan_id="student",
+                    duration_days=30,
+                    status="unused",
+                    batch_id=None,
+                )
+            )
+            created_at = connection.exec_driver_sql(
+                "SELECT created_at FROM redemption_code WHERE code_hash = :hash",
+                {"hash": "a" * 64},
+            ).scalar()
+
+        assert created_at is not None, "created_at 为空说明迁移缺少 server_default（生产会 500）"
+
+    def test_fix_migration_upgrades_legacy_table(self) -> None:
+        """已部署库路径：旧表没有默认值，修复迁移必须补上且可插入。"""
+        engine = self._migrated_engine(billing_default_already_present=False)
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "INSERT INTO redemption_code (id, code_hash, code_hint, plan_id, "
+                "duration_days, status, created_at) "
+                "VALUES ('r1', :hash, 'VP-****-LEGE', 'student', 30, 'unused', CURRENT_TIMESTAMP)",
+                {"hash": "b" * 64},
+            )
+            created_at = connection.exec_driver_sql(
+                "SELECT created_at FROM redemption_code WHERE id = 'r1'"
+            ).scalar()
+        engine.dispose()
+
+        assert created_at is not None
+
+    def test_fix_migration_is_idempotent(self) -> None:
+        """重复执行修复迁移必须静默通过（两条部署路径都幂等）。"""
+        engine = self._migrated_engine()
+        with engine.begin() as connection:
+            context = MigrationContext.configure(connection)
+            with Operations.context(context):
+                module = _load(self.FIX_MIGRATION)
+                module.upgrade()
+                module.upgrade()
+        engine.dispose()
+
+    def test_downgrade_removes_everything(self) -> None:
+        engine = self._migrated_engine()
+        with engine.begin() as connection:
+            context = MigrationContext.configure(connection)
+            with Operations.context(context):
+                _load(self.FIX_MIGRATION).downgrade()
+                _load(self.BILLING_MIGRATION).downgrade()
+
+            tables = set(inspect(connection).get_table_names())
+        engine.dispose()
+
+        assert "redemption_code" not in tables
