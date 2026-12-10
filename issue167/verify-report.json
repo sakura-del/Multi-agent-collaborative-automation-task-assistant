@@ -1,0 +1,107 @@
+{
+  "issue": 167,
+  "baseUrl": "https://veripaper.me",
+  "checks": {
+    "admin_generate_code": {
+      "ok": true,
+      "detail": {
+        "batch_id": "960c5659-cff9-4a24-bdea-774efeef7abe",
+        "code_hint": "VP-****-QH2H"
+      }
+    },
+    "user_plan_before_is_free": {
+      "ok": true,
+      "detail": {
+        "plan_id": "free",
+        "plan_name": "免费版",
+        "period_key": "2026-12"
+      }
+    },
+    "redeem_card_visible": {
+      "ok": true,
+      "detail": "兑换码卡片已渲染"
+    },
+    "before_plan_name": {
+      "ok": true,
+      "detail": "免费版\n当前套餐\n免费\n0\n/ 3 篇\n（本月剩余 3 篇）\n用量周期 2026-12\n\n团队协作\n\n不支持\n\n开放 API\n\n不支持\n\n工作区\n\n不可用\n\n席位\n\n不可用\n\n免费档（无到期日）\n平台模型单次上限 15 篇文献"
+    },
+    "redeem_success_text": {
+      "ok": true,
+      "detail": "兑换成功：学生版，有效期至 2027/1/9。"
+    },
+    "current_plan_updated_to_student": {
+      "ok": true,
+      "detail": "学生版\n当前套餐\n¥19\n0\n/ 10 篇\n（本月剩余 10 篇）\n用量周期 2026-12\n\n团队协作\n\n支持\n\n开放 API\n\n不支持\n\n工作区\n\n1 个\n\n席位\n\n3 席/工作区\n\n2027/1/9 到期\n平台模型单次上限 50 篇文献\n已购 1 席位"
+    },
+    "plan_persists_after_reload": {
+      "ok": true,
+      "detail": "学生版\n当前套餐\n¥19\n0\n/ 10 篇\n（本月剩余 10 篇）\n用量周期 2026-12\n\n团队协作\n\n支持\n\n开放 API\n\n不支持\n\n工作区\n\n1 个\n\n席位\n\n3 席/工作区\n\n2027/1/9 到期\n平台模型单次上限 50 篇文献\n已购 1 席位"
+    },
+    "duplicate_code_rejected": {
+      "ok": true,
+      "detail": "兑换码已被使用"
+    },
+    "invalid_code_rejected": {
+      "ok": true,
+      "detail": "兑换码无效，请核对后重试"
+    },
+    "no_console_errors": {
+      "ok": true,
+      "detail": []
+    },
+    "api_plan_after_is_student": {
+      "ok": true,
+      "detail": {
+        "plan_id": "student",
+        "plan_name": "学生版",
+        "monthly_reviews": 10,
+        "reviews_remaining": 10,
+        "period_end": "2027-01-09T12:23:37.583830Z"
+      }
+    }
+  },
+  "screenshots": [
+    "01-plan-before-redeem.png",
+    "02-plan-after-redeem.png",
+    "03-plan-after-reload.png",
+    "04-duplicate-redeem-rejected.png",
+    "05-invalid-code-rejected.png"
+  ],
+  "video": "issue167-redeem-flow.mp4",
+  "redemptionCode": {
+    "batchId": "960c5659-cff9-4a24-bdea-774efeef7abe",
+    "codeHint": "VP-****-QH2H"
+  },
+  "apiAfter": {
+    "period_key": "2026-12",
+    "reviews_used": 0,
+    "monthly_reviews": 10,
+    "reviews_remaining": 10,
+    "plan_id": "student",
+    "plan_name": "学生版",
+    "allow_team": true,
+    "allow_api_access": false,
+    "max_workspaces": 1,
+    "max_seats_per_workspace": 3,
+    "price_cents": 1900,
+    "max_documents_per_task": 50,
+    "period_end": "2027-01-09T12:23:37.583830Z",
+    "seats_purchased": 1,
+    "model_usage": {
+      "period_key": "2026-12",
+      "platform": {
+        "tasks": 0,
+        "tokens": 0
+      },
+      "byok": {
+        "tasks": 0,
+        "tokens": 0
+      },
+      "total": {
+        "tasks": 0,
+        "tokens": 0
+      }
+    }
+  },
+  "generatedAt": "2026-12-10T12:23:45.224Z"
+}
