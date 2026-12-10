@@ -5,6 +5,8 @@ export interface SidebarNavItem {
   label: string;
   icon: Component;
   adminOnly?: boolean;
+  /** 可选待办数字角标（如「任务」菜单的待处理数量） */
+  badge?: number;
 }
 
 export interface SidebarNavGroup {

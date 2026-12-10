@@ -1,6 +1,15 @@
 /** 全局 AI 入口跨页预填导入页的临时 sessionStorage 键 */
 export const REFERENCE_IMPORT_PREFILL_KEY = "vp:reference-import:prefill";
 
+/** 综述结果页一键送审时暂存正文与标题的 sessionStorage 键（#148 #4） */
+export const MANUSCRIPT_REVIEW_PREFILL_KEY = "vp:manuscript-review:prefill";
+
+export interface ManuscriptReviewPrefillPayload {
+  taskId: string;
+  title: string;
+  markdown: string;
+}
+
 export type DirectRouteIntent =
   | { kind: "import_references"; content: string }
   | { kind: "manuscript_review" };

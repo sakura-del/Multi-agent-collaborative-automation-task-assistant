@@ -3,7 +3,7 @@ import BeTraceWaterfall, { type TraceSpan } from "@/components/motion/BeTraceWat
 import BeAgentPlan, { type AgentPlanStep } from "@/components/motion/BeAgentPlan.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ListFilter, MessageSquare, X } from "lucide-vue-next";
+import { CheckCircle2, ListFilter, MessageSquare, X } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 
 import BeTimeline from "@/components/motion/BeTimeline.vue";
@@ -21,6 +21,7 @@ import TaskResult from "@/components/tasks/TaskResult.vue";
 import TaskToolbar from "@/components/tasks/TaskToolbar.vue";
 import { Button } from "@/components/ui/button";
 import { MotionDrawer } from "@/components/ui/drawer";
+import { registerCommands } from "@/composables/useCommandRegistry";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { useAuthStore } from "@/stores/auth";
@@ -361,6 +362,10 @@ async function handleApprove(version?: number) {
     // 批准后立刻重拉快照：approve 响应只保证状态推进，子任务/DAG 的
     // started_at 等字段可能还没反映到本页（issue #77 状态同步延迟）。
     await refresh();
+    // 确认规划后自动切入执行进度，避免用户停在按钮已消失的规划页（#142 #4）
+    if (activeTab.value === "plan") {
+      selectTab("execution");
+    }
   } catch (error) {
     const message = (error as Error).message;
     // 409 版本冲突：重新拉取快照并提示，而不是静默失败
@@ -419,10 +424,28 @@ watch(
   { immediate: true },
 );
 
+const justCompletedNotice = ref(false);
+
+watch(
+  () => store.snapshot?.status,
+  (next, prev) => {
+    if (prev && prev !== "completed" && next === "completed" && activeTab.value !== "result") {
+      justCompletedNotice.value = true;
+    }
+  },
+);
+
+watch(activeTab, (tab) => {
+  if (tab === "result") {
+    justCompletedNotice.value = false;
+  }
+});
+
 watch(
   () => props.taskId,
   () => {
     selectedNodeId.value = null;
+    justCompletedNotice.value = false;
     void refresh();
   }
 );
@@ -515,6 +538,74 @@ function scrollToLogEvent(id: string) {
   row.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
 }
 
+/** 当前任务上下文命令：挂载期接入 Cmd+K 命令面板，卸载自动注销（#143 #1）。 */
+registerCommands(() => {
+  const cmds = [
+    {
+      id: "task-tab-plan",
+      group: "当前任务",
+      label: "切换到「规划方案」页签",
+      keywords: "plan 规划方案",
+      run: () => selectTab("plan"),
+    },
+    {
+      id: "task-tab-execution",
+      group: "当前任务",
+      label: "切换到「执行进度」页签",
+      keywords: "execution dag 执行进度",
+      run: () => selectTab("execution"),
+    },
+    {
+      id: "task-tab-logs",
+      group: "当前任务",
+      label: "切换到「运行日志」页签",
+      keywords: "logs 运行日志",
+      run: () => selectTab("logs"),
+    },
+    ...(resultAvailable.value
+      ? [
+          {
+            id: "task-tab-result",
+            group: "当前任务",
+            label: "切换到「最终综述」页签",
+            keywords: "result 综述 结果",
+            run: () => selectTab("result"),
+          },
+        ]
+      : []),
+    ...(canApprove.value && store.snapshot?.plan
+      ? [
+          {
+            id: "task-approve-plan",
+            group: "当前任务",
+            label: "确认规划并开始执行",
+            keywords: "approve 确认规划 执行",
+            run: () => void handleApprove(),
+          },
+        ]
+      : []),
+    {
+      id: "task-toggle-annotation",
+      group: "当前任务",
+      label: annotationOpen.value ? "收起导师批注" : "打开导师批注",
+      keywords: "annotation 批注",
+      icon: MessageSquare,
+      run: () => {
+        annotationOpen.value = !annotationOpen.value;
+      },
+    },
+    {
+      id: "task-goto-screening",
+      group: "当前任务",
+      label: "前往 PRISMA 筛选工作台",
+      keywords: "prisma screening 筛选",
+      icon: ListFilter,
+      run: () => void router.push({ name: "task-screening", params: { taskId: props.taskId } }),
+    },
+  ];
+  return cmds;
+});
+
 onMounted(() => {
   void refresh();
   store.watch(props.taskId);
@@ -541,6 +632,29 @@ onBeforeUnmount(() => {
           {{ store.snapshot?.title ?? "任务详情" }}
         </h1>
       </header>
+
+      <!-- 运行态在本页跃迁完成时提示立即查看综述（#142 #4） -->
+      <div
+        v-if="justCompletedNotice && activeTab !== 'result'"
+        data-test="task-completed-banner"
+        role="status"
+        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-foreground"
+      >
+        <span class="flex items-center gap-1.5 font-medium text-success">
+          <CheckCircle2 :size="15" aria-hidden="true" />
+          <span>综述已生成，可立即查看成稿与引用核验</span>
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          class="h-7 text-xs"
+          data-test="task-completed-goto-result"
+          @click="selectTab('result')"
+        >
+          立即查看结果 →
+        </Button>
+      </div>
 
       <!-- 需要用户行动时显式提示 -->
       <div
@@ -883,6 +997,7 @@ onBeforeUnmount(() => {
         <TaskResult
           v-if="store.snapshot?.review_report"
           :task-id="props.taskId"
+          :task-title="store.snapshot.title ?? null"
           :report="store.snapshot.review_report"
           :artifacts="artifacts"
           :workflow-preset="store.snapshot.workflow_preset ?? null"

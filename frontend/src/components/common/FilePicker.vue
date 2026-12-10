@@ -74,13 +74,13 @@ defineExpose({
       v-bind="$attrs"
       :multiple="props.multiple"
       type="file"
-      class="absolute inset-0 z-10 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+      class="peer absolute inset-0 z-10 cursor-pointer opacity-0 disabled:cursor-not-allowed"
       @change="trackName"
     />
 
     <!-- 外观层（不接收指针事件，避免挡住 input 的点击） -->
     <span
-      class="pointer-events-none inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium"
+      class="pointer-events-none inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium transition-colors peer-hover:bg-muted/60 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-background"
     >
       <Paperclip :size="14" aria-hidden="true" />
       <span>选择文件</span>

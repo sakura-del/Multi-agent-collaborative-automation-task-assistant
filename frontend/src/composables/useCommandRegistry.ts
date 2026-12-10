@@ -3,7 +3,7 @@ import {
   onBeforeUnmount,
   ref,
   toValue,
-  watchEffect,
+  watch,
   type Component,
   type ComputedRef,
   type MaybeRefOrGetter,
@@ -27,13 +27,16 @@ const registryEntries = ref<Array<{ token: symbol; commands: RegisteredCommand[]
 export function registerCommands(source: MaybeRefOrGetter<RegisteredCommand[]>): void {
   const token = Symbol("CommandRegistrySource");
 
-  const stop = watchEffect(() => {
-    const nextList = toValue(source);
-    const others = registryEntries.value.filter((entry) => entry.token !== token);
-    registryEntries.value = nextList.length
-      ? [...others, { token, commands: nextList }]
-      : others;
-  });
+  const stop = watch(
+    () => toValue(source),
+    (nextList) => {
+      const others = registryEntries.value.filter((entry) => entry.token !== token);
+      registryEntries.value = nextList.length
+        ? [...others, { token, commands: nextList }]
+        : others;
+    },
+    { immediate: true },
+  );
 
   onBeforeUnmount(() => {
     stop();

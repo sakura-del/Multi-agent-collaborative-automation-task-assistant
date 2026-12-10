@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import TaskResult from "@/components/tasks/TaskResult.vue";
 import ReferenceVerificationPanel from "@/components/tasks/ReferenceVerificationPanel.vue";
+import { MANUSCRIPT_REVIEW_PREFILL_KEY } from "@/utils/prompt-router";
 import type {
   Artifact,
   BibliographyEntry,
@@ -1044,5 +1045,73 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
     expect(wrapper.find('[data-test="save-bibliography-feedback"]').exists()).toBe(false);
     expect(wrapper.get('[data-test="save-bibliography-to-library-btn"]').attributes("disabled")).toBeUndefined();
     wrapper.unmount();
+  });
+
+  it("支持参考文献联动核验抽屉、撤稿定位警示及「送草稿预审」闭环（Wave 2B）", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks", name: "tasks", component: { template: "<div />" } },
+        { path: "/reference-library", name: "reference-library", component: { template: "<div />" } },
+        { path: "/review", name: "manuscript-review", component: { template: "<div />" } },
+      ],
+    });
+    const retractedBib: BibliographyEntry = {
+      index: 1,
+      title: "Retracted Study",
+      url: "https://example.com/1",
+      verification_status: "verified",
+      is_retracted: true,
+      retraction_reason: "数据造假",
+      quality_flags: ["retracted"],
+    };
+    const wrapper = mount(TaskResult, {
+      props: {
+        taskId: "task-1",
+        taskTitle: "RAG 综述任务",
+        report: report({
+          final_markdown: "## 引言\n参考结论 [E1]。",
+          bibliography: [retractedBib] as unknown as Record<string, unknown>[],
+        }),
+      },
+      global: { plugins: [router], stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    // 1. 导出区撤稿提示与顶部撤稿定位按钮均可见
+    expect(wrapper.find('[data-test="export-retracted-warning"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="retracted-locate-1"]').exists()).toBe(true);
+
+    // 2. 点击参考文献「核验详情」打开抽屉并高亮文献行及正文角标
+    await wrapper.get('[data-test="bibliography-verify-1"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="claim-drawer"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="bibliography-item-1"]').classes().join(" ")).toContain("ring-1");
+    expect(
+      wrapper.get('[data-test="result-markdown"] [data-cite="1"]').attributes("data-cite-active"),
+    ).toBe("true");
+
+    // 3. 在正文中定位关闭抽屉
+    await wrapper.get('[data-test="claim-locate-paper"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="claim-drawer"]').exists()).toBe(false);
+
+    // 4. 送草稿预审写入 sessionStorage 并跳转 /review
+    sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
+    try {
+      await wrapper.get('[data-test="send-to-manuscript-review"]').trigger("click");
+      await flushPromises();
+      const raw = sessionStorage.getItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
+      expect(raw).toBeTruthy();
+      expect(JSON.parse(raw!)).toMatchObject({
+        taskId: "task-1",
+        title: "RAG 综述任务",
+        markdown: "## 引言\n参考结论 [E1]。",
+      });
+      expect(router.currentRoute.value.name).toBe("manuscript-review");
+    } finally {
+      sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
+      wrapper.unmount();
+    }
   });
 });

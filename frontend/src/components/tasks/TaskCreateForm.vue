@@ -942,8 +942,12 @@ onBeforeUnmount(() => {
     formUnmounted = true;
     stopCloudSyncTimer();
     flushPendingDiscardIfAny();
-    document.removeEventListener("visibilitychange", handleVisibilityChange);
-    window.removeEventListener("storage", handleWindowStorage);
+    if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+        window.removeEventListener("storage", handleWindowStorage);
+    }
 });
 
 // 勾选「使用我的引用库」时，互斥清空离线演示语料，并同步可用条数（Issue #58 / UX-P1-03）

@@ -24,7 +24,8 @@ function buildRouter() {
     routes: [
       { path: "/", component: stub },
       { path: "/tasks", name: "tasks", component: stub },
-      { path: "/tasks/:id", name: "task-detail", component: stub },
+      { path: "/tasks/:taskId", name: "task-detail", component: stub },
+      { path: "/tasks/:taskId/screening", name: "task-screening", component: stub },
       { path: "/chat", name: "chat", component: stub },
       { path: "/knowledge", name: "knowledge", component: stub },
       { path: "/review", name: "manuscript-review", component: stub },
@@ -34,6 +35,7 @@ function buildRouter() {
       { path: "/reference-import", name: "reference-import", component: stub },
       { path: "/reference-library", name: "reference-library", component: stub },
       { path: "/workspaces", name: "workspaces", component: stub },
+      { path: "/workspaces/:id", name: "workspace-detail", component: stub },
       { path: "/observability", name: "observability", component: stub },
       { path: "/settings/models", name: "models", component: stub },
       { path: "/settings/api-keys", name: "api-keys", component: stub },
@@ -736,6 +738,49 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     );
     await flushPromises();
     expect(document.body.querySelector('[data-test="shortcuts-help-dialog"]')).not.toBeNull();
+    wrapper.unmount();
+  });
+
+  it("子路由侧栏高亮父级、显示待办角标且 TopBar 动态呈现匹配任务标题（Wave 2B）", async () => {
+    const router = buildRouter();
+    await router.push("/tasks/t-wave2b");
+    await router.isReady();
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const { useTaskStore } = await import("@/stores/tasks");
+    const taskStore = useTaskStore();
+    taskStore.counts.needs_me = 4;
+    taskStore.snapshot = {
+      task_id: "t-wave2b",
+      title: "多智能体 RAG 综述实验",
+      status: "completed",
+    } as never;
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [pinia, router],
+        stubs: { RouterView: true, ChatShell: true },
+      },
+    });
+    await flushPromises();
+
+    // 子路由 /tasks/t-wave2b 高亮父级任务导航
+    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sidebar-accent");
+    expect(wrapper.get('[data-test="nav-badge-tasks"]').text()).toBe("4");
+
+    // 切到筛选子路由仍高亮任务，且面包屑包含指向任务详情的真实标题
+    await router.push("/tasks/t-wave2b/screening");
+    await flushPromises();
+    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sidebar-accent");
+    const breadcrumb = wrapper.get('nav[aria-label="面包屑"]');
+    expect(breadcrumb.text()).toContain("多智能体 RAG 综述实验");
+    expect(breadcrumb.text()).toContain("PRISMA 筛选");
+
+    // /workspaces/w1 高亮团队分组导航
+    await router.push("/workspaces/w1");
+    await flushPromises();
+    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sidebar-accent");
     wrapper.unmount();
   });
 });

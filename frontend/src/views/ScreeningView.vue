@@ -3,7 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import { routerKey } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import DOMPurify from "dompurify";
-import { Check, CircleX, Code2, Copy, MinusCircle, Sparkles, Table2 } from "lucide-vue-next";
+import { ArrowLeft, Check, CircleX, Code2, Copy, MinusCircle, Sparkles, Table2 } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { useTheme } from "@/composables/useTheme";
 import { TRANSITION_MICRO } from "@/lib/ease";
+import { hasActiveOverlays } from "@/lib/overlay";
 import { toastError, toastSuccess } from "@/lib/toast";
 import type { ExtractionTableOut } from "@/api/extractions";
 import {
@@ -311,11 +312,160 @@ function canDecide(record: ScreeningRecord): boolean {
   return record.current_verdict !== "exclude";
 }
 
+const STANDARD_EXCLUDE_REASONS = [
+  "主题不相关",
+  "研究设计不符",
+  "人群/对象不符",
+  "无全文可用",
+  "重复文献",
+] as const;
+
+const excludeReasonChips = computed<string[]>(() => {
+  const seen = new Set<string>(STANDARD_EXCLUDE_REASONS);
+  const historyReasons: string[] = [];
+  for (const rec of records.value) {
+    const r = rec.current_exclusion_reason?.trim();
+    if (r && !seen.has(r)) {
+      seen.add(r);
+      historyReasons.push(r);
+      if (historyReasons.length >= 6) break;
+    }
+  }
+  return [...STANDARD_EXCLUDE_REASONS, ...historyReasons];
+});
+
+function applyExcludeChip(recordId: string, reason: string) {
+  excludeReason.value = reason;
+  if (excludeReasonErrorId.value === recordId) {
+    excludeReasonErrorId.value = null;
+  }
+  void nextTick(() => {
+    sectionRef.value
+      ?.querySelector<HTMLInputElement>(`[data-test="screening-exclude-reason-${recordId}"]`)
+      ?.focus({ preventScroll: true });
+  });
+}
+
+function goBackToTask() {
+  if (router) {
+    void router.push({ name: "task-detail", params: { taskId: props.taskId } });
+  } else {
+    window.location.assign(`/tasks/${props.taskId}`);
+  }
+}
+
+const focusedRecordId = ref<string | null>(null);
+
+watch(displayRecords, (list) => {
+  if (focusedRecordId.value && !list.some((r) => r.record_id === focusedRecordId.value)) {
+    focusedRecordId.value = null;
+  }
+});
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+}
+
+function moveFocusBy(delta: 1 | -1) {
+  const list = displayRecords.value;
+  if (list.length === 0) return;
+  const curIdx = focusedRecordId.value
+    ? list.findIndex((r) => r.record_id === focusedRecordId.value)
+    : -1;
+  const nextIdx =
+    curIdx < 0
+      ? delta > 0
+        ? 0
+        : list.length - 1
+      : Math.max(0, Math.min(list.length - 1, curIdx + delta));
+  const next = list[nextIdx];
+  if (!next) return;
+  focusedRecordId.value = next.record_id;
+  void nextTick(() => {
+    sectionRef.value
+      ?.querySelector<HTMLElement>(`[data-test="screening-row-${next.record_id}"]`)
+      ?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion.value ? "auto" : "smooth" });
+  });
+}
+
+function onScreeningKeydown(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.repeat ||
+    hasActiveOverlays() ||
+    isEditableEventTarget(event.target)
+  ) {
+    return;
+  }
+  const key = event.key.toLowerCase();
+  if (key === "j" || event.key === "ArrowDown") {
+    event.preventDefault();
+    moveFocusBy(1);
+    return;
+  }
+  if (key === "k" || event.key === "ArrowUp") {
+    event.preventDefault();
+    moveFocusBy(-1);
+    return;
+  }
+  if (key === "z") {
+    if (undoTarget.value && !undoing.value) {
+      event.preventDefault();
+      void handleUndo();
+    }
+    return;
+  }
+  const focused = focusedRecordId.value
+    ? displayRecords.value.find((r) => r.record_id === focusedRecordId.value) ?? null
+    : null;
+  if (!focused) return;
+
+  if (key === " " || event.code === "Space") {
+    if (focused.abstract && isLongAbstract(focused.abstract)) {
+      event.preventDefault();
+      toggleAbstract(focused.record_id);
+    }
+    return;
+  }
+  if (!canDecide(focused)) return;
+
+  if (key === "i") {
+    event.preventDefault();
+    void handleInclude(focused);
+  } else if (key === "m") {
+    event.preventDefault();
+    handleMaybe(focused);
+  } else if (key === "e") {
+    event.preventDefault();
+    openExclude(focused);
+    void nextTick(() => {
+      sectionRef.value
+        ?.querySelector<HTMLInputElement>(
+          `[data-test="screening-exclude-reason-${focused.record_id}"]`,
+        )
+        ?.focus({ preventScroll: true });
+    });
+  }
+}
+
 onMounted(() => {
   void refresh();
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", onScreeningKeydown);
+  }
 });
 
 onBeforeUnmount(() => {
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onScreeningKeydown);
+  }
   ++mermaidRenderSeq;
   if (rollbackTimer !== null) {
     clearTimeout(rollbackTimer);
@@ -636,7 +786,18 @@ async function handleUndo() {
 
 <template>
   <section ref="sectionRef">
-    <PageHeader eyebrow="PRISMA 筛选" title="PRISMA 筛选" :description="hint" />
+    <PageHeader eyebrow="PRISMA 筛选" title="PRISMA 筛选" :description="hint">
+      <Button
+        variant="ghost"
+        size="sm"
+        type="button"
+        data-test="screening-back-task"
+        @click="goBackToTask"
+      >
+        <ArrowLeft :size="14" aria-hidden="true" />
+        <span>返回任务详情</span>
+      </Button>
+    </PageHeader>
 
     <ErrorBanner :message="error" testid="screening-error" @dismiss="error = null" />
 
@@ -707,9 +868,16 @@ async function handleUndo() {
           {{ loadingIncluded ? "加载中…" : `生成数据抽取表（已纳入 ${includedCount} 篇）` }}
         </Button>
       </div>
-      <span class="text-xs text-muted-foreground">
-        按标题/摘要排序，不自动纳入或排除
-      </span>
+      <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <span>按标题/摘要排序，不自动纳入或排除</span>
+        <span
+          data-test="screening-shortcut-hint"
+          class="hidden rounded border border-border bg-background/70 px-2 py-0.5 font-mono text-[11px] sm:inline-block"
+          title="快捷键：J/K 切换 · I 纳入 · M 待定 · E 排除 · Space 摘要 · Z 撤回"
+        >
+          J/K · I/M/E · Space · Z
+        </span>
+      </div>
     </div>
 
     <Alert
@@ -777,13 +945,17 @@ async function handleUndo() {
           <li
             v-for="record in displayRecords"
             :key="record.record_id"
+            :data-focused="focusedRecordId === record.record_id ? 'true' : undefined"
             :class="[
-              'px-3.5 py-3 transition-colors duration-150 [contain:layout_style]',
+              'border-l-2 px-3.5 py-3 transition-colors duration-150 [contain:layout_style]',
               rollbackFlashId === record.record_id
-                ? 'bg-destructive/5 ring-1 ring-inset ring-destructive/60'
-                : 'hover:bg-muted/25',
+                ? 'border-l-destructive bg-destructive/5 ring-1 ring-inset ring-destructive/60'
+                : focusedRecordId === record.record_id
+                  ? 'border-l-primary bg-primary/5 ring-1 ring-inset ring-primary/30'
+                  : 'border-l-transparent hover:bg-muted/25',
             ]"
             :data-test="`screening-row-${record.record_id}`"
+            @click="focusedRecordId = record.record_id"
           >
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div class="min-w-0 flex-1">
@@ -906,6 +1078,22 @@ async function handleUndo() {
                     @input="excludeReasonErrorId === record.record_id && (excludeReasonErrorId = null)"
                     @keydown="onExcludeInputKeydown(record, $event)"
                   />
+                  <div
+                    class="flex flex-wrap items-center gap-1.5 pt-0.5"
+                    data-test="screening-exclude-chips"
+                  >
+                    <button
+                      v-for="chip in excludeReasonChips"
+                      :key="chip"
+                      type="button"
+                      data-test="screening-reason-chip"
+                      class="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      :class="excludeReason === chip ? 'border-primary bg-primary/10 text-primary' : ''"
+                      @click="applyExcludeChip(record.record_id, chip)"
+                    >
+                      {{ chip }}
+                    </button>
+                  </div>
                 </div>
                 <Button
                   variant="outline"

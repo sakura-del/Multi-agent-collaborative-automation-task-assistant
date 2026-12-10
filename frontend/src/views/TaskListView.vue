@@ -92,13 +92,36 @@ const shouldAutoOpenCreate = computed(
 );
 
 const showForm = ref(false);
-const viewMode = ref<"list" | "timeline">("list");
+const FILTER_VALUES = ["all", "needs-me", "active", "done"] as const;
+type FilterValue = (typeof FILTER_VALUES)[number];
+
+function parseFilterQuery(raw: unknown): FilterValue {
+  if (typeof raw === "string" && (FILTER_VALUES as readonly string[]).includes(raw)) {
+    return raw as FilterValue;
+  }
+  return "all";
+}
+
+function parseViewQuery(raw: unknown): "list" | "timeline" {
+  return raw === "timeline" ? "timeline" : "list";
+}
+
+function parsePageQuery(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
+function parseSearchQuery(raw: unknown): string {
+  return typeof raw === "string" ? raw : "";
+}
+
+const viewMode = ref<"list" | "timeline">(parseViewQuery(route.query.view));
 const submitting = ref(false);
 const demoRunning = ref(false);
 const errorMessage = ref<string | null>(null);
-const keyword = ref("");
+const keyword = ref(parseSearchQuery(route.query.q));
 /** 筛选：`all` / `needs-me` / `active` / `done`。 */
-const filter = ref<"all" | "needs-me" | "active" | "done">("all");
+const filter = ref<FilterValue>(parseFilterQuery(route.query.filter));
 /**
  * 首轮加载是否已完成（issue #77）：空态必须等第一轮请求回来再渲染。
  * `store.listLoading` 初始为 false，仅凭它会在首帧先闪一下「还没有任务」。
@@ -144,7 +167,7 @@ function toggleCreateForm() {
 }
 
 onMounted(() => {
-  void refresh(1);
+  void refresh(parsePageQuery(route.query.page));
   // 从开题衍生、全局入口或知识库/引用库带源跳转时自动展开表单并加载知识库文档
   if (shouldAutoOpenCreate.value) {
     showForm.value = true;
@@ -200,9 +223,37 @@ async function refresh(page = 1, query = keyword.value) {
   }
 }
 
+/** 同步当前筛选/关键词/页码/视图至 URL query，确保从详情页后退完整保留上下文（#142 #4）。 */
+function syncListQuery(page: number) {
+  const nextQuery: Record<string, string> = {};
+  for (const [k, v] of Object.entries(route.query)) {
+    if (k === "filter" || k === "q" || k === "page" || k === "view") continue;
+    if (typeof v === "string") nextQuery[k] = v;
+  }
+  if (filter.value !== "all") nextQuery.filter = filter.value;
+  const trimmedQ = keyword.value.trim();
+  if (trimmedQ) nextQuery.q = trimmedQ;
+  if (page > 1) nextQuery.page = String(page);
+  if (viewMode.value !== "list") nextQuery.view = viewMode.value;
+
+  const currentKeys = Object.keys(route.query).filter((k) => route.query[k] !== undefined);
+  const nextKeys = Object.keys(nextQuery);
+  const changed =
+    currentKeys.length !== nextKeys.length ||
+    nextKeys.some((k) => String(route.query[k] ?? "") !== nextQuery[k]);
+  if (changed) {
+    void router.replace({ query: nextQuery });
+  }
+}
+
 // 切筛选：回到第 1 页并保留当前搜索词
 watch(filter, () => {
+  syncListQuery(1);
   void refresh(1);
+});
+
+watch(viewMode, () => {
+  syncListQuery(store.listPage || 1);
 });
 
 // 搜索防抖：非空输入防抖避免慢网乱序；清空时立即恢复完整列表（Issue #57）
@@ -213,16 +264,23 @@ watch(keyword, (value) => {
     searchTimer = undefined;
   }
   if (!value.trim()) {
+    syncListQuery(1);
     void refresh(1, "");
     return;
   }
   searchTimer = setTimeout(() => {
+    syncListQuery(1);
     void refresh(1, value);
   }, 300);
 });
 onBeforeUnmount(() => {
   if (searchTimer) clearTimeout(searchTimer);
 });
+
+function onPageChange(nextPage: number) {
+  syncListQuery(nextPage);
+  void refresh(nextPage);
+}
 
 const totalPages = computed(() => Math.max(1, Math.ceil(store.listTotal / store.PAGE_SIZE)));
 
@@ -864,7 +922,7 @@ const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.le
         :model-value="store.listPage"
         :total-pages="totalPages"
         aria-label="任务分页"
-        @update:model-value="refresh"
+        @update:model-value="onPageChange"
       />
     </div>
   </section>

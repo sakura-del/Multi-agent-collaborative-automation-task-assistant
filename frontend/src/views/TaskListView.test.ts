@@ -765,5 +765,35 @@ describe("任务创建草稿保留", () => {
     expect((wrapper.get('[data-test="doc-doc-b"]').element as HTMLInputElement).checked).toBe(
       false,
     );
+    wrapper.unmount();
+  });
+
+  it("从 URL query 初始化恢复筛选/页码/关键词/视图并双向同步筛选变化（Wave 2B）", async () => {
+    const router = makeRouter();
+    await router.push("/tasks?filter=needs-me&page=2&q=RAG&view=timeline");
+    await router.isReady();
+
+    setActivePinia(createPinia());
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    const loadListSpy = vi.fn(async () => {});
+    const loadCountsSpy = vi.fn(async () => {});
+    store.loadList = loadListSpy;
+    store.loadCounts = loadCountsSpy;
+
+    const wrapper = mount(TaskListView, {
+      global: { plugins: [router], stubs: { TaskCreateForm: true } },
+    });
+    await flushPromises();
+
+    expect(loadListSpy).toHaveBeenCalledWith(2, { group: "needs_me", query: "RAG" });
+    expect((wrapper.get('[data-test="task-search"]').element as HTMLInputElement).value).toBe("RAG");
+
+    // 切换筛选条件应回写 URL query（去掉 defaults 后 filter=done，页码重置不带 page）
+    await wrapper.get('[data-test="filter-done"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.filter).toBe("done");
+    expect(router.currentRoute.value.query.page).toBeUndefined();
+    wrapper.unmount();
   });
 });

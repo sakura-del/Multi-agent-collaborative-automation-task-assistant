@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { X } from "lucide-vue-next";
+import { ChevronLeft, ChevronRight, LocateFixed, X } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
 import { MotionDrawer } from "@/components/ui/drawer";
@@ -26,9 +26,42 @@ const props = defineProps<{
   /** 证据矩阵格子打开时的自定义标题（不传时沿用「来源核验 · [E#]」） */
   title?: string | null;
   subtitle?: string | null;
+  /** 全部可切换的引用序号列表，供抽屉内「上一条 / 下一条」连续查看（#142 #5） */
+  availableIndices?: number[];
+  /** 可跳回正文定位的目标引用序号 */
+  locateIndex?: number | null;
 }>();
 
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{
+  close: [];
+  selectCitation: [index: number];
+  locateInPaper: [index: number];
+}>();
+
+const orderedIndices = computed(() => props.availableIndices ?? []);
+const currentPos = computed(() =>
+  props.index === null ? -1 : orderedIndices.value.indexOf(props.index),
+);
+const canSwitchCitations = computed(
+  () => props.index !== null && orderedIndices.value.length > 1 && currentPos.value >= 0,
+);
+const hasPrevCitation = computed(() => canSwitchCitations.value && currentPos.value > 0);
+const hasNextCitation = computed(
+  () => canSwitchCitations.value && currentPos.value < orderedIndices.value.length - 1,
+);
+const effectiveLocateIndex = computed(() => props.index ?? props.locateIndex ?? null);
+
+function goPrevCitation() {
+  if (!hasPrevCitation.value) return;
+  const target = orderedIndices.value[currentPos.value - 1];
+  if (typeof target === "number") emit("selectCitation", target);
+}
+
+function goNextCitation() {
+  if (!hasNextCitation.value) return;
+  const target = orderedIndices.value[currentPos.value + 1];
+  if (typeof target === "number") emit("selectCitation", target);
+}
 
 const sortedClaims = computed(() =>
   [...props.claims].sort((a, b) => claimSeverity(a.verdict) - claimSeverity(b.verdict)),
@@ -93,6 +126,53 @@ const renderedClaims = computed(() =>
         <X class="size-4" />
       </Button>
     </header>
+
+    <div
+      v-if="canSwitchCitations || effectiveLocateIndex !== null"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2"
+    >
+      <div v-if="canSwitchCitations" class="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-7 px-2 text-xs"
+          data-test="claim-prev-citation"
+          :disabled="!hasPrevCitation"
+          @click="goPrevCitation"
+        >
+          <ChevronLeft class="size-3.5" aria-hidden="true" />
+          <span>上一条</span>
+        </Button>
+        <span class="px-1.5 text-[11px] text-muted-foreground tabular-nums">
+          {{ currentPos + 1 }} / {{ orderedIndices.length }}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-7 px-2 text-xs"
+          data-test="claim-next-citation"
+          :disabled="!hasNextCitation"
+          @click="goNextCitation"
+        >
+          <span>下一条</span>
+          <ChevronRight class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+      <Button
+        v-if="effectiveLocateIndex !== null"
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="ml-auto h-7 px-2 text-xs text-primary hover:bg-primary/10"
+        data-test="claim-locate-paper"
+        @click="emit('locateInPaper', effectiveLocateIndex)"
+      >
+        <LocateFixed class="mr-1 size-3.5" aria-hidden="true" />
+        <span>在正文中定位</span>
+      </Button>
+    </div>
 
         <div class="flex flex-col gap-4 px-4 py-4">
           <!-- 文献信息 + 来源质量 -->

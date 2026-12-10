@@ -40,6 +40,15 @@ const WorkspaceView = () => import("@/views/WorkspaceView.vue");
 // 账号生命周期两页是 **public**：邮件链接进入时通常未登录。
 export const router = createRouter({
   history: createWebHistory(),
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) {
+      return savedPosition;
+    }
+    if (to.path === from.path) {
+      return false;
+    }
+    return { top: 0 };
+  },
   routes: [
     // 公开产品落地页（Elicit 风格）：未登录访问 / 展示交互式落地页；已登录访问 / 直达 /tasks
     // /landing 始终可访问，便于登录态下随时预览落地页

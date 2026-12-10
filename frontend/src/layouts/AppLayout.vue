@@ -32,6 +32,7 @@ import {
   watch,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { getActivePinia } from "pinia";
 
 import AppSidebar from "@/components/layout/AppSidebar.vue";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
@@ -42,9 +43,11 @@ import { DURATION, EASE_IN, EASE_OUT, OFFSET } from "@/lib/ease";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { useAuthStore } from "@/stores/auth";
 import { useChatStore } from "@/stores/chat";
+import { useTaskStore } from "@/stores/tasks";
 
 const auth = useAuthStore();
 const chat = useChatStore();
+const taskStore = getActivePinia() ? useTaskStore() : null;
 const router = useRouter();
 const route = useRoute();
 const reduced = useReducedMotion();
@@ -266,7 +269,12 @@ const GROUP_ICONS: Record<string, typeof ListChecks> = {
 };
 
 const leafItems = computed(() =>
-  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []),
+  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []).map((item) => {
+    if (item.name === "tasks" && (taskStore?.counts.needs_me ?? 0) > 0) {
+      return { ...item, badge: taskStore?.counts.needs_me };
+    }
+    return item;
+  }),
 );
 const sidebarGroups = computed(() =>
   NAV_GROUPS.filter((group) => group.label).map((group) => ({
@@ -275,7 +283,16 @@ const sidebarGroups = computed(() =>
     items: visibleItems(group.items),
   })),
 );
-const currentNav = computed(() => String(route.name ?? "tasks"));
+const NAV_PARENT_MAP: Record<string, string> = {
+  "task-detail": "tasks",
+  "task-screening": "tasks",
+  extractions: "knowledge",
+  "workspace-detail": "workspaces",
+};
+const currentNav = computed(() => {
+  const raw = String(route.name ?? "tasks");
+  return NAV_PARENT_MAP[raw] ?? raw;
+});
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

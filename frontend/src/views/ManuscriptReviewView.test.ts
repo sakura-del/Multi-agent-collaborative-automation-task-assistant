@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 
 import ManuscriptReviewView from "./ManuscriptReviewView.vue";
 import type { ManuscriptReviewReport } from "@/api/types";
+import { MANUSCRIPT_REVIEW_PREFILL_KEY } from "@/utils/prompt-router";
 
 const reviewManuscriptMock = vi.fn();
 const exportMarkdownMock = vi.fn();
@@ -95,5 +96,26 @@ describe("ManuscriptReviewView", () => {
 
     expect(wrapper.find('[data-test="manuscript-selected-file"]').text()).toContain("draft.md");
     expect(wrapper.find('[data-test="manuscript-review-summary"]').exists()).toBe(true);
+  });
+
+  it("从综述结果页一键送审进入时自动载入 Markdown 文件与来源横幅并消费暂存键（Wave 2B）", async () => {
+    sessionStorage.setItem(
+      MANUSCRIPT_REVIEW_PREFILL_KEY,
+      JSON.stringify({
+        taskId: "task-99",
+        title: "大模型综述",
+        markdown: "## 摘要\n测试综述正文。",
+      }),
+    );
+    try {
+      const wrapper = mount(ManuscriptReviewView);
+      await flushPromises();
+
+      expect(sessionStorage.getItem(MANUSCRIPT_REVIEW_PREFILL_KEY)).toBeNull();
+      expect(wrapper.get('[data-test="manuscript-prefill-banner"]').text()).toContain("大模型综述");
+      expect(wrapper.get('[data-test="manuscript-selected-file"]').text()).toContain("大模型综述.md");
+    } finally {
+      sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
+    }
   });
 });

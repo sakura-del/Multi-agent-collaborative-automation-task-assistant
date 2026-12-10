@@ -299,8 +299,20 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
         :key="item.name"
         :to="{ name: item.name }"
         :data-test="`nav-${item.name}`"
-        :aria-label="props.collapsed ? item.label : undefined"
-        :title="props.collapsed ? item.label : undefined"
+        :aria-label="
+          props.collapsed
+            ? item.badge && item.badge > 0
+              ? `${item.label}（${item.badge} 项待处理）`
+              : item.label
+            : undefined
+        "
+        :title="
+          props.collapsed
+            ? item.badge && item.badge > 0
+              ? `${item.label}（${item.badge} 项待处理）`
+              : item.label
+            : undefined
+        "
         class="relative flex min-h-8 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
         :class="[
           props.collapsed ? 'justify-center px-0' : '',
@@ -312,9 +324,21 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
       >
         <component :is="item.icon" :size="15" aria-hidden="true" class="shrink-0" />
         <span
+          v-if="props.collapsed && item.badge && item.badge > 0"
+          aria-hidden="true"
+          class="absolute top-1.5 right-2 size-1.5 rounded-full bg-warning"
+        />
+        <span
           v-if="!props.collapsed"
           class="truncate whitespace-nowrap transition-opacity duration-150"
         >{{ item.label }}</span>
+        <span
+          v-if="!props.collapsed && item.badge && item.badge > 0"
+          :data-test="`nav-badge-${item.name}`"
+          class="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning tabular-nums"
+        >
+          {{ item.badge > 99 ? "99+" : item.badge }}
+        </span>
       </RouterLink>
 
       <div
@@ -536,7 +560,13 @@ const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
               @click="closeMobileIfOpen"
             >
               <component :is="item.icon" :size="16" aria-hidden="true" />
-              {{ item.label }}
+              <span class="truncate">{{ item.label }}</span>
+              <span
+                v-if="item.badge && item.badge > 0"
+                class="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning tabular-nums"
+              >
+                {{ item.badge > 99 ? "99+" : item.badge }}
+              </span>
             </RouterLink>
             <div v-for="group in props.groups" :key="group.label" class="mt-1">
               <button

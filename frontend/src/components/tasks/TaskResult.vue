@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, reactive, ref, useId, watch } from "vue";
-import { BookOpen, Download, FileCode2, FileText } from "lucide-vue-next";
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
+import { BookOpen, Download, FileCode2, FileSearch, FileText } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 import { routerKey } from "vue-router";
 
@@ -41,6 +41,7 @@ import {
   retractedIndices,
 } from "@/utils/citation-quality";
 import { renderMarkdown } from "@/utils/markdown";
+import { MANUSCRIPT_REVIEW_PREFILL_KEY } from "@/utils/prompt-router";
 
 // 结果视图：左侧正文（Markdown 渲染成排版 + 可切源码），右侧克制的元数据栏。
 //
@@ -55,6 +56,7 @@ import { renderMarkdown } from "@/utils/markdown";
 // 这样既保住安全底线，又不是把 Markdown 原样摆在用户面前。
 const props = defineProps<{
   taskId: string;
+  taskTitle?: string | null;
   report: ReviewReport;
   artifacts?: Artifact[];
   /** Phase 2：任务工作流预设；thesis_proposal 任务不再显示「生成开题报告」入口 */
@@ -506,6 +508,132 @@ function closeDrawer() {
   activeMatrixCell.value = null;
 }
 
+const availableCitationIndices = computed(() =>
+  bibliography.value.map((entry) => entry.index),
+);
+
+const drawerLocateIndex = computed<number | null>(() => {
+  if (activeCitation.value !== null) return activeCitation.value;
+  for (const claim of activeClaims.value) {
+    for (const refId of claim.cited_ref_ids ?? []) {
+      const match = refId.match(/^E?(\d+)$/i);
+      if (match) return Number(match[1]);
+    }
+  }
+  return null;
+});
+
+function openCitationByIndex(index: number) {
+  activeMatrixCell.value = null;
+  activeCitation.value = index;
+}
+
+function openCitationByRefId(refId: string) {
+  const match = refId.match(/\d+/);
+  if (!match) return;
+  const num = Number(match[0]);
+  if (Number.isInteger(num) && num > 0) {
+    openCitationByIndex(num);
+  }
+}
+
+let locatePulseTimer: ReturnType<typeof setTimeout> | null = null;
+let locateHighlightEl: HTMLElement | null = null;
+
+function syncActiveCiteStyles() {
+  const container = markdownContainerRef.value;
+  if (!container) return;
+  const markers = container.querySelectorAll<HTMLElement>("[data-cite]");
+  for (const marker of markers) {
+    const num = Number(marker.dataset.cite);
+    const active = activeCitation.value !== null && num === activeCitation.value;
+    if (active) {
+      marker.setAttribute("data-cite-active", "true");
+      marker.classList.add("ring-2", "ring-primary/50", "bg-primary/15", "rounded");
+    } else {
+      marker.removeAttribute("data-cite-active");
+      marker.classList.remove("ring-2", "ring-primary/50", "bg-primary/15", "rounded");
+    }
+  }
+}
+
+watch(
+  () => [activeCitation.value, props.report.final_markdown, resultView.value, showSource.value],
+  () => {
+    syncActiveCiteStyles();
+  },
+  { immediate: true, flush: "post" },
+);
+
+onBeforeUnmount(() => {
+  if (locatePulseTimer !== null) {
+    clearTimeout(locatePulseTimer);
+    locatePulseTimer = null;
+  }
+  if (locateHighlightEl) {
+    locateHighlightEl.classList.remove("bg-primary/10", "ring-1", "ring-primary/30", "rounded");
+    locateHighlightEl = null;
+  }
+});
+
+async function locateCitationInPaper(index: number) {
+  resultView.value = "paper";
+  showSource.value = false;
+  closeDrawer();
+  await nextTick();
+  const container = markdownContainerRef.value;
+  if (!container) return;
+  const marker = container.querySelector<HTMLElement>(`[data-cite="${index}"]`);
+  if (!marker) return;
+  const block = marker.closest<HTMLElement>("p, li, blockquote, td") ?? marker;
+  block.scrollIntoView?.({
+    block: "center",
+    behavior: reduced.value ? "auto" : "smooth",
+  });
+  if (locateHighlightEl && locateHighlightEl !== block) {
+    locateHighlightEl.classList.remove("bg-primary/10", "ring-1", "ring-primary/30", "rounded");
+  }
+  locateHighlightEl = block;
+  block.classList.add("bg-primary/10", "ring-1", "ring-primary/30", "rounded");
+  if (locatePulseTimer !== null) clearTimeout(locatePulseTimer);
+  locatePulseTimer = setTimeout(() => {
+    block.classList.remove("bg-primary/10", "ring-1", "ring-primary/30", "rounded");
+    locateHighlightEl = null;
+    locatePulseTimer = null;
+  }, 2400);
+  marker.focus?.({ preventScroll: true });
+}
+
+function goToScreeningForGap() {
+  if (optionalRouter) {
+    void optionalRouter.push({ name: "task-screening", params: { taskId: props.taskId } });
+  } else {
+    window.location.assign(`/tasks/${props.taskId}/screening`);
+  }
+}
+
+function sendToManuscriptReview() {
+  const markdown = props.report.final_markdown?.trim();
+  if (!markdown) return;
+  try {
+    sessionStorage.setItem(
+      MANUSCRIPT_REVIEW_PREFILL_KEY,
+      JSON.stringify({
+        taskId: props.taskId,
+        title: (props.taskTitle ?? "").trim() || "文献综述",
+        markdown,
+      }),
+    );
+  } catch {
+    /* 隐私模式无 sessionStorage 时仍跳转预审页 */
+  }
+  if (optionalRouter) {
+    void optionalRouter.push({ name: "manuscript-review" });
+  } else {
+    window.location.assign("/review");
+  }
+}
+
 async function handleFillGap(questionIndex: number, query: string | null) {
   fillingQuestionIndex.value = questionIndex;
   errorMessage.value = null;
@@ -950,7 +1078,20 @@ async function confirmThesisTemplateExport() {
         class="mb-4"
         data-test="matrix-gap-notice"
         :description="gapNotice"
-      />
+      >
+        <template #action>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="h-7 text-xs"
+            data-test="matrix-gap-goto-screening"
+            @click="goToScreeningForGap"
+          >
+            前往 PRISMA 筛选查看新增文献 →
+          </Button>
+        </template>
+      </Alert>
 
       <!-- 撤稿警示：只要正文引用了已撤稿文献，就必须在正文顶部明确提示移除。 -->
       <Alert
@@ -961,7 +1102,22 @@ async function confirmThesisTemplateExport() {
         data-test="retracted-banner"
         :title="`本文引用了 ${retractedEntries.length} 篇已撤稿文献`"
         :description="retractedBannerText"
-      />
+      >
+        <template #action>
+          <Button
+            v-for="entry in retractedEntries"
+            :key="`retracted-${entry.index}`"
+            type="button"
+            variant="outline"
+            size="sm"
+            class="h-7 border-destructive/40 text-xs text-destructive hover:bg-destructive/10"
+            :data-test="`retracted-locate-${entry.index}`"
+            @click="openCitationByIndex(entry.index)"
+          >
+            核验 [{{ entry.index }}]
+          </Button>
+        </template>
+      </Alert>
 
       <EvidenceMatrixView
         v-if="props.report.evidence_matrix"
@@ -1107,7 +1263,12 @@ async function confirmThesisTemplateExport() {
           <li
             v-for="entry in bibliography"
             :key="entry.index"
-            class="flex items-start gap-2 text-sm"
+            class="flex items-start gap-2 text-sm transition-colors"
+            :class="
+              activeCitation === entry.index
+                ? '-mx-2 rounded-md bg-primary/8 px-2 py-1.5 ring-1 ring-primary/30'
+                : ''
+            "
             :data-test="`bibliography-item-${entry.index}`"
           >
             <span class="mt-0.5 w-5 shrink-0 font-mono text-[10px] text-primary">
@@ -1142,16 +1303,26 @@ async function confirmThesisTemplateExport() {
                   {{ qualityBadgeLabel(flag, entry) }}
                 </span>
               </span>
-              <!-- 上传 PDF 升级全文核验（全文获取 Phase B）：仅调用 API，不在前端编造 locator -->
-              <button
-                type="button"
-                class="mt-0.5 self-start text-[11px] text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                :data-test="`upload-pdf-upgrade-${entry.index}`"
-                :disabled="upgradingIndex !== null"
-                @click="pickUpgradePdf(entry)"
-              >
-                {{ upgradingIndex === entry.index ? "上传中…" : "上传 PDF" }}
-              </button>
+              <!-- 上传 PDF 升级全文核验 + 联动来源核验抽屉（#142 #5） -->
+              <div class="mt-0.5 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  class="text-[11px] text-primary underline-offset-4 hover:underline"
+                  :data-test="`bibliography-verify-${entry.index}`"
+                  @click="openCitationByIndex(entry.index)"
+                >
+                  核验详情
+                </button>
+                <button
+                  type="button"
+                  class="text-[11px] text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                  :data-test="`upload-pdf-upgrade-${entry.index}`"
+                  :disabled="upgradingIndex !== null"
+                  @click="pickUpgradePdf(entry)"
+                >
+                  {{ upgradingIndex === entry.index ? "上传中…" : "上传 PDF" }}
+                </button>
+              </div>
             </div>
           </li>
         </ol>
@@ -1173,6 +1344,13 @@ async function confirmThesisTemplateExport() {
 
       <section>
         <h3 class="mb-2 text-sm font-medium">导出与交付</h3>
+        <p
+          v-if="retractedEntries.length"
+          data-test="export-retracted-warning"
+          class="mb-2 rounded-md border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-[11px] leading-snug text-destructive tabular-nums"
+        >
+          注意：当前综述仍引用了 {{ retractedEntries.length }} 篇已撤稿文献，建议先核查撤稿提示后再导出交付。
+        </p>
         <div class="flex flex-wrap gap-1.5">
           <Button
             variant="outline"
@@ -1249,6 +1427,18 @@ async function confirmThesisTemplateExport() {
           >
             <FileText :size="15" aria-hidden="true" /> 生成开题报告
           </Button>
+          <!-- #148 #4：站内一键送草稿预审，无需手工下载再上传 -->
+          <Button
+            v-if="props.report.final_markdown?.trim()"
+            variant="outline"
+            size="sm"
+            data-test="send-to-manuscript-review"
+            type="button"
+            :disabled="downloading !== null"
+            @click="sendToManuscriptReview"
+          >
+            <FileSearch :size="15" aria-hidden="true" /> 送草稿预审
+          </Button>
         </div>
         <ErrorBanner :message="errorMessage" class="mt-2" @dismiss="errorMessage = null" />
       </section>
@@ -1273,6 +1463,7 @@ async function confirmThesisTemplateExport() {
         v-if="!isProposalTask"
         :task-id="props.taskId"
         @use-card="createProposalFromIdea"
+        @open-citation="openCitationByRefId"
       />
     </div>
 
@@ -1408,7 +1599,7 @@ async function confirmThesisTemplateExport() {
       </div>
     </MotionDialog>
 
-    <!-- 论断核验抽屉：点正文角标或证据矩阵非空格子打开，展示来源质量与逐句判定。 -->
+    <!-- 论断核验抽屉：点正文角标、参考文献、选题卡片或证据矩阵非空格子打开，支持上下切换与跳回正文。 -->
     <ClaimEvidenceDrawer
       :open="drawerOpen"
       :index="activeCitation"
@@ -1416,7 +1607,11 @@ async function confirmThesisTemplateExport() {
       :claims="activeClaims"
       :title="drawerTitle"
       :subtitle="drawerSubtitle"
+      :available-indices="availableCitationIndices"
+      :locate-index="drawerLocateIndex"
       @close="closeDrawer"
+      @select-citation="openCitationByIndex"
+      @locate-in-paper="locateCitationInPaper"
     />
   </section>
 </template>

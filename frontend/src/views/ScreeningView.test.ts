@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { routerKey } from "vue-router";
 import DOMPurify from "dompurify";
+
+enableAutoUnmount(afterEach);
 
 import { useTheme } from "@/composables/useTheme";
 import ScreeningView from "@/views/ScreeningView.vue";
@@ -1120,5 +1123,63 @@ describe("ScreeningView", () => {
     await wrapper.get('[data-test="screening-reset-stage"]').trigger("click");
     await flushPromises();
     expect(listScreeningRecords).toHaveBeenLastCalledWith("task-1", undefined);
+  });
+
+  it("支持 PRISMA 键盘流（J/I/E/Z）、排除理由芯片、输入框防护与返回所属任务（Wave 2B）", async () => {
+    const r1 = recordRow({ record_id: "r1", title: "第一篇候选文献" });
+    const r2 = recordRow({ record_id: "r2", title: "第二篇候选文献" });
+    const includedR1 = recordRow({ record_id: "r1", title: "第一篇候选文献", current_stage: "included" });
+    const restoredR1 = recordRow({ record_id: "r1", title: "第一篇候选文献" });
+    vi.mocked(listScreeningRecords)
+      .mockResolvedValueOnce([r1, r2])
+      .mockResolvedValueOnce([restoredR1, r2]);
+    vi.mocked(createDecision).mockResolvedValue(includedR1);
+    vi.mocked(undoLatestDecision).mockResolvedValue(restoredR1);
+    const pushMock = vi.fn();
+
+    const wrapper = mount(ScreeningView, {
+      props: { taskId: "task-1" },
+      global: { provide: { [routerKey as symbol]: { push: pushMock } } },
+    });
+    await flushPromises();
+
+    // 1. 返回所属任务导航按钮
+    await wrapper.get('[data-test="screening-back-task"]').trigger("click");
+    expect(pushMock).toHaveBeenCalledWith({
+      name: "task-detail",
+      params: { taskId: "task-1" },
+    });
+
+    // 2. 按 J 聚焦第一篇，再按 I 快捷纳入
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(wrapper.get('[data-test="screening-row-r1"]').attributes("data-focused")).toBe("true");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(createDecision).toHaveBeenCalledWith("r1", {
+      stage: "title_abstract",
+      verdict: "include",
+    });
+
+    // 3. 按 Z 快捷撤回
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(undoLatestDecision).toHaveBeenCalledWith("r1");
+
+    // 4. 按 E 展开排除表并渲染标准芯片，点击芯片填入理由；在输入框内按 i 不误触纳入
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true }));
+    await flushPromises();
+    const chip = wrapper.findAll('[data-test="screening-reason-chip"]')[0];
+    expect(chip.exists()).toBe(true);
+    await chip.trigger("click");
+    const reasonInput = wrapper.get('[data-test="screening-exclude-reason-r1"]');
+    expect((reasonInput.element as HTMLInputElement).value).toBe(chip.text());
+
+    const callsBefore = vi.mocked(createDecision).mock.calls.length;
+    reasonInput.element.dispatchEvent(new KeyboardEvent("keydown", { key: "i", bubbles: true }));
+    await flushPromises();
+    expect(vi.mocked(createDecision).mock.calls.length).toBe(callsBefore);
+    wrapper.unmount();
   });
 });
