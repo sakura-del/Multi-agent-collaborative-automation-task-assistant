@@ -33,6 +33,19 @@ describe("api/client normalizeError 错误归一化", () => {
     expect(normalized.message).toBe("请先完成邮箱验证");
     expect(normalized.code).toBe("EMAIL_NOT_VERIFIED");
     expect(normalized.details).toEqual({ email: "u@example.com" });
+    expect(normalized.status).toBe(403);
+  });
+
+  it("保留 HTTP status，供 404/410 等语义分支使用（分享链接已撤销）", () => {
+    const err = makeAxiosError(404, {
+      error_code: "NOT_FOUND",
+      message: "分享链接不存在或已失效",
+      details: {},
+    });
+
+    const normalized = normalizeError(err);
+    expect(normalized.status).toBe(404);
+    expect(normalized.code).toBe("NOT_FOUND");
   });
 
   it("data.message 缺失或为空字符串时回退提取字符串 data.detail", () => {
