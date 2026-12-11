@@ -1,6 +1,6 @@
 """新增 `task_job`（持久任务队列）与 `task_share_link`（只读分享链接）（Issue #172）。
 
-Revision ID: c1d2e3f4a5b6
+Revision ID: 2b5a03f19cf7
 Revises: e5f1a8c2d3b7
 Create Date: 2026-12-11 15:40:00.000000
 
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "c1d2e3f4a5b6"
+revision: str = "2b5a03f19cf7"
 down_revision: str | None = "e5f1a8c2d3b7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
