@@ -1,0 +1,26 @@
+﻿{
+    "type":  "github",
+    "config":  {
+                   "owner":  "sakura-del",
+                   "owner_id":  "229069707",
+                   "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                   "repo_id":  "1315820245",
+                   "production_branch":  "main",
+                   "pr_comments_enabled":  true,
+                   "deployments_enabled":  true,
+                   "production_deployments_enabled":  false,
+                   "preview_deployment_setting":  "all",
+                   "preview_branch_includes":  [
+                                                   "*"
+                                               ],
+                   "preview_branch_excludes":  [
+
+                                               ],
+                   "path_includes":  [
+                                         "*"
+                                     ],
+                   "path_excludes":  [
+
+                                     ]
+               }
+}

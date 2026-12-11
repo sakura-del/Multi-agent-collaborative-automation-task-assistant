@@ -1,0 +1,135 @@
+﻿{
+    "id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+    "name":  "multi-agent-assistant",
+    "production_branch":  "main",
+    "domains":  [
+                    "multi-agent-assistant.pages.dev",
+                    "veripaper.me"
+                ],
+    "canonical_deployment":  {
+                                 "id":  "175b481b-a0e3-4735-a88a-c6336f067fa2",
+                                 "short_id":  "175b481b",
+                                 "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+                                 "project_name":  "multi-agent-assistant",
+                                 "environment":  "production",
+                                 "url":  "https://175b481b.multi-agent-assistant.pages.dev",
+                                 "created_on":  "2026-12-11T07:15:06.743001Z",
+                                 "modified_on":  "2026-12-11T07:15:08.261585Z",
+                                 "latest_stage":  {
+                                                      "name":  "deploy",
+                                                      "started_on":  null,
+                                                      "ended_on":  "2026-12-11T07:15:08.261585Z",
+                                                      "status":  "success"
+                                                  },
+                                 "deployment_trigger":  {
+                                                            "type":  "ad_hoc",
+                                                            "metadata":  {
+                                                                             "branch":  "main",
+                                                                             "commit_hash":  "897213b5f40ad411fcba3106974c8cdd42af836e",
+                                                                             "commit_message":  "Merge pull request #196 from sakura-del/feat/issue-171-frontend-pages-cd\r\n\r\nci(deploy): 前端 Pages 发布纳入 CD 自动流水线（Issue #171）",
+                                                                             "commit_dirty":  true
+                                                                         }
+                                                        },
+                                 "stages":  [
+                                                {
+                                                    "name":  "queued",
+                                                    "started_on":  "2026-12-11T07:15:06.743001Z",
+                                                    "ended_on":  null,
+                                                    "status":  "active"
+                                                },
+                                                {
+                                                    "name":  "initialize",
+                                                    "started_on":  null,
+                                                    "ended_on":  null,
+                                                    "status":  "idle"
+                                                },
+                                                {
+                                                    "name":  "clone_repo",
+                                                    "started_on":  null,
+                                                    "ended_on":  null,
+                                                    "status":  "idle"
+                                                },
+                                                {
+                                                    "name":  "build",
+                                                    "started_on":  null,
+                                                    "ended_on":  null,
+                                                    "status":  "idle"
+                                                },
+                                                {
+                                                    "name":  "deploy",
+                                                    "started_on":  null,
+                                                    "ended_on":  "2026-12-11T07:15:08.261585Z",
+                                                    "status":  "success"
+                                                }
+                                            ],
+                                 "build_config":  {
+                                                      "build_command":  "npm ci \u0026\u0026 npm run build",
+                                                      "destination_dir":  "dist",
+                                                      "build_caching":  null,
+                                                      "root_dir":  "frontend",
+                                                      "web_analytics_tag":  null,
+                                                      "web_analytics_token":  null
+                                                  },
+                                 "source":  {
+                                                "type":  "github",
+                                                "config":  {
+                                                               "owner":  "sakura-del",
+                                                               "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                                               "production_branch":  "main",
+                                                               "pr_comments_enabled":  false
+                                                           }
+                                            },
+                                 "env_vars":  {
+                                                  "NODE_VERSION":  {
+                                                                       "type":  "secret_text",
+                                                                       "value":  ""
+                                                                   },
+                                                  "VITE_API_BASE_URL":  {
+                                                                            "type":  "secret_text",
+                                                                            "value":  ""
+                                                                        },
+                                                  "VITE_WS_BASE_URL":  {
+                                                                           "type":  "secret_text",
+                                                                           "value":  ""
+                                                                       }
+                                              },
+                                 "compatibility_date":  "2026-11-01",
+                                 "compatibility_flags":  [
+
+                                                         ],
+                                 "build_image_major_version":  3,
+                                 "usage_model":  null,
+                                 "aliases":  [
+                                                 "https://veripaper.me"
+                                             ],
+                                 "is_skipped":  false,
+                                 "production_branch":  "main",
+                                 "uses_functions":  false
+                             },
+    "source":  {
+                   "type":  "github",
+                   "config":  {
+                                  "owner":  "sakura-del",
+                                  "owner_id":  "229069707",
+                                  "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                  "repo_id":  "1315820245",
+                                  "production_branch":  "main",
+                                  "pr_comments_enabled":  true,
+                                  "deployments_enabled":  true,
+                                  "production_deployments_enabled":  false,
+                                  "preview_deployment_setting":  "all",
+                                  "preview_branch_includes":  [
+                                                                  "*"
+                                                              ],
+                                  "preview_branch_excludes":  [
+
+                                                              ],
+                                  "path_includes":  [
+                                                        "*"
+                                                    ],
+                                  "path_excludes":  [
+
+                                                    ]
+                              }
+               }
+}

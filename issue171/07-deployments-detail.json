@@ -1,0 +1,366 @@
+﻿{
+    "actions_deployment":  {
+                               "id":  "175b481b-a0e3-4735-a88a-c6336f067fa2",
+                               "short_id":  "175b481b",
+                               "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+                               "project_name":  "multi-agent-assistant",
+                               "environment":  "production",
+                               "url":  "https://175b481b.multi-agent-assistant.pages.dev",
+                               "created_on":  "2026-12-11T07:15:06.743001Z",
+                               "modified_on":  "2026-12-11T07:15:08.261585Z",
+                               "latest_stage":  {
+                                                    "name":  "deploy",
+                                                    "started_on":  null,
+                                                    "ended_on":  "2026-12-11T07:15:08.261585Z",
+                                                    "status":  "success"
+                                                },
+                               "deployment_trigger":  {
+                                                          "type":  "ad_hoc",
+                                                          "metadata":  {
+                                                                           "branch":  "main",
+                                                                           "commit_hash":  "897213b5f40ad411fcba3106974c8cdd42af836e",
+                                                                           "commit_message":  "Merge pull request #196 from sakura-del/feat/issue-171-frontend-pages-cd\r\n\r\nci(deploy): 前端 Pages 发布纳入 CD 自动流水线（Issue #171）",
+                                                                           "commit_dirty":  true
+                                                                       }
+                                                      },
+                               "stages":  [
+                                              {
+                                                  "name":  "queued",
+                                                  "started_on":  "2026-12-11T07:15:06.743001Z",
+                                                  "ended_on":  null,
+                                                  "status":  "active"
+                                              },
+                                              {
+                                                  "name":  "initialize",
+                                                  "started_on":  null,
+                                                  "ended_on":  null,
+                                                  "status":  "idle"
+                                              },
+                                              {
+                                                  "name":  "clone_repo",
+                                                  "started_on":  null,
+                                                  "ended_on":  null,
+                                                  "status":  "idle"
+                                              },
+                                              {
+                                                  "name":  "build",
+                                                  "started_on":  null,
+                                                  "ended_on":  null,
+                                                  "status":  "idle"
+                                              },
+                                              {
+                                                  "name":  "deploy",
+                                                  "started_on":  null,
+                                                  "ended_on":  "2026-12-11T07:15:08.261585Z",
+                                                  "status":  "success"
+                                              }
+                                          ],
+                               "build_config":  {
+                                                    "build_command":  "npm ci \u0026\u0026 npm run build",
+                                                    "destination_dir":  "dist",
+                                                    "build_caching":  null,
+                                                    "root_dir":  "frontend",
+                                                    "web_analytics_tag":  null,
+                                                    "web_analytics_token":  null
+                                                },
+                               "source":  {
+                                              "type":  "github",
+                                              "config":  {
+                                                             "owner":  "sakura-del",
+                                                             "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                                             "production_branch":  "main",
+                                                             "pr_comments_enabled":  false
+                                                         }
+                                          },
+                               "env_vars":  {
+                                                "NODE_VERSION":  {
+                                                                     "type":  "secret_text",
+                                                                     "value":  ""
+                                                                 },
+                                                "VITE_API_BASE_URL":  {
+                                                                          "type":  "secret_text",
+                                                                          "value":  ""
+                                                                      },
+                                                "VITE_WS_BASE_URL":  {
+                                                                         "type":  "secret_text",
+                                                                         "value":  ""
+                                                                     }
+                                            },
+                               "compatibility_date":  "2026-11-01",
+                               "compatibility_flags":  [
+
+                                                       ],
+                               "build_image_major_version":  3,
+                               "usage_model":  null,
+                               "aliases":  [
+                                               "https://veripaper.me"
+                                           ],
+                               "is_skipped":  false,
+                               "production_branch":  "main",
+                               "files":  {
+                                             "/.well-known/security.txt":  "c3d9b952c5fb861c11a939a1433785d4",
+                                             "/assets/AccountSettingsView-BnKU9DtF.js":  "536aa24e9266eb2b80c4d7f09347d363",
+                                             "/assets/AdminByokView-DZ5vMbcb.js":  "9854b485ccc29aefc30e0b3f4d48c6d8",
+                                             "/assets/AdminConsoleView-CvH9xepL.js":  "c1c6b2d5ca1605a92478b5326d7b2ae9",
+                                             "/assets/Alert.vue_vue_type_script_setup_true_lang-C8TwFEBY.js":  "55732b87021df39130768c928fc57eef",
+                                             "/assets/AnimatedCollapse.vue_vue_type_script_setup_true_lang-CXZ3XrA7.js":  "12b1d507dbcbec3128e09d6b61846ad9",
+                                             "/assets/ApiKeyView-YpuWxw7z.js":  "f9c18b13cad547d70b5d7e293d197043",
+                                             "/assets/AppLayout-DifhpJbQ.js":  "5d91e458449fd2670c606828811dfe5b",
+                                             "/assets/AuthBrandPanel.vue_vue_type_script_setup_true_lang-DVvJq4Jw.js":  "e8bbcd3c150707031497261b8d5642e2",
+                                             "/assets/Badge.vue_vue_type_script_setup_true_lang-Bec67TZq.js":  "d327bbc416a8298af0b8b5b8499af648",
+                                             "/assets/BeTimeline.vue_vue_type_script_setup_true_lang-BzAkG8Ya.js":  "dd79b231ef5f6cfbd2893a12837269bb",
+                                             "/assets/Button.vue_vue_type_script_setup_true_lang-BQOA1vyd.js":  "78ea48e3cb1255c891d531547b35fa53",
+                                             "/assets/Card.vue_vue_type_script_setup_true_lang-CpqmV80c.js":  "c891037e6054328893a120b38b23a647",
+                                             "/assets/CardFooter.vue_vue_type_script_setup_true_lang-B9rBPiCd.js":  "c878fc03ab84d066c127854b894c0666",
+                                             "/assets/CardTitle.vue_vue_type_script_setup_true_lang-DZ2JFBon.js":  "e10b2ad0471b870473df027c034e1d3e",
+                                             "/assets/ChatShell-DdEZoRmj.js":  "4f01be609a0d560b61ae0ff4dcd56f34",
+                                             "/assets/ChatShell.vue_vue_type_script_setup_true_lang-Df56BOOn.js":  "b99a2aee3b534c64c8a8ac90de6468dd",
+                                             "/assets/ChatView-Da9B_-1g.js":  "0c54720ef3911910d683fb341a3cde0f",
+                                             "/assets/ConfirmBar.vue_vue_type_script_setup_true_lang-ySSa0cuk.js":  "a250e1fbec96192924e5865c0fa16ded",
+                                             "/assets/CreateExtractionDialog.vue_vue_type_script_setup_true_lang-b2uimMxK.js":  "154783adfd3374f0efa816bf979c5d2a",
+                                             "/assets/DemoReviewView-Cp0b82dr.js":  "03dedfda12eb6bf9932ca691c1edbc25",
+                                             "/assets/DesignTimelineView-CfV2Z_Cz.js":  "dd9773ff779920bfc93af64a3ebb6840",
+                                             "/assets/DonutChart.vue_vue_type_script_setup_true_lang-C5V__k7o.js":  "3ed7a0b9ff498412e1706eaf4769bb31",
+                                             "/assets/EmptyState.vue_vue_type_script_setup_true_lang-CNvzl4VB.js":  "7e88416243b7c42ac4051dd8ee230390",
+                                             "/assets/ErrorBanner.vue_vue_type_script_setup_true_lang-BW81v-zc.js":  "ff582eee76e955dc61dece49991dd5ca",
+                                             "/assets/ExtractionTableView-C2gK6fbd.js":  "e0b37528989ebab6f7c469f0f0d42c75",
+                                             "/assets/FeedbackDialog.vue_vue_type_script_setup_true_lang-s2K-8Cw8.js":  "b75528d4fd4a2a64a9a62dfb384845cc",
+                                             "/assets/FilePicker.vue_vue_type_script_setup_true_lang-Cfs_jR5t.js":  "5608e089abfc1038081efdb1d70d7798",
+                                             "/assets/Input.vue_vue_type_script_setup_true_lang-CFc_ExA8.js":  "5c1dc27344910d8002732944f3663bb5",
+                                             "/assets/KnowledgeView-CrfnQGsp.js":  "bae77d2cfb26bdfb453bff2414b9d336",
+                                             "/assets/Label.vue_vue_type_script_setup_true_lang-C_H3ZOK-.js":  "62031d68df639c2e613d29423419851a",
+                                             "/assets/LandingReportDrawer-CGds3EQU.js":  "675dfa3c9eae5e6db8f98a8cb6c301ca",
+                                             "/assets/LandingView-Cw49WLdw.js":  "349a31c8d734516197f57a4669a32e00",
+                                             "/assets/LoginView-CztnI1v3.js":  "d59ff0fbea7d29b989cbf85e87f6221b",
+                                             "/assets/ManuscriptReviewView-CBETWnTA.js":  "a43f580e795d36cfe4be7fbe79c9eea9",
+                                             "/assets/ModelSettingsView-BsIovfwX.js":  "48d5d9f612a6509c7dbc56b51755272f",
+                                             "/assets/MotionDialog.vue_vue_type_script_setup_true_lang-nhEm2rR6.js":  "7ac52c8361753533c5205564d5daa14a",
+                                             "/assets/MotionDrawer.vue_vue_type_script_setup_true_lang-BnAUd5n7.js":  "ffce6a6e081e183845657fb254bbc4bb",
+                                             "/assets/OAuthCallbackView-cryH3pv0.js":  "8a57e768cf2da2b4d3dcf29da9d2b57b",
+                                             "/assets/ObservabilityView-zDD9I_y6.js":  "f41e617781649a5470d395d08760fe4a",
+                                             "/assets/PageHeader.vue_vue_type_script_setup_true_lang-xWnZsCEy.js":  "c758a573b5cc99572c9fd8ddd211cd64",
+                                             "/assets/Pagination.vue_vue_type_script_setup_true_lang-DCwAuI03.js":  "2db7aaa7448c19d1eb9df1dc9126d1f8",
+                                             "/assets/PasswordResetView-B7ka3zYZ.js":  "f7d3579603994b07398f89a2ed89e97d",
+                                             "/assets/PlanView-CkhXJxeE.js":  "1fa759bce8cd4a01d7b1096c8b2989e4",
+                                             "/assets/PrivacyView-DocRYk8G.js":  "1cf4103b29544bf98e02c3908d80706c",
+                                             "/assets/ReferenceImportView-DQheSzK3.js":  "4b04559c898c54f1ddf3f56d22fd4a03",
+                                             "/assets/ReferenceLibraryView-CNg_ucJI.js":  "c7093fdc71f0353e4b031ea0327400e0",
+                                             "/assets/ScreeningView-BzfpMM1T.js":  "1749ea5de5473972c2a06a8383354725",
+                                             "/assets/StatCard.vue_vue_type_script_setup_true_lang-IPPRDuSP.js":  "2dd2d9a8dc821541f5226af6732a4146",
+                                             "/assets/StatusBadge.vue_vue_type_script_setup_true_lang-YdkF-mAS.js":  "a3713364de062293dd6d7920c334ce17",
+                                             "/assets/StyleView-CJTr3bVx.js":  "d585a35ec2612b4dc73ff7f4995115de",
+                                             "/assets/TaskDetailView-COQfLfBp.js":  "ec56f772d31bb92944effb5e87a06b69",
+                                             "/assets/TaskListView-AwKHQiW7.js":  "1f453b59b26c76266f9998c157a566b5",
+                                             "/assets/TemplateView-DJylLO-C.js":  "021b66774b736faef12aab25cd3f2d21",
+                                             "/assets/TermsView-CWNbKUTr.js":  "24dc333aa4d85ab39e63ce61162302ec",
+                                             "/assets/VerifyEmailView-DqYcgMJO.js":  "6e652b360642a2b4578f3026c025bebd",
+                                             "/assets/WorkspaceDetailView-DJEOzt8u.js":  "35651a3a2d50d83d295a9d50adef654a",
+                                             "/assets/WorkspaceView-CB21uBiY.js":  "58be82b230311974333aaf371a828bb2",
+                                             "/assets/abnfDiagram-S7VZAUFO-4qA-chbs.js":  "6bf9ad8560ecf32731fcf8da925c1a1f",
+                                             "/assets/account-CB1Wx3eb.js":  "b6da85cc2e31eaa9ac2a01248e396eb1",
+                                             "/assets/admin-CLMez978.js":  "2712c11a78ddb53406431ccc90d23daf",
+                                             "/assets/architectureDiagram-YGSQEFNW-BprDBd8f.js":  "428c7dfc044c41daa75ed307ea6b0eb0",
+                                             "/assets/billing-Bfb-w595.js":  "f904e8c2a97fdcaee3b415e6172f6f12",
+                                             "/assets/blockDiagram-APKKGZFW-vb5RsNRE.js":  "5aac33f440bffac4495ae9f00fce5497",
+                                             "/assets/bpmnIcons-APHXDYXF-ByGoYv9M.js":  "bc178765650bf8201604746c473434af",
+                                             "/assets/c4Diagram-KJ2TOQU5-rW14ZDSx.js":  "c2258b65b8cbd0c79da4d96becf901a6",
+                                             "/assets/chat-dAXdXGxH.js":  "8a80f92c61060cf1ff20d05f51e17b56",
+                                             "/assets/chunk-2Q5K7J3B-DPUvqalU.js":  "43902c82d9909154f9427574ca686672",
+                                             "/assets/chunk-5VM5RSS4-Bir9Nfb_.js":  "94ac4e7756bb4f52a04a83f13ae493ec",
+                                             "/assets/chunk-HFQBQIA3-LhA5WNoG.js":  "1deb62837b6d0cbd2fe704478f39cc16",
+                                             "/assets/chunk-JWPE2WC7-C7L8f_nh.js":  "13fdd291710ab9db2a0314677587ff96",
+                                             "/assets/chunk-KQLB2F66-mwLTOIVs.js":  "97c4738bd9b07cd5a43abb4714c7be9e",
+                                             "/assets/chunk-KS47KZWR-BOw2vlVf.js":  "df3ebc1ca292c802c0fab8925b7a7c05",
+                                             "/assets/chunk-OY52VR5R-BOiMSks6.js":  "a22a7f05c581f3b6af46722f02195438",
+                                             "/assets/chunk-TU62E6Q5-BxDvm1uz.js":  "13ec613bc8f1860c6a74e4fb38144deb",
+                                             "/assets/chunk-XXDRQBXY-BxNDvlOR.js":  "d76e2823cb605ab4e94c84496e077947",
+                                             "/assets/citation-quality-CCYsgh5n.js":  "cdef8c77c038cb62ec7b51e9d4d49ebf",
+                                             "/assets/citation-styles-Bzm7KF46.js":  "477d5b3899785fe06eda563920788207",
+                                             "/assets/claim-verdict-D3LX_2Rx.js":  "6628693fb44da1fe1f35168cee1f3302",
+                                             "/assets/classDiagram-v2-L25IHNXF-CINZVSZi.js":  "856ca81c845eacb4a94318e65e72ca26",
+                                             "/assets/collaboration-Dd-w2scx.js":  "4d43d8158d6d26fe7408472e064a06c7",
+                                             "/assets/cose-bilkent-JH36ORCC-CyWcAng3.js":  "5f59dcf1173bfdd545af1aa23f1d6717",
+                                             "/assets/cynefin-EF2NZ3EQ-BAHUfK4c.js":  "cc34d5c24697de82525eca1358a108e7",
+                                             "/assets/cynefinDiagram-L36ESFBY-YMzvANHt.js":  "7788388e6be6b66c39bde03f0abffdf3",
+                                             "/assets/cytoscape.esm-Di_ihNId.js":  "33414b2a6fc91d3f57343e80d3ab4632",
+                                             "/assets/d3-scale-DlYbYB9H.js":  "b5a13d173f2086f2032e6c9b6e0f06e0",
+                                             "/assets/dagre-SPEB5RXH-BT6zZ0Lt.js":  "fd1833e61b167756b2be3775a1157c22",
+                                             "/assets/data-source-credentials-zdlrgzNN.js":  "24fc95154a730379bed9c4e0192b4146",
+                                             "/assets/diagram-3B7GL73J-IIj-55rs.js":  "8a5b0a7feaaceb6fe612a6f3eee1a18a",
+                                             "/assets/diagram-DNEMPZML-CH8pYTo5.js":  "0490ea9d7c857f3ea92d3baa20ab1246",
+                                             "/assets/diagram-L3MUGCDN-DjJUvzAc.js":  "3a94635f51ac0f36a3e23e16657d2a07",
+                                             "/assets/diagram-LA4NIPWU-CHnXB4U2.js":  "9503ed4f396cac24da97157c8f5d5ad3",
+                                             "/assets/diagram-MHCOC4E2-BHRFCaPD.js":  "0ea899aa9d673a9e51fdaf927a83f161",
+                                             "/assets/diagram-XPFHEONP-vCTPc6pt.js":  "f2b05284d8a158eccbf9ccbd0081e816",
+                                             "/assets/ease-r_A-Uhxf.js":  "836e0223e5e349ca355fcac5eb4f0397",
+                                             "/assets/ebnfDiagram-UZSYDL2S-CJR5hpVU.js":  "5e1f94c975160d9a5c07a0b5699d5039",
+                                             "/assets/elk-XV6XMXQE-Bjdhm-_5.js":  "889bf19890892ceb904bf8d28794daae",
+                                             "/assets/enum-labels-CuqhR2si.js":  "59a8e5b5a377fc5c932f813498d11845",
+                                             "/assets/erDiagram-EYBAPDEH-Bk_Su0uz.js":  "a4e1b6db1326e588a6059904a509c7f8",
+                                             "/assets/extraction-key-BuojmTLI.js":  "d67197df74fe798cf8702a767c9598a3",
+                                             "/assets/file-drop-V0M6lpIl.js":  "b375c1af98a39b83ff7b6f6066dd6187",
+                                             "/assets/flowDiagram-MALGAFMO-Dh6mOQUt.js":  "b1bfe5adba25a9a3eecd68da87d01a92",
+                                             "/assets/ganttDiagram-23REXITY-CSqVt0qm.js":  "09e34e1a695e0ecfad3c547e192605de",
+                                             "/assets/gitGraphDiagram-STJD7YCW-Chm_A5dX.js":  "29b4d3edf1d504097a2d13d4faf5dd98",
+                                             "/assets/graph-DGbsTEsI.js":  "04760921268f9745672da10371b83d29",
+                                             "/assets/index-04BbVWqn.js":  "a786206dbf61272b6a2625ac0e8c51eb",
+                                             "/assets/index-DWYr37Fz.css":  "20da1c2ddcd9b59d31d3e097fc65ad67",
+                                             "/assets/infoDiagram-KBXO4MBG-Ctc5WJ1v.js":  "36589683e08202ebbcee358cc2ac192c",
+                                             "/assets/ishikawaDiagram-M35NCXHK-CUgYP7PM.js":  "f102050ebedf242725472ee6de6a139c",
+                                             "/assets/journeyDiagram-OPLOXDXO-E2h0tdUP.js":  "1b25ce68756a9f36a3955153924fe50c",
+                                             "/assets/kanban-definition-BZKZHSQY-83-Whuyu.js":  "aa0c99058e1e81e45264ae9794165af5",
+                                             "/assets/katex-Be3d8Y4U.js":  "cd21a7d69b34ed83dd93ecdd9065dcde",
+                                             "/assets/knowledge-BQ372wAD.js":  "0e950ba0f9b8177a4e37f940bf65215e",
+                                             "/assets/knowledge-CshV1N_T.js":  "e8d59afd3d4a792796ec3894c55c0c83",
+                                             "/assets/landing-demo-data-v4XDIOHB.js":  "f8036a92b283ad3138d6c8123bc8edaa",
+                                             "/assets/llm-credentials-CYqV4unW.js":  "a76e5dc4187b9965aa54a6b0a5d635d6",
+                                             "/assets/logo-Ft4BtHHg.js":  "6e005f0ce187f49586c7b28daa23e7af",
+                                             "/assets/markdown-Dl2OcVi5.js":  "6069a359c201bb4f5fbc78debf57ec8a",
+                                             "/assets/mermaid.core-m7p1WJTO.js":  "40989102a90da37ac37178af7442de73",
+                                             "/assets/mindmap-definition-I2QAS2VK-CTQmKzeg.js":  "2fc46ff653422e9ffebc8321203706f4",
+                                             "/assets/overlay-CHGsAIMa.js":  "7c836e9b1480f81f37d8e2a8980d3ff7",
+                                             "/assets/pegDiagram-FD4XPPHP-Bu9qtKj0.js":  "34e51a6511e26ce82053c3e4f4a24a2a",
+                                             "/assets/pieDiagram-J4AKIIQI-CxaRjNtt.js":  "a989d7ce11b78547522e4fd191846980",
+                                             "/assets/prompt-router-WB5D33Rm.js":  "aa0d38ac9ae9f4add3c320afa16f93a7",
+                                             "/assets/purify.es-DowdsyMd.js":  "a417dd48bef95aad708ec79a9e088665",
+                                             "/assets/quadrantDiagram-XTYBLID2-C49fgDPG.js":  "d35b13c01df577299ad5ae49f403b670",
+                                             "/assets/railroadDiagram-MRQ6NCDL-Ynv9dvrt.js":  "fe4bff0bf8af0fc179d436867d4aac22",
+                                             "/assets/reference-file-CPOBqIGO.js":  "a3ca085a808fc9c1db4b34592aaf983e",
+                                             "/assets/reference-library-CIBA_x_X.js":  "52a30947c902fbff6eb39ce06c183a93",
+                                             "/assets/requirementDiagram-Y7LWUY3S-C5azaKmz.js":  "2333ca7a7b5b60373ad5ee35be7cd5ae",
+                                             "/assets/sankeyDiagram-WGJFYUXA-CR0rlztA.js":  "9dec53710f460693d82ea87f0e200ee0",
+                                             "/assets/screening-BxLDoUnw.js":  "25a858bb0c5df82c4e55263cf8716984",
+                                             "/assets/sequenceDiagram-5NDRBG5M-C8VV52c6.js":  "9ff1a0af8f4b59796b8f2911c9e7fa52",
+                                             "/assets/sizeCapture-INFHLROL-BjFx-VEv.js":  "224e90e6ac99cb3ed92a24fc91834c94",
+                                             "/assets/stateDiagram-v2-FJ4FJNEA-BodPeAYm.js":  "b6329082fff92f32b52b48ae68af8957",
+                                             "/assets/swimlanes-UMQ2AFYF-BfG7jmeN.js":  "265e05e90b346c9f74c614116ab4d5a3",
+                                             "/assets/swimlanesDiagram-OMPLPG4O-DJ956-BT.js":  "cb24a1d850137b6f14a9b9d477c41d87",
+                                             "/assets/task-create-error-AZS2UXxK.js":  "8e3c023599beb67bd65003048c2f81dd",
+                                             "/assets/task-status-D8p6SvnP.js":  "6f336aae64eb4027f9629859f5601d48",
+                                             "/assets/tasks-bmWxDYRU.js":  "be6bdfaa1e122c843da45c37cc415891",
+                                             "/assets/templates-CCL_UQAE.js":  "aa888c270e53c48ce6f3b744ac24b1a7",
+                                             "/assets/timeline-definition-SEUHKTQE-BfDyvixH.js":  "f7773924ff615504cadb9944e8664a9d",
+                                             "/assets/toast-Co4c814A.js":  "73cf8975c3290e0456402a4f440b0b4d",
+                                             "/assets/useAnimatedNumber-C2F1NO7h.js":  "c0a5ed64fdb6c12e76369728d9516141",
+                                             "/assets/useCommandRegistry-CAoXSmwc.js":  "684c3eeabf0bf81b0e96e4ac8dd045ff",
+                                             "/assets/useDebouncedRef-BzCKuL6I.js":  "5bc90cd6d831f611fc8736e317d0e531",
+                                             "/assets/useDeferredUndo-DIF1WUlS.js":  "82d315d4e875f897ed840ec27aa8ab82",
+                                             "/assets/useDelayedLoading-BCtH226j.js":  "c9d781eb7140fbe2a306ab7a46a7c9b7",
+                                             "/assets/useSearchShortcut-CMAIFibc.js":  "723c6f878f6af7a3f1de829c85f59be8",
+                                             "/assets/usecaseDiagram-AFA6YXN4-pIjIhWcF.js":  "e1ece0bb4d71b4b3a02a3033a2e4469e",
+                                             "/assets/vendor-icons-DjkayOlE.js":  "68e31f211a62db8bf3bb135d484a7721",
+                                             "/assets/vendor-motion-BIrMLI6I.js":  "924d3f9f1feb2e0d5d369f029d9ee7be",
+                                             "/assets/vendor-ui-C5PMcrVV.js":  "ef61ad17425d2218881f2a28410ac4b8",
+                                             "/assets/vendor-vue-Dw9bs801.js":  "6fae6e6ab39d7409c8132922b23cdda8",
+                                             "/assets/vennDiagram-NNMJR3RB-B-JqJTyw.js":  "74498f5b7f9b76df724029414df49134",
+                                             "/assets/wardleyDiagram-S7YFUSEH-BQs8bdie.js":  "c5673f24d26018bb7f1a4156abff02ef",
+                                             "/assets/xychartDiagram-GGNKY7IX-NwxQ_gNg.js":  "09693f648831135dee8aff0aa8a572bd",
+                                             "/favicon.svg":  "6834d877a69d5cc2bea55933b1e40404",
+                                             "/index.html":  "b18c29c5acae0655ef0b82b729c7eb0f",
+                                             "/logo.svg":  "b3eaf0530497bc483a5e9318ac648458",
+                                             "/og-cover.png":  "08c60b76784d9ce44fbaf0a60198f909",
+                                             "/robots.txt":  "ffd4116023c514e2f4414f7e6418f16d",
+                                             "/sitemap.xml":  "5785f1bc9faa0ffa81d244cb65f8c1c5"
+                                         },
+                               "uses_functions":  false
+                           },
+    "git_push_deployment":  {
+                                "id":  "d5da6f90-339f-4265-9e4a-bf896c62ae3e",
+                                "short_id":  "d5da6f90",
+                                "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+                                "project_name":  "multi-agent-assistant",
+                                "environment":  "production",
+                                "url":  "https://d5da6f90.multi-agent-assistant.pages.dev",
+                                "created_on":  "2026-12-11T07:06:14.502708Z",
+                                "modified_on":  "2026-12-11T07:06:14.502708Z",
+                                "latest_stage":  {
+                                                     "name":  "queued",
+                                                     "started_on":  null,
+                                                     "ended_on":  null,
+                                                     "status":  "idle"
+                                                 },
+                                "deployment_trigger":  {
+                                                           "type":  "github:push",
+                                                           "metadata":  {
+                                                                            "branch":  "main",
+                                                                            "commit_hash":  "897213b5f40ad411fcba3106974c8cdd42af836e",
+                                                                            "commit_message":  "Merge pull request #196 from sakura-del/feat/issue-171-frontend-pages-cd\n\nci(deploy): 前端 Pages 发布纳入 CD 自动流水线（Issue #171）",
+                                                                            "commit_dirty":  false
+                                                                        }
+                                                       },
+                                "stages":  [
+                                               {
+                                                   "name":  "queued",
+                                                   "started_on":  null,
+                                                   "ended_on":  null,
+                                                   "status":  "idle"
+                                               },
+                                               {
+                                                   "name":  "initialize",
+                                                   "started_on":  null,
+                                                   "ended_on":  null,
+                                                   "status":  "idle"
+                                               },
+                                               {
+                                                   "name":  "clone_repo",
+                                                   "started_on":  null,
+                                                   "ended_on":  null,
+                                                   "status":  "idle"
+                                               },
+                                               {
+                                                   "name":  "build",
+                                                   "started_on":  null,
+                                                   "ended_on":  null,
+                                                   "status":  "idle"
+                                               },
+                                               {
+                                                   "name":  "deploy",
+                                                   "started_on":  null,
+                                                   "ended_on":  null,
+                                                   "status":  "idle"
+                                               }
+                                           ],
+                                "build_config":  {
+                                                     "build_command":  "npm ci \u0026\u0026 npm run build",
+                                                     "destination_dir":  "dist",
+                                                     "build_caching":  null,
+                                                     "root_dir":  "frontend",
+                                                     "web_analytics_tag":  null,
+                                                     "web_analytics_token":  null
+                                                 },
+                                "source":  {
+                                               "type":  "github",
+                                               "config":  {
+                                                              "owner":  "sakura-del",
+                                                              "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                                              "production_branch":  "main",
+                                                              "pr_comments_enabled":  false
+                                                          }
+                                           },
+                                "env_vars":  {
+                                                 "NODE_VERSION":  {
+                                                                      "type":  "secret_text",
+                                                                      "value":  ""
+                                                                  },
+                                                 "VITE_API_BASE_URL":  {
+                                                                           "type":  "secret_text",
+                                                                           "value":  ""
+                                                                       },
+                                                 "VITE_WS_BASE_URL":  {
+                                                                          "type":  "secret_text",
+                                                                          "value":  ""
+                                                                      }
+                                             },
+                                "compatibility_date":  "2026-11-01",
+                                "compatibility_flags":  [
+
+                                                        ],
+                                "build_image_major_version":  3,
+                                "usage_model":  null,
+                                "aliases":  null,
+                                "is_skipped":  true,
+                                "skip_reason":  "production_deployments_disabled",
+                                "production_branch":  "main",
+                                "uses_functions":  null
+                            }
+}

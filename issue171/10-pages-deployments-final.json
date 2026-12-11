@@ -1,0 +1,749 @@
+﻿[
+    {
+        "id":  "81187c06-7588-4e79-b8dc-07ed084571a8",
+        "short_id":  "81187c06",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "production",
+        "url":  "https://81187c06.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T07:23:14.673615Z",
+        "modified_on":  "2026-12-11T07:23:15.844136Z",
+        "latest_stage":  {
+                             "name":  "deploy",
+                             "started_on":  null,
+                             "ended_on":  "2026-12-11T07:23:15.844136Z",
+                             "status":  "success"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "ad_hoc",
+                                   "metadata":  {
+                                                    "branch":  "main",
+                                                    "commit_hash":  "897213b5f40ad411fcba3106974c8cdd42af836e",
+                                                    "commit_message":  "Merge pull request #196 from sakura-del/feat/issue-171-frontend-pages-cd\r\n\r\nci(deploy): 前端 Pages 发布纳入 CD 自动流水线（Issue #171）",
+                                                    "commit_dirty":  true
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T07:23:14.673615Z",
+                           "ended_on":  null,
+                           "status":  "active"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  null,
+                           "ended_on":  "2026-12-11T07:23:15.844136Z",
+                           "status":  "success"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+                         "NODE_VERSION":  {
+                                              "type":  "secret_text",
+                                              "value":  ""
+                                          },
+                         "VITE_API_BASE_URL":  {
+                                                   "type":  "secret_text",
+                                                   "value":  ""
+                                               },
+                         "VITE_WS_BASE_URL":  {
+                                                  "type":  "secret_text",
+                                                  "value":  ""
+                                              }
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  [
+                        "https://veripaper.me"
+                    ],
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  false
+    },
+    {
+        "id":  "175b481b-a0e3-4735-a88a-c6336f067fa2",
+        "short_id":  "175b481b",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "production",
+        "url":  "https://175b481b.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T07:15:06.743001Z",
+        "modified_on":  "2026-12-11T07:15:08.261585Z",
+        "latest_stage":  {
+                             "name":  "deploy",
+                             "started_on":  null,
+                             "ended_on":  "2026-12-11T07:15:08.261585Z",
+                             "status":  "success"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "ad_hoc",
+                                   "metadata":  {
+                                                    "branch":  "main",
+                                                    "commit_hash":  "897213b5f40ad411fcba3106974c8cdd42af836e",
+                                                    "commit_message":  "Merge pull request #196 from sakura-del/feat/issue-171-frontend-pages-cd\r\n\r\nci(deploy): 前端 Pages 发布纳入 CD 自动流水线（Issue #171）",
+                                                    "commit_dirty":  true
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T07:15:06.743001Z",
+                           "ended_on":  null,
+                           "status":  "active"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  null,
+                           "ended_on":  "2026-12-11T07:15:08.261585Z",
+                           "status":  "success"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+                         "NODE_VERSION":  {
+                                              "type":  "secret_text",
+                                              "value":  ""
+                                          },
+                         "VITE_API_BASE_URL":  {
+                                                   "type":  "secret_text",
+                                                   "value":  ""
+                                               },
+                         "VITE_WS_BASE_URL":  {
+                                                  "type":  "secret_text",
+                                                  "value":  ""
+                                              }
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  null,
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  false
+    },
+    {
+        "id":  "dfdae4dd-6453-4145-a3e2-caa1948694fc",
+        "short_id":  "dfdae4dd",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "preview",
+        "url":  "https://dfdae4dd.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T07:06:30.586756Z",
+        "modified_on":  "2026-12-11T07:07:56.365433Z",
+        "latest_stage":  {
+                             "name":  "deploy",
+                             "started_on":  "2026-12-11T07:07:50.930983Z",
+                             "ended_on":  "2026-12-11T07:07:56.365433Z",
+                             "status":  "success"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "github:push",
+                                   "metadata":  {
+                                                    "branch":  "release-please--branches--main--components--veripaper",
+                                                    "commit_hash":  "e07d82e7e4ca8659f5f1e615dce392c56e0c874a",
+                                                    "commit_message":  "chore(main): release 0.8.0",
+                                                    "commit_dirty":  false
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T07:06:30.750661Z",
+                           "ended_on":  "2026-12-11T07:06:30.751744Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  "2026-12-11T07:06:30.751744Z",
+                           "ended_on":  "2026-12-11T07:06:32.323564Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  "2026-12-11T07:06:32.323564Z",
+                           "ended_on":  "2026-12-11T07:06:35.446971Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  "2026-12-11T07:06:35.446971Z",
+                           "ended_on":  "2026-12-11T07:07:50.930983Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  "2026-12-11T07:07:50.930983Z",
+                           "ended_on":  "2026-12-11T07:07:56.365433Z",
+                           "status":  "success"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  [
+                        "https://release-please--branches--ma-berj.multi-agent-assistant.pages.dev"
+                    ],
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  false
+    },
+    {
+        "id":  "d5da6f90-339f-4265-9e4a-bf896c62ae3e",
+        "short_id":  "d5da6f90",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "production",
+        "url":  "https://d5da6f90.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T07:06:14.502708Z",
+        "modified_on":  "2026-12-11T07:06:14.502708Z",
+        "latest_stage":  {
+                             "name":  "queued",
+                             "started_on":  null,
+                             "ended_on":  null,
+                             "status":  "idle"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "github:push",
+                                   "metadata":  {
+                                                    "branch":  "main",
+                                                    "commit_hash":  "897213b5f40ad411fcba3106974c8cdd42af836e",
+                                                    "commit_message":  "Merge pull request #196 from sakura-del/feat/issue-171-frontend-pages-cd\n\nci(deploy): 前端 Pages 发布纳入 CD 自动流水线（Issue #171）",
+                                                    "commit_dirty":  false
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+                         "NODE_VERSION":  {
+                                              "type":  "secret_text",
+                                              "value":  ""
+                                          },
+                         "VITE_API_BASE_URL":  {
+                                                   "type":  "secret_text",
+                                                   "value":  ""
+                                               },
+                         "VITE_WS_BASE_URL":  {
+                                                  "type":  "secret_text",
+                                                  "value":  ""
+                                              }
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  null,
+        "is_skipped":  true,
+        "skip_reason":  "production_deployments_disabled",
+        "production_branch":  "main",
+        "uses_functions":  null
+    },
+    {
+        "id":  "ad34f0a9-ee32-4192-9697-473c5c31cdaa",
+        "short_id":  "ad34f0a9",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "production",
+        "url":  "https://ad34f0a9.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T06:58:15.450924Z",
+        "modified_on":  "2026-12-11T06:58:16.72753Z",
+        "latest_stage":  {
+                             "name":  "deploy",
+                             "started_on":  null,
+                             "ended_on":  "2026-12-11T06:58:16.72753Z",
+                             "status":  "success"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "ad_hoc",
+                                   "metadata":  {
+                                                    "branch":  "main",
+                                                    "commit_hash":  "eab3147c04ac351d667ec210361ad53894feff31",
+                                                    "commit_message":  "Merge pull request #195 from sakura-del/fix/issue-170-delete-password-optional\r\n\r\nfix(account): 注销二次确认兼容验证码/免密账号（Issue #170）",
+                                                    "commit_dirty":  true
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T06:58:15.450924Z",
+                           "ended_on":  null,
+                           "status":  "active"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  null,
+                           "ended_on":  "2026-12-11T06:58:16.72753Z",
+                           "status":  "success"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+                         "NODE_VERSION":  {
+                                              "type":  "secret_text",
+                                              "value":  ""
+                                          },
+                         "VITE_API_BASE_URL":  {
+                                                   "type":  "secret_text",
+                                                   "value":  ""
+                                               },
+                         "VITE_WS_BASE_URL":  {
+                                                  "type":  "secret_text",
+                                                  "value":  ""
+                                              }
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  null,
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  false
+    },
+    {
+        "id":  "83ec448d-cf6a-47b6-a587-32b7a800fade",
+        "short_id":  "83ec448d",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "preview",
+        "url":  "https://83ec448d.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T06:56:46.302406Z",
+        "modified_on":  "2026-12-11T06:58:04.416555Z",
+        "latest_stage":  {
+                             "name":  "deploy",
+                             "started_on":  "2026-12-11T06:57:59.482855Z",
+                             "ended_on":  "2026-12-11T06:58:04.416555Z",
+                             "status":  "success"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "github:push",
+                                   "metadata":  {
+                                                    "branch":  "feat/issue-171-frontend-pages-cd",
+                                                    "commit_hash":  "e254ae4fedd504417bf317b9bc6259244ab322bb",
+                                                    "commit_message":  "fix(ci): wrangler 部署步骤单独切 Node 22（wrangler 4.x 最低要求 22）",
+                                                    "commit_dirty":  false
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T06:56:46.431621Z",
+                           "ended_on":  "2026-12-11T06:56:46.434152Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  "2026-12-11T06:56:46.434152Z",
+                           "ended_on":  "2026-12-11T06:56:48.085287Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  "2026-12-11T06:56:48.085287Z",
+                           "ended_on":  "2026-12-11T06:56:49.879571Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  "2026-12-11T06:56:49.879571Z",
+                           "ended_on":  "2026-12-11T06:57:59.482855Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  "2026-12-11T06:57:59.482855Z",
+                           "ended_on":  "2026-12-11T06:58:04.416555Z",
+                           "status":  "success"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  [
+                        "https://feat-issue-171-frontend-page.multi-agent-assistant.pages.dev"
+                    ],
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  false
+    },
+    {
+        "id":  "ee5f0425-bf45-42da-a141-788c9ca95ebb",
+        "short_id":  "ee5f0425",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "preview",
+        "url":  "https://ee5f0425.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T06:53:06.903923Z",
+        "modified_on":  "2026-12-11T06:56:08.592505Z",
+        "latest_stage":  {
+                             "name":  "deploy",
+                             "started_on":  "2026-12-11T06:56:01.667485Z",
+                             "ended_on":  "2026-12-11T06:56:08.592505Z",
+                             "status":  "success"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "github:push",
+                                   "metadata":  {
+                                                    "branch":  "feat/issue-171-frontend-pages-cd",
+                                                    "commit_hash":  "94f71957e8b167a924665c7e3579f3249f813346",
+                                                    "commit_message":  "ci(deploy): 前端 Cloudflare Pages 发布纳入 GitHub Actions CD（Issue #171）\n\n- deploy.yml 新增 deploy-frontend job：CI 绿后 npm ci + vite 构建，\n  用官方 wrangler Direct Upload 到 Pages 项目，并在部署后探活新入口资源\n- workflow_dispatch 新增 target/ref 参数，支持单独重部署/回滚前端\n- 需要 CF_API_TOKEN / CF_ACCOUNT_ID secret 与 PAGES_PROJECT / FRONTEND_URL /\n  FRONTEND_API_BASE_URL variable（已在仓库配置）\n- Pages 生产前端将由本 workflow 统一发布（Git 集成自动生产部署关闭，预览保留）",
+                                                    "commit_dirty":  false
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T06:53:07.096676Z",
+                           "ended_on":  "2026-12-11T06:53:07.100802Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  "2026-12-11T06:53:07.100802Z",
+                           "ended_on":  "2026-12-11T06:53:09.986907Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  "2026-12-11T06:53:09.986907Z",
+                           "ended_on":  "2026-12-11T06:53:12.722984Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  "2026-12-11T06:53:12.722984Z",
+                           "ended_on":  "2026-12-11T06:56:01.667485Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  "2026-12-11T06:56:01.667485Z",
+                           "ended_on":  "2026-12-11T06:56:08.592505Z",
+                           "status":  "success"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  null,
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  false
+    },
+    {
+        "id":  "74fb47bf-c3bf-4489-a062-00a664baef28",
+        "short_id":  "74fb47bf",
+        "project_id":  "04da2954-492b-4ecd-bcad-7e42d78abdbe",
+        "project_name":  "multi-agent-assistant",
+        "environment":  "preview",
+        "url":  "https://74fb47bf.multi-agent-assistant.pages.dev",
+        "created_on":  "2026-12-11T05:33:46.764851Z",
+        "modified_on":  "2026-12-11T05:33:56.518029Z",
+        "latest_stage":  {
+                             "name":  "build",
+                             "started_on":  "2026-12-11T05:33:55.140093Z",
+                             "ended_on":  "2026-12-11T05:33:56.518029Z",
+                             "status":  "failure"
+                         },
+        "deployment_trigger":  {
+                                   "type":  "github:push",
+                                   "metadata":  {
+                                                    "branch":  "evidence",
+                                                    "commit_hash":  "74cd6caf05242b95f36892b6617d0be1d09dc603",
+                                                    "commit_message":  "evidence(issue170): SEO 基础资产与用户自助注销生产验收证据（截图+录屏+17 项检查+注销后数据审计）",
+                                                    "commit_dirty":  false
+                                                }
+                               },
+        "stages":  [
+                       {
+                           "name":  "queued",
+                           "started_on":  "2026-12-11T05:33:46.859739Z",
+                           "ended_on":  "2026-12-11T05:33:46.864259Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "initialize",
+                           "started_on":  "2026-12-11T05:33:46.864259Z",
+                           "ended_on":  "2026-12-11T05:33:48.316081Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "clone_repo",
+                           "started_on":  "2026-12-11T05:33:48.316081Z",
+                           "ended_on":  "2026-12-11T05:33:55.140093Z",
+                           "status":  "success"
+                       },
+                       {
+                           "name":  "build",
+                           "started_on":  "2026-12-11T05:33:55.140093Z",
+                           "ended_on":  "2026-12-11T05:33:56.518029Z",
+                           "status":  "failure"
+                       },
+                       {
+                           "name":  "deploy",
+                           "started_on":  null,
+                           "ended_on":  null,
+                           "status":  "idle"
+                       }
+                   ],
+        "build_config":  {
+                             "build_command":  "npm ci \u0026\u0026 npm run build",
+                             "destination_dir":  "dist",
+                             "build_caching":  null,
+                             "root_dir":  "frontend",
+                             "web_analytics_tag":  null,
+                             "web_analytics_token":  null
+                         },
+        "source":  {
+                       "type":  "github",
+                       "config":  {
+                                      "owner":  "sakura-del",
+                                      "repo_name":  "Multi-agent-collaborative-automation-task-assistant",
+                                      "production_branch":  "main",
+                                      "pr_comments_enabled":  false
+                                  }
+                   },
+        "env_vars":  {
+
+                     },
+        "compatibility_date":  "2026-11-01",
+        "compatibility_flags":  [
+
+                                ],
+        "build_image_major_version":  3,
+        "usage_model":  null,
+        "aliases":  null,
+        "is_skipped":  false,
+        "production_branch":  "main",
+        "uses_functions":  null
+    }
+]
