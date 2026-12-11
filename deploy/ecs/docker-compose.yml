@@ -113,6 +113,9 @@ services:
     image: veripaper-backend:latest
     logging: *default-logging
     restart: unless-stopped
+    # 优雅停机窗口：SIGTERM 后 TaskWorker 会停止认领、最多等 30s 让运行中动作收尾，
+    # 再取消并把 job 退回 queued。Docker 默认 10s 会在收尾前 SIGKILL，故放宽到 45s。
+    stop_grace_period: 45s
     command: ["python", "-m", "app.worker"]
     env_file:
       - ../../.env
