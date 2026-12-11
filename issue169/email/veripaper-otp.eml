@@ -1,0 +1,50 @@
+Delivered-To: vp169d2b29f7d18@euploading.com
+Return-Path: <010601a262f46ba1-24f06a7a-45d4-4094-9225-3a04b99e771c-000000@bounce.mail.veripaper.me>
+Received: from e234-61.smtp-out.ap-northeast-1.amazonses.com (e234-61.smtp-out.ap-northeast-1.amazonses.com [23.251.234.61])
+	by in.mail.tm (Haraka/3.1.7) with ESMTPS id E4F780AF-DE0E-4730-BF7D-861F6263F516.1
+	envelope-from <010601a262f46ba1-24f06a7a-45d4-4094-9225-3a04b99e771c-000000@bounce.mail.veripaper.me>
+	tls TLS_AES_256_GCM_SHA384;
+	Fri, 11 Dec 2026 02:35:17 +0000
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/simple; s=resend;
+	d=mail.veripaper.me; t=1796956515;
+	h=From:To:Subject:Message-ID:Content-Transfer-Encoding:Date:MIME-Version:Content-Type;
+	bh=Lvv9qfbOnJfyWMpiZykINPpJkIf5sCdBEXBM4GEquvs=;
+	b=Dld9XOXXjQJHNQ7srPKUub7iwgShy4dGxbc+gnlwp5JJOFeSfij6JEJTFdPC57iG
+	J0tB3WZHv/5TR4G1ByGJhFSqDP6EU0y7BBpOOly11RCDTWKX2s5LddKPmQNdPfkizhs
+	tjbo10h/ZgQRsP0yK0aYOXlDK5VOP5+qvdWl1STo=
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/simple;
+	s=zh4gjftm6etwoq6afzugpky45synznly; d=amazonses.com; t=1796956515;
+	h=From:To:Subject:Message-ID:Content-Transfer-Encoding:Date:MIME-Version:Content-Type:Feedback-ID;
+	bh=Lvv9qfbOnJfyWMpiZykINPpJkIf5sCdBEXBM4GEquvs=;
+	b=N5EtAlF59/2KWiQ6m295l78Wl2B+Pwi5WlR8rbPzoRftbTJzhRpgrgPngfm/EDO9
+	yDTVO5t2cTXJz3/lYWpnRAyeAUMC6+aiqSnkci1dEDnnfyKUofH0hWOp3EPrpwvjD4S
+	Zcxq2uRvCMGBAPGsDb79wuKiLJzYXin0lUaIenUk=
+From: VeriPaper <noreply@mail.veripaper.me>
+To: vp169d2b29f7d18@euploading.com
+Subject: =?UTF-8?Q?VeriPaper_=E7=99=BB=E5=BD=95=E9=AA=8C?=
+ =?UTF-8?Q?=E8=AF=81=E7=A0=81?=
+Message-ID: <010601a262f46ba1-24f06a7a-45d4-4094-9225-3a04b99e771c-000000@ap-northeast-1.amazonses.com>
+Content-Transfer-Encoding: quoted-printable
+Date: Fri, 11 Dec 2026 02:35:15 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Feedback-ID: :1.ap-northeast-1.FBdMdz73SBuYfONnsHH8RCCKi/GdpXfVvMnWI1slUBZEb2Q9yl8NygxEHIZ234nkMjcFKrnIvTMl5jczKvO07BYY5wlm8p5axbNihA+QK53OXlYfttNPdQzxF7xvuow7GJOZpwbD2Q48jiySBxlscFOh2zErUPthsd5qa35vJDbOewTBoixgP0Efo+y/Tir8:1.ap-northeast-1.TOS0vxEE3Ar6ai29fkp2i/jb+l2iigajCGeLfF7S3sk=:AmazonSES
+X-SES-Outgoing: 2026.12.11-23.251.234.61
+
+
+=E6=82=A8=E5=A5=BD=EF=BC=8C
+
+=E6=82=A8=E7=9A=84 VeriPaper =
+=E7=99=BB=E5=BD=95=E9=AA=8C=E8=AF=81=E7=A0=81=E4=B8=BA=EF=BC=9A436154
+=EF=BC=8810 =E5=88=86=E9=92=9F=E5=86=85=E6=9C=89=E6=95=88=EF=BC=8C=
+=E8=AF=B7=E5=8B=BF=E6=B3=84=E9=9C=B2=E7=BB=99=E4=BB=96=E4=BA=BA=EF=BC=89
+
+=E6=82=A8=E4=B9=9F=E5=8F=AF=E4=BB=A5=E7=9B=B4=E6=8E=A5=E7=82=B9=E5=87=BB=
+=E4=B8=8B=E6=96=B9=E9=93=BE=E6=8E=A5=E4=B8=80=E9=94=AE=E7=99=BB=E5=BD=95=
+=E5=B7=A5=E4=BD=9C=E5=8F=B0=EF=BC=9A
+https://veripaper.me/login?=
+magic_token=3DWXVxR6DzGjX65voaLRebDoJ6FvU6yhTQsj2kNjcQdVs
+
+=E5=A6=82=E9=9D=9E=E6=9C=AC=E4=BA=BA=E6=93=8D=E4=BD=9C=EF=BC=8C=E8=AF=B7=
+=E5=BF=BD=E7=95=A5=E6=AD=A4=E9=82=AE=E4=BB=B6=E3=80=82
+

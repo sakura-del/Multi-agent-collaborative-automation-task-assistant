@@ -1,0 +1,26 @@
+{
+  "bounce.mail.veripaper.me TXT": {
+    "status": 0,
+    "answers": [
+      "\"v=spf1 include:amazonses.com ~all\""
+    ]
+  },
+  "resend._domainkey.mail.veripaper.me TXT": {
+    "status": 0,
+    "answers": [
+      "\"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC4QncWuBWu1Ym4XVS8rgrDV1Fz2k3D4oE44oTnm3uapb0UHYM4EuLmWir6VJQbZSSN8p6N0Mbda01W/iGx6Xwnw/B47v3wvhZHnSnbolsNKsbUNa2NxhC0j+1HWi9uQT1QtqdaXCtmdutTP/8ToEtHwSS/glWamdxrFkoRL/UA7wIDAQAB\""
+    ]
+  },
+  "_dmarc.veripaper.me TXT": {
+    "status": 0,
+    "answers": [
+      "\"v=DMARC1; p=quarantine; adkim=r; aspf=r; fo=1\""
+    ]
+  },
+  "bounce.mail.veripaper.me MX": {
+    "status": 0,
+    "answers": [
+      "10 feedback-smtp.ap-northeast-1.amazonses.com."
+    ]
+  }
+}

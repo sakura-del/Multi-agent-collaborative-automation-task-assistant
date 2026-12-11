@@ -1,0 +1,33 @@
+﻿DMARC Checker
+DMARC Generator
+X-Spam-Level:
+X-Spam-Status: No/-0.1/5.0
+X-Spam-Test-Scores: DKIM_SIGNED=0.1,DKIM_VALID=-0.1,DKIM_VALID_AU=-0.1,
+RCVD_IN_MSPIKE_H2=0.001,SPF_HELO_PASS=-0.001,SPF_PASS=-0.001
+* -0.0 SPF_HELO_PASS SPF: HELO matches SPF record
+* -0.0 SPF_PASS SPF: sender matches SPF record
+* -0.1 DKIM_VALID Message has at least one valid DKIM or DK signature
+* -0.1 DKIM_VALID_AU Message has a valid DKIM or DK signature from author's
+DMARC-Filter: OpenDMARC Filter v1.4.2 mail-tester.com 246B6FC8B3
+Authentication-Results: mail-tester.com; dmarc=none (p=none dis=none) header.from=mail.veripaper.me
+Authentication-Results: dkim.mail-tester.com;
+dkim=pass (1024-bit key; unprotected) header.d=mail.veripaper.me
+dkim=pass (1024-bit key; unprotected) header.d=amazonses.com
+DKIM_VALID
+DKIM_VALID_AU
+SPF_HELO_PASS
+SPF_PASS
+Check DMARC policy state
+We could not verify your DMARC record
+A DMARC policy allows a sender to indicate that their emails are protected by SPF and/or DKIM, and give instruction if neither of those authentication methods passes. Please be sure you have a DKIM and SPF set before using DMARC.
+Our current system can not verify a DMARC if it is applied to the parent domain.
+DMARC DNS entry found for the domain
+_dmarc.veripaper.me
+"v=DMARC1; p=none; adkim=r; aspf=r; fo=1"
+mail-tester.com; dmarc=none (p=none dis=none) header.from=mail.veripaper.me
+dkim.mail-tester.com; dkim=pass (1024-bit key; unprotected) header.d=mail.veripaper.me
+header.a=rsa-sha256 header.s=resend header.b=dxKvt9zs; dkim=pass (1024-bit key; unprotected) header.d=amazonses.com
+DMARC applied to the parent domain: _dmarc.veripaper.me
+Check DMARC policy
+A correct DMARC policy is required for consistent inbox placement and protection against domain spoofing.
+DMARC Report Analyzer

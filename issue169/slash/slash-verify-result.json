@@ -1,0 +1,86 @@
+{
+  "base": "https://veripaper.me",
+  "startedAt": "2026-12-11T10:15:41+0800",
+  "checks": [
+    {
+      "name": "auth:logged_in",
+      "ok": true,
+      "detail": "https://veripaper.me/tasks"
+    },
+    {
+      "name": "tasks:slash_focus_empty",
+      "ok": true,
+      "detail": {
+        "value": "",
+        "focused": true,
+        "activeTag": "INPUT",
+        "activeTest": "task-search"
+      }
+    },
+    {
+      "name": "references-library:slash_focus_empty",
+      "ok": true,
+      "detail": {
+        "value": "",
+        "focused": true,
+        "activeTag": "INPUT",
+        "activeTest": "library-search"
+      }
+    },
+    {
+      "name": "knowledge:slash_focus_empty",
+      "ok": true,
+      "detail": {
+        "value": "",
+        "focused": true,
+        "activeTag": "INPUT",
+        "activeTest": "kb-search"
+      }
+    },
+    {
+      "name": "settings-models:slash_focus_empty",
+      "ok": true,
+      "detail": {
+        "value": "",
+        "focused": true,
+        "activeTag": "INPUT",
+        "activeTest": "model-search"
+      }
+    },
+    {
+      "name": "models:temp_credential_created",
+      "ok": true,
+      "detail": {
+        "provider": "deepseek",
+        "status": 201,
+        "body": "{\"credential_id\":\"8f900aff-a00c-4b81-89d7-d28e3226481f\",\"name\":\"Issue169 验收临时凭据（删除）\",\"provider\":\"deepseek\",\"provider_label\":\"DeepSeek\",\"model\":\"issue169-acceptance-model\",\"base_url\":\"https://api.deepseek.com/v1\",\"context_window\":null,\"max_output_tokens\":null,\"masked_key\":\"sk-…lder\",\"key_version\":1,\"is_default\":true,\"allow_platform_fallback\":false,\"status\":\"active\",\"capabilities\":{\"text\":true,\"image\":false,\"json_mode\":false,\"reasoning_tiers\":[]},\"last_verified_at\":null,\"last_error\":null,\"created_at\":\"2026-12-11T02:15:34.016875Z\",\"updated_at\":\"2026-12-11T02:15:34.016875Z\"}"
+      }
+    },
+    {
+      "name": "admin:page_reached",
+      "ok": true,
+      "detail": "https://veripaper.me/admin"
+    },
+    {
+      "name": "admin-console:slash_focus_empty",
+      "ok": true,
+      "detail": {
+        "value": "",
+        "focused": true,
+        "activeTag": "INPUT",
+        "activeTest": "admin-task-search"
+      }
+    }
+  ],
+  "shots": [
+    "slash-tasks.png",
+    "slash-references-library.png",
+    "slash-knowledge.png",
+    "slash-settings-models.png",
+    "slash-admin-console.png",
+    "admin-console-tasks.png"
+  ],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "failed": 0
+}

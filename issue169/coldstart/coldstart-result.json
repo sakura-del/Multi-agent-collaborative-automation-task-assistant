@@ -1,0 +1,133 @@
+{
+  "base": "https://veripaper.me",
+  "startedAt": "2026-12-11T10:35:08+0800",
+  "timings": {
+    "start": "2026-12-11T10:35:12+0800",
+    "otp_request_sent": "2026-12-11T10:35:15+0800",
+    "mail_arrived": "2026-12-11T10:35:20+0800",
+    "mail_delivery_seconds": 4.29,
+    "otp_verified": "2026-12-11T10:35:23+0800",
+    "register_to_usable_seconds": 10.44,
+    "task_created": "2026-12-11T10:35:29+0800",
+    "plan_ready_status": "waiting_approval",
+    "plan_approved": "2026-12-11T10:35:58+0800",
+    "task_final": "2026-12-11T10:38:55+0800",
+    "task_final_retry_1": "2026-12-11T10:48:47+0800",
+    "total_register_to_docx_seconds": 825.64
+  },
+  "checks": [
+    {
+      "name": "coldstart:spam_hint_visible",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "coldstart:mail_received",
+      "ok": true,
+      "detail": {
+        "address": "vp169d2b29f7d18@euploading.com",
+        "latency_s": 4.29
+      }
+    },
+    {
+      "name": "email:otp_present",
+      "ok": true,
+      "detail": "VeriPaper 登录验证码"
+    },
+    {
+      "name": "email:magic_link_present",
+      "ok": true,
+      "detail": "https://veripaper.me/login?magic_token=WXVxR6DzGjX65voaLRebDoJ6FvU6yhTQsj2kNjcQd"
+    },
+    {
+      "name": "email:date_header",
+      "ok": true,
+      "detail": "Fri, 11 Dec 2026 02:35:15 +0000"
+    },
+    {
+      "name": "email:message_id",
+      "ok": true,
+      "detail": "<010601a262f46ba1-24f06a7a-45d4-4094-9225-3a04b99e771c-000000@ap-northeast-1.amazonses.com>"
+    },
+    {
+      "name": "email:date_parseable",
+      "ok": true,
+      "detail": "Fri, 11 Dec 2026 02:35:15 +0000"
+    },
+    {
+      "name": "email:dkim_resend",
+      "ok": true,
+      "detail": "mail.veripaper.me"
+    },
+    {
+      "name": "coldstart:logged_in",
+      "ok": true,
+      "detail": "https://veripaper.me/tasks"
+    },
+    {
+      "name": "coldstart:task_created",
+      "ok": true,
+      "detail": "0a109cac-b387-42c8-9f75-c7c528a6f9e8"
+    },
+    {
+      "name": "coldstart:plan_ready",
+      "ok": true,
+      "detail": "waiting_approval"
+    },
+    {
+      "name": "coldstart:task_completed",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "coldstart:docx_exported",
+      "ok": true,
+      "detail": {
+        "filename": "literature_review_0a109cac-b387-42c8-9f75-c7c528a6f9e8.docx",
+        "bytes": 46597
+      }
+    }
+  ],
+  "shots": [
+    "cold-01-otp-waiting.png",
+    "cold-02-mail-received.png",
+    "cold-03-workspace.png",
+    "cold-04-create-form.png",
+    "cold-05-task-running.png",
+    "cold-05b-retry-1.png",
+    "cold-06-result-docx.png"
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "inbox": {
+    "address": "vp169d2b29f7d18@euploading.com"
+  },
+  "mail": {
+    "from": "VeriPaper <noreply@mail.veripaper.me>",
+    "to": "vp169d2b29f7d18@euploading.com",
+    "subject": "VeriPaper 登录验证码",
+    "date": "Fri, 11 Dec 2026 02:35:15 +0000",
+    "message_id": "<010601a262f46ba1-24f06a7a-45d4-4094-9225-3a04b99e771c-000000@ap-northeast-1.amazonses.com>",
+    "return_path": "<010601a262f46ba1-24f06a7a-45d4-4094-9225-3a04b99e771c-000000@bounce.mail.veripaper.me>",
+    "dkim_domain": "mail.veripaper.me",
+    "code": "436154",
+    "magic_link": "https://veripaper.me/login?magic_token=<redacted>",
+    "body_preview": "\r\n您好，\r\n\r\n您的 VeriPaper 登录验证码为：436154\r\n（10 分钟内有效，请勿泄露给他人）\r\n\r\n您也可以直接点击下方链接一键登录工作台：\r\nhttps://veripaper.me/login?magic_token=<redacted>\r\n\r\n如非本人操作，请忽略此邮件。\r\n\r\n"
+  },
+  "taskId": "0a109cac-b387-42c8-9f75-c7c528a6f9e8",
+  "finalStatus": "completed",
+  "retryAttempts": [
+    {
+      "n": 1,
+      "from": "waiting_human",
+      "at": "2026-12-11T10:38:59+0800"
+    }
+  ],
+  "retriesUsed": 1,
+  "docx": {
+    "filename": "literature_review_0a109cac-b387-42c8-9f75-c7c528a6f9e8.docx",
+    "bytes": 46597
+  },
+  "finishedAt": "2026-12-11T10:48:58+0800",
+  "failed": 0
+}

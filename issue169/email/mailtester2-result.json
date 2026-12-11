@@ -1,0 +1,14 @@
+{
+  "address": "test-07cefe41e7@srv1.mail-tester.com",
+  "url": "https://www.mail-tester.com/test-07cefe41e7",
+  "dmarc": "v=DMARC1; p=quarantine; adkim=r; aspf=r; fo=1",
+  "createdAt": "2026-12-11T10:52:21+0800",
+  "scoreText": "10/10",
+  "spamStatus": "X-Spam-Status: No/-0.1/5.0",
+  "spfPass": true,
+  "dkimValid": true,
+  "dmarcLine": "dmarc=none",
+  "dmarcPolicyFound": true,
+  "bodyExcerpt": " Spam Test Result (function (w, d, s, l, i) { w[l] = w[l] || []; w[l].push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' }); var f = d.getElementsByTagName(s)[0], j = d.createElement(s), dl = l != 'dataLayer' ? '&l=' + l : ''; j.async = true; j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl; f.parentNode.insertBefore(j, f); })(window, document, 'script', 'dataLayer', 'GTM-PZ6QVTGW'); Email Deliverability Essentials Free Tools DMARC Checker DMARC Generator DKIM Generator SPF Checker DKIM Checker BIMI Checker API Pricing Blog Contact us Bulgarian Chinese Croatian Czech Dutch English Estonian Finnish French German Greek Hebrew Hungarian Italian Korean Norwegian Polish Portuguese Romanian Russian Spanish Swedish Turkish Ukrainian Sign up Log in Wow! Perfect, you can send Score : 10/10 Subject : VeriPaper 登录验证码 Received 4 minutes ago Your lovely total: 10/10 Click here to view your message From : VeriPaper < [email protected] > Bounce address : 010601a26304cc2e-2fb0d9fe-d16a-4c4e-8d52-3e8631996eab-000000@bounce.mail.veripaper.me Text version 您好， 您的 VeriPaper 登录验证码为：923592 （10 分钟内有效，请勿泄露给他人） 您也可以直接点击下方链接一键登录工作台： https://veripaper.me/login?magic_token=SY3OEnU0smPf3pjt3dygEDYePbBx0G3ZWMUjIVGbxxo 如非本人操作，请忽略此邮件。 Source Received: by mail-tester.com (Postfix, from userid 998) id 31EAAFCDCD; Fri, 11 Dec 2026 02:53:13 +0000 (UTC) X-Spam-Checker-Version: SpamAssassin 4.0.2 (2025-08-27) on mail-tester.com X-Spam-Level: X-Spam-Status: No/-0.1/5.0 X-Spam-Test-Scores: DKIM_",
+  "capturedAt": "2026-12-11T10:57:42+0800"
+}

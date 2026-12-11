@@ -1,0 +1,6 @@
+{
+  "address": "test-07cefe41e7@srv1.mail-tester.com",
+  "url": "https://www.mail-tester.com/test-07cefe41e7",
+  "dmarc": "v=DMARC1; p=quarantine; adkim=r; aspf=r; fo=1",
+  "createdAt": "2026-12-11T10:52:21+0800"
+}
