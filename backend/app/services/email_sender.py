@@ -17,8 +17,9 @@ from __future__ import annotations
 import asyncio
 import re
 import smtplib
+from datetime import UTC, datetime
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid, parseaddr
+from email.utils import format_datetime, make_msgid, parseaddr
 from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
 
@@ -111,7 +112,7 @@ class SmtpEmailSender:
         # #169：补齐 Date / Message-ID 两个标准头。缺它们时部分邮箱（QQ/163 等）
         # 会倾向于判定为低质量群发并投入垃圾箱；Message-ID 域取发件人域，保证与
         # 发信域一致，便于 DMARC/DKIM 对齐与退信追踪。
-        message["Date"] = formatdate(localtime=False)
+        message["Date"] = format_datetime(datetime.now(UTC))
         sender_address = parseaddr(self._from_address)[1]
         sender_domain = sender_address.rsplit("@", 1)[-1] if "@" in sender_address else None
         message["Message-ID"] = make_msgid(domain=sender_domain)
