@@ -340,7 +340,13 @@ onBeforeUnmount(() => {
             class="flex items-start gap-2 rounded-lg border border-[#0F4C3A]/20 bg-[#0F4C3A]/[0.05] px-3 py-2.5 text-xs text-[#0F4C3A] dark:border-success/30 dark:bg-success/10 dark:text-success"
           >
             <MailCheck :size="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{{ statusMessage }}</span>
+            <div class="space-y-1">
+              <p>{{ statusMessage }}</p>
+              <p data-test="otp-spam-hint" class="text-[11px] leading-relaxed opacity-80">
+                1 分钟内未收到？请检查「垃圾邮件 / 广告邮件」文件夹，或改用 GitHub / Google
+                一键登录（验证码邮件有时会被邮箱服务商延迟几分钟）。
+              </p>
+            </div>
           </div>
 
           <div class="grid gap-1.5">
