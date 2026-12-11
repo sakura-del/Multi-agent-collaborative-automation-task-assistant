@@ -28,6 +28,8 @@
   audit.py:       AUDIT_LOG（Issue #25：关键操作审计）
   routine.py:     TASK_ROUTINE / TASK_REFRESH
                   （Issue #27：定时重跑排期 + 每次增量刷新的运行记录）
+  task_job.py:    TASK_JOB（Issue #172：持久任务队列行，Web 入队 / worker 消费）
+  share.py:       TASK_SHARE_LINK（Issue #172：只读公开分享链接，只存 token 哈希）
   reference_library.py: REFERENCE_LIBRARY_ITEM
                   （2026-10-26：个人引用库——导入的 BibTeX/RIS 可存下来供任务使用）
   fulltext_cache.py: FULLTEXT_CACHE
@@ -60,8 +62,10 @@ from app.db.models.screening import (
     ScreeningRecord,
     SearchLog,
 )
+from app.db.models.share import TaskShareLink
 from app.db.models.task import Subtask, Task, TaskDag
 from app.db.models.task_draft import TaskDraft
+from app.db.models.task_job import TaskJob
 from app.db.models.user import User
 from app.db.models.user_template import UserTemplate
 from app.db.models.workspace import Workspace, WorkspaceInvite, WorkspaceMember
@@ -102,8 +106,10 @@ __all__ = [
     "TaskAnnotation",
     "TaskDag",
     "TaskDraft",
+    "TaskJob",
     "TaskRefresh",
     "TaskRoutine",
+    "TaskShareLink",
     "UsageCounter",
     "User",
     "UserFeedback",

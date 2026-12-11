@@ -17,8 +17,9 @@ import asyncio
 import inspect
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from uuid import UUID
@@ -314,12 +315,70 @@ class TaskExecution:
         *,
         session_factory: Any | None = None,
         quota_service: Any | None = None,
+        queue: Any | None = None,
     ) -> None:
         self.container = container
         self._session_factory = session_factory or container.session_factory
         # 配额服务（P1-D）：提交时预扣、完成时按实际用量退还差额。
         # None 表示配额关闭（`quota.enabled=false`）或未接线 → 全部跳过。
         self._quota = quota_service
+        # 持久任务队列（Issue #172）：启用时后台流程只入队，由独立 worker 执行；
+        # None / enabled=False 时回退历史行为（Web 进程内 asyncio 协程）。
+        self._queue = queue
+
+    # ===== 任务调度（Issue #172：Web / worker 解耦）=====
+
+    @property
+    def _queue_enabled(self) -> bool:
+        return bool(self._queue is not None and getattr(self._queue, "enabled", False))
+
+    async def _dispatch(
+        self,
+        task_id: UUID,
+        action: str,
+        *,
+        payload: Mapping[str, Any] | None = None,
+        after_current: bool = False,
+        coroutine_factory: Callable[[], Coroutine[Any, Any, Any]],
+    ) -> None:
+        """投递一个任务动作。
+
+        - 队列启用：写入 ``task_job``，由独立 worker 认领执行（跨进程、可重启）；
+        - 队列未启用或写入失败：回退 ``container.track`` 的进程内协程，
+          保证「队列故障」不会让任务永远卡死（失败只影响解耦能力，不影响可用性）。
+        """
+        if self._queue_enabled:
+            queue = self._queue
+            assert queue is not None
+            try:
+                await queue.enqueue(task_id, action, payload or {})
+                logger.info("task_job_dispatched", task_id=str(task_id), action=action)
+                return
+            except Exception as exc:  # pragma: no cover - 队列故障降级路径
+                logger.error(
+                    "task_job_dispatch_failed_fallback_inline",
+                    task_id=str(task_id),
+                    action=action,
+                    error=str(exc),
+                )
+        self.container.track(task_id, coroutine_factory(), after_current=after_current)
+
+    async def _has_active_job(self, task_id: UUID) -> bool:
+        """任务是否已有在跑/排队的动作（队列模式查 DB，内联模式查协程表）。"""
+        if self._queue_enabled:
+            queue = self._queue
+            assert queue is not None
+            return bool(await queue.has_active_job(task_id))
+        return self.container.is_tracking(task_id)
+
+    async def _request_cancel(self, task_id: UUID) -> None:
+        """请求取消：队列模式标记 ``cancel_requested``（worker 检测后取消），
+        同时取消进程内协程（内联模式；队列模式下为无操作）。"""
+        if self._queue_enabled:
+            queue = self._queue
+            assert queue is not None
+            await queue.request_cancel(task_id)
+        await self.container.cancel(task_id)
 
     # ===== 配额结算（P1-D 遗留修复）=====
 
@@ -613,9 +672,13 @@ class TaskExecution:
             logger.info("task_awaiting_corpus", task_id=str(task_id), trace_id=trace_id)
             return task_id
         if request.workflow_preset == "verify_citations":
-            self.container.track(task_id, self._run_verify_citations(task_id))
+            await self._dispatch(
+                task_id,
+                "verify_citations",
+                coroutine_factory=lambda: self._run_verify_citations(task_id),
+            )
         else:
-            self.container.track(task_id, self._plan(task_id))
+            await self._dispatch(task_id, "plan", coroutine_factory=lambda: self._plan(task_id))
         logger.info("task_submitted", task_id=str(task_id), trace_id=trace_id)
         return task_id
 
@@ -653,7 +716,7 @@ class TaskExecution:
 
         await self._publish(event)
         logger.info("task_planning_started", task_id=str(task_id))
-        self.container.track(task_id, self._plan(task_id))
+        await self._dispatch(task_id, "plan", coroutine_factory=lambda: self._plan(task_id))
 
     async def approve_plan(
         self,
@@ -720,7 +783,7 @@ class TaskExecution:
             await session.commit()
 
         await self._publish(event)
-        self.container.track(task_id, self._execute(task_id))
+        await self._dispatch(task_id, "execute", coroutine_factory=lambda: self._execute(task_id))
         logger.info("task_plan_approved", task_id=str(task_id), revision=revision)
         return snapshot
 
@@ -787,7 +850,7 @@ class TaskExecution:
         for event in events:
             await self._publish(event)
         if cancel_after_commit:
-            await self.container.cancel(task_id)
+            await self._request_cancel(task_id)
         if settle_after_commit:
             # 取消是终态：按已用额度结算预扣（否则预扣永久占用）
             await self.settle_quota(task_id)
@@ -797,16 +860,20 @@ class TaskExecution:
             # 从「已结算」状态继续跑：必须重新预扣剩余额度
             await self._prereserve_quota(user_id, task_id)
         if replan_after_commit:
-            # 上一轮规划的协程可能还在收尾（写 waiting_human 后要结算配额），
-            # 用 after_current 排在它后面，否则 track 会因「已在跟踪」被静默丢弃，
-            # 任务就永远停在 PLANNING。
-            self.container.track(
+            # 重新规划：队列模式下由 worker 串行处理（DB 层保证同一任务
+            # 同一时刻最多一个 running 动作）；内联模式用 after_current 排在
+            # 上一轮协程之后，否则会在「已在跟踪」时被静默丢弃。
+            await self._dispatch(
                 task_id,
-                self._plan(task_id, base_version=replan_base_version),
+                "plan",
+                payload={"base_version": replan_base_version},
                 after_current=True,
+                coroutine_factory=lambda: self._plan(task_id, base_version=replan_base_version),
             )
-        if retrack and not self.container.is_tracking(task_id):
-            self.container.track(task_id, self._execute(task_id))
+        if retrack and not await self._has_active_job(task_id):
+            await self._dispatch(
+                task_id, "execute", coroutine_factory=lambda: self._execute(task_id)
+            )
         logger.info("task_control", task_id=str(task_id), command=request.command.value)
         return snapshot
 
@@ -913,7 +980,12 @@ class TaskExecution:
             session.add(refresh)
             await session.commit()
 
-        self.container.track(task_id, self._refresh(refresh.id))
+        await self._dispatch(
+            task_id,
+            "refresh",
+            payload={"refresh_id": str(refresh.id)},
+            coroutine_factory=lambda: self._refresh(refresh.id),
+        )
         logger.info(
             "task_refresh_started",
             task_id=str(task_id),
@@ -1439,16 +1511,23 @@ class TaskExecution:
             tasks = list(result.scalars().all())
 
         for task in tasks:
-            if self.container.is_tracking(task.id):
+            if await self._has_active_job(task.id):
                 continue
             logger.info("task_recovered", task_id=str(task.id), status=task.status)
             if task.status == TaskStatus.PLANNING.value:
-                self.container.track(
+                plan_version = task.plan_version or 0
+                await self._dispatch(
                     task.id,
-                    self._plan(task.id, base_version=task.plan_version or 0),
+                    "plan",
+                    payload={"base_version": plan_version},
+                    coroutine_factory=partial(self._plan, task.id, base_version=plan_version),
                 )
             else:
-                self.container.track(task.id, self._execute(task.id))
+                await self._dispatch(
+                    task.id,
+                    "execute",
+                    coroutine_factory=partial(self._execute, task.id),
+                )
 
     # ===== 后台流程：规划 =====
 
@@ -3526,6 +3605,19 @@ class TaskExecution:
                         if isinstance(log_err, str) and log_err.strip():
                             error = log_err.strip()
 
+        queue_position: int | None = None
+        queue_estimated_wait_seconds: int | None = None
+        if self._queue_enabled:
+            queue = self._queue
+            assert queue is not None
+            try:
+                queue_position = await queue.position_with_session(session, task.id)
+            except Exception:  # pragma: no cover - 队列读失败不该让详情接口 500
+                logger.warning("task_queue_position_failed", task_id=str(task.id))
+                queue_position = None
+            if queue_position is not None:
+                queue_estimated_wait_seconds = queue.estimate_wait_seconds(queue_position)
+
         return TaskSnapshot(
             task_id=task.id,
             status=task.status,
@@ -3546,6 +3638,8 @@ class TaskExecution:
             error=error,
             waiting_reason=waiting_reason,
             workflow_preset=workflow_preset,
+            queue_position=queue_position,
+            queue_estimated_wait_seconds=queue_estimated_wait_seconds,
             created_at=created_at,
             updated_at=updated_at,
         )

@@ -214,6 +214,26 @@ rate_limit:
     verify: { limit: 30, window_seconds: 60 }
     template_write: { limit: 20, window_seconds: 3600 }  # 上传/删除（解压校验）
     template_render: { limit: 10, window_seconds: 60 }   # 渲染（docxtpl 重打包，开销最大）
+    # 只读公开分享（Issue #172）：创建/吊销按用户；匿名访问按 IP，
+    # 公开页会被爬虫/转发访问，桶给得宽一些但仍防脚本刷。
+    share_link: { limit: 20, window_seconds: 3600 }
+    share_view: { limit: 120, window_seconds: 60 }
+
+# 持久任务队列 / 独立 Worker（Issue #172）。
+# 默认关闭：测试与本地没有 worker 消费，开启后任务只会入队不执行；
+# 生产部署 worker 容器后通过 QUEUE__ENABLED=true 显式开启。
+queue:
+  enabled: false
+  kind: "database"                   # database（默认）| inline（本地降级）| redis（未实现）
+  worker_id: ""
+  poll_interval_ms: 500
+  heartbeat_seconds: 15
+  stale_after_seconds: 180
+  max_attempts: 3
+  dedupe_queued: true
+  priority_default: 5
+  estimated_job_seconds: 120         # 预估计等待时间用（不保证准确）
+  estimated_concurrency: 2           # 与 worker --concurrency 对齐
 
 quota:
   enabled: true

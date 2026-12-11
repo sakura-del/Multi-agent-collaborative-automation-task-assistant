@@ -34,6 +34,7 @@ from app.api.v1.endpoints import (
     references,
     screening,
     search,
+    share,
     task_ws,
     tasks,
     templates,
@@ -72,6 +73,9 @@ api_router.include_router(screening.router)
 api_router.include_router(manuscript_review.router)
 api_router.include_router(extractions.router)
 api_router.include_router(tasks.router)
+# 只读分享链接（Issue #172）：/tasks/{id}/share 管理 + 公开 /share/{token}
+api_router.include_router(share.task_router)
+api_router.include_router(share.router)
 api_router.include_router(task_ws.router)
 # 可观测性看板（Phase 2）：owner-scoped 的任务健康与成本概览
 api_router.include_router(observability.router)

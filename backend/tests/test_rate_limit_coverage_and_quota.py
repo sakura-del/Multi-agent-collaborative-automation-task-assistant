@@ -85,6 +85,11 @@ class TestAllWriteEndpointsAreCovered:
             ("POST", "/api/v1/telemetry/errors", "monitoring_report"),
             # 账号注销（Issue #170）：不可逆级联删除，独立从严
             ("DELETE", "/api/v1/account", "account_delete"),
+            # 任务分享（Issue #172）：公开读端点无鉴权，防 token 枚举；吊销独立桶
+            ("GET", "/api/v1/share/sometoken", "share_view"),
+            ("DELETE", "/api/v1/tasks/abc/share", "share_link"),
+            # 创建分享链接与任务控制共用高频交互桶（同为 /tasks/ 前缀写操作）
+            ("POST", "/api/v1/tasks/abc/share", "task_control"),
         ],
     )
     def test_write_endpoint_has_rule(self, method: str, path: str, expected_label: str) -> None:

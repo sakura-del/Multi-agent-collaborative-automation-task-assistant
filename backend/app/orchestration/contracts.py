@@ -604,5 +604,9 @@ class TaskSnapshot(BaseModel):
     """任务等待人工介入原因（仅 status == 'waiting_human' 时填充，其余为 None）。"""
     workflow_preset: str | None = None
     """工作流预设标识（来自 task.config['workflow_preset']）。"""
+    queue_position: int | None = None
+    """排队位次（Issue #172）：1 = 队首；不在持久队列中为 None。"""
+    queue_estimated_wait_seconds: int | None = None
+    """按位次粗估的等待秒数（Issue #172）；排错/无位次时为 None。"""
     created_at: datetime | None = None
     updated_at: datetime | None = None

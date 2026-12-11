@@ -546,6 +546,12 @@ class RateLimitRules(BaseModel):
     同时保留因密码输错重试的余量（422 也计入）。
     """
 
+    share_link: RateLimitRule = RateLimitRule(limit=20, window_seconds=3600)
+    """创建/吊销任务分享链接（Issue #172）：低频管理操作，独立桶。"""
+
+    share_view: RateLimitRule = RateLimitRule(limit=120, window_seconds=60)
+    """公开分享快照读取（Issue #172）：GET 无鉴权，防 token 枚举/页面爬取。"""
+
 
 class CaptchaConfig(BaseModel):
     """注册人机验证（ALTCHA 自托管 PoW，2026-11-13）。
@@ -943,6 +949,58 @@ class MonitoringConfig(BaseModel):
     max_stack_chars: int = Field(default=8000, ge=1000, le=50_000)
 
 
+class QueueConfig(BaseModel):
+    """独立任务 Worker 与持久任务队列配置（Issue #172）。
+
+    ``kind="database"``（默认）时：Web 进程只负责把任务动作写入 DB 队列表
+    ``task_job``，由独立 worker 容器轮询执行；这是**跨进程**解耦，Web 重启
+    或 worker 重启都不会丢队列里的任务。
+
+    ``kind="inline"`` 表示回到历史行为（Web 进程内 asyncio 协程），
+    仅用于本地调试与降级；生产必须用 database 模式。
+
+    ``kind="redis"`` 预留给后续 Redis Streams 方案，当前未实现（启动会报错）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    """总开关（默认关，显式开启才走持久队列）。
+
+    为什么默认关：默认值会被所有环境继承——测试/本地没有 worker 消费，
+    若默认开启，任务提交后只会写队列而永远不执行。生产在部署了 worker
+    之后通过 ``QUEUE__ENABLED=true`` 显式开启，测试与本地保持历史进程内行为。
+    """
+
+    kind: str = Field(default="database", pattern="^(database|inline|redis)$")
+    worker_id: str = ""
+    """worker 标识；留空时由主机名 + pid 生成，并允许 CLI 覆盖。"""
+
+    poll_interval_ms: int = Field(default=500, ge=50, le=10_000)
+    """worker 轮询间隔（无任务时）。"""
+
+    heartbeat_seconds: int = Field(default=15, ge=3, le=120)
+    """运行中任务的存活心跳周期，供恢复机制回收僵尸任务。"""
+
+    stale_after_seconds: int = Field(default=180, ge=30, le=3600)
+    """超过该时长未心跳的 running 任务视为僵尸，允许其它 worker 接管。"""
+
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    """单个任务动作失败后的最大尝试次数（超过转 failed）。"""
+
+    dedupe_queued: bool = True
+    """同一任务同一动作还在排队时，重复投递直接复用（避免抖动重复入队）。"""
+
+    priority_default: int = Field(default=5, ge=0, le=100)
+    """默认优先级（数值越大越先执行；用户交互类动作可用更高优先级）。"""
+
+    estimated_job_seconds: int = Field(default=120, ge=10, le=3600)
+    """单个任务动作的估算耗时，用于「预计等待时间」提示（不保证准确）。"""
+
+    estimated_concurrency: int = Field(default=2, ge=1, le=64)
+    """估算等待时间时假设的并发消费数（与 worker ``--concurrency`` 对齐）。"""
+
+
 class Settings(BaseSettings):
     """全局配置入口。
 
@@ -989,6 +1047,7 @@ class Settings(BaseSettings):
     search: SearchConfig = SearchConfig()
     cors: CORSConfig = CORSConfig()
     storage: StorageConfig = StorageConfig()
+    queue: QueueConfig = QueueConfig()
 
     # ===== JWT 鉴权（阶段0任务3） =====
     jwt_secret_key: str = "change-me-in-production"
@@ -1043,6 +1102,7 @@ class Settings(BaseSettings):
         "quota",
         "cors",
         "storage",
+        "queue",
         mode="before",
     )
     @classmethod
