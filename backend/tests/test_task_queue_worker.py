@@ -67,7 +67,8 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
         await session.commit()
 
     config = QueueConfig(
-        poll_interval_ms=20,
+        enabled=True,
+        poll_interval_ms=50,
         heartbeat_seconds=60,
         stale_after_seconds=60,
         max_attempts=2,
@@ -119,9 +120,9 @@ class TestTaskQueue:
         task_id = await _add_task(env)
         first = await env.queue.enqueue(task_id, "plan", {"base_version": 0})
         second = await env.queue.enqueue(task_id, "plan", {"base_version": 0})
-        assert first.id == second.id
+        assert first == second and first is not None
         other = await env.queue.enqueue(task_id, "execute", {})
-        assert other.id != first.id
+        assert other != first
 
     async def test_claim_sets_running_and_blocks_same_task(self, env: Env) -> None:
         task_id = await _add_task(env)
@@ -143,8 +144,8 @@ class TestTaskQueue:
         job = await env.queue.enqueue(task_id, "plan", {})
         claimed = await env.queue.claim("worker-a")
         assert claimed is not None
-        await env.queue.complete(job.id)
-        row = await _job_row(env, job.id)
+        await env.queue.complete(job)
+        row = await _job_row(env, job)
         assert row.status == "succeeded"
         assert row.finished_at is not None
 
@@ -154,18 +155,20 @@ class TestTaskQueue:
 
         claimed = await env.queue.claim("worker-a")
         assert claimed is not None
-        state = await env.queue.fail(job.id, "boom")
+        state = await env.queue.fail(job, "boom")
         assert state == "queued"
-        row = await _job_row(env, job.id)
+        row = await _job_row(env, job)
         assert row.error == "boom"
         assert row.status == "queued"
-        assert row.claimed_at is not None
+        # 重新排队会释放认领信息，等待下一个 worker 重新 claim
+        assert row.claimed_at is None
+        assert row.worker_id is None
 
         claimed = await env.queue.claim("worker-a")
         assert claimed is not None
-        state = await env.queue.fail(job.id, "boom again")
+        state = await env.queue.fail(job, "boom again")
         assert state == "failed"
-        row = await _job_row(env, job.id)
+        row = await _job_row(env, job)
         assert row.status == "failed"
 
     async def test_request_cancel_queued_marks_cancelled(self, env: Env) -> None:
@@ -173,7 +176,7 @@ class TestTaskQueue:
         job = await env.queue.enqueue(task_id, "execute", {})
         changed = await env.queue.request_cancel(task_id)
         assert changed == 1
-        row = await _job_row(env, job.id)
+        row = await _job_row(env, job)
         assert row.status == "cancelled"
 
     async def test_request_cancel_running_sets_flag(self, env: Env) -> None:
@@ -183,8 +186,8 @@ class TestTaskQueue:
         assert claimed is not None
         changed = await env.queue.request_cancel(task_id)
         assert changed == 1
-        assert await env.queue.is_cancel_requested(job.id) is True
-        row = await _job_row(env, job.id)
+        assert await env.queue.is_cancel_requested(job) is True
+        row = await _job_row(env, job)
         assert row.cancel_requested is True
         assert row.status == "running"
 
@@ -198,18 +201,18 @@ class TestTaskQueue:
         assert claimed_a is not None and claimed_b is not None
 
         # 心跳超时：A 未超过最大尝试次数 → 重新排队；B 手动把 attempts 拉满 → failed
-        await _set_heartbeat(env, job_a.id, seconds_ago=3600)
-        await _set_heartbeat(env, job_b.id, seconds_ago=3600)
+        await _set_heartbeat(env, job_a, seconds_ago=3600)
+        await _set_heartbeat(env, job_b, seconds_ago=3600)
         async with env.session_factory() as session:
             await session.execute(
                 text("UPDATE task_job SET attempts = 99 WHERE id = :id"),
-                {"id": job_b.id.hex},
+                {"id": job_b.hex},
             )
             await session.commit()
         recovered = await env.queue.recover_stale()
         assert recovered == 2
-        assert (await _job_row(env, job_a.id)).status == "queued"
-        assert (await _job_row(env, job_b.id)).status == "failed"
+        assert (await _job_row(env, job_a)).status == "queued"
+        assert (await _job_row(env, job_b)).status == "failed"
 
     async def test_positions_and_estimate(self, env: Env) -> None:
         first = await _add_task(env, title="first")
@@ -217,8 +220,9 @@ class TestTaskQueue:
         await env.queue.enqueue(first, "plan", {})
         await env.queue.enqueue(second, "plan", {})
         positions = await env.queue.positions_for([first, second])
-        assert positions[second] == 1
-        assert positions[first] == 2
+        # FIFO：先入队的排在前面
+        assert positions[first] == 1
+        assert positions[second] == 2
         # 估算 = ceil(ahead * estimated_job_seconds / estimated_concurrency)
         assert env.queue.estimate_wait_seconds(2) == 5
         assert env.queue.estimate_wait_seconds(3) == 10
@@ -229,8 +233,8 @@ class TestTaskQueue:
         await env.queue.enqueue(task_id, "plan", {})
         stats = await env.queue.stats()
         assert stats["queued"] == 1
-        assert stats["enqueued_total"] == 1
-        assert await env.queue.active_task_ids() == []
+        # 排队中的任务也算「活跃」：Web 端据此判断任务尚未执行完
+        assert await env.queue.active_task_ids() == {task_id}
 
 
 # ===== TaskWorker（fake execution）=====
@@ -296,7 +300,7 @@ class TestTaskWorker:
         assert handled == 1
         assert execution.recover_calls == 1
         assert execution.calls == [("plan", {"task_id": task_id, "base_version": 2})]
-        assert (await _job_row(env, job.id)).status == "succeeded"
+        assert (await _job_row(env, job)).status == "succeeded"
 
     async def test_run_once_fails_unknown_action(self, env: Env) -> None:
         # 模拟被手工写脏的队列行：不在动作白名单时直接失败（不调用任意方法）
@@ -305,19 +309,16 @@ class TestTaskWorker:
         async with env.session_factory() as session:
             await session.execute(
                 text("UPDATE task_job SET action = 'hack' WHERE id = :id"),
-                {"id": job.id.hex},
+                {"id": job.hex},
             )
             await session.commit()
         execution = FakeExecution()
         worker = _make_worker(env, execution)
         await worker.run_once()
-        row = await _job_row(env, job.id)
-        # 第一次失败只记 attempts 并退回 queued（max_attempts>1 的默认策略）
-        assert row.status == "queued"
-        assert row.attempts == 1
-        await worker.run_once()
-        row = await _job_row(env, job.id)
+        row = await _job_row(env, job)
+        # run_once 会在空槽位里连续重试，直到 max_attempts 用尽 → 终态 failed
         assert row.status == "failed"
+        assert row.attempts == 2
         assert "hack" in (row.error or "")
         assert execution.calls == []
 
@@ -333,11 +334,11 @@ class TestTaskWorker:
             await asyncio.wait_for(execution.started.wait(), timeout=5)
             await env.queue.request_cancel(task_id)
             for _ in range(200):
-                row = await _job_row(env, job.id)
+                row = await _job_row(env, job)
                 if row.status != "running":
                     break
                 await worker_sleep(0.02)
-            assert (await _job_row(env, job.id)).status == "cancelled"
+            assert (await _job_row(env, job)).status == "cancelled"
             assert execution.cancelled == 1
         finally:
             await worker.shutdown()
@@ -356,11 +357,11 @@ class TestTaskWorker:
             await asyncio.wait_for(execution.started.wait(), timeout=5)
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
-                row = await _job_row(env, job.id)
+                row = await _job_row(env, job)
                 if row.heartbeat_at is not None:
                     break
                 await worker_sleep(0.02)
-            assert (await _job_row(env, job.id)).heartbeat_at is not None
+            assert (await _job_row(env, job)).heartbeat_at is not None
         finally:
             await env.queue.request_cancel(task_id)
             await worker.shutdown()

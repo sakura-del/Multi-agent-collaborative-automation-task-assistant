@@ -25,6 +25,7 @@ from app.core.logging import get_logger
 from app.db.models.share import TaskShareLink
 from app.db.models.task import Task
 from app.schemas.share import (
+    SharedClaimOut,
     SharedReferenceOut,
     SharedTaskMetaOut,
     SharedTaskOut,
@@ -47,6 +48,19 @@ def _hash_token(token: str) -> str:
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """把数据库返回值归一为 UTC aware 时间。
+
+    SQLite 的 ``DateTime(timezone=True)`` 列读出来可能是 naive datetime，
+    直接与 aware 的 ``_utcnow()`` 比较会抛 TypeError；这里统一兜底。
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 async def _revoke_active_links(db: AsyncSession, task_id: UUID) -> int:
@@ -101,7 +115,8 @@ async def get_active_share_meta(db: AsyncSession, task_id: UUID) -> SharedTaskMe
         .limit(1)
     )
     link = result.scalar_one_or_none()
-    if link is None or (link.expires_at is not None and link.expires_at <= _utcnow()):
+    expires_at = _as_utc(link.expires_at) if link is not None else None
+    if link is None or (expires_at is not None and expires_at <= _utcnow()):
         return SharedTaskMetaOut(exists=False)
     return SharedTaskMetaOut(
         exists=True,
@@ -164,6 +179,62 @@ def _extract_references(review_report: Any) -> list[SharedReferenceOut]:
     return references
 
 
+def _extract_claims(review_report: Any) -> tuple[list[SharedClaimOut], dict[str, int]]:
+    """从 review_report 里提取句级核验（公开分享的「句级证据」抽屉）。"""
+    if not isinstance(review_report, dict):
+        return [], {}
+    raw_claims = review_report.get("claim_checks")
+    claims: list[SharedClaimOut] = []
+    if isinstance(raw_claims, list):
+        for item in raw_claims:
+            if not isinstance(item, dict):
+                continue
+            raw_confidence = item.get("confidence")
+            raw_cited = item.get("cited_ref_ids")
+            raw_locator = item.get("locator")
+            claims.append(
+                SharedClaimOut(
+                    sentence_text=str(item.get("sentence_text") or ""),
+                    verdict=str(item.get("verdict") or ""),
+                    confidence=(
+                        float(raw_confidence)
+                        if isinstance(raw_confidence, (int, float))
+                        and not isinstance(raw_confidence, bool)
+                        else None
+                    ),
+                    rationale=str(item.get("rationale") or ""),
+                    cited_ref_ids=(
+                        [str(value) for value in raw_cited] if isinstance(raw_cited, list) else []
+                    ),
+                    locator=raw_locator if isinstance(raw_locator, dict) else None,
+                )
+            )
+    stats: dict[str, int] = {}
+    raw_stats = review_report.get("claim_stats")
+    if isinstance(raw_stats, dict):
+        for key, value in raw_stats.items():
+            if isinstance(value, int) and not isinstance(value, bool):
+                stats[str(key)] = value
+    if not stats and claims:
+        stats = {
+            "total": len(claims),
+            "supported": sum(1 for claim in claims if claim.verdict == "supported"),
+        }
+    return claims, stats
+
+
+async def _task_prisma(db: AsyncSession, task: Task) -> dict[str, Any] | None:
+    """任务有 PRISMA 筛选数据时返回派生计数；没有数据/派生失败一律 None。"""
+    try:
+        # 延迟导入：分享页读路径不因筛选模块的依赖而变重
+        from app.knowledge.services.screening_service import ScreeningService
+
+        return await ScreeningService(db).prisma_counts(task.id)
+    except Exception:  # pragma: no cover - 分享读取不能因筛选模块异常而 500
+        logger.warning("task_share_prisma_failed", task_id=str(task.id))
+        return None
+
+
 async def get_public_snapshot(db: AsyncSession, token: str) -> SharedTaskOut | None:
     """按明文 token 解析公开快照；无效/吊销/过期统一返回 None（对外 404）。"""
     if not token or len(token) > MAX_TOKEN_LENGTH:
@@ -174,7 +245,8 @@ async def get_public_snapshot(db: AsyncSession, token: str) -> SharedTaskOut | N
     link = result.scalar_one_or_none()
     if link is None or link.revoked_at is not None:
         return None
-    if link.expires_at is not None and link.expires_at <= _utcnow():
+    expires_at = _as_utc(link.expires_at)
+    if expires_at is not None and expires_at <= _utcnow():
         return None
     task = await db.get(Task, link.task_id)
     if task is None:
@@ -189,6 +261,8 @@ async def get_public_snapshot(db: AsyncSession, token: str) -> SharedTaskOut | N
         await db.rollback()
         logger.warning("task_share_view_count_failed", share_id=str(link.id))
 
+    claims, claim_stats = _extract_claims(task.review_report)
+    prisma = await _task_prisma(db, task)
     return SharedTaskOut(
         token=token,
         title=task.title,
@@ -198,4 +272,7 @@ async def get_public_snapshot(db: AsyncSession, token: str) -> SharedTaskOut | N
         expires_at=link.expires_at,
         final_output=task.final_output or "",
         references=_extract_references(task.review_report),
+        claims=claims,
+        claim_stats=claim_stats,
+        prisma=prisma,
     )
