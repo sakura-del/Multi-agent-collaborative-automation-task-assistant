@@ -1,0 +1,35 @@
+﻿# Issue #170 注销后数据库审计（生产 PostgreSQL，2026-12-11 13:31 CST）
+# 被注销账号 user_id = bc8ce7de-d2b1-46d2-91a9-57bd0cf22905
+# 每张含 user_id 列的表 + 被级联子表(doc_chunk/vector_index/subtask/task_dag/execution_log) 行数：
+analytics_event|0
+api_key|0
+citation_style|0
+conversation|0
+data_source_credential|0
+doc_chunk_of_doc_346fc6b5|0
+email_token|0
+error_report|0
+execution_log_of_task_cb1841d1|0
+extraction_table|0
+human_feedback|0
+knowledge_doc|0
+knowledge_vectors|0
+knowledge_vectors_bge|0
+llm_credential|0
+llm_node_routing|0
+oauth_account|0
+reference_library_item|0
+revoked_refresh_token|0
+subscription|0
+subtask_of_task_cb1841d1|0
+task|0
+task_dag_of_task_cb1841d1|0
+task_draft|0
+task_refresh|0
+task_routine|0
+usage_counter|0
+user|0
+user_feedback|0
+user_template|0
+vector_index_of_doc_346fc6b5|0
+workspace_member|0

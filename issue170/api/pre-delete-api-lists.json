@@ -1,0 +1,35 @@
+{
+  "tasks": [
+    {
+      "task_id": "cb1841d1-8592-423d-8916-f3c5a03dc5fd",
+      "status": "planning",
+      "title": "Issue #170 验收临时任务：请忽略",
+      "plan_version": 0,
+      "revision": 0,
+      "created_at": "2026-12-11T05:21:50.412412Z",
+      "updated_at": "2026-12-11T05:21:50.412412Z"
+    }
+  ],
+  "documents": {
+    "documents": [
+      {
+        "id": "346fc6b5-d139-4e9a-a664-b8632f5cc465",
+        "title": "Issue #170 验收临时文档",
+        "doc_type": "pdf",
+        "index_status": "indexing",
+        "chunk_count": 0,
+        "created_at": "2026-12-11T05:21:53.357199Z",
+        "source": "upload",
+        "original_name": "issue170-verify.pdf",
+        "failure_reason": null
+      }
+    ]
+  },
+  "references": {
+    "error_code": "NOT_FOUND",
+    "message": "请求的资源不存在",
+    "details": {},
+    "detail": "Not Found"
+  },
+  "api_keys": []
+}

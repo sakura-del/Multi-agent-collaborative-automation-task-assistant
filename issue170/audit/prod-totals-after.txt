@@ -1,0 +1,7 @@
+﻿# 生产基线对照（注销前后均一致 → 无残留）
+users|7
+tasks|171
+knowledge_docs|30
+library_refs|6
+api_keys|12
+subscriptions|4

@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "message": "账号已注销，全部数据已删除",
+    "deleted_documents": 1,
+    "deleted_files": 0,
+    "deleted_bytes": 0,
+    "removed_vectors": 0
+  }
+}

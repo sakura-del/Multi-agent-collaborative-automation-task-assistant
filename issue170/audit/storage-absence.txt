@@ -1,0 +1,5 @@
+﻿# 被注销账号的本地存储目录检查（vp-backend 容器内，2026-12-11 13:32 CST）
+ABSENT /app/data/uploads/bc8ce7de-d2b1-46d2-91a9-57bd0cf22905
+ABSENT /app/data/artifacts/bc8ce7de-d2b1-46d2-91a9-57bd0cf22905
+ABSENT /app/data/templates/bc8ce7de-d2b1-46d2-91a9-57bd0cf22905
+ABSENT /app/data/csl_styles/bc8ce7de-d2b1-46d2-91a9-57bd0cf22905
