@@ -1,0 +1,7 @@
+PASS 任务在 worker 重启后继续并到达终态 -> "completed"
+PASS 任务正文非空（有实际产出） -> {"chars": 7130}
+PASS 完成态状态徽标为「已完成」 -> "已完成"
+PASS 最终综述页展示成稿 Markdown -> "VeriPaper\n\n快速跳转…\nCtrl+K\n文献综述\n研究空白\n引文滚雪球\n开题\n未选 = 自动识别\nEnter 创建任务\n0 字\n发送\n任务\n知识库\n草稿预审\n素材\n协作\n设置\n意见反馈\nL\n\nLingrove\n\nlingrove@e"
+SHOT /home/ylin/issue172/run/shots/04-completed.png
+RESULT /home/ylin/issue172/run/result.json
+OK

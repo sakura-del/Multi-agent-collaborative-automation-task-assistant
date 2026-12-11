@@ -1,0 +1,14 @@
+PASS 创建分享链接成功（明文 token 仅返回一次） -> {"share_path": "/share/c-zEiJ4GYLbwJHniHxbV6k6G-jUSKks3wT3uyDipN70"}
+SHOT /home/ylin/issue172/run/shots/05-share-page.png
+PASS 匿名访问可直接看到分享标题 -> "队列验收A：多智能体协作系统的证据可追溯性研究"
+PASS 分享页展示正文 Markdown
+PASS 分享页渲染 PRISMA 或句级证据区块（有数据时） -> {"prisma": true, "claims": true}
+PASS 分享页零私密信息泄漏（账号/任务ID/token/user_id） -> []
+PASS 公开 API 返回白名单快照（无 user_id/内部状态字段） -> {"keys": ["claim_stats", "claims", "created_at", "expires_at", "final_output", "prisma", "references", "status", "title", "token", "updated_at"]}
+PASS 公开 API 快照正文非空 -> {"chars": 7130}
+PASS 吊销分享接口返回 204 -> {"status": 204}
+SHOT /home/ylin/issue172/run/shots/07-share-revoked-404.png
+PASS 吊销后旧链接立即显示不存在
+PASS 吊销后公开 API 返回 404 -> {"status": 404}
+RESULT /home/ylin/issue172/run/result.json
+OK

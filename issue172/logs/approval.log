@@ -1,0 +1,6 @@
+SHOT /home/ylin/issue172/run/shots/02-plan-waiting-approval.png
+PASS 规划已生成且待确认 -> {"plan_version": 1, "revision": 1}
+PASS 确认规划接口返回 200 -> {"status": 200, "body": "{\"task_id\":\"9edfead0-713c-4baa-a642-56bb5b45259a\",\"status\":\"running\",\"title\":\"队列验收A：多智能体协作系统的证据可追溯性研究\",\"plan_version\":1,\"revision\":1,\"plan\":{\"version\":1,\"topic\":\"多智能体协作系统的证据可追溯性研究：概念界定、技术路线、评估方法与应用瓶颈的文献综述\",\"research_questions\":[\"多智能体协作系统中的可追溯性应被界定为哪些维度（消息溯源、决策链路、责任归属、证据链完整性），其概念边界与可解释性、可审计性、来源追踪等相关概"}
+SHOT /home/ylin/issue172/run/shots/03-running.png
+RESULT /home/ylin/issue172/run/result.json
+OK

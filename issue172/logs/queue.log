@@ -1,0 +1,10 @@
+CREATED 9edfead0-713c-4baa-a642-56bb5b45259a
+CREATED 48deea9a-69fe-4320-9ed2-772b7776f7b6
+PASS 两个任务均出现在持久队列且位次为 1/2 -> [1, 2]
+PASS 排队任务返回预计等待时间（队首 0、后续 >0） -> [0, 60]
+PASS 任务1详情页展示排队横幅 -> "已进入执行队列 当前第 1 位；执行 Worker 独立于 Web 服务，重启不会丢失任务"
+SHOT /home/ylin/issue172/run/shots/01-queue-task-1.png
+PASS 任务2详情页展示排队横幅 -> "已进入执行队列 当前第 2 位，预计等待约 1 分钟；执行 Worker 独立于 Web 服务，重启不会丢失任务"
+SHOT /home/ylin/issue172/run/shots/01-queue-task-2.png
+RESULT /home/ylin/issue172/run/result.json
+OK
