@@ -126,6 +126,10 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(mocks.requestEmailOtp).toHaveBeenCalledWith("alice@example.com");
     expect(wrapper.get('[data-test="auth-title"]').text()).toBe("输入邮箱验证码");
     expect(wrapper.get('[data-test="otp-sent-notice"]').text()).toContain("验证码已发送");
+    // #169：等待页必须给出垃圾箱与 OAuth 兜底引导，避免新用户卡在收信环节
+    const spamHint = wrapper.get('[data-test="otp-spam-hint"]');
+    expect(spamHint.text()).toContain("垃圾邮件");
+    expect(spamHint.text()).toContain("GitHub / Google");
 
     await wrapper.get('[data-test="otp-code-input"]').setValue("123456");
     await wrapper.get("form").trigger("submit.prevent");

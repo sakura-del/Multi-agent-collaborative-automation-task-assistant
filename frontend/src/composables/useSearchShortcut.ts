@@ -43,6 +43,34 @@ function resolveInputElement(resolver: SearchTargetResolver): HTMLInputElement |
 }
 
 export function useSearchShortcut(resolver: SearchTargetResolver): void {
+  let pendingFocusFrame: number | null = null;
+
+  function cancelPendingFocus(): void {
+    if (pendingFocusFrame === null) return;
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(pendingFocusFrame);
+    } else {
+      clearTimeout(pendingFocusFrame);
+    }
+    pendingFocusFrame = null;
+  }
+
+  function scheduleFocus(inputEl: HTMLElement): void {
+    cancelPendingFocus();
+    const focusNow = () => {
+      pendingFocusFrame = null;
+      inputEl.focus({ preventScroll: false });
+    };
+    // #169：焦点延迟到下一帧再切换。部分浏览器/输入法会在 keydown 阶段完成焦点切换后，
+    // 把本次按键字符写入「新焦点」元素；先同步 preventDefault() 再延后 focus()，
+    // 让字符事件仍落在原目标上，避免 "/" 落进搜索框。
+    if (typeof requestAnimationFrame === "function") {
+      pendingFocusFrame = requestAnimationFrame(focusNow);
+    } else {
+      pendingFocusFrame = setTimeout(focusNow, 0) as unknown as number;
+    }
+  }
+
   function onKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -53,7 +81,7 @@ export function useSearchShortcut(resolver: SearchTargetResolver): void {
     const inputEl = resolveInputElement(resolver);
     if (!inputEl) return;
     event.preventDefault();
-    inputEl.focus({ preventScroll: false });
+    scheduleFocus(inputEl);
   }
 
   onMounted(() => {
@@ -63,6 +91,7 @@ export function useSearchShortcut(resolver: SearchTargetResolver): void {
   });
 
   onBeforeUnmount(() => {
+    cancelPendingFocus();
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", onKeydown);
     }

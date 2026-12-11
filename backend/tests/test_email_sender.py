@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from email.utils import parsedate_to_datetime
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
@@ -159,6 +160,10 @@ class TestSmtpEmailSender:
         assert message["To"] == "user@example.com"
         assert message["Subject"] == "验证邮箱"
         assert message["From"] == "no-reply@example.com"
+        # #169：补齐 Date / Message-ID，降低国内邮箱（QQ/163）判垃圾邮件概率
+        assert message["Date"] is not None
+        assert message["Message-ID"] is not None
+        assert message["Message-ID"].endswith("@example.com>")
 
     async def test_transport_failure_is_swallowed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(email_sender_module, "smtplib", _StubSmtplib(_StubSmtp))
@@ -167,6 +172,34 @@ class TestSmtpEmailSender:
 
         # 传输故障只记 warning，绝不向上抛错（否则会拖垮调用方任务）
         assert await sender.send(to="user@example.com", subject="s", body="b") is False
+
+    async def test_standard_headers_align_with_display_name_sender(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#169：`From` 带显示名时，Message-ID 的域必须取真实发信域且 Date 可解析。
+
+        QQ/163 等邮局对缺少 Date/Message-ID 或 Message-ID 域与发信域不一致的邮件
+        更容易判为垃圾邮件；这里锁住两个标准头的存在性与域对齐。
+        """
+        monkeypatch.setattr(email_sender_module, "smtplib", _StubSmtplib(_StubSmtp))
+        sender = SmtpEmailSender(
+            host="mail.example.com",
+            port=2525,
+            username="robot",
+            password="secret",
+            from_address="VeriPaper <no-reply@mail.example.com>",
+            use_tls=True,
+        )
+
+        assert await sender.send(to="user@example.com", subject="验证邮箱", body="点击链接") is True
+
+        message = _StubSmtp.instances[0].messages[0]
+        assert message["From"] == "VeriPaper <no-reply@mail.example.com>"
+        assert message["Message-ID"].endswith("@mail.example.com>")
+
+        parsed_date = parsedate_to_datetime(message["Date"])
+        assert parsed_date.tzinfo is not None
+        assert message.get_content_type() == "text/plain"
 
 
 class _ExplodingSmtplib:
