@@ -4,7 +4,7 @@
 
 - 正常注销：业务行（任务/知识库/分块）随外键级联删除，上传/产物文件整目录删除，
   审计记录保留但 actor 置空；
-- 二次确认：用户名不符 / 密码缺失 / 密码错误 → 422 且**零副作用**；
+- 二次确认：用户名不符 / 密码错误（可选加强项提供时不符）→ 422 且**零副作用**；
 - 无密码账号（OAuth/免密）：仅用户名确认即可注销；
 - 注销后原 access_token 立即失效（下一次请求 401）；
 - 服务层：向量/对象存储/索引清理被调用（fake 依赖），计数正确。
@@ -242,16 +242,19 @@ def test_delete_account_requires_matching_username(env: Env) -> None:
     assert _scalar(env, "SELECT COUNT(*) FROM user WHERE username = :name", name=USERNAME) == 1
 
 
-def test_delete_account_requires_correct_password(env: Env) -> None:
+def test_delete_account_requires_correct_optional_password(env: Env) -> None:
+    """用户名确认是必需项；密码只是可选加强项，提供时必须正确（Issue #170「或」语义）。"""
     _register(env.client)
     token = _login(env.client)
-
-    missing = _delete(env, {"confirm_username": USERNAME}, token=token)
-    assert missing.status_code == 422
 
     wrong = _delete(env, {"confirm_username": USERNAME, "password": "wrong-password"}, token=token)
     assert wrong.status_code == 422
     assert _scalar(env, "SELECT COUNT(*) FROM user WHERE username = :name", name=USERNAME) == 1
+
+    # 不提供密码时，仅用户名确认即可完成注销（兼容随机密码的验证码/免密账号）。
+    ok = _delete(env, {"confirm_username": USERNAME}, token=token)
+    assert ok.status_code == 200, ok.text
+    assert _scalar(env, "SELECT COUNT(*) FROM user WHERE username = :name", name=USERNAME) == 0
 
 
 def test_delete_account_requires_login(env: Env) -> None:

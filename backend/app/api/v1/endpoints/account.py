@@ -80,13 +80,16 @@ async def delete_account(
     """永久注销当前账号：删除全部业务数据、知识库向量与上传/产物文件。
 
     不可逆操作；用户名确认与密码（如有）任一不符即拒绝，且不产生任何副作用。
+
+    二次确认遵循 Issue #170 的「确认词**或**密码」语义：``confirm_username``
+    必须与当前用户名完全一致；``password`` 是可选加强项——提供时必须正确。
+    不能强制要求密码：邮箱验证码自动注册的账号（auth_unified）拥有不可知的
+    随机 ``password_hash``，强制密码会让这类账号永远无法自助注销。
     """
     if payload.confirm_username.strip() != current_user.username:
         raise ValidationException("确认用户名与当前账号不一致，已取消注销")
 
-    if current_user.password_hash:
-        if not payload.password:
-            raise ValidationException("该账号设置了密码，请输入当前密码后再注销")
+    if payload.password and current_user.password_hash:
         if not verify_password(payload.password, current_user.password_hash):
             raise ValidationException("密码不正确，已取消注销")
 

@@ -1,10 +1,10 @@
-"""账号设置 HTTP Schema（Issue #170：自助注销）。
+﻿"""账号设置 HTTP Schema（Issue #170：自助注销）。
 
 契约要点：
 
 - ``extra="forbid"``：字段集合即契约，拼写错误不被静默忽略；
 - 注销请求必须同时提交 ``confirm_username``（与当前用户名完全一致）；
-- 设置了密码的账号还必须提交正确 ``password``（OAuth/免密账号无密码，仅用户名确认）。
+- ``password`` 是可选加强项：提供且账号有密码时必须正确；验证码/免密账号可只提交用户名。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ __all__ = ["AccountDeleteRequest", "AccountDeletionOut"]
 
 
 class AccountDeleteRequest(BaseModel):
-    """注销请求：用户名二次确认 + 有密码账号的密码复核。"""
+    """注销请求：用户名强制二次确认 + 可选的密码加强确认。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -27,7 +27,7 @@ class AccountDeleteRequest(BaseModel):
     password: str | None = Field(
         default=None,
         max_length=128,
-        description="当前账号密码；账号设置过密码时必填",
+        description="当前账号密码（可选加强项；提供时必须正确）",
     )
 
 
