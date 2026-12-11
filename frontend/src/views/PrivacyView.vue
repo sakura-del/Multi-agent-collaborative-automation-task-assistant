@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, Database, KeyRound, LockKeyhole, ShieldCheck } from "lucide-vue-next";
+import { GITHUB_ISSUES_URL, SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/config/site";
 </script>
 
 <template>
@@ -32,7 +33,7 @@ import { ArrowLeft, Database, KeyRound, LockKeyhole, ShieldCheck } from "lucide-
           VeriPaper 隐私政策
         </h1>
         <p class="mt-2 text-xs text-[#6B7280] dark:text-muted-foreground">
-          更新日期：2026 年 11 月 26 日 · 生效版本：v1.0
+          更新日期：2026 年 12 月 11 日 · 生效版本：v1.1
         </p>
 
         <div class="mt-6 grid gap-3 sm:grid-cols-3">
@@ -93,7 +94,17 @@ import { ArrowLeft, Database, KeyRound, LockKeyhole, ShieldCheck } from "lucide-
               3. 数据保留、删除与您的权利
             </h2>
             <p class="mt-2">
-              您可以随时在工作台内删除已上传的知识库文档、引用库条目、Word 模板与自带 API Key 凭据；删除后对应分块与索引记录将同步清理。如需彻底注销账号并清除全部历史数据，可通过站内「意见反馈」入口或 GitHub 仓库 Issue 联系我们处理。
+              您可以随时在工作台内删除已上传的知识库文档、引用库条目、Word 模板与自带 API Key 凭据；删除后对应分块与索引记录将同步清理。若需要彻底注销账号并清除全部历史数据，可前往
+              <RouterLink
+                :to="{ name: 'account-settings' }"
+                class="text-[#0F4C3A] underline underline-offset-2 dark:text-primary"
+              >设置 → 账号设置</RouterLink>
+              使用「永久注销账号」自助完成（需用户名二次确认；设置过密码的账号还需复核密码），也可通过
+              <a
+                :href="SUPPORT_EMAIL_HREF"
+                class="text-[#0F4C3A] underline underline-offset-2 dark:text-primary"
+              >{{ SUPPORT_EMAIL }}</a>
+              联系我们协助处理。注销后账号及全部业务数据不可恢复，且原登录凭据立即失效。
             </p>
           </section>
 
@@ -103,9 +114,14 @@ import { ArrowLeft, Database, KeyRound, LockKeyhole, ShieldCheck } from "lucide-
               联系方式
             </p>
             <p class="mt-1">
-              如对本隐私政策有任何疑问，请通过工作台左下角「意见反馈」提交，或前往
+              如对本隐私政策或个人信息处理有任何疑问，可发邮件至
               <a
-                href="https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues"
+                :href="SUPPORT_EMAIL_HREF"
+                class="text-[#0F4C3A] underline underline-offset-2 dark:text-primary"
+              >{{ SUPPORT_EMAIL }}</a>
+              ，或在工作台左下角「意见反馈」提交，也可前往
+              <a
+                :href="GITHUB_ISSUES_URL"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-[#0F4C3A] underline underline-offset-2 dark:text-primary"

@@ -7,6 +7,7 @@ import LandingShowcase, { type ShowcaseTab } from "@/components/landing/LandingS
 import { TRUST_SOURCES } from "@/components/landing/landing-demo-data";
 import { trackEvent } from "@/api/growth";
 import { useTheme, type ThemeMode } from "@/composables/useTheme";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/config/site";
 import { useAuthStore } from "@/stores/auth";
 
 const LandingReportDrawer = defineAsyncComponent(
@@ -438,6 +439,14 @@ function jumpToShowcase(tab: ShowcaseTab) {
           <RouterLink to="/terms" data-test="landing-footer-terms" class="hover:text-[#111827] dark:hover:text-foreground">
             用户协议
           </RouterLink>
+          <a
+            :href="SUPPORT_EMAIL_HREF"
+            data-test="landing-footer-support"
+            class="hover:text-[#111827] dark:hover:text-foreground"
+            :aria-label="`联系支持邮箱 ${SUPPORT_EMAIL}`"
+          >
+            联系支持
+          </a>
           <a
             :href="GITHUB_REPO_URL"
             target="_blank"

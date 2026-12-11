@@ -41,6 +41,7 @@ function buildRouter() {
       { path: "/settings/models", name: "models", component: stub },
       { path: "/settings/api-keys", name: "api-keys", component: stub },
       { path: "/settings/plan", name: "plan", component: stub },
+      { path: "/settings/account", name: "account-settings", component: stub },
     ],
   });
 }
@@ -79,7 +80,7 @@ describe("AppLayout 侧栏", () => {
     for (const [group, children] of [
       ["素材", ["引用样式", "Word 模板", "导入文献", "引用库"]],
       ["协作", ["团队", "用量"]],
-      ["设置", ["我的模型", "API Key", "我的套餐"]],
+      ["设置", ["我的模型", "API Key", "我的套餐", "账号设置"]],
     ] as const) {
       const groupButton = wrapper.get(`[data-test="nav-group-${group}"] button`);
       expect(groupButton.text()).toContain(group);

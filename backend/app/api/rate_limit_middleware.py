@@ -87,6 +87,8 @@ _ROUTE_RULES: tuple[tuple[str, str, str], ...] = (
     ("billing_redeem", "POST", "/api/v1/billing/redeem"),
     # ===== 前端异常上报（Issue #168）：浏览器异常风暴/恶意灌库都要在最前面限流 =====
     ("monitoring_report", "POST", "/api/v1/telemetry/errors"),
+    # ===== 账号注销（Issue #170）：不可逆级联删除，独立从严 =====
+    ("account_delete", "DELETE", "/api/v1/account"),
 )
 
 

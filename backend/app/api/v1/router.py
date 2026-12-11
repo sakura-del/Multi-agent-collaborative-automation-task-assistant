@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    account,
     admin_byok,
     admin_console,
     agent_tools,
@@ -52,6 +53,8 @@ api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(auth_lifecycle.router)
 api_router.include_router(auth_unified.router)
+# 账号设置（Issue #170）：自助注销（当前登录账号的永久删除）
+api_router.include_router(account.router)
 api_router.include_router(ws.router)
 api_router.include_router(knowledge_router)
 api_router.include_router(citation_styles.router)

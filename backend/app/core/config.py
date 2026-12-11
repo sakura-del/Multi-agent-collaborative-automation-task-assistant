@@ -539,6 +539,13 @@ class RateLimitRules(BaseModel):
     又不会让单客户端把「异常表」刷爆。
     """
 
+    account_delete: RateLimitRule = RateLimitRule(limit=5, window_seconds=3600)
+    """自助注销（Issue #170）：不可逆且带级联删除，单账号 5 次/小时足够。
+
+    正常用户一生只注销一次；限流防的是「脚本反复注销/重建账号」刷资源，
+    同时保留因密码输错重试的余量（422 也计入）。
+    """
+
 
 class CaptchaConfig(BaseModel):
     """注册人机验证（ALTCHA 自托管 PoW，2026-11-13）。

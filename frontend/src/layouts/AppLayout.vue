@@ -17,6 +17,7 @@ import {
   Palette,
   RotateCcw,
   Settings2,
+  UserRound,
   Users,
   X,
 } from "lucide-vue-next";
@@ -419,6 +420,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { name: "models", label: "我的模型", icon: Cpu },
       { name: "api-keys", label: "API Key", icon: KeyRound },
       { name: "plan", label: "我的套餐", icon: CreditCard },
+      // 账号设置（Issue #170）：账号信息查看 + 自助注销
+      { name: "account-settings", label: "账号设置", icon: UserRound },
       { name: "admin-console", label: "后台管理", icon: LayoutDashboard, adminOnly: true },
       { name: "admin-byok", label: "BYOK 看板", icon: Gauge, adminOnly: true },
     ],

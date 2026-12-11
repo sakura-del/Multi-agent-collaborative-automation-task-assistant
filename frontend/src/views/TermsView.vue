@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft } from "lucide-vue-next";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/config/site";
 </script>
 
 <template>
@@ -32,7 +33,7 @@ import { ArrowLeft } from "lucide-vue-next";
           VeriPaper 用户协议
         </h1>
         <p class="mt-2 text-xs text-[#6B7280] dark:text-muted-foreground">
-          更新日期：2026 年 11 月 26 日 · 生效版本：v1.0
+          更新日期：2026 年 12 月 11 日 · 生效版本：v1.1
         </p>
 
         <div class="mt-8 space-y-6 text-sm leading-7 text-[#374151] dark:text-foreground/90">
@@ -70,6 +71,31 @@ import { ArrowLeft } from "lucide-vue-next";
             </h2>
             <p class="mt-2">
               第三方学术检索接口（如 arXiv、PubMed、OpenAlex、Semantic Scholar、Crossref）及外部大模型 API 可能受上游限流或网络波动影响，我们将尽力提供降级与重试保护，但不对第三方服务的连续可用性作绝对担保。协议如有重大更新，将在页面公布更新日期。
+            </p>
+          </section>
+
+          <section>
+            <h2 class="text-base font-semibold text-[#111827] dark:text-foreground">
+              5. 账号注销
+            </h2>
+            <p class="mt-2">
+              您可以随时前往
+              <RouterLink
+                :to="{ name: 'account-settings' }"
+                class="text-[#0F4C3A] underline underline-offset-2 dark:text-primary"
+              >设置 → 账号设置</RouterLink>
+              自助永久注销账号。注销将立即删除账号、任务与生成结果、知识库文档及向量索引、引用库、工作区、API Key 与全部上传/产物文件，操作不可恢复；已依法留存或对外公开的页面内容不受影响。
+            </p>
+          </section>
+
+          <section class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] p-4 text-xs text-[#4B5563] dark:border-border dark:bg-muted/30 dark:text-muted-foreground">
+            <p class="mt-1">
+              如对本协议或账号注销有任何疑问，可发邮件至
+              <a
+                :href="SUPPORT_EMAIL_HREF"
+                class="text-[#0F4C3A] underline underline-offset-2 dark:text-primary"
+              >{{ SUPPORT_EMAIL }}</a>
+              。协议如有重大变更，将在本页更新日期与版本号。
             </p>
           </section>
         </div>
