@@ -74,6 +74,11 @@ function isCredentialCall(url?: string): boolean {
 export interface ApiError extends Error {
   code?: string;
   details?: Record<string, unknown>;
+  /**
+   * 原始 HTTP 状态码。调用方需要区分「404 链接不存在」这类语义时不能只看
+   * message（message 会被后端文案覆盖），必须保留 status（Issue #172 分享页）。
+   */
+  status?: number;
 }
 
 const MAX_DETAIL_DEPTH = 3;
@@ -194,7 +199,9 @@ export function normalizeError(error: unknown): ApiError {
         trimmed.length > 0 && !/^\s*</.test(trimmed)
           ? trimmed
           : resolveFallbackMessage(error.message, status);
-      return new Error(message) as ApiError;
+      const apiError = new Error(message) as ApiError;
+      apiError.status = status;
+      return apiError;
     }
 
     const data = (rawData ?? {}) as {
@@ -215,6 +222,7 @@ export function normalizeError(error: unknown): ApiError {
     );
 
     const apiError = new Error(resolvedMessage) as ApiError;
+    apiError.status = status;
     if (typeof data.error_code === "string") apiError.code = data.error_code;
     if (data.details && typeof data.details === "object") apiError.details = data.details;
     return apiError;
