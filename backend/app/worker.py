@@ -162,6 +162,7 @@ class TaskWorker:
         self._shutdown = asyncio.Event()
         self._active: dict[UUID, asyncio.Task[None]] = {}
         self._last_heartbeat = 0.0
+        self._last_stale_recovery = 0.0
         self._started = False
 
     # ===== 生命周期 =====
@@ -182,6 +183,7 @@ class TaskWorker:
             await self._execution.recover()
         except Exception as exc:  # pragma: no cover
             logger.warning("worker_task_recover_failed", error=str(exc))
+        self._last_stale_recovery = time.monotonic()
         self._started = True
 
     async def run_forever(self) -> None:
@@ -196,12 +198,33 @@ class TaskWorker:
         )
         try:
             while not self._shutdown.is_set():
+                await self._recover_stale_if_due()
                 await self._fill_slots()
                 await self._heartbeat_if_due()
                 self._write_health()
                 await worker_sleep(self._poll_interval)
         finally:
             await self.shutdown()
+
+    async def _recover_stale_if_due(self) -> None:
+        """周期性回收心跳超时的僵尸 running 行。
+
+        只在启动时回收不够：worker 被 SIGKILL/宿主宕机后，刚重启的 worker 看到
+        心跳尚未超时，之后如果没有新的 worker 启动就再也没人认领。常驻循环里按
+        ``stale_after_seconds / 2``（≥30s）周期回收一次。
+        """
+        interval = max(30.0, float(get_settings().queue.stale_after_seconds) / 2.0)
+        now = time.monotonic()
+        if now - self._last_stale_recovery < interval:
+            return
+        self._last_stale_recovery = now
+        try:
+            recovered = await self._queue.recover_stale()
+        except Exception as exc:  # pragma: no cover - 回收失败不应中断消费
+            logger.warning("worker_periodic_recover_failed", error=str(exc))
+            return
+        if recovered:
+            logger.info("worker_periodic_recovered_stale", recovered=recovered)
 
     async def run_once(self) -> int:
         """跑完当前可认领的任务后退出（E2E/冒烟/CLI ``--once`` 用）。
