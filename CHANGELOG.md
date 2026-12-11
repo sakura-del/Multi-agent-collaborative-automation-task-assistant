@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.7.0...v0.7.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* Release Please failed on main (8e70d1d9edcd) ([f17e032](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/f17e032599cd56653ff8794d9281722da87eb7b0))
+
 ## [0.7.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.6.0...v0.7.0) (2026-12-11)
 
 
