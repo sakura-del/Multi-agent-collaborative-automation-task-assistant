@@ -1,4 +1,4 @@
-# CD：CI 过了就部署到生产（2026-11-12 新增）
+# CD：CI 过了就部署到生产（后端 ECS + 前端 Cloudflare Pages）
 #
 # 触发：`CI` workflow 在 main 上成功（`workflow_run`），或手动 `workflow_dispatch`。
 #
@@ -8,7 +8,7 @@
 # 且能拿到被验证的那个 sha（`github.event.workflow_run.head_sha`）——不能直接用
 # `github.sha`，在 workflow_run 事件里它是默认分支的头，不是被测提交。
 #
-# ## 部署步骤（在服务器上执行，任何一步失败都会回滚镜像）
+# ## 后端部署（在服务器上执行，任何一步失败都会回滚镜像）
 #
 # 1. `git fetch` 公开仓库 + `merge --ff-only <sha>`（非快进说明服务器有分叉 → 停止，不猜）
 # 2. 把当前 `veripaper-backend:latest` 打成 `veripaper-backend:rollback`
@@ -16,17 +16,40 @@
 # 4. 轮询 `/api/v1/health/ready` 最多 150 秒
 # 5. 失败：把 rollback 重新打成 latest、`up -d`、git 回到部署前 sha，并让 job 失败
 #
+# ## 前端部署（Cloudflare Pages Direct Upload，Issue #171）
+#
+# 1. Runner 上 `npm ci && npm run build`（`VITE_API_BASE_URL` 在构建期内联进 JS）
+# 2. 用官方 `wrangler pages deploy` 直接上传 `frontend/dist` 到 Pages 项目（branch=main）
+# 3. 部署后探活：轮询 `FRONTEND_URL`，要求首页 HTML 引用的新入口资源返回 200 且首页已换新，
+#    最多等 120 秒；失败即 job 红并通知
+# 4. Pages 项目已**关闭「Git 集成自动生产部署」**（`production_deployments_enabled=false`，
+#    预览部署仍保留）——生产前端只由本 workflow 发布，避免「CI 未过就上线」和双重发布；
+#    历史 deployment 可在 Cloudflare Dashboard 秒级回滚，也可用下面「手动触发」重部署旧提交
+#
+# ## 手动触发（回滚 / 单独重部署）
+#
+# `workflow_dispatch` 参数：
+# - `target`：`auto`（= 前后端都发）/ `both` / `backend` / `frontend`
+# - `ref`：要部署的提交 sha（留空 = main 当前 HEAD）。
+#   前端回滚示例：`target=frontend`、`ref=<上一个正常发布的 main sha>`
+#
 # ## 需要的仓库 secret
 #
 # - `DEPLOY_SSH_KEY`：专用部署私钥（**不是**个人密钥）
 # - `DEPLOY_HOST`：服务器地址
 # - `DEPLOY_USER`：登录用户（root）
 # - `WECOM_WEBHOOK_URL`（可选）：部署结果通知，未配置则只写日志
+# - `CF_API_TOKEN`：Cloudflare API Token（Pages:Edit），仅用于前端 Direct Upload
+# - `CF_ACCOUNT_ID`：Cloudflare Account ID
 #
 # ## 需要的仓库 variables（Settings → Variables）
 # - `DEPLOY_DIR`：服务器上的仓库目录
 # - `SMOKE_ACCOUNT`：部署后冒烟用的演示账号
 # - `DEMO_PASSWORD_FILE`：演示账号口令文件路径（服务器本地，不入库）
+# - `PAGES_PROJECT`：Cloudflare Pages 项目名（默认 `multi-agent-assistant`）
+# - `FRONTEND_URL`：生产站点地址（默认 `https://veripaper.me`）
+# - `FRONTEND_API_BASE_URL`：前端构建期 API 地址（默认 `https://api.veripaper.me/api/v1`）
+# - `VITE_UMAMI_SCRIPT_URL` / `VITE_UMAMI_WEBSITE_ID`（可选）：访问统计，未配置则不注入
 name: Deploy
 
 on:
@@ -35,6 +58,17 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      target:
+        description: "部署目标"
+        type: choice
+        options: [auto, both, backend, frontend]
+        default: auto
+      ref:
+        description: "要部署的提交 sha（留空 = main 当前 HEAD；回滚时填旧 sha）"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: deploy-production
@@ -45,20 +79,30 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Deploy to Production
+  deploy-backend:
+    name: Deploy Backend (ECS)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main')
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      (github.event_name == 'workflow_dispatch' &&
+       (inputs.target == 'auto' || inputs.target == 'both' || inputs.target == 'backend'))
     steps:
       - name: 确定要部署的提交
         id: target
+        env:
+          REF_INPUT: ${{ inputs.ref }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
             echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "$REF_INPUT" ]; then
+            if ! printf '%s' "$REF_INPUT" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "::error::ref 必须是完整 40 位 git sha（当前：$REF_INPUT）"
+              exit 1
+            fi
+            echo "sha=$REF_INPUT" >> "$GITHUB_OUTPUT"
           else
             echo "sha=$(git ls-remote https://github.com/${{ github.repository }}.git refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
           fi
@@ -213,7 +257,7 @@ jobs:
         env:
           WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
         run: |
-          printf '%s' "## 🚀 VeriPaper 已部署
+          printf '%s' "## 🚀 VeriPaper 后端已部署
           > $(date -u '+%Y-%m-%d %H:%M UTC') ｜ 提交 \`${{ steps.target.outputs.sha }}\`
 
           健康检查与检索冒烟均通过。" | python3 ops/notify.py
@@ -224,7 +268,149 @@ jobs:
         env:
           WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
         run: |
-          printf '%s' "## ⚠️ VeriPaper 部署失败
+          printf '%s' "## ⚠️ VeriPaper 后端部署失败
           > $(date -u '+%Y-%m-%d %H:%M UTC') ｜ 提交 \`${{ steps.target.outputs.sha }}\`
 
           已尝试回滚到上一版镜像。日志：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" | python3 ops/notify.py
+
+  deploy-frontend:
+    name: Deploy Frontend (Cloudflare Pages)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      (github.event_name == 'workflow_dispatch' &&
+       (inputs.target == 'auto' || inputs.target == 'both' || inputs.target == 'frontend'))
+    env:
+      NODE_VERSION: "20"
+      PAGES_PROJECT: ${{ vars.PAGES_PROJECT || 'multi-agent-assistant' }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL || 'https://veripaper.me' }}
+      FRONTEND_API_BASE_URL: ${{ vars.FRONTEND_API_BASE_URL || 'https://api.veripaper.me/api/v1' }}
+    steps:
+      - name: 确定要部署的提交
+        id: target
+        env:
+          REF_INPUT: ${{ inputs.ref }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "$REF_INPUT" ]; then
+            if ! printf '%s' "$REF_INPUT" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "::error::ref 必须是完整 40 位 git sha（当前：$REF_INPUT）"
+              exit 1
+            fi
+            echo "sha=$REF_INPUT" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$(git ls-remote https://github.com/${{ github.repository }}.git refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build (vite, 构建期注入 API 地址)
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ env.FRONTEND_API_BASE_URL }}
+          VITE_UMAMI_SCRIPT_URL: ${{ vars.VITE_UMAMI_SCRIPT_URL }}
+          VITE_UMAMI_WEBSITE_ID: ${{ vars.VITE_UMAMI_WEBSITE_ID }}
+        run: npm run build
+
+      - name: Set up Node (wrangler 需要 Node >= 22)
+        # 构建仍用 Node 20（与 CI 门禁一致）；wrangler 4.x 要求 Node >=22，单独切一次
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy to Cloudflare Pages (Direct Upload)
+        id: upload
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::缺少 CF_API_TOKEN / CF_ACCOUNT_ID secret"
+            exit 1
+          fi
+          # 钉版本：与本地已验证的 wrangler 一致，避免 runner 上漂移出新的部署协议差异
+          npx --yes wrangler@4.157.0 pages deploy dist \
+            --project-name "$PAGES_PROJECT" \
+            --branch main \
+            --commit-dirty=true \
+            --commit-hash "$TARGET_SHA" 2>&1 | tee /tmp/wrangler.log
+          grep -qE "Deployment complete|Success" /tmp/wrangler.log || {
+            echo "::error::wrangler 未报告部署成功"
+            exit 1
+          }
+          dep_url=$(grep -oE "https://[0-9a-z-]+\.${PAGES_PROJECT}\.pages\.dev" /tmp/wrangler.log | tail -1 || true)
+          echo "deployment_url=$dep_url" >> "$GITHUB_OUTPUT"
+          echo "deployment_url=$dep_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 部署后探活（新资源 200 + 首页已换新）
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          ASSET=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' frontend/dist/index.html | head -1)
+          if [ -z "$ASSET" ]; then
+            echo "::error::dist/index.html 未找到入口资源 assets/index-*.js"
+            exit 1
+          fi
+          echo "入口资源: $ASSET"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+          ok=0
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$FRONTEND_URL/$ASSET" || true)
+            home=$(curl -s -m 10 -H 'Cache-Control: no-cache' "$FRONTEND_URL/?v=$TARGET_SHA" || true)
+            if [ "$code" = "200" ] && printf '%s' "$home" | grep -q "$ASSET"; then
+              ok=1
+              break
+            fi
+            echo "等待 CDN 生效…（第 ${i} 次：资源 HTTP $code）"
+            sleep 4
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::部署后探活失败：$FRONTEND_URL 未返回新入口资源 $ASSET"
+            exit 1
+          fi
+          echo "部署后探活通过：$FRONTEND_URL 已返回 $ASSET"
+
+      - name: 通知（成功）
+        if: success()
+        continue-on-error: true
+        env:
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+          DEPLOYMENT_URL: ${{ steps.upload.outputs.deployment_url }}
+        run: |
+          printf '%s' "## 🌐 VeriPaper 前端已部署
+          > $(date -u '+%Y-%m-%d %H:%M UTC') ｜ 提交 \`${{ steps.target.outputs.sha }}\`
+
+          入口资源：\`${ASSET}\`（$FRONTEND_URL 探活通过）
+          Deployment：${DEPLOYMENT_URL:-见日志}" | python3 ops/notify.py
+
+      - name: 通知（失败）
+        if: failure()
+        continue-on-error: true
+        env:
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+        run: |
+          printf '%s' "## ⚠️ VeriPaper 前端部署失败
+          > $(date -u '+%Y-%m-%d %H:%M UTC') ｜ 提交 \`${{ steps.target.outputs.sha }}\`
+
+          可回滚：workflow_dispatch 选 target=frontend、ref=<上一个正常发布 sha>。
+          日志：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" | python3 ops/notify.py
