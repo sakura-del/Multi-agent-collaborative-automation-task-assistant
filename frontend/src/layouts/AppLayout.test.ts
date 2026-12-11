@@ -41,6 +41,7 @@ function buildRouter() {
       { path: "/settings/models", name: "models", component: stub },
       { path: "/settings/api-keys", name: "api-keys", component: stub },
       { path: "/settings/plan", name: "plan", component: stub },
+      { path: "/settings/account", name: "account-settings", component: stub },
     ],
   });
 }
