@@ -36,7 +36,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: googleapis/release-please-action@v4
+      # release-please 是幂等的：重跑只会更新已存在的 Release PR，不会重复建单。
+      # GitHub API 偶发 5xx（如 "No server is currently available to service your
+      # request"）会让单次调用直接失败（Issue #182），因此首轮失败后等待片刻重试一次，
+      # 避免瞬时故障把 main 的 CI 标红。首轮的失败由 continue-on-error 吸收，
+      # 只有重试仍失败时整个 job 才判红。
+      - name: Release Please
+        id: release
+        uses: googleapis/release-please-action@v4
+        continue-on-error: true
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Wait before retry
+        if: steps.release.outcome == 'failure'
+        run: sleep 20
+
+      - name: Release Please (retry transient failure)
+        if: steps.release.outcome == 'failure'
+        uses: googleapis/release-please-action@v4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
