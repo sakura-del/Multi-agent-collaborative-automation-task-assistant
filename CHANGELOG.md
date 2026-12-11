@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.7.1...v0.8.0) (2026-12-11)
+
+
+### Features
+
+* **queue:** 持久任务队列（独立 Worker）+ 只读公开分享（Issue [#172](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/172)） ([#197](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/197)) ([a40abc1](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/a40abc1f72a585f5583bd8f34ef4ccae398a1fd1))
+* **web:** SEO 元信息、robots/sitemap 与账号设置页自助注销（Issue [#170](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/170)） ([17970cb](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/17970cb4a23b87d1ae6804a92df2e2d76e82a29f))
+* 账号自助注销与公开站 SEO（Issue [#170](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/170)） ([28db94a](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/28db94aa612c125b3f0b7f6d46a991c6eea586b5))
+
+
+### Bug Fixes
+
+* **account:** 注销二次确认兼容验证码/免密账号（Issue [#170](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/170)） ([eab3147](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/eab3147c04ac351d667ec210361ad53894feff31))
+* **account:** 注销二次确认改为「确认词或密码」可选加强语义（Issue [#170](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/170)） ([14d6955](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/14d69552039f85b6ed00a1b4d8e091e7c342ec1f))
+* **ci:** wrangler 部署步骤单独切 Node 22（wrangler 4.x 最低要求 22） ([e254ae4](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/e254ae4fedd504417bf317b9bc6259244ab322bb))
+* **frontend:** 保留 API 错误 HTTP status，修复已撤销分享链接不显示「链接无效」(Issue [#172](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/172)) ([#198](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/198)) ([23c83dd](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/23c83dd80a12f240be4608595571237fd08ed79d))
+
 ## [0.7.1](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.7.0...v0.7.1) (2026-12-11)
 
 
