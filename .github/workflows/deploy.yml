@@ -329,6 +329,12 @@ jobs:
           VITE_UMAMI_WEBSITE_ID: ${{ vars.VITE_UMAMI_WEBSITE_ID }}
         run: npm run build
 
+      - name: Set up Node (wrangler 需要 Node >= 22)
+        # 构建仍用 Node 20（与 CI 门禁一致）；wrangler 4.x 要求 Node >=22，单独切一次
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Deploy to Cloudflare Pages (Direct Upload)
         id: upload
         working-directory: frontend
