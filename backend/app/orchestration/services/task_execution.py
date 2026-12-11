@@ -330,7 +330,10 @@ class TaskExecution:
 
     @property
     def _queue_enabled(self) -> bool:
-        return bool(self._queue is not None and getattr(self._queue, "enabled", False))
+        # 用 getattr：历史测试直接以 ``TaskExecution._build_snapshot(None, session, task)``
+        # 调用（self 为 None），不应因为新增队列依赖而 500/AttributeError。
+        queue = getattr(self, "_queue", None)
+        return bool(queue is not None and getattr(queue, "enabled", False))
 
     async def _dispatch(
         self,
@@ -3607,9 +3610,10 @@ class TaskExecution:
 
         queue_position: int | None = None
         queue_estimated_wait_seconds: int | None = None
-        if self._queue_enabled:
-            queue = self._queue
-            assert queue is not None
+        # 用 getattr 容错：历史快照测试以 ``TaskExecution._build_snapshot(None, ...)``
+        # 直接调用，self 可能为 None；快照接口不应因队列依赖缺失而 500。
+        queue = getattr(self, "_queue", None)
+        if queue is not None and getattr(queue, "enabled", False):
             try:
                 queue_position = await queue.position_with_session(session, task.id)
             except Exception:  # pragma: no cover - 队列读失败不该让详情接口 500
