@@ -108,8 +108,9 @@ services:
     # - 复用 backend 镜像（不重复构建、不暴露端口），执行 `python -m app.worker`；
     # - 与 backend 共享 uploads/artifacts 卷，任务重启后可继续；
     # - 健康标记写入 /tmp/veripaper-worker.healthy，由 healthcheck 探测。
+    # 不写死 container_name：Issue #172 验收需要 `--scale worker=N` 水平扩容
+    # （compose 禁止带 container_name 的服务 scale）。
     image: veripaper-backend:latest
-    container_name: vp-worker
     logging: *default-logging
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]

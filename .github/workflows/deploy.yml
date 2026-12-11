@@ -13,7 +13,7 @@
 # 1. `git fetch` 公开仓库 + `merge --ff-only <sha>`（非快进说明服务器有分叉 → 停止，不猜）
 # 2. 把当前 `veripaper-backend:latest` 打成 `veripaper-backend:rollback`
 # 3. `docker compose build backend` + `up -d backend worker`（Issue #172：独立 Worker 消费持久队列）
-# 4. 轮询 `/api/v1/health/ready` 最多 150 秒，再轮询 `vp-worker` healthcheck 最多 120 秒
+# 4. 轮询 `/api/v1/health/ready` 最多 150 秒，再轮询全部 `worker` 副本 healthcheck 最多 120 秒
 # 5. 失败：把 rollback 重新打成 latest、`up -d backend worker`、git 回到部署前 sha，并让 job 失败
 #
 # ## 前端部署（Cloudflare Pages Direct Upload，Issue #171）
@@ -206,16 +206,24 @@ jobs:
             exit 1
           fi
 
-          echo "== worker 健康检查（Issue #172，最多 120 秒） =="
-          worker_status=missing
+          echo "== worker 健康检查（Issue #172，最多 120 秒，支持多副本） =="
+          worker_ok=0
           for _ in $(seq 1 24); do
-            worker_status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}}' vp-worker 2>/dev/null || echo missing)
-            [ "$worker_status" = "healthy" ] && break
+            ids=$(docker compose ps -q worker)
+            total=$(printf '%s\n' "$ids" | grep -c . || true)
+            if [ "$total" -gt 0 ]; then
+              healthy=0
+              for c in $ids; do
+                s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}}' "$c" 2>/dev/null || echo missing)
+                [ "$s" = "healthy" ] && healthy=$((healthy + 1))
+              done
+              [ "$healthy" -eq "$total" ] && { worker_ok=1; break; }
+            fi
             sleep 5
           done
 
-          if [ "$worker_status" != "healthy" ]; then
-            echo "::error::worker 容器未就绪（$worker_status），回滚"
+          if [ "$worker_ok" != "1" ]; then
+            echo "::error::worker 容器未全部就绪（healthy/total），回滚"
             docker tag veripaper-backend:rollback veripaper-backend:latest 2>/dev/null || true
             docker compose up -d backend worker
             cd "$DEPLOY_DIR" && git reset --hard "$PREV_SHA"
