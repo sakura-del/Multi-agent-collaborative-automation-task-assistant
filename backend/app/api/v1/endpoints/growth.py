@@ -31,6 +31,9 @@ FunnelEventName = Literal[
     "task_created",
     "task_completed",
     "demo_task_clicked",
+    # Issue #172：只读分享链接的漏斗（创建/访问），衡量传播效果
+    "share_created",
+    "share_viewed",
 ]
 
 FeedbackCategory = Literal["bug", "suggestion", "question", "other"]

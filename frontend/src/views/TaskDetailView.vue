@@ -3,7 +3,7 @@ import BeTraceWaterfall, { type TraceSpan } from "@/components/motion/BeTraceWat
 import BeAgentPlan, { type AgentPlanStep } from "@/components/motion/BeAgentPlan.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { CheckCircle2, ListFilter, MessageSquare, X } from "lucide-vue-next";
+import { CheckCircle2, Clock, ListFilter, MessageSquare, X } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 
 import BeTimeline from "@/components/motion/BeTimeline.vue";
@@ -18,6 +18,7 @@ import TaskDag from "@/components/tasks/TaskDag.vue";
 import TaskRefreshPanel from "@/components/tasks/TaskRefreshPanel.vue";
 import TaskLog from "@/components/tasks/TaskLog.vue";
 import TaskResult from "@/components/tasks/TaskResult.vue";
+import TaskShareButton from "@/components/tasks/TaskShareButton.vue";
 import TaskToolbar from "@/components/tasks/TaskToolbar.vue";
 import { Button } from "@/components/ui/button";
 import { MotionDrawer } from "@/components/ui/drawer";
@@ -485,6 +486,21 @@ watch(
   }
 );
 
+// ===== 执行队列提示（Issue #172）=====
+// Worker 独立于 Web 进程扩缩容，排队位次/等待估算来自后端 TaskSnapshot；
+// Web 进程重启不会丢失已入队任务，这里只做「当前排到哪」的忠实展示。
+const queueNotice = computed(() => {
+  const position = store.snapshot?.queue_position ?? null;
+  if (!position || position < 1) return null;
+  const wait = store.snapshot?.queue_estimated_wait_seconds ?? 0;
+  return { position, waitText: wait > 0 ? `，预计等待约 ${formatQueueWait(wait)}` : "" };
+});
+
+function formatQueueWait(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} 秒`;
+  return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
+}
+
 // ===== 右侧检查器轻计数与阶段主 CTA（#147 项 5）=====
 const annotationStats = ref<{ total: number; unresolved: number } | null>(null);
 const screeningStats = ref<{ pending: number; included: number; total: number } | null>(null);
@@ -757,6 +773,26 @@ onBeforeUnmount(() => {
         </h1>
       </header>
 
+      <!-- 排队进度（Issue #172）：Worker 独立扩缩容，重启不丢已入队任务 -->
+      <div
+        v-if="queueNotice"
+        data-test="task-queue-banner"
+        role="status"
+        class="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground"
+      >
+        <Clock
+          :size="15"
+          class="text-primary"
+          :class="!reduced && 'animate-pulse motion-reduce:animate-none'"
+          aria-hidden="true"
+        />
+        <span class="font-medium text-primary">已进入执行队列</span>
+        <span class="text-muted-foreground">
+          当前第 {{ queueNotice.position }} 位{{ queueNotice.waitText }}；执行 Worker 独立于 Web
+          服务，重启不会丢失任务
+        </span>
+      </div>
+
       <!-- 运行态在本页跃迁完成时提示立即查看综述（#142 #4） -->
       <div
         v-if="justCompletedNotice && activeTab !== 'result'"
@@ -962,14 +998,20 @@ onBeforeUnmount(() => {
       </nav>
 
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <TaskToolbar
-          :status="store.snapshot?.status ?? 'created'"
-          :pending="pending"
-          :pending-command="pendingCommand"
-          :selected-node-id="selectedNodeId"
-          :selected-node-status="selectedSubtask?.status ?? null"
-          @command="handleControl"
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <TaskToolbar
+            :status="store.snapshot?.status ?? 'created'"
+            :pending="pending"
+            :pending-command="pendingCommand"
+            :selected-node-id="selectedNodeId"
+            :selected-node-status="selectedSubtask?.status ?? null"
+            @command="handleControl"
+          />
+          <TaskShareButton
+            v-if="store.snapshot?.status === 'completed'"
+            :task-id="props.taskId"
+          />
+        </div>
         <span
           v-if="store.connectionState !== 'connected' || showRecovered"
           data-test="ws-connection-indicator"

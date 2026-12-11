@@ -234,9 +234,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 在 lifespan 里构造一次并复用（避免每个请求都建 Redis 连接）。
     from app.api.v1.endpoints.tasks import build_quota_service
 
-    task_execution = TaskExecution(container, quota_service=build_quota_service())
+    # ===== 任务持久队列（Issue #172）=====
+    # 默认 database 模式：长流程动作写 task_job 表，由独立 worker 进程消费，
+    # Web 进程不再自己跑几十秒的规划/执行。QUEUE__KIND=inline 可退回旧行为（测试/回滚）。
+    task_queue = None
+    if settings.queue.enabled:
+        from app.orchestration.queue import TaskQueue
+
+        task_queue = TaskQueue(AsyncSessionLocal, config=settings.queue)
+
+    task_execution = TaskExecution(container, quota_service=build_quota_service(), queue=task_queue)
     app.state.container = container
     app.state.runtime = task_execution
+    app.state.task_queue = task_queue
     try:
         await task_execution.recover()
     except Exception as exc:  # 测试库未建表时不阻塞启动

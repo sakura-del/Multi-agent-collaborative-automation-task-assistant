@@ -89,6 +89,9 @@ _ROUTE_RULES: tuple[tuple[str, str, str], ...] = (
     ("monitoring_report", "POST", "/api/v1/telemetry/errors"),
     # ===== 账号注销（Issue #170）：不可逆级联删除，独立从严 =====
     ("account_delete", "DELETE", "/api/v1/account"),
+    # ===== 任务分享（Issue #172）：公开 GET 无鉴权，必须防 token 枚举/爬取 =====
+    ("share_view", "GET", "/api/v1/share/"),
+    ("share_link", "DELETE", "/api/v1/tasks/"),
 )
 
 

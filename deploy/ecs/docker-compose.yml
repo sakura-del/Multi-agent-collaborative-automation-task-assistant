@@ -77,6 +77,9 @@ services:
       HF_HOME: /app/.cache
       # 双核 ECS 上真实嵌入只用单线程，给 PostgreSQL/Redis/网关保留余量
       OMP_NUM_THREADS: "1"
+      # 持久任务队列（Issue #172）：生产环境由独立 worker 容器消费；默认关闭由
+      # config/default.yaml 承担，这里和 worker 一起显式开启，二者必须成对出现。
+      QUEUE__ENABLED: "true"
     volumes:
       - uploads:/app/data/uploads
       - artifacts:/app/data/artifacts
@@ -98,6 +101,49 @@ services:
       interval: 15s
       timeout: 5s
       retries: 12
+      start_period: 60s
+
+  worker:
+    # 持久任务队列的独立执行进程（Issue #172）：
+    # - 复用 backend 镜像（不重复构建、不暴露端口），执行 `python -m app.worker`；
+    # - 与 backend 共享 uploads/artifacts 卷，任务重启后可继续；
+    # - 健康标记写入 /tmp/veripaper-worker.healthy，由 healthcheck 探测。
+    # 不写死 container_name：Issue #172 验收需要 `--scale worker=N` 水平扩容
+    # （compose 禁止带 container_name 的服务 scale）。
+    image: veripaper-backend:latest
+    logging: *default-logging
+    restart: unless-stopped
+    # 优雅停机窗口：SIGTERM 后 TaskWorker 会停止认领、最多等 30s 让运行中动作收尾，
+    # 再取消并把 job 退回 queued。Docker 默认 10s 会在收尾前 SIGKILL，故放宽到 45s。
+    stop_grace_period: 45s
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - ../../.env
+    environment:
+      HF_HOME: /app/.cache
+      OMP_NUM_THREADS: "1"
+      QUEUE__ENABLED: "true"
+      # 并行执行的任务数；2 核机器保持 1-2，扩缩容用 docker compose up -d --scale
+      WORKER__CONCURRENCY: ${WORKER__CONCURRENCY:-2}
+    volumes:
+      - uploads:/app/data/uploads
+      - artifacts:/app/data/artifacts
+      - model_cache:/app/.cache
+      - ${VP_DEMO_DATA_DIR:-../../backend/demo_data}:/app/demo_data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # backend 的 entrypoint 先执行 alembic upgrade head；worker 等它就绪再启动，
+      # 避免两个容器同时跑迁移以及「worker 先消费、backend 还没就绪」的竞态。
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/veripaper-worker.healthy || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
       start_period: 60s
 
   gateway:
