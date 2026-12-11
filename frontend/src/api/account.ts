@@ -1,4 +1,5 @@
 import api from "./client";
+import type { AccountDeletePayload, AccountDeletionResult } from "./types";
 
 // 账号生命周期 API（Phase 1 P1-C 端点接线）：
 //   邮箱验证（request / confirm）+ 密码重置（request / confirm）
@@ -55,5 +56,19 @@ export interface PasswordResetPayload {
 export function confirmPasswordReset(payload: PasswordResetPayload): Promise<LifecycleMessage> {
   return api
     .post<LifecycleMessage>("/auth/password-reset/confirm", payload)
+    .then((response) => response.data);
+}
+
+/**
+ * 注销当前账号（Issue #170）：永久删除全部业务数据、知识库向量与上传/产物文件。
+ *
+ * 需用户名二次确认；设置过密码的账号还需提供当前密码。
+ * 成功后原 access/refresh token 立即失效，调用方应清空本地登录态。
+ */
+export function deleteCurrentAccount(
+  payload: AccountDeletePayload,
+): Promise<AccountDeletionResult> {
+  return api
+    .delete<AccountDeletionResult>("/account", { data: payload })
     .then((response) => response.data);
 }

@@ -13,6 +13,7 @@ function buildRouter() {
       { path: "/", name: "landing", component: stub },
       { path: "/privacy", name: "privacy", component: PrivacyView },
       { path: "/terms", name: "terms", component: TermsView },
+      { path: "/settings/account", name: "account-settings", component: stub },
     ],
   });
 }
@@ -31,6 +32,9 @@ describe("PrivacyView & TermsView（隐私政策与用户协议 · Issue #61 P1-
     expect(text).toContain("训练");
     expect(text).toContain("PostgreSQL");
     expect(text).toContain("加密");
+    // Issue #170：公开支持邮箱 + 自助注销入口
+    expect(text).toContain("support@veripaper.me");
+    expect(text).toContain("账号设置");
     wrapper.unmount();
   });
 
@@ -44,6 +48,9 @@ describe("PrivacyView & TermsView（隐私政策与用户协议 · Issue #61 P1-
     expect(wrapper.get('[data-test="terms-title"]').text()).toContain("用户协议");
     expect(wrapper.text()).toContain("每月 3 篇");
     expect(wrapper.text()).toContain("学术");
+    // Issue #170：账号注销条款 + 支持邮箱
+    expect(wrapper.text()).toContain("账号注销");
+    expect(wrapper.text()).toContain("support@veripaper.me");
     wrapper.unmount();
   });
 });

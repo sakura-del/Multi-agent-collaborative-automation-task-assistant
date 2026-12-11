@@ -1425,3 +1425,18 @@ export interface SaveTaskReferencesOut {
     reason: string;
   }[];
 }
+
+/** 账号自助注销（Issue #170）：用户名二次确认 + 有密码账号复核密码。 */
+export interface AccountDeletePayload {
+  confirm_username: string;
+  password?: string;
+}
+
+/** 注销回执：本次删除的数据量与清理结果。 */
+export interface AccountDeletionResult {
+  message: string;
+  deleted_documents: number;
+  deleted_files: number;
+  deleted_bytes: number;
+  removed_vectors: number;
+}

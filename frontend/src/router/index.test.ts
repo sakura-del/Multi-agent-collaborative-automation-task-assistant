@@ -10,6 +10,13 @@ describe("router 权限边界（Issue #62）", () => {
     expect(resolved.meta.requiresAdmin).toBe(true);
   });
 
+  it("账号设置页需要登录，且不对外索引（Issue #170）", () => {
+    const resolved = router.resolve("/settings/account");
+    expect(resolved.name).toBe("account-settings");
+    expect(resolved.meta.public).not.toBe(true);
+    expect(resolved.meta.indexable).not.toBe(true);
+  });
+
   it("scrollBehavior 还原 savedPosition、同路径改 query 保持原位、跨页归顶（Wave 2B）", () => {
     const sb = router.options.scrollBehavior;
     expect(sb).toBeTypeOf("function");
@@ -19,5 +26,21 @@ describe("router 权限边界（Issue #62）", () => {
     expect(sb?.(asRoute("/tasks"), asRoute("/tasks/1"), saved)).toEqual(saved);
     expect(sb?.(asRoute("/tasks?filter=active"), asRoute("/tasks?filter=all"), null)).toBe(false);
     expect(sb?.(asRoute("/knowledge"), asRoute("/tasks"), null)).toEqual({ top: 0 });
+  });
+
+  it("公开页 afterEach 同步 SEO：privacy 可索引并设置 canonical，登录页默认 noindex（Issue #170）", async () => {
+    await router.push("/privacy");
+    await router.isReady();
+    expect(document.title).toContain("隐私政策");
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "index,follow",
+    );
+    const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    expect(canonical?.href).toBe("https://veripaper.me/privacy");
+
+    await router.push("/login");
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex,follow",
+    );
   });
 });

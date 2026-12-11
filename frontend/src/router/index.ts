@@ -1,11 +1,14 @@
 import { createRouter, createWebHistory } from "vue-router";
+import type { RouteLocationNormalizedLoaded } from "vue-router";
 
 import { getAccessToken, getRefreshToken } from "@/api/client";
+import { SITE_URL } from "@/config/site";
 import { isJwtExpired, useAuthStore } from "@/stores/auth";
 
 // 工作台壳子懒加载：避免未登录打开 /、/login、/password-reset 时提前下载侧栏、命令面板与动效依赖
 const AppLayout = () => import("@/layouts/AppLayout.vue");
 
+const AccountSettingsView = () => import("@/views/AccountSettingsView.vue");
 const AdminByokView = () => import("@/views/AdminByokView.vue");
 const AdminConsoleView = () => import("@/views/AdminConsoleView.vue");
 const DemoReviewView = () => import("@/views/DemoReviewView.vue");
@@ -56,7 +59,13 @@ export const router = createRouter({
       path: "/",
       name: "landing",
       component: LandingView,
-      meta: { public: true },
+      meta: {
+        public: true,
+        indexable: true,
+        title: "VeriPaper · 每一句综述皆有出处",
+        description:
+          "面向严肃研究的证据驱动文献综述工作台：多库检索、PRISMA 2020 初筛、四态引用核验与 GB/T 7714-2025 / Word 模板导出。",
+      },
     },
     {
       path: "/landing",
@@ -82,19 +91,36 @@ export const router = createRouter({
       path: "/demo",
       name: "demo",
       component: DemoReviewView,
-      meta: { public: true },
+      meta: {
+        public: true,
+        indexable: true,
+        title: "在线演示 · VeriPaper",
+        description:
+          "无需注册在线体验 VeriPaper 综述工作流：任务规划、证据池、四态引用核验与 Markdown/DOCX 成稿导出。",
+      },
     },
     {
       path: "/privacy",
       name: "privacy",
       component: PrivacyView,
-      meta: { public: true },
+      meta: {
+        public: true,
+        indexable: true,
+        title: "隐私政策 · VeriPaper",
+        description:
+          "VeriPaper 隐私政策：我们收集哪些数据、如何使用与保存，以及如何删除账号、导出或注销个人数据。",
+      },
     },
     {
       path: "/terms",
       name: "terms",
       component: TermsView,
-      meta: { public: true },
+      meta: {
+        public: true,
+        indexable: true,
+        title: "服务条款 · VeriPaper",
+        description: "VeriPaper 服务条款：账号责任、使用规范、生成内容与知识产权、免责声明与支持渠道。",
+      },
     },
     // 内部设计演示页（不进导航）：仅管理员鉴权访问，禁止生产匿名暴露（Issue #62）
     {
@@ -178,6 +204,12 @@ export const router = createRouter({
         { path: "settings/api-keys", name: "api-keys", component: ApiKeyView },
         // 我的套餐（Phase 2 计费套餐）
         { path: "settings/plan", name: "plan", component: PlanView },
+        // 账号设置（Issue #170）：账号信息查看 + 自助注销
+        {
+          path: "settings/account",
+          name: "account-settings",
+          component: AccountSettingsView,
+        },
         // 后台管理控制台（Issue #12）：全站 KPI + 跨用户任务/用户
         {
           path: "admin",
@@ -256,6 +288,48 @@ router.beforeEach(async (to, from) => {
     }
   }
   return true;
+});
+
+const DEFAULT_TITLE = "VeriPaper · 每一句综述皆有出处";
+const DEFAULT_DESCRIPTION =
+  "面向严肃研究的证据驱动文献综述工作台：多库检索、PRISMA 2020 初筛、四态引用核验与 GB/T 7714-2025 / Word 模板导出。";
+
+function upsertMeta(attr: "name" | "property", key: string, content: string): void {
+  let tag = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!tag) {
+    tag = document.createElement("meta");
+    tag.setAttribute(attr, key);
+    document.head.appendChild(tag);
+  }
+  tag.content = content;
+}
+
+/**
+ * 路由级 SEO 同步（Issue #170）：公开页用各自 title/description 并允许索引，
+ * 登录后的工作台页面默认 noindex，避免任务内容被搜索引擎收录。
+ */
+function applySeoMeta(to: RouteLocationNormalizedLoaded): void {
+  const meta = to.meta as { title?: string; description?: string; indexable?: boolean };
+  const indexable = meta.indexable === true;
+  const title = meta.title?.trim() ? meta.title.trim() : DEFAULT_TITLE;
+  const description = meta.description?.trim() ? meta.description.trim() : DEFAULT_DESCRIPTION;
+  document.title = title;
+  upsertMeta("name", "description", description);
+  upsertMeta("name", "robots", indexable ? "index,follow" : "noindex,follow");
+  upsertMeta("property", "og:title", title);
+  upsertMeta("property", "og:description", description);
+  upsertMeta("property", "og:url", `${SITE_URL}${to.fullPath}`);
+  let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!canonical) {
+    canonical = document.createElement("link");
+    canonical.rel = "canonical";
+    document.head.appendChild(canonical);
+  }
+  canonical.href = `${SITE_URL}${to.path === "/" ? "/" : to.path}`;
+}
+
+router.afterEach((to) => {
+  applySeoMeta(to);
 });
 
 export default router;

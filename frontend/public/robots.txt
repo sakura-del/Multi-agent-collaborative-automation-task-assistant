@@ -1,0 +1,28 @@
+# VeriPaper —— 公开营销/法律页面允许抓取，登录后的工作台页面无需被索引
+User-agent: *
+
+Allow: /$
+Allow: /demo
+Allow: /privacy
+Allow: /terms
+
+Disallow: /login
+Disallow: /register
+Disallow: /verify-email
+Disallow: /password-reset
+Disallow: /auth/
+Disallow: /tasks
+Disallow: /chat
+Disallow: /knowledge
+Disallow: /references
+Disallow: /extractions
+Disallow: /settings
+Disallow: /admin
+Disallow: /workspaces
+Disallow: /review
+Disallow: /observability
+Disallow: /styles
+Disallow: /templates
+Disallow: /account
+
+Sitemap: https://veripaper.me/sitemap.xml

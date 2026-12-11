@@ -75,6 +75,7 @@ const ROUTE_CRUMBS: Record<string, Crumb[]> = {
   models: [{ label: "设置" }, { label: "我的模型" }],
   "api-keys": [{ label: "设置" }, { label: "API Key" }],
   plan: [{ label: "设置" }, { label: "我的套餐" }],
+  "account-settings": [{ label: "设置" }, { label: "账号设置" }],
   "admin-console": [{ label: "管理" }, { label: "后台控制台" }],
   "admin-byok": [{ label: "管理", to: { name: "admin-console" } }, { label: "BYOK 看板" }],
   "account-verify": [{ label: "账号" }, { label: "邮箱验证" }],
