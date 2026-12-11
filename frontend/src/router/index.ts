@@ -29,6 +29,7 @@ const PrivacyView = () => import("@/views/PrivacyView.vue");
 const ReferenceImportView = () => import("@/views/ReferenceImportView.vue");
 const ReferenceLibraryView = () => import("@/views/ReferenceLibraryView.vue");
 const ScreeningView = () => import("@/views/ScreeningView.vue");
+const SharedTaskView = () => import("@/views/SharedTaskView.vue");
 const StyleView = () => import("@/views/StyleView.vue");
 const TaskDetailView = () => import("@/views/TaskDetailView.vue");
 const TaskListView = () => import("@/views/TaskListView.vue");
@@ -120,6 +121,18 @@ export const router = createRouter({
         indexable: true,
         title: "服务条款 · VeriPaper",
         description: "VeriPaper 服务条款：账号责任、使用规范、生成内容与知识产权、免责声明与支持渠道。",
+      },
+    },
+    // 只读公开分享页（Issue #172）：页面不含账号/配置/凭据，允许索引以利于学术传播
+    {
+      path: "/share/:token",
+      name: "shared-task",
+      component: SharedTaskView,
+      meta: {
+        public: true,
+        indexable: true,
+        title: "综述分享 · VeriPaper",
+        description: "VeriPaper 只读综述分享：正文、参考文献、句级证据核验与 PRISMA 筛选统计。",
       },
     },
     // 内部设计演示页（不进导航）：仅管理员鉴权访问，禁止生产匿名暴露（Issue #62）

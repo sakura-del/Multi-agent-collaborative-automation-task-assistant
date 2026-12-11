@@ -388,10 +388,65 @@ export interface TaskSnapshot {
   error?: string | null;
   /** 任务等待人工介入原因（仅 status === 'waiting_human' 时填充） */
   waiting_reason?: string | null;
+  /** 任务在当前执行队列中的位次（1 = 队首；不在排队中为 null/undefined；Issue #172） */
+  queue_position?: number | null;
+  /** 排队预估等待秒数（粗粒度提示，仅 queue_position 存在时填充） */
+  queue_estimated_wait_seconds?: number | null;
   /** 工作流预设标识 */
   workflow_preset?: WorkflowPreset | string | null;
   created_at: string | null;
   updated_at: string | null;
+}
+
+/** 只读公开分享链接（Issue #172）：明文 token 只在创建时返回一次。 */
+export interface TaskShareLink {
+  token: string;
+  /** 前端路由路径（/share/<token>），前端拼 origin 得到完整链接 */
+  share_path: string;
+  expires_at: string | null;
+}
+
+/** 任务详情页看到的分享元信息：不包含明文 token。 */
+export interface TaskShareMeta {
+  exists: boolean;
+  expires_at?: string | null;
+  created_at?: string | null;
+  view_count?: number;
+}
+
+/** 公开分享页的句级核验（只含学术内容，不含内部标识）。 */
+export interface SharedClaim {
+  sentence_text: string;
+  verdict: string;
+  confidence?: number | null;
+  rationale?: string;
+  cited_ref_ids?: string[];
+  locator?: Record<string, unknown> | null;
+}
+
+export interface SharedReference {
+  index?: number | null;
+  title: string;
+  authors: string[];
+  year?: number | null;
+  venue?: string | null;
+  doi?: string | null;
+  url?: string | null;
+}
+
+/** 公开只读快照：分享页渲染所需的最小字段集。 */
+export interface SharedTask {
+  token: string;
+  title: string;
+  status: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  expires_at?: string | null;
+  final_output?: string;
+  references: SharedReference[];
+  claims: SharedClaim[];
+  claim_stats?: Record<string, number>;
+  prisma?: Record<string, unknown> | null;
 }
 
 /** 定时重跑排期（Issue #27）：每任务最多一条。 */
