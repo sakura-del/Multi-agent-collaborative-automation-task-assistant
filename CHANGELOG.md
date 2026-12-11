@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.7.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.6.0...v0.7.0) (2026-12-11)
+
+
+### Features
+
+* **billing:** 兑换码自助升级前端入口与核销用例（Issue [#167](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/167) Phase A） ([dc841eb](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/dc841eba162f1b5f5f413b94fd831dd315c197c5))
+* **billing:** 兑换码自助核销闭环（Issue [#167](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/167) Phase A） ([926fdb9](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/926fdb9f6b20ac195c3b61956e6a68bf4d0587fd))
+* **billing:** 套餐兑换码自助核销（Issue [#167](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/167) Phase A） ([65ea04c](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/65ea04cf12d0d74b4c413984991705b8f8fd193d))
+* **llm:** 跨厂商降级链与额度耗尽前端引导 ([#165](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/165)) ([64262e2](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/64262e24c277c81030e35f9b614e7d46a44699af))
+* **llm:** 跨厂商降级链与额度耗尽前端引导 ([#165](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/165)) ([adeea5a](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/adeea5aa8d70ac2b55c710241a3c186d0bb250c1))
+* **monitoring:** 前后端异常聚合 + UTM 归因渠道漏斗（Issue [#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([5fb9c5a](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/5fb9c5a256e90509d88617ef9e87d9751863b27e))
+* **monitoring:** 前后端异常聚合上报与管理台面板（Issue [#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([4fd547d](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/4fd547d1c54fc11c0aa331138a10b99d92416eb3))
+* **monitoring:** 前端全局异常上报、UTM 归因与管理台异常/渠道面板（Issue [#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([eaebff0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/eaebff0a1dbadcdf9435fb061a05e5518b8b4a7b))
+
+
+### Bug Fixes
+
+* **billing:** redemption_code.created_at 补齐数据库默认值 ([10d9ce8](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/10d9ce87d14510040757fbe96bd33bb8d4b41a56)), closes [#167](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/167)
+* **billing:** 兑换码输出模型补齐 extra=forbid（架构棘轮） ([fc7b852](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/fc7b852bbbd8af4f623fa62e87423d0a543b35ab))
+* **billing:** 补齐 redemption_code.created_at 数据库默认值 ([e78cafa](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/e78cafab169b9530c22bbb87fa539ac1b5d22178))
+* **email,ui:** 邮件标准头与国内邮箱引导 + / 快捷键聚焦时序加固（[#169](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/169)） ([df91116](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/df91116968251ed13dda13c8032de9f945d6ef70))
+* **email,ui:** 邮件补齐 Date/Message-ID 并加固 / 快捷键聚焦时序（[#169](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/169)） ([29e4fc2](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/29e4fc280b674bec6ae666e91a690dffd87611a9))
+* **email:** Date 头改用 UTC 并输出 +0000，满足可解析时区（[#169](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/169)） ([ae38391](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/ae383910335c426e8cecea683758b83d95102d15))
+* **growth:** 账号密码登录上报 auth_success，修复渠道漏斗注册列恒 0（[#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([093a524](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/093a5242fd1f01982cdb490b6864d74cb08a71ca))
+* **growth:** 账号密码登录上报 auth_success，修复渠道漏斗注册列恒 0（[#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([36e7872](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/36e7872e382f3bebe64a3166d2bdab2ce0c5301a))
+* **monitoring:** MonitoringConfig 声明 extra=forbid 以通过架构棘轮（Issue [#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([baaba8c](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/baaba8ccfa564a6d49a64acfd3d6cc876e878793))
+* **monitoring:** 上报前脱敏异常 message/stack；测试隔离 growth 载入态（Issue [#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([cf8cfe5](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/cf8cfe58a76ceb3a377750f80aa3c83fd2e5d290))
+* **monitoring:** 修正前端测试类型断言（Issue [#168](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/168)） ([f9f8a56](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/f9f8a564f003c3412ff5c5987b2f5674674a8be0))
+* **schema:** TaskCreate 补 synthesis_style 字段，修复生产建任务 422（[#184](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/184)） ([c1b404e](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/c1b404ef80f35b12ad514846ee04a707bbaee64e))
+* **schema:** 补齐 TaskCreate.synthesis_style，修复生产建任务 422（[#184](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/184)） ([eb5b3f3](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/eb5b3f39330ff4e59e0005db78c712813c038828))
+* **scripts:** 修正 LLM 降级演练脚本的消息类型与重试预算 ([#165](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/165)) ([e46602d](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/e46602d4ec03e6b3e3509b332da3cd8033002e21))
+* **scripts:** 修正 LLM 降级演练脚本的消息类型与重试预算 ([#165](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/165)) ([aacc134](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/aacc1343d8934e6261947ff6ac91d84698319363))
+* **tasks:** 分类树 Mermaid 渲染失败自愈与错误摘要（[#154](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/154)） ([93f4af8](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/93f4af8ab237bc5d35171dd905caac7a7adda4c4))
+* **tasks:** 分类树 Mermaid 渲染失败自愈与错误摘要（Issue [#154](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/154)） ([87dcb24](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/87dcb2486f84c5819e82073c0f2848d88ca8da1f))
+
 ## [0.6.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.5.0...v0.6.0) (2026-12-10)
 
 
