@@ -10,7 +10,7 @@ import docFiberUrl from "@/assets/glass/pipeline-doc-fiber.webp";
       width="48"
       height="40"
       alt=""
-      class="h-11 w-12 object-contain select-none"
+      class="h-11 w-12 object-contain select-none dark:brightness-85 dark:contrast-105"
     />
   </div>
 </template>
