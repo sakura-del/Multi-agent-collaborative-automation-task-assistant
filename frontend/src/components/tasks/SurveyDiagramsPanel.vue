@@ -120,6 +120,19 @@ const heatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, isDark.valu
 const exportTimelineSvg = computed(() => buildTimelineSvg(timelineData.value, false));
 const exportHeatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, false));
 
+// 禁用按钮的提示必须说清「为什么不能点」：无数据 ≠ 渲染失败（Issue #190）。
+const TIMELINE_EMPTY_HINT = "暂无带年份的文献数据，无法生成时间轴";
+const heatmapEmptyHint = computed(
+  () => heatmapData.value.empty_hint || "任务报告尚未包含研究空白矩阵。",
+);
+const taxonomyActionHint = computed(() => {
+  if (taxonomySvg.value) return undefined;
+  if (!taxonomy.value?.mermaid_code) return "报告暂无可分类章节";
+  return taxonomyRenderFailed.value
+    ? "图形渲染未成功，请复制 Mermaid 源码使用"
+    : "图形渲染中…";
+});
+
 type DiagramKind = "timeline" | "heatmap" | "taxonomy";
 
 const ZOOM_TITLES: Record<DiagramKind, string> = {
@@ -562,7 +575,9 @@ watch(isDark, () => {
           <p class="mb-2 text-xs font-medium">研究演进时间轴</p>
           <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="timelineSvg" v-html="timelineSvg" />
-            <p v-else class="text-xs text-muted-foreground">暂无带年份的文献数据。</p>
+            <p v-else class="text-xs text-muted-foreground" data-test="timeline-empty">
+              暂无带年份的文献数据，无法生成时间轴。
+            </p>
           </div>
         </div>
         <div class="mt-3 flex flex-wrap gap-1.5">
@@ -572,6 +587,7 @@ watch(isDark, () => {
             type="button"
             data-test="download-diagram-timeline"
             :disabled="!exportTimelineSvg"
+            :title="!exportTimelineSvg ? TIMELINE_EMPTY_HINT : undefined"
             @click="downloadSvgAsPng(exportTimelineSvg, 'timeline.png')"
           >
             <Download :size="14" aria-hidden="true" /> 下载 PNG
@@ -582,6 +598,7 @@ watch(isDark, () => {
             type="button"
             data-test="zoom-diagram-timeline"
             :disabled="!timelineSvg"
+            :title="!timelineSvg ? TIMELINE_EMPTY_HINT : undefined"
             @click="zoomKind = 'timeline'"
           >
             <Maximize2 :size="14" aria-hidden="true" /> 放大
@@ -610,6 +627,7 @@ watch(isDark, () => {
             type="button"
             data-test="download-diagram-heatmap"
             :disabled="!exportHeatmapSvg"
+            :title="!exportHeatmapSvg ? heatmapEmptyHint : undefined"
             @click="downloadSvgAsPng(exportHeatmapSvg, 'evidence-heatmap.png')"
           >
             <Download :size="14" aria-hidden="true" /> 下载 PNG
@@ -620,6 +638,7 @@ watch(isDark, () => {
             type="button"
             data-test="zoom-diagram-heatmap"
             :disabled="!heatmapSvg"
+            :title="!heatmapSvg ? heatmapEmptyHint : undefined"
             @click="zoomKind = 'heatmap'"
           >
             <Maximize2 :size="14" aria-hidden="true" /> 放大
@@ -671,7 +690,7 @@ watch(isDark, () => {
             type="button"
             data-test="download-diagram-taxonomy"
             :disabled="!taxonomySvg"
-            :title="!taxonomySvg && taxonomy?.mermaid_code ? '图形渲染未成功，请复制 Mermaid 源码使用' : undefined"
+            :title="taxonomyActionHint"
             @click="
               downloadSvgAsPng(
                 taxonomySvg ?? '',
@@ -697,6 +716,7 @@ watch(isDark, () => {
             type="button"
             data-test="zoom-diagram-taxonomy"
             :disabled="!taxonomySvg"
+            :title="taxonomyActionHint"
             @click="zoomKind = 'taxonomy'"
           >
             <Maximize2 :size="14" aria-hidden="true" /> 放大

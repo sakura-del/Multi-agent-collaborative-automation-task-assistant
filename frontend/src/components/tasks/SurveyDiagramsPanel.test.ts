@@ -63,6 +63,45 @@ describe("SurveyDiagramsPanel", () => {
     expect(wrapper.find('[data-test="diagram-taxonomy"]').exists()).toBe(true);
   });
 
+  it("时间轴无年份数据时说「无法生成时间轴」，不冒充渲染失败（Issue #190）", async () => {
+    vi.mocked(taskApi.getSurveyDiagrams).mockResolvedValue({
+      diagrams: [
+        {
+          kind: "timeline",
+          title: "研究演进时间轴",
+          mermaid_code: "",
+          chart_data: { available: false, buckets: [], total: 0, min_year: null, max_year: null },
+        },
+        {
+          kind: "taxonomy_mermaid",
+          title: "方法分类树",
+          mermaid_code: "",
+          chart_data: {},
+        },
+      ],
+    } as never);
+
+    const wrapper = mount(SurveyDiagramsPanel, {
+      props: { taskId: "task-1", disableMermaid: true },
+    });
+    await flushPromises();
+
+    const empty = wrapper.get('[data-test="timeline-empty"]');
+    expect(empty.text()).toContain("暂无带年份的文献数据");
+    expect(empty.text()).toContain("无法生成时间轴");
+
+    const download = wrapper.get('[data-test="download-diagram-timeline"]');
+    expect((download.element as HTMLButtonElement).disabled).toBe(true);
+    expect(download.attributes("title")).toBe("暂无带年份的文献数据，无法生成时间轴");
+    const zoom = wrapper.get('[data-test="zoom-diagram-timeline"]');
+    expect(zoom.attributes("title")).toBe("暂无带年份的文献数据，无法生成时间轴");
+
+    // 「没有章节」与「渲染失败」必须区分：无 mermaid_code 时不得声称渲染失败。
+    expect(wrapper.get('[data-test="download-diagram-taxonomy"]').attributes("title")).toBe(
+      "报告暂无可分类章节",
+    );
+  });
+
   it("热力图行标签按词换行并保留完整文本，不再 22 字硬截断（Issue #189）", async () => {
     const question = "What are the primary research questions addressed by the reviewed studies?";
     vi.mocked(taskApi.getSurveyDiagrams).mockResolvedValue({

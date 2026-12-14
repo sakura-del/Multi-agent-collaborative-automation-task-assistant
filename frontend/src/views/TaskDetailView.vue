@@ -1000,13 +1000,21 @@ onBeforeUnmount(() => {
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <TaskToolbar
-            :status="store.snapshot?.status ?? 'created'"
+            v-if="store.snapshot"
+            :status="store.snapshot.status"
             :pending="pending"
             :pending-command="pendingCommand"
             :selected-node-id="selectedNodeId"
             :selected-node-status="selectedSubtask?.status ?? null"
             @command="handleControl"
           />
+          <span
+            v-else
+            class="inline-flex h-8 items-center text-xs text-muted-foreground"
+            data-test="toolbar-loading"
+          >
+            加载任务状态…
+          </span>
           <TaskShareButton
             v-if="store.snapshot?.status === 'completed'"
             :task-id="props.taskId"
@@ -1210,7 +1218,8 @@ onBeforeUnmount(() => {
         <span class="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
           任务属性
         </span>
-        <StatusBadge :status="store.snapshot?.status ?? 'created'" />
+        <StatusBadge v-if="store.snapshot" :status="store.snapshot.status" />
+        <span v-else class="text-[11px] text-muted-foreground">加载中…</span>
       </div>
 
       <dl class="grid gap-2.5 text-xs">
