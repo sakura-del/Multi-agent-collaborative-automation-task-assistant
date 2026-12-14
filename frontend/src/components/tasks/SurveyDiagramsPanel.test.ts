@@ -97,8 +97,10 @@ describe("SurveyDiagramsPanel", () => {
     expect(svg).toContain("What are the primary research");
     expect(svg).not.toContain("What are the primary …");
     expect((svg.match(/<tspan/g) ?? []).length).toBeGreaterThanOrEqual(2);
-    // 240 标签列 + 4×120 单元格 + 24 右边距，保证 840px 宽幅面板内不横向滚动。
-    expect(svg).toContain('width="744"');
+    // 完整问题必须以「studies?」收尾，说明 4 行内没有硬截断。
+    expect(svg).toContain("studies?");
+    // 250 标签列 + 4×120 单元格 + 24 右边距，保证 840px 宽幅面板内不横向滚动。
+    expect(svg).toContain('width="754"');
   });
 
   it("点击「放大」在弹窗内按原始尺寸展示配图，可关闭（Issue #189）", async () => {
