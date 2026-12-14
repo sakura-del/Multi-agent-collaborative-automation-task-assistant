@@ -82,7 +82,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_tasks",
-        "description": "列出最近的任务（按创建时间倒序）。",
+        "description": "列出最近的任务（按最近更新时间倒序）。",
         "inputSchema": {
             "type": "object",
             "properties": {

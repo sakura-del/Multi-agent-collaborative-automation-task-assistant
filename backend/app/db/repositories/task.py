@@ -187,8 +187,10 @@ class TaskRepository(BaseRepository[Task]):
         为什么不走 `list_visible` + 快照：列表页用不到 subtasks / plan /
         final_output，旧路径对每个任务还要补 2 条查询。远程库上每条 SQL
         有 ~380ms 往返，20 个任务就是 34 秒（2026-11-04 实测）。
-        可见性与排序语义与 `list_visible` 完全一致（复用 `_visible_clause`，
-        排序键带 `id`，AGENTS #14）。
+        可见性与 `list_visible` 一致（复用 `_visible_clause`）；排序按
+        **最近更新时间倒序**，与列表页表头「更新时间」一致（Issue #199）。
+        旧版按 `created_at` 排序，导致「更新时间」列看起来不单调。
+        排序键带 `id` 兜底：同事务批量更新可能产生相同 `updated_at`（AGENTS #14）。
         """
         safe_limit = max(1, min(limit, 100))
         stmt = (
@@ -201,7 +203,7 @@ class TaskRepository(BaseRepository[Task]):
                 Task.updated_at,
             )
             .where(self._summary_conditions(user_id, workspace_ids, statuses, query))
-            .order_by(Task.created_at.desc(), Task.id.desc())
+            .order_by(Task.updated_at.desc(), Task.id.desc())
             .offset(max(0, skip))
             .limit(safe_limit)
         )

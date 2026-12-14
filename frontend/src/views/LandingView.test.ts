@@ -192,6 +192,8 @@ describe("LandingView（Elicit 风格落地页）", () => {
     expect(wrapper.get('[data-test="landing-footer-demo"]').attributes("href")).toBe("/demo");
     expect(wrapper.get('[data-test="landing-footer-privacy"]').attributes("href")).toBe("/privacy");
     expect(wrapper.get('[data-test="landing-footer-terms"]').attributes("href")).toBe("/terms");
+    // Issue #199：公开页脚补构建版本（与登录后侧栏一致），便于反馈问题时定位版本
+    expect(wrapper.get('[data-test="landing-footer-version"]').text()).toMatch(/^v\S+ · \S+$/);
 
     const faq = wrapper.get('[data-test="landing-sources-faq"]').text();
     expect(faq).toContain("arXiv");

@@ -8,6 +8,7 @@ import { TRUST_SOURCES } from "@/components/landing/landing-demo-data";
 import { trackEvent } from "@/api/growth";
 import { useTheme, type ThemeMode } from "@/composables/useTheme";
 import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/config/site";
+import { APP_VERSION_LABEL } from "@/lib/app-version";
 import { useAuthStore } from "@/stores/auth";
 
 const LandingReportDrawer = defineAsyncComponent(
@@ -462,6 +463,13 @@ function jumpToShowcase(tab: ShowcaseTab) {
           <RouterLink :to="{ name: 'register' }" class="hover:text-[#111827] dark:hover:text-foreground">
             免费注册
           </RouterLink>
+          <span
+            data-test="landing-footer-version"
+            class="tabular-nums opacity-70"
+            title="构建版本 · 提交 SHA"
+          >
+            {{ APP_VERSION_LABEL }}
+          </span>
         </div>
       </div>
     </footer>

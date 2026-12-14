@@ -119,8 +119,9 @@ export const router = createRouter({
       meta: {
         public: true,
         indexable: true,
-        title: "服务条款 · VeriPaper",
-        description: "VeriPaper 服务条款：账号责任、使用规范、生成内容与知识产权、免责声明与支持渠道。",
+        // 与页面正文标题、页脚链接、注册页同意文案统一为「用户协议」（Issue #199）
+        title: "用户协议 · VeriPaper",
+        description: "VeriPaper 用户协议：账号责任、使用规范、生成内容与知识产权、免责声明与支持渠道。",
       },
     },
     // 只读公开分享页（Issue #172）：页面不含账号/配置/凭据，允许索引以利于学术传播
