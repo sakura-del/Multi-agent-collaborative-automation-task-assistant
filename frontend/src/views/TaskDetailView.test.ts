@@ -755,3 +755,46 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     });
   });
 });
+
+describe("快照未就绪时不得伪造任务状态（Issue #190）", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+  });
+
+  it("详情加载完成前不渲染「终止任务」，也不把状态显示成「已创建」", async () => {
+    // 快照接口一直不返回：模拟慢网络/接口挂起，页面只剩「未就绪」状态。
+    vi.mocked(taskApi.get).mockReturnValue(new Promise(() => undefined));
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView, props: true },
+        {
+          path: "/tasks/:taskId/screening",
+          name: "task-screening",
+          component: { template: "<div />" },
+        },
+      ],
+    });
+    await router.push({ name: "task-detail", params: { taskId: "task-pending-1" } });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-pending-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    // 未知状态时给出任何「可执行控制」都是在赌：终止任务曾因此在已完成任务页闪现
+    expect(wrapper.find('[data-test="control-cancel"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("终止任务");
+    expect(wrapper.get('[data-test="toolbar-loading"]').text()).toContain("加载任务状态");
+    // 侧栏徽标同样不能把未知状态画成「已创建」
+    expect(wrapper.text()).not.toContain("已创建");
+    expect(wrapper.text()).toContain("加载中");
+  });
+});
