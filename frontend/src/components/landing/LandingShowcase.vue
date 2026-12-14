@@ -192,135 +192,136 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- 双层磨砂交互式工作台展示托盘（外层 .vp-glass-tray 22px，内层子卡 .vp-glass-card 14px） -->
   <div
     data-test="landing-showcase"
-    class="mx-auto w-full max-w-[1120px] overflow-hidden rounded-xl border border-[#E5E7EB] bg-white text-left shadow-[0_18px_48px_-18px_rgba(15,76,58,0.12)] dark:border-border dark:bg-card"
+    class="vp-glass-tray mx-auto w-full max-w-[1160px] p-4 text-left sm:p-5"
   >
-    <!-- 模拟工作台浅灰顶栏 + 三胶囊 Tab -->
-    <div
-      class="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F5F4F0] px-4 py-2.5 dark:border-border dark:bg-muted/50"
-    >
-      <div class="flex items-center gap-2">
-        <span class="flex items-center gap-1.5" aria-hidden="true">
-          <span class="size-2.5 rounded-full bg-[#D6D3CD] dark:bg-border-strong" />
-          <span class="size-2.5 rounded-full bg-[#D6D3CD] dark:bg-border-strong" />
-          <span class="size-2.5 rounded-full bg-[#D6D3CD] dark:bg-border-strong" />
-        </span>
-        <span class="ml-1 text-xs font-medium text-[#4B5563] dark:text-muted-foreground">
-          VeriPaper 工作台 · 交互示范
-        </span>
+    <!-- 顶部标题行与播放演示按钮 -->
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-base leading-snug font-bold tracking-tight text-slate-900 dark:text-slate-50">
+          交互式实景工作台预览
+        </h2>
+        <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+          可溯源综述与证据合成 · 实时交互沙盒
+        </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-test="showcase-replay-toggle"
-          :aria-pressed="replaying"
-          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
-          :class="
-            replaying
-              ? 'border-[#0F4C3A] bg-[#0F4C3A]/10 text-[#0F4C3A] dark:border-primary dark:bg-primary/15 dark:text-primary'
-              : 'border-[#E5E7EB] bg-white text-[#374151] hover:border-[#0F4C3A]/40 hover:text-[#0F4C3A] dark:border-border dark:bg-background dark:text-foreground dark:hover:border-primary/40 dark:hover:text-primary'
-          "
-          @click="toggleReplay"
-        >
-          <Pause v-if="replaying" :size="12" aria-hidden="true" />
-          <Play v-else :size="12" aria-hidden="true" />
-          <span>{{ replaying ? REPLAY_STEPS[replayStep].label : "播放流程演示" }}</span>
-        </button>
-
-        <div
-          class="flex flex-wrap items-center gap-1 rounded-full border border-[#E5E7EB] bg-white/80 p-1 dark:border-border dark:bg-background/80"
-          role="tablist"
-          aria-label="产品能力交互预览"
-        >
-          <button
-            v-for="tab in TABS"
-            :key="tab.id"
-            type="button"
-            role="tab"
-            :data-test="`showcase-tab-${tab.id}`"
-            :aria-selected="currentTab === tab.id"
-            class="relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors"
-            :class="
-              currentTab === tab.id
-                ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
-                : 'text-[#4B5563] hover:text-[#111827] dark:text-muted-foreground dark:hover:text-foreground'
-            "
-            @click="selectTabManual(tab.id)"
-          >
-            <span class="relative z-10 inline-flex items-center gap-1.5">
-              <component :is="tab.icon" :size="13" aria-hidden="true" />
-              <span>{{ tab.label }}</span>
-            </span>
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        data-test="showcase-replay-toggle"
+        :aria-pressed="replaying"
+        class="inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-3 text-xs font-semibold transition-colors"
+        :class="
+          replaying
+            ? 'border-emerald-400/70 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/50 dark:bg-emerald-500/15 dark:text-emerald-300'
+            : 'border-slate-200/90 bg-white/85 text-slate-800 shadow-2xs hover:bg-white dark:border-white/15 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
+        "
+        @click="toggleReplay"
+      >
+        <Pause v-if="replaying" :size="12" aria-hidden="true" />
+        <Play v-else :size="12" aria-hidden="true" />
+        <span>{{ replaying ? REPLAY_STEPS[replayStep].label : "播放流程演示" }}</span>
+      </button>
     </div>
 
+    <!-- 三胶囊分段切换槽 -->
+    <div
+      class="mt-3.5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-white/80 bg-slate-200/60 p-1 sm:rounded-full dark:border-white/10 dark:bg-slate-900/75"
+      role="tablist"
+      aria-label="产品能力交互预览"
+    >
+      <button
+        v-for="tab in TABS"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :data-test="`showcase-tab-${tab.id}`"
+        :aria-selected="currentTab === tab.id"
+        class="relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all"
+        :class="
+          currentTab === tab.id
+            ? 'bg-white font-semibold text-slate-900 shadow-xs ring-1 ring-emerald-400/50 dark:bg-slate-800 dark:text-slate-50 dark:ring-emerald-400/45'
+            : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+        "
+        @click="selectTabManual(tab.id)"
+      >
+        <span
+          v-if="currentTab === tab.id"
+          class="size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
+          aria-hidden="true"
+        />
+        <component :is="tab.icon" v-else :size="13" aria-hidden="true" />
+        <span>{{ tab.label }}</span>
+      </button>
+    </div>
+
+    <!-- ==================== TAB 1：PRISMA 2020 智能筛选 ==================== -->
     <div
       v-if="currentTab === 'prisma'"
       key="panel-prisma"
       data-test="showcase-panel-prisma"
-      class="p-4 sm:p-6"
+      class="mt-4 space-y-3"
     >
-      <!-- ==================== TAB 1：PRISMA 2020 智能筛选 ==================== -->
-      <!-- 横向精简版 PRISMA 漏斗进度 -->
+      <!-- 横向精简版 PRISMA 漏斗进度条 -->
       <div
-        class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3.5 py-2.5 text-xs dark:border-border dark:bg-muted/30"
+        class="vp-glass-card flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-xs"
       >
-        <span class="text-[#4B5563] dark:text-muted-foreground">
-          多库检索 <strong class="font-semibold text-[#111827] tabular-nums dark:text-foreground">1,248</strong> 篇
+        <span class="text-slate-600 dark:text-slate-300">
+          多库检索 <strong class="font-semibold text-slate-900 tabular-nums dark:text-slate-50">1,248</strong> 篇
         </span>
-        <ArrowRight :size="12" class="text-[#9CA3AF] dark:text-muted-foreground" aria-hidden="true" />
-        <span class="text-[#4B5563] dark:text-muted-foreground">
-          自动去重 <strong class="font-semibold text-[#111827] tabular-nums dark:text-foreground">892</strong> 篇
+        <ArrowRight :size="12" class="text-slate-400 dark:text-slate-500" aria-hidden="true" />
+        <span class="text-slate-600 dark:text-slate-300">
+          自动去重 <strong class="font-semibold text-slate-900 tabular-nums dark:text-slate-50">892</strong> 篇
         </span>
-        <ArrowRight :size="12" class="text-[#9CA3AF] dark:text-muted-foreground" aria-hidden="true" />
-        <span class="text-[#4B5563] dark:text-muted-foreground">
-          标题/摘要初筛 <strong class="font-semibold text-[#111827] tabular-nums dark:text-foreground">64</strong> 篇
+        <ArrowRight :size="12" class="text-slate-400 dark:text-slate-500" aria-hidden="true" />
+        <span class="text-slate-600 dark:text-slate-300">
+          标题/摘要初筛 <strong class="font-semibold text-slate-900 tabular-nums dark:text-slate-50">64</strong> 篇
         </span>
-        <ArrowRight :size="12" class="text-[#9CA3AF] dark:text-muted-foreground" aria-hidden="true" />
+        <ArrowRight :size="12" class="text-slate-400 dark:text-slate-500" aria-hidden="true" />
         <span
           data-test="prisma-included-counter"
-          class="inline-flex items-center gap-1 rounded-full bg-[#0F4C3A]/10 px-2.5 py-0.5 font-semibold text-[#0F4C3A] tabular-nums dark:bg-success/15 dark:text-success"
+          class="vp-state-verified inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold tabular-nums"
         >
           最终纳入 {{ includedCount }} 篇
         </span>
-        <span class="ml-auto hidden text-[11px] text-[#6B7280] sm:inline dark:text-muted-foreground">
+        <span class="ml-auto hidden text-[11px] text-slate-500 sm:inline dark:text-slate-400">
           试着点击右侧「纳入 / 排除」按钮，观察计数实时联动
         </span>
       </div>
 
       <!-- 文献筛选列表 -->
-      <ul class="divide-y divide-[#E5E7EB] overflow-hidden rounded-lg border border-[#E5E7EB] bg-white dark:divide-border dark:border-border dark:bg-card">
+      <ul class="vp-glass-card divide-y divide-slate-200/75 overflow-hidden dark:divide-white/8">
         <li
           v-for="paper in DEMO_SCREENING_PAPERS"
           :key="paper.id"
           :data-test="`demo-paper-${paper.id}`"
-          class="flex flex-col justify-between gap-3 px-4 py-3 transition-colors hover:bg-[#FAF9F6] sm:flex-row sm:items-center dark:hover:bg-muted/25"
+          class="flex flex-col justify-between gap-3 px-4 py-3 transition-colors hover:bg-sky-500/[0.03] sm:flex-row sm:items-center dark:hover:bg-white/[0.02]"
         >
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <span
-                class="inline-flex items-center rounded bg-[#0F4C3A]/10 px-1.5 py-0.5 text-[11px] font-semibold text-[#0F4C3A] tabular-nums dark:bg-primary/15 dark:text-primary"
+                class="vp-state-validated inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums"
               >
                 优先级 {{ paper.score }}%
               </span>
-              <span class="text-sm font-semibold text-[#111827] dark:text-foreground">
+              <span class="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {{ paper.title }}
               </span>
             </div>
-            <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#6B7280] dark:text-muted-foreground">
+            <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span class="tabular-nums">{{ paper.year }}</span>
               <span>·</span>
               <span>{{ paper.venue }}</span>
-              <span class="rounded border border-[#E5E7EB] bg-[#F8F9FA] px-1.5 py-0.2 text-[10px] font-medium dark:border-border dark:bg-muted">
+              <span
+                class="rounded border border-slate-200/90 bg-slate-50 px-1.5 py-0.2 text-[10px] font-medium text-slate-700 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300"
+              >
                 {{ paper.source }}
               </span>
             </div>
-            <p class="mt-1.5 text-xs leading-relaxed text-[#4B5563] dark:text-muted-foreground">
-              <span class="font-medium text-[#0F4C3A] dark:text-primary">AI 初筛理由：</span>{{ paper.reason }}
+            <p class="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              <span class="font-semibold text-sky-700 dark:text-sky-300">AI 初筛理由：</span>{{ paper.reason }}
             </p>
           </div>
 
@@ -332,8 +333,8 @@ onBeforeUnmount(() => {
               class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
               :class="
                 verdicts[paper.id] === 'include'
-                  ? 'border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-success dark:bg-success dark:text-success-foreground'
-                  : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#0F4C3A]/40 hover:text-[#0F4C3A] dark:border-border dark:bg-background dark:text-muted-foreground dark:hover:border-success/40 dark:hover:text-success'
+                  ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-400 dark:bg-emerald-500 dark:text-slate-950'
+                  : 'border-slate-200/90 bg-white text-slate-700 hover:border-emerald-500/45 hover:text-emerald-700 dark:border-white/12 dark:bg-slate-800/85 dark:text-slate-300 dark:hover:border-emerald-400/50 dark:hover:text-emerald-300'
               "
               @click="setVerdict(paper.id, 'include')"
             >
@@ -347,8 +348,8 @@ onBeforeUnmount(() => {
               class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
               :class="
                 verdicts[paper.id] === 'maybe'
-                  ? 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] dark:border-warning/40 dark:bg-warning/20 dark:text-warning'
-                  : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#D97706]/40 hover:text-[#92400E] dark:border-border dark:bg-background dark:text-muted-foreground dark:hover:border-warning/40 dark:hover:text-warning'
+                  ? 'border-[#F6C87A] bg-[#FEF4E2] text-[#92400E] dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-200'
+                  : 'border-slate-200/90 bg-white text-slate-700 hover:border-amber-400/50 hover:text-amber-800 dark:border-white/12 dark:bg-slate-800/85 dark:text-slate-300 dark:hover:border-amber-400/45 dark:hover:text-amber-200'
               "
               @click="setVerdict(paper.id, 'maybe')"
             >
@@ -362,8 +363,8 @@ onBeforeUnmount(() => {
               class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
               :class="
                 verdicts[paper.id] === 'exclude'
-                  ? 'border-[#E11D48]/30 bg-[#FFF1F2] text-[#BE123C] dark:border-destructive/40 dark:bg-destructive/15 dark:text-rose-300'
-                  : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#E11D48]/30 hover:text-[#BE123C] dark:border-border dark:bg-background dark:text-muted-foreground dark:hover:border-destructive/40 dark:hover:text-rose-300'
+                  ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-400/45 dark:bg-rose-500/20 dark:text-rose-200'
+                  : 'border-slate-200/90 bg-white text-slate-700 hover:border-rose-300 hover:text-rose-700 dark:border-white/12 dark:bg-slate-800/85 dark:text-slate-300 dark:hover:border-rose-400/45 dark:hover:text-rose-200'
               "
               @click="setVerdict(paper.id, 'exclude')"
             >
@@ -375,26 +376,24 @@ onBeforeUnmount(() => {
       </ul>
     </div>
 
+    <!-- ==================== TAB 2：文献提取表格 & 多智能体编排 ==================== -->
     <div
       v-else-if="currentTab === 'matrix'"
       key="panel-matrix"
       data-test="showcase-panel-matrix"
-      class="p-4 sm:p-6"
+      class="mt-4 space-y-3"
     >
-      <!-- ==================== TAB 2：文献提取表格 & 多智能体编排 ==================== -->
       <!-- 四阶段协作编排条 -->
-      <div
-        class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3.5 py-2.5 text-xs dark:border-border dark:bg-muted/30"
-      >
+      <div class="vp-glass-card flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-xs">
         <template v-for="(stage, idx) in DEMO_AGENT_STAGES" :key="stage.id">
           <span
             class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium"
             :class="
               stage.status === 'done'
-                ? 'bg-[#0F4C3A]/10 text-[#0F4C3A] dark:bg-success/15 dark:text-success'
+                ? 'vp-state-verified'
                 : stage.status === 'active'
-                  ? 'bg-[#FEF3C7] text-[#92400E] dark:bg-warning/15 dark:text-warning'
-                  : 'bg-white text-[#6B7280] dark:bg-background dark:text-muted-foreground'
+                  ? 'vp-state-conflicting'
+                  : 'border border-slate-200/80 bg-slate-100/80 text-slate-600 dark:border-white/12 dark:bg-slate-800/80 dark:text-slate-300'
             "
           >
             <CheckCircle2 v-if="stage.status === 'done'" :size="12" aria-hidden="true" />
@@ -410,17 +409,17 @@ onBeforeUnmount(() => {
           <ArrowRight
             v-if="idx < DEMO_AGENT_STAGES.length - 1"
             :size="12"
-            class="text-[#9CA3AF] dark:text-muted-foreground"
+            class="text-slate-400 dark:text-slate-500"
             aria-hidden="true"
           />
         </template>
       </div>
 
-      <!-- Elicit 标志性结构化矩阵表格 -->
-      <div class="overflow-x-auto rounded-lg border border-[#E5E7EB] bg-white dark:border-border dark:bg-card">
+      <!-- 结构化提取矩阵表格 -->
+      <div class="vp-glass-card overflow-x-auto">
         <table class="w-full min-w-[780px] border-collapse text-left text-xs">
           <thead>
-            <tr class="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[#4B5563] dark:border-border dark:bg-muted/40 dark:text-muted-foreground">
+            <tr class="border-b border-slate-200/80 bg-slate-50/75 text-slate-700 dark:border-white/10 dark:bg-slate-800/50 dark:text-slate-200">
               <th class="w-60 px-3.5 py-2.5 font-semibold">文献标题 &amp; 来源库</th>
               <th class="px-3.5 py-2.5 font-semibold">核心方法</th>
               <th class="px-3.5 py-2.5 font-semibold">样本 / 数据集</th>
@@ -428,12 +427,12 @@ onBeforeUnmount(() => {
               <th class="px-3.5 py-2.5 font-semibold">局限性</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-[#E5E7EB] dark:divide-border">
+          <tbody class="divide-y divide-slate-200/75 dark:divide-white/8">
             <tr v-for="row in DEMO_MATRIX_ROWS" :key="row.id">
               <td class="px-3.5 py-3 align-top">
-                <p class="font-semibold text-[#111827] dark:text-foreground">{{ row.title }}</p>
-                <div class="mt-1 flex items-center gap-1.5 text-[11px] text-[#6B7280] dark:text-muted-foreground">
-                  <span class="rounded border border-[#E5E7EB] bg-[#FAF9F6] px-1.5 py-0.2 font-medium dark:border-border dark:bg-muted">
+                <p class="font-semibold text-slate-900 dark:text-slate-100">{{ row.title }}</p>
+                <div class="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span class="rounded border border-slate-200/90 bg-slate-50 px-1.5 py-0.2 font-medium text-slate-700 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300">
                     {{ row.source }}
                   </span>
                   <span class="tabular-nums">{{ row.year }}</span>
@@ -453,12 +452,12 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   :data-test="`matrix-cell-${row.id}-${col.key}`"
-                  class="block w-full rounded-md p-1.5 text-left leading-relaxed text-[#374151] transition-colors hover:bg-[#0F4C3A]/6 focus-visible:outline-2 focus-visible:outline-[#0F4C3A] dark:text-foreground/90 dark:hover:bg-primary/10 dark:focus-visible:outline-ring"
+                  class="block w-full rounded-lg p-1.5 text-left leading-relaxed text-slate-700 transition-colors hover:bg-sky-500/8 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-slate-200 dark:hover:bg-sky-400/10"
                   @click="inspectCell(row.title, col.label, col.data)"
                 >
                   {{ col.data.text }}
                   <span
-                    class="pointer-events-none mt-1.5 inline-flex items-center gap-1 rounded bg-[#111827] px-1.5 py-0.5 text-[10px] font-medium text-white opacity-75 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 motion-reduce:transition-none dark:bg-foreground dark:text-background"
+                    class="pointer-events-none mt-1.5 inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-medium text-white opacity-80 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 motion-reduce:transition-none dark:bg-slate-100 dark:text-slate-900"
                   >
                     点击定位至原文片段
                   </span>
@@ -473,13 +472,13 @@ onBeforeUnmount(() => {
       <div
         v-if="selectedCell"
         data-test="matrix-quote-panel"
-        class="mt-3 flex items-start justify-between gap-3 rounded-lg border border-[#0F4C3A]/25 bg-[#0F4C3A]/[0.04] px-3.5 py-2.5 text-xs dark:border-primary/30 dark:bg-primary/10"
+        class="vp-state-audited flex items-start justify-between gap-3 rounded-[14px] px-3.5 py-2.5 text-xs"
       >
         <div class="min-w-0">
-          <p class="font-semibold text-[#0F4C3A] dark:text-primary">
+          <p class="font-semibold">
             原文定位 · {{ selectedCell.paperTitle }}（{{ selectedCell.columnLabel }} · {{ selectedCell.section }}）
           </p>
-          <p class="mt-1 rounded bg-[#FEF9C3]/80 px-2 py-1 font-mono text-[11px] leading-relaxed text-[#1F2937] dark:bg-warning/20 dark:text-foreground">
+          <p class="mt-1 rounded-lg border border-sky-200/80 bg-white/85 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-slate-800 dark:border-cyan-400/25 dark:bg-slate-900/80 dark:text-slate-200">
             “{{ selectedCell.quote }}”
           </p>
         </div>
@@ -488,7 +487,7 @@ onBeforeUnmount(() => {
           variant="ghost"
           size="icon-sm"
           aria-label="关闭原文片段"
-          class="shrink-0 text-[#6B7280] hover:bg-black/5 hover:text-[#111827] dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground"
+          class="shrink-0 text-slate-600 hover:bg-black/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10"
           @click="selectedCell = null"
         >
           <X :size="14" aria-hidden="true" />
@@ -496,48 +495,17 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- ==================== TAB 3：可溯源综述 & 模板导出（对照图 2） ==================== -->
     <div
       v-else
       key="panel-review"
       data-test="showcase-panel-review"
-      class="p-4 sm:p-6"
+      class="mt-4 space-y-3"
     >
-      <!-- ==================== TAB 3：可溯源综述 & 模板导出 ==================== -->
-      <!-- 综述顶部工具栏：CSL 样式切换 + Word 模板导出 -->
-      <div
-        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3.5 py-2 dark:border-border dark:bg-muted/30"
-      >
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <label for="landing-csl-select" class="font-medium text-[#4B5563] dark:text-muted-foreground">
-            引用格式：
-          </label>
-          <select
-            id="landing-csl-select"
-            v-model="selectedCsl"
-            data-test="demo-csl-select"
-            class="h-7 rounded-md border border-[#E5E7EB] bg-white px-2 text-xs font-medium text-[#111827] outline-none focus-visible:border-[#0F4C3A] dark:border-border dark:bg-background dark:text-foreground dark:focus-visible:border-ring"
-          >
-            <option v-for="opt in DEMO_CSL_OPTIONS" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-        </div>
-
-        <button
-          type="button"
-          data-test="demo-export-docx"
-          class="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#0F4C3A]/25 bg-white px-2.5 text-xs font-medium text-[#0F4C3A] transition-colors hover:bg-[#0F4C3A] hover:text-white dark:border-primary/40 dark:bg-background dark:text-primary dark:hover:bg-primary dark:hover:text-primary-foreground"
-          @click="triggerExportHint"
-        >
-          <Download :size="13" aria-hidden="true" />
-          导出学校 .docx 模板
-        </button>
-      </div>
-
       <div
         v-if="exportNotice"
         data-test="demo-export-notice"
-        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#0F4C3A]/25 bg-[#0F4C3A]/[0.05] px-3.5 py-2 text-xs text-[#0F4C3A] dark:border-primary/30 dark:bg-primary/10 dark:text-primary"
+        class="vp-state-verified flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3.5 py-2 text-xs"
       >
         <span>
           已按 <strong>{{ DEMO_CSL_OPTIONS.find((o) => o.value === selectedCsl)?.label }}</strong> 样式就绪。免费注册后可上传任意高校/期刊 Word 模板并一键导出成稿。
@@ -556,7 +524,7 @@ onBeforeUnmount(() => {
             size="icon-sm"
             aria-label="关闭导出提示"
             data-test="demo-export-notice-close"
-            class="text-[#0F4C3A] hover:bg-[#0F4C3A]/10 dark:text-primary dark:hover:bg-primary/15"
+            class="hover:bg-emerald-500/15"
             @click="exportNotice = false"
           >
             <X :size="14" aria-hidden="true" />
@@ -564,103 +532,137 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 左 65% 正文预览 + 右 35% 溯源核验侧边栏 -->
-      <div class="grid gap-4 lg:grid-cols-[1.85fr_1fr] lg:items-start">
-        <article
-          class="rounded-lg border border-[#E5E7EB] bg-white p-5 dark:border-border dark:bg-background"
-        >
-          <p class="text-[11px] font-medium tracking-wider text-[#6B7280] uppercase dark:text-muted-foreground">
-            3.2 证据约束与多智能体初筛进展 · 示范片段
-          </p>
-          <h3 class="mt-1.5 font-display text-lg font-semibold text-[#111827] dark:text-foreground">
-            检索增强文献综述中的引用忠实度与流程自动化
-          </h3>
+      <!-- 左学术综述正文框 + 右证据溯源与 CSL 格式化框 -->
+      <div class="grid gap-4 lg:grid-cols-[1.12fr_1fr] lg:items-stretch">
+        <article class="vp-glass-card flex flex-col justify-between p-4 sm:p-5">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-slate-900 dark:text-slate-50">
+                学术综述与句级引文溯源
+              </h3>
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                3.2 示范片段
+              </span>
+            </div>
 
-          <div class="mt-3 space-y-3 font-display text-[14.5px] leading-8 text-[#1F2937] dark:text-foreground/90">
-            <p>
-              近年来，基于大语言模型的自动化文献综述在生成流畅度上取得显著进展，但缺乏证据约束的自由生成仍面临严重的引文幻觉问题。实证评估显示，将双阶段混合检索与句级证据绑定相结合，并在成稿前接入 Crossref 与 OpenAlex 外部题录核验后，不可追溯引用率可由 18.6% 显著压降至 1.2%<button
-                type="button"
-                data-test="citation-marker-1"
-                :aria-pressed="activeCitationIndex === 1"
-                class="mx-0.5 inline-flex items-center rounded px-1.5 py-0.2 align-baseline font-sans text-xs font-semibold transition-colors"
-                :class="
-                  activeCitationIndex === 1
-                    ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
-                    : 'bg-[#0F4C3A]/10 text-[#0F4C3A] hover:bg-[#0F4C3A]/20 dark:bg-primary/15 dark:text-primary dark:hover:bg-primary/25'
-                "
-                @click="activeCitationIndex = 1"
-              >[1]</button>。
-            </p>
-            <p>
-              在文献筛选阶段，遵循 PRISMA 2020 规范的透明纳排流程同样是学术合规的核心前提。针对 12 项临床系统综述共 14,380 条候选记录的回溯实验表明，采用多智能体分工辩论与主动学习优先排序策略，可在维持 97.4% 高召回率的同时将人工审阅工作量降低 68.2%<button
-                type="button"
-                data-test="citation-marker-2"
-                :aria-pressed="activeCitationIndex === 2"
-                class="mx-0.5 inline-flex items-center rounded px-1.5 py-0.2 align-baseline font-sans text-xs font-semibold transition-colors"
-                :class="
-                  activeCitationIndex === 2
-                    ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
-                    : 'bg-[#0F4C3A]/10 text-[#0F4C3A] hover:bg-[#0F4C3A]/20 dark:bg-primary/15 dark:text-primary dark:hover:bg-primary/25'
-                "
-                @click="activeCitationIndex = 2"
-              >[2]</button>，为高质量综述的规模化产出提供了可复现的工程路径。
-            </p>
+            <div
+              class="mt-3 rounded-[12px] border border-slate-200/85 bg-white p-4 text-[13.5px] leading-7 text-slate-800 shadow-2xs dark:border-white/10 dark:bg-[#0F172A]/85 dark:text-slate-200"
+            >
+              <p>
+                近年来，基于大语言模型的自动化文献综述在生成流畅度上取得显著进展，但缺乏证据约束的自由生成仍面临严重的引文幻觉问题。实证评估显示，将双阶段混合检索与句级证据绑定相结合，并在成稿前接入 Crossref 与 OpenAlex 外部题录核验后，不可追溯引用率可由 18.6% 显著压降至 1.2%<button
+                  type="button"
+                  data-test="citation-marker-1"
+                  :aria-pressed="activeCitationIndex === 1"
+                  class="mx-0.5 inline-flex items-center rounded-md border px-1.5 py-0.2 align-baseline font-sans text-[11px] font-bold transition-all"
+                  :class="
+                    activeCitationIndex === 1
+                      ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-700 shadow-[0_0_10px_rgba(16,185,129,0.28)] dark:border-emerald-400/60 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'border-emerald-300/60 bg-emerald-500/8 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:text-emerald-300'
+                  "
+                  @click="activeCitationIndex = 1"
+                >[1]</button>。
+              </p>
+              <p class="mt-2.5">
+                在文献筛选阶段，遵循 PRISMA 2020 规范的透明纳排流程同样是学术合规的核心前提。针对 12 项临床系统综述共 14,380 条候选记录的回溯实验表明，采用多智能体分工辩论与主动学习优先排序策略，可在维持 97.4% 高召回率的同时将人工审阅工作量降低 68.2%<button
+                  type="button"
+                  data-test="citation-marker-2"
+                  :aria-pressed="activeCitationIndex === 2"
+                  class="mx-0.5 inline-flex items-center rounded-md border px-1.5 py-0.2 align-baseline font-sans text-[11px] font-bold transition-all"
+                  :class="
+                    activeCitationIndex === 2
+                      ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-700 shadow-[0_0_10px_rgba(16,185,129,0.28)] dark:border-emerald-400/60 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'border-emerald-300/60 bg-emerald-500/8 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:text-emerald-300'
+                  "
+                  @click="activeCitationIndex = 2"
+                >[2]</button>，为高质量综述的规模化产出提供了可复现的工程路径。
+              </p>
+            </div>
           </div>
 
-          <p class="mt-4 border-t border-[#E5E7EB] pt-2.5 font-sans text-[11px] text-[#6B7280] dark:border-border dark:text-muted-foreground">
-            提示：点击正文中的 <span class="font-semibold text-[#0F4C3A] dark:text-primary">[1]</span> 或 <span class="font-semibold text-[#0F4C3A] dark:text-primary">[2]</span> 角标，右侧将即时切换原始证据与核验结果。
-          </p>
+          <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              data-test="demo-export-docx"
+              class="inline-flex h-8 items-center gap-2 rounded-[10px] border border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-slate-50 dark:border-white/15 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              @click="triggerExportHint"
+            >
+              <span
+                class="inline-flex size-4 items-center justify-center rounded-[4px] bg-blue-600 text-[9px] font-extrabold text-white"
+                aria-hidden="true"
+              >
+                W
+              </span>
+              <span>.docx 模板导出</span>
+              <Download :size="12" class="text-slate-500 dark:text-slate-400" aria-hidden="true" />
+            </button>
+
+            <span class="text-[11px] text-slate-500 dark:text-slate-400">
+              点击 [1] / [2] 实时切换右侧原文证据
+            </span>
+          </div>
         </article>
 
         <!-- 右侧：来源溯源核验侧边栏 -->
         <aside
           data-test="citation-verifier-panel"
-          class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] p-4 dark:border-border dark:bg-muted/30"
+          class="vp-glass-card flex flex-col justify-between p-4 sm:p-5"
         >
-          <div class="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5 dark:border-border">
-            <span class="inline-flex items-center gap-1 rounded-full bg-[#0F4C3A]/10 px-2 py-0.5 text-[11px] font-semibold text-[#0F4C3A] dark:bg-success/15 dark:text-success">
-              <Check :size="12" :stroke-width="2.4" aria-hidden="true" />
-              DOI / Crossref 真实性核验通过
-            </span>
-            <span class="text-[11px] font-semibold text-[#6B7280] tabular-nums dark:text-muted-foreground">
-              [{{ activeCitation.index }}]
-            </span>
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="vp-state-verified inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                <Check :size="12" :stroke-width="2.4" aria-hidden="true" />
+                DOI / Crossref 真实性核验通过
+              </span>
+              <span class="text-[11px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                证据溯源 [{{ activeCitation.index }}]
+              </span>
+            </div>
+
+            <!-- 高亮原文支撑句 -->
+            <div
+              class="mt-3 rounded-[12px] border border-cyan-300/75 bg-cyan-50/75 p-3 text-xs dark:border-cyan-400/35 dark:bg-cyan-950/35"
+            >
+              <p class="flex items-center gap-1 text-[11px] font-bold text-slate-900 dark:text-cyan-200">
+                <Quote :size="11" class="text-cyan-700 dark:text-cyan-300" aria-hidden="true" />
+                原文支撑句 [{{ activeCitation.index }}] · {{ activeCitation.locator }}
+              </p>
+              <p class="mt-1.5 leading-relaxed text-slate-800 dark:text-slate-200">
+                “{{ activeCitation.quote }}”
+              </p>
+              <p class="mt-1.5 font-mono text-[10.5px] text-cyan-800 dark:text-cyan-300">
+                — {{ activeCitation.authors }} · DOI: {{ activeCitation.doi }}
+              </p>
+            </div>
           </div>
 
-          <div class="mt-3 space-y-2.5 text-xs">
-            <div>
-              <p class="font-semibold leading-snug text-[#111827] dark:text-foreground">
-                {{ activeCitation.title }}
-              </p>
-              <p class="mt-1 text-[11px] text-[#6B7280] dark:text-muted-foreground">
-                {{ activeCitation.authors }} · {{ activeCitation.venue }} ({{ activeCitation.year }})
-              </p>
-              <p class="mt-0.5 font-mono text-[10px] text-[#0F4C3A] dark:text-primary">
-                DOI: {{ activeCitation.doi }}
-              </p>
-            </div>
+          <!-- 下部 CSL 格式化输出框 -->
+          <div class="mt-3 rounded-[12px] border border-slate-200/85 bg-white/90 p-3 dark:border-white/10 dark:bg-slate-900/75">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label for="landing-csl-select" class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                CSL 样式：
+                <span class="text-emerald-700 dark:text-emerald-400">
+                  {{ DEMO_CSL_OPTIONS.find((o) => o.value === selectedCsl)?.label }}
+                </span>
+              </label>
 
-            <div class="rounded-md border border-[#FDE68A] bg-[#FEF9C3]/75 p-2.5 dark:border-warning/30 dark:bg-warning/15">
-              <p class="flex items-center gap-1 text-[10px] font-semibold text-[#92400E] dark:text-warning">
-                <Quote :size="11" aria-hidden="true" />
-                原文支撑句（{{ activeCitation.locator }}）
-              </p>
-              <p class="mt-1 leading-relaxed text-[#1F2937] dark:text-foreground">
-                {{ activeCitation.quote }}
-              </p>
-            </div>
-
-            <div class="border-t border-[#E5E7EB] pt-2.5 dark:border-border">
-              <p class="text-[10px] font-semibold tracking-wide text-[#6B7280] uppercase dark:text-muted-foreground">
-                CSL 实时渲染条目（{{ DEMO_CSL_OPTIONS.find((o) => o.value === selectedCsl)?.label }}）
-              </p>
-              <p
-                data-test="demo-csl-output"
-                class="mt-1.5 rounded border border-[#E5E7EB] bg-white p-2 font-mono text-[11px] leading-relaxed break-words text-[#374151] dark:border-border dark:bg-background dark:text-foreground/90"
+              <select
+                id="landing-csl-select"
+                v-model="selectedCsl"
+                data-test="demo-csl-select"
+                class="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-800 outline-none focus-visible:border-sky-500 dark:border-white/15 dark:bg-slate-800 dark:text-slate-100"
               >
-                {{ activeCitation.formatted[selectedCsl] }}
-              </p>
+                <option v-for="opt in DEMO_CSL_OPTIONS" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
             </div>
+
+            <p
+              data-test="demo-csl-output"
+              class="mt-2 font-mono text-[11px] leading-relaxed break-words text-slate-700 dark:text-slate-300"
+            >
+              {{ activeCitation.formatted[selectedCsl] }}
+            </p>
           </div>
         </aside>
       </div>

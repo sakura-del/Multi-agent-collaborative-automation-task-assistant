@@ -80,6 +80,50 @@
 
   /* 登录页品牌面板底色 */
   --surface-brand: oklch(0.974 0.002 90);
+
+  /* VeriPaper 流体毛玻璃设计系统基座 v1.0（日间晨曦态） */
+  --vp-canvas-bg: #F4F8FC;
+  --vp-canvas-aurora:
+    radial-gradient(circle at 8% 36%, rgba(164, 202, 254, 0.44) 0%, rgba(164, 202, 254, 0) 46%),
+    radial-gradient(circle at 92% 30%, rgba(134, 239, 172, 0.36) 0%, rgba(134, 239, 172, 0) 48%),
+    radial-gradient(circle at 85% 84%, rgba(153, 246, 228, 0.34) 0%, rgba(153, 246, 228, 0) 46%),
+    linear-gradient(180deg, #F1F5FB 0%, #F7FAFD 48%, #EEF4FA 100%);
+  --vp-cta-gradient: linear-gradient(92deg, #5B9CF6 0%, #4DC4C0 52%, #5CE0AA 100%);
+  --vp-cta-shadow: 0 8px 20px -5px rgba(59, 130, 246, 0.38), 0 4px 12px -3px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+
+  --vp-glass-tray-bg: rgba(255, 255, 255, 0.56);
+  --vp-glass-tray-blur: blur(24px) saturate(175%);
+  --vp-glass-tray-border: 1.5px solid rgba(255, 255, 255, 0.94);
+  --vp-glass-tray-shadow: 0 18px 42px -14px rgba(30, 64, 175, 0.10), 0 2px 10px rgba(15, 23, 42, 0.04), inset 0 1px 0 #FFFFFF;
+
+  --vp-glass-card-bg: rgba(255, 255, 255, 0.92);
+  --vp-glass-card-border: 1px solid rgba(203, 213, 225, 0.72);
+  --vp-glass-card-shadow: 0 3px 10px -3px rgba(15, 23, 42, 0.06);
+
+  --vp-glass-navbar-bg: rgba(255, 255, 255, 0.78);
+  --vp-glass-navbar-blur: blur(24px);
+  --vp-glass-navbar-border: 1.5px solid rgba(255, 255, 255, 0.96);
+  --vp-glass-navbar-shadow: 0 14px 34px -14px rgba(30, 64, 175, 0.12), 0 2px 10px rgba(15, 23, 42, 0.04), inset 0 1px 0 #FFFFFF;
+
+  --vp-search-shell-bg: rgba(241, 245, 251, 0.68);
+  --vp-search-shell-border: 1.5px solid rgba(255, 255, 255, 0.95);
+  --vp-search-shell-shadow: 0 16px 36px -14px rgba(30, 64, 175, 0.12), 0 2px 8px rgba(15, 23, 42, 0.04), inset 0 1px 2px rgba(148, 163, 184, 0.14);
+
+  --vp-state-verified-bg: #E6F9F1;
+  --vp-state-verified-border: #7CE0B8;
+  --vp-state-verified-text: #065F46;
+
+  --vp-state-conflicting-bg: #FEF4E2;
+  --vp-state-conflicting-border: #F6C87A;
+  --vp-state-conflicting-text: #92400E;
+
+  --vp-state-validated-bg: #E8F1FF;
+  --vp-state-validated-border: #93C5FD;
+  --vp-state-validated-text: #1E40AF;
+
+  --vp-state-audited-bg: #E5F9FA;
+  --vp-state-audited-border: #7DD3FC;
+  --vp-state-audited-text: #0F766E;
 }
 
 .dark {
@@ -127,6 +171,50 @@
 
   --shadow-raised: 0 4px 12px oklch(0 0 0 / 40%), 0 16px 36px oklch(0 0 0 / 50%);
   --surface-brand: oklch(0.125 0.004 260);
+
+  /* VeriPaper 流体毛玻璃设计系统基座 v1.0（极光夜间态） */
+  --vp-canvas-bg: #070B14;
+  --vp-canvas-aurora:
+    radial-gradient(circle at 10% 34%, rgba(37, 99, 235, 0.28) 0%, rgba(37, 99, 235, 0) 48%),
+    radial-gradient(circle at 90% 26%, rgba(16, 185, 129, 0.26) 0%, rgba(16, 185, 129, 0) 48%),
+    radial-gradient(circle at 50% 92%, rgba(20, 184, 166, 0.16) 0%, rgba(20, 184, 166, 0) 50%),
+    linear-gradient(180deg, #070B14 0%, #0B1220 52%, #080E1A 100%);
+  --vp-cta-gradient: linear-gradient(92deg, #4F8FF7 0%, #38BDF8 48%, #34D399 100%);
+  --vp-cta-shadow: 0 10px 26px -5px rgba(56, 189, 248, 0.36), 0 4px 14px -3px rgba(52, 211, 153, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+
+  --vp-glass-tray-bg: rgba(17, 25, 40, 0.66);
+  --vp-glass-tray-blur: blur(28px) saturate(180%);
+  --vp-glass-tray-border: 1px solid rgba(255, 255, 255, 0.14);
+  --vp-glass-tray-shadow: 0 24px 52px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+
+  --vp-glass-card-bg: rgba(22, 32, 50, 0.84);
+  --vp-glass-card-border: 1px solid rgba(255, 255, 255, 0.09);
+  --vp-glass-card-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --vp-glass-navbar-bg: rgba(15, 23, 38, 0.78);
+  --vp-glass-navbar-blur: blur(28px);
+  --vp-glass-navbar-border: 1px solid rgba(255, 255, 255, 0.15);
+  --vp-glass-navbar-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.70), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  --vp-search-shell-bg: rgba(13, 20, 34, 0.75);
+  --vp-search-shell-border: 1px solid rgba(255, 255, 255, 0.12);
+  --vp-search-shell-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --vp-state-verified-bg: rgba(16, 185, 129, 0.16);
+  --vp-state-verified-border: rgba(52, 211, 153, 0.38);
+  --vp-state-verified-text: #6EE7B7;
+
+  --vp-state-conflicting-bg: rgba(245, 158, 11, 0.16);
+  --vp-state-conflicting-border: rgba(251, 191, 36, 0.38);
+  --vp-state-conflicting-text: #FCD34D;
+
+  --vp-state-validated-bg: rgba(59, 130, 246, 0.18);
+  --vp-state-validated-border: rgba(96, 165, 250, 0.38);
+  --vp-state-validated-text: #93C5FD;
+
+  --vp-state-audited-bg: rgba(6, 182, 212, 0.16);
+  --vp-state-audited-border: rgba(34, 211, 238, 0.36);
+  --vp-state-audited-text: #67E8F9;
 }
 
 /* ============================================================
@@ -562,6 +650,91 @@
   .vp-fade-micro-leave-to {
     opacity: 0;
     transform: translate3d(0, -3px, 0);
+  }
+
+  /* ============================================================
+     VeriPaper 流体毛玻璃设计系统基座（Stage 1~7 共享材质）
+     ============================================================ */
+  .vp-aurora-canvas {
+    background-color: var(--vp-canvas-bg);
+    background-image: var(--vp-canvas-aurora);
+  }
+
+  .vp-glass-tray {
+    background: var(--vp-glass-tray-bg);
+    -webkit-backdrop-filter: var(--vp-glass-tray-blur);
+    backdrop-filter: var(--vp-glass-tray-blur);
+    border: var(--vp-glass-tray-border);
+    border-radius: 22px;
+    box-shadow: var(--vp-glass-tray-shadow);
+  }
+
+  .vp-glass-card {
+    background: var(--vp-glass-card-bg);
+    border: var(--vp-glass-card-border);
+    border-radius: 14px;
+    box-shadow: var(--vp-glass-card-shadow);
+  }
+
+  .vp-glass-navbar {
+    background: var(--vp-glass-navbar-bg);
+    -webkit-backdrop-filter: var(--vp-glass-navbar-blur);
+    backdrop-filter: var(--vp-glass-navbar-blur);
+    border: var(--vp-glass-navbar-border);
+    border-radius: 18px;
+    box-shadow: var(--vp-glass-navbar-shadow);
+  }
+
+  .vp-search-shell {
+    background: var(--vp-search-shell-bg);
+    -webkit-backdrop-filter: var(--vp-glass-tray-blur);
+    backdrop-filter: var(--vp-glass-tray-blur);
+    border: var(--vp-search-shell-border);
+    border-radius: 20px;
+    box-shadow: var(--vp-search-shell-shadow);
+  }
+
+  .vp-cta-btn {
+    background-image: var(--vp-cta-gradient);
+    box-shadow: var(--vp-cta-shadow);
+    color: #ffffff;
+    transition:
+      filter 160ms ease,
+      transform 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .vp-cta-btn:hover {
+    filter: brightness(1.04);
+    transform: translateY(-1px);
+  }
+
+  .vp-cta-btn:active {
+    transform: translateY(0);
+  }
+
+  .vp-state-verified {
+    background: var(--vp-state-verified-bg);
+    border: 1px solid var(--vp-state-verified-border);
+    color: var(--vp-state-verified-text);
+  }
+
+  .vp-state-conflicting {
+    background: var(--vp-state-conflicting-bg);
+    border: 1px solid var(--vp-state-conflicting-border);
+    color: var(--vp-state-conflicting-text);
+  }
+
+  .vp-state-validated {
+    background: var(--vp-state-validated-bg);
+    border: 1px solid var(--vp-state-validated-border);
+    color: var(--vp-state-validated-text);
+  }
+
+  .vp-state-audited {
+    background: var(--vp-state-audited-bg);
+    border: 1px solid var(--vp-state-audited-border);
+    color: var(--vp-state-audited-text);
   }
 }
 
