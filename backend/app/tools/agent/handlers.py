@@ -44,7 +44,7 @@ class _Args(BaseModel):
 
 class ListTasksArgs(_Args):
     limit: int = Field(10, ge=1, le=50, description="返回条数")
-    status_group: Literal["all", "needs_me", "active", "done"] = "all"
+    status_group: Literal["all", "needs_me", "active", "done", "ended"] = "all"
     query: str | None = Field(None, max_length=100, description="标题关键词")
 
 

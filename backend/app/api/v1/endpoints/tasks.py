@@ -83,7 +83,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 #: 列表页的状态分组。**必须与前端 `utils/task-status.ts` 的
 #: `needsUserAction` / `isActive` 完全一致**：两边定义漂移会让顶部数字
 #: 与筛出来的条数对不上（点「待我确认 3」却只列出 2 条）。
-StatusGroup = Literal["all", "needs_me", "active", "done"]
+StatusGroup = Literal["all", "needs_me", "active", "done", "ended"]
 
 _STATUS_GROUP_STATUSES = STATUS_GROUPS
 
@@ -417,13 +417,14 @@ async def task_counts(
     _scope: TasksReadScope,
     q: Annotated[str | None, Query(max_length=100, description="标题关键词")] = None,
 ) -> TaskCountsOut:
-    """四个分组计数（全部 / 待我确认 / 进行中 / 已完成）。
+    """五个分组计数（全部 / 待我处理 / 进行中 / 已完成 / 失败·取消）。
 
     分页之后不能再用当前页 `len(items)` 当统计：每页只有 20 条，
     「全部任务」会从真实总数变成 20。这里一条 GROUP BY 取全量计数。
 
-    注意 `all` **不等于**另外三个之和：失败与取消的任务计入 all，
-    但不属于任何操作分组（它们不需要用户处理，也不算完成）。
+    `all` == `needs_me` + `active` + `done` + `ended`：四个分组覆盖全部状态。
+    `ended` 是终态但未成功的分组（失败 / 已终止），它必须存在——
+    否则总数会比各分组之和多出一截，用户不知道差额是哪来的（Issue #188）。
     """
     by_status = await execution.task_status_counts(
         current_user.id, workspace_ids=workspace_ids, query=q
@@ -440,6 +441,7 @@ async def task_counts(
         needs_me=total("needs_me"),
         active=total("active"),
         done=total("done"),
+        ended=total("ended"),
     )
 
 

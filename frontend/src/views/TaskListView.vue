@@ -27,6 +27,7 @@ import type { TaskCreate, TaskStatus, TaskSummary } from "@/api/types";
 import {
   formatDateTime,
   isActive,
+  isEnded,
   isTerminal,
   needsUserAction,
   splitTaskTitle,
@@ -95,7 +96,7 @@ const shouldAutoOpenCreate = computed(
 );
 
 const showForm = ref(false);
-const FILTER_VALUES = ["all", "needs-me", "active", "done"] as const;
+const FILTER_VALUES = ["all", "needs-me", "active", "done", "ended"] as const;
 type FilterValue = (typeof FILTER_VALUES)[number];
 
 function parseFilterQuery(raw: unknown): FilterValue {
@@ -206,11 +207,12 @@ watch(
 );
 
 /** 视图筛选值 → 后端状态分组（写法不同：needs-me vs needs_me）。 */
-const GROUP_MAP: Record<"all" | "needs-me" | "active" | "done", TaskStatusGroup> = {
+const GROUP_MAP: Record<FilterValue, TaskStatusGroup> = {
   all: "all",
   "needs-me": "needs_me",
   active: "active",
   done: "done",
+  ended: "ended",
 };
 
 /**
@@ -446,14 +448,47 @@ const timelineTasks = computed(() =>
 
 // ===== 汇总统计 =====
 
-/** 顶部四个数字来自服务端全量统计，不是当前页条数。 */
+/** 顶部数字来自服务端全量统计，不是当前页条数。 */
 const counts = computed(() => store.counts);
 
+// 四个分组必须覆盖全部状态：全部 == 待我处理 + 进行中 + 已完成 + 失败/取消。
+// 「失败/取消」单独成组，否则总数与分组之和永远差一截、且这些任务无法筛出（Issue #188）。
 const FILTERS = [
-  { value: "all", label: "全部", key: "all", statTestid: "stat-total" },
-  { value: "needs-me", label: "待我处理", key: "needs_me", statTestid: "stat-needs-me" },
-  { value: "active", label: "进行中", key: "active", statTestid: "stat-active" },
-  { value: "done", label: "已完成", key: "done", statTestid: "stat-done" },
+  {
+    value: "all",
+    label: "全部",
+    key: "all",
+    statTestid: "stat-total",
+    hint: "全部状态（= 待我处理 + 进行中 + 已完成 + 失败/取消）",
+  },
+  {
+    value: "needs-me",
+    label: "待我处理",
+    key: "needs_me",
+    statTestid: "stat-needs-me",
+    hint: "等待你确认规划、介入校验或恢复的任务",
+  },
+  {
+    value: "active",
+    label: "进行中",
+    key: "active",
+    statTestid: "stat-active",
+    hint: "系统正在自动推进、无需你操作的任务",
+  },
+  {
+    value: "done",
+    label: "已完成",
+    key: "done",
+    statTestid: "stat-done",
+    hint: "已成功产出综述的任务",
+  },
+  {
+    value: "ended",
+    label: "失败/取消",
+    key: "ended",
+    statTestid: "stat-ended",
+    hint: "执行失败或被你终止的任务",
+  },
 ] as const;
 
 // ===== 筛选 + 搜索 =====
@@ -468,6 +503,9 @@ const visibleTasks = computed<TaskSummary[]>(() => {
       return false;
     }
     if (filter.value === "done" && task.status !== "completed") {
+      return false;
+    }
+    if (filter.value === "ended" && !isEnded(task.status)) {
       return false;
     }
     // 搜索匹配整条标题（含被拆到次级标记里的后缀），用户按哪种都能搜到
@@ -748,6 +786,7 @@ onBeforeUnmount(() => {
           :key="option.value"
           type="button"
           :data-test="`filter-${option.value}`"
+          :title="option.hint"
           :aria-pressed="filter === option.value"
           :class="[
             'relative shrink-0 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors after:absolute after:right-0 after:-bottom-1 after:left-0 after:h-0.5 after:rounded-full',

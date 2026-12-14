@@ -34,7 +34,7 @@ export const useTaskStore = defineStore("tasks", () => {
   /** 当前生效的筛选与搜索（服务端侧，分页必须带上，否则会跨页串数据）。 */
   const listGroup = ref<TaskStatusGroup>("all");
   const listQuery = ref("");
-  const counts = ref<TaskCounts>({ all: 0, needs_me: 0, active: 0, done: 0 });
+  const counts = ref<TaskCounts>({ all: 0, needs_me: 0, active: 0, done: 0, ended: 0 });
   const detailLoading = ref(false);
 
   let session: TaskEventSession | null = null;

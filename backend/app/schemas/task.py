@@ -248,7 +248,8 @@ class TaskSummaryOut(BaseModel):
 class TaskCountsOut(BaseModel):
     """列表页分组计数（服务端全量，不是当前页统计）。
 
-    `all` 不等于三者之和：失败/取消计入 all，但不属于任何操作分组。
+    `all` == `needs_me` + `active` + `done` + `ended`：四个分组覆盖全部状态。
+    `ended`（失败 / 已终止）单独成组，否则总数与分组之和永远对不上（Issue #188）。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -257,6 +258,7 @@ class TaskCountsOut(BaseModel):
     needs_me: int
     active: int
     done: int
+    ended: int
 
 
 class TaskEventPage(BaseModel):

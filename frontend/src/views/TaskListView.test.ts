@@ -124,7 +124,7 @@ async function mountWith(
   // `loadList` 必须 stub 掉：组件 `onMounted` 会调它，真跑会尝试连后端
   // （ECONNREFUSED 后把 items 清空，空态用例因此看不到 empty-state）。
   const { useTaskStore } = await import("@/stores/tasks");
-  const { needsUserAction, isActive } = await import("@/utils/task-status");
+  const { needsUserAction, isActive, isEnded } = await import("@/utils/task-status");
   const store = useTaskStore();
   store.items = tasks;
   store.listTotal = options?.total ?? tasks.length;
@@ -135,6 +135,7 @@ async function mountWith(
     needs_me: tasks.filter((item) => needsUserAction(item.status)).length,
     active: tasks.filter((item) => isActive(item.status)).length,
     done: tasks.filter((item) => item.status === "completed").length,
+    ended: tasks.filter((item) => isEnded(item.status)).length,
   };
   store.loadList = async () => {};
   store.loadCounts = async () => {};
@@ -504,6 +505,28 @@ describe("服务端分页", () => {
     await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
     expect(wrapper.find('[data-test="task-row-p1"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="task-row-r1"]').exists()).toBe(false);
+  });
+
+  it("失败与取消归入「失败/取消」，全部等于各分组之和（Issue #188）", async () => {
+    const wrapper = await mountWith([
+      task({ task_id: "f1", status: "failed", title: "失败任务" }),
+      task({ task_id: "c1", status: "cancelled", title: "已取消任务" }),
+      task({ task_id: "ok1", status: "completed", title: "完成任务" }),
+    ]);
+
+    // 统计口径：全部 == 待我处理 + 进行中 + 已完成 + 失败/取消
+    expect(wrapper.find('[data-test="stat-total"]').text()).toContain("3");
+    expect(wrapper.find('[data-test="stat-ended"]').text()).toContain("2");
+
+    const chip = wrapper.find('[data-test="filter-ended"]');
+    expect(chip.text()).toContain("失败/取消");
+    // 每个数字怎么算出来的要能查到（悬停提示），否则用户只能猜差额
+    expect(chip.attributes("title")).toContain("执行失败");
+
+    await chip.trigger("click");
+    expect(wrapper.find('[data-test="task-row-f1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-row-c1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-row-ok1"]').exists()).toBe(false);
   });
 
   it("第 2 页时隐藏「最近任务」时间线（那里只该放全局最新）", async () => {

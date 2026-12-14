@@ -45,6 +45,10 @@ STATUS_GROUPS: dict[str, tuple[str, ...] | None] = {
     # active = 非终态且不需要用户操作（与前端 isActive 同义）
     "active": ("created", "planning", "running", "reviewing", "retrying"),
     "done": ("completed",),
+    # ended = 终态但未成功（执行失败 / 已终止）。
+    # 四个分组必须**覆盖全部状态**：缺了 ended，「全部」就比各分组之和多出
+    # 失败/取消的任务，用户查不到这些任务的去向（Issue #188：166 vs 138）。
+    "ended": ("failed", "cancelled"),
 }
 
 

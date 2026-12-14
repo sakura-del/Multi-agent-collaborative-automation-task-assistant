@@ -61,13 +61,15 @@ export interface IdeaCardsResponse {
 }
 
 /** 与后端 `/tasks?status_group=` 一一对应；语义见 utils/task-status.ts。 */
-export type TaskStatusGroup = "all" | "needs_me" | "active" | "done";
+export type TaskStatusGroup = "all" | "needs_me" | "active" | "done" | "ended";
 
 export interface TaskCounts {
   all: number;
   needs_me: number;
   active: number;
   done: number;
+  /** 终态但未成功（失败 / 已终止）；`all` == needs_me + active + done + ended。 */
+  ended: number;
 }
 
 export interface TaskListPage {
