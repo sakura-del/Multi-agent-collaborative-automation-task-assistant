@@ -25,6 +25,17 @@ export function isTerminal(status: TaskStatus): boolean {
 }
 
 /**
+ * 是否「终态但未成功」（执行失败 / 已终止）。
+ *
+ * 与后端 `STATUS_GROUPS["ended"]` 一一对应：这四个分组覆盖全部状态，
+ * 所以「全部」永远等于「待我处理 + 进行中 + 已完成 + 失败/取消」。
+ * 少了它，失败与取消的任务会只出现在总数里，用户找不到（Issue #188）。
+ */
+export function isEnded(status: TaskStatus): boolean {
+  return status === "failed" || status === "cancelled";
+}
+
+/**
  * 是否「需要我行动」。
  *
  * 三个状态真正卡在用户这边（与后端 `STATUS_GROUPS["needs_me"]` 与 `TaskStatusIcon` 一致）：

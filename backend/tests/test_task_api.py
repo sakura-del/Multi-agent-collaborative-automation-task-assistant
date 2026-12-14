@@ -28,7 +28,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.orchestration.agents.planner import PlannerAgent
 from app.orchestration.base_agent import BaseAgent
-from app.orchestration.contracts import TaskStatus
+from app.orchestration.contracts import STATUS_GROUPS, TaskStatus
 from app.orchestration.events import InMemoryEventPublisher
 from app.orchestration.runtime import RuntimeContainer
 from app.orchestration.services.task_execution import TaskExecution
@@ -447,7 +447,11 @@ class TestCreateAndQuery:
         assert seen == set(created)
 
     def test_counts_and_status_group_filter(self, api_env) -> None:
-        """计数与分组筛选必须同口径：点「待我确认 N」就该筛出 N 条。"""
+        """计数与分组筛选必须同口径：点「待我确认 N」就该筛出 N 条。
+
+        另需保证「全部」== 各分组之和：取消掉一个任务后，它必须落在
+        `ended`（失败/已终止）分组里，而不是从所有分组里消失（Issue #188）。
+        """
         client, install_runtime = api_env
         install_runtime()
         token = _register_and_login(client, "groupy")
@@ -458,23 +462,54 @@ class TestCreateAndQuery:
             _wait_status(client, token, task_id, {TaskStatus.WAITING_APPROVAL.value})
             created.append(task_id)
 
+        cancelled = client.post(
+            f"/api/v1/tasks/{created[1]}/control",
+            headers=_auth(token),
+            json={"command": "cancel"},
+        )
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == TaskStatus.CANCELLED.value
+
         counts = client.get("/api/v1/tasks/counts", headers=_auth(token))
         assert counts.status_code == 200
         body = counts.json()
         assert body["all"] == 2
-        assert body["needs_me"] == 2
+        assert body["needs_me"] == 1
         assert body["active"] == 0
         assert body["done"] == 0
+        assert body["ended"] == 1
+        assert body["all"] == body["needs_me"] + body["active"] + body["done"] + body["ended"]
 
         needs = client.get(
             "/api/v1/tasks", headers=_auth(token), params={"status_group": "needs_me"}
         )
-        assert needs.headers["X-Total-Count"] == "2"
-        assert {row["task_id"] for row in needs.json()} == set(created)
+        assert needs.headers["X-Total-Count"] == "1"
+        assert {row["task_id"] for row in needs.json()} == {created[0]}
 
         done = client.get("/api/v1/tasks", headers=_auth(token), params={"status_group": "done"})
         assert done.json() == []
         assert done.headers["X-Total-Count"] == "0"
+
+        ended = client.get("/api/v1/tasks", headers=_auth(token), params={"status_group": "ended"})
+        assert ended.headers["X-Total-Count"] == "1"
+        assert {row["task_id"] for row in ended.json()} == {created[1]}
+
+    def test_status_groups_partition_all_statuses(self) -> None:
+        """四个操作分组必须覆盖全部状态且互不重叠（Issue #188 的根因是覆盖不全）。
+
+        新增状态却忘了归组时，`all` 会永远大于各分组之和，且没有任何测试会红——
+        这条断言就是那个缺口。
+        """
+        grouped: dict[str, str] = {}
+        for group, statuses in STATUS_GROUPS.items():
+            if statuses is None:
+                continue
+            for status in statuses:
+                assert status not in grouped, f"{status} 同时属于 {grouped[status]} 与 {group}"
+                grouped[status] = group
+
+        assert set(STATUS_GROUPS) == {"all", "needs_me", "active", "done", "ended"}
+        assert set(grouped) == {status.value for status in TaskStatus}
 
     def test_search_matches_title_and_escapes_wildcards(self, api_env) -> None:
         """搜索按标题过滤；`%` / `_` 必须是字面量，不能变成通配符。
