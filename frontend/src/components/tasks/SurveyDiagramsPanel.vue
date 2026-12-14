@@ -170,10 +170,10 @@ function truncate(value: string, limit: number): string {
 }
 
 /** 热力图标签列宽（px）：给研究问题留出换行空间，不再 22 字硬截断。 */
-const HEATMAP_LABEL_WIDTH = 240;
+const HEATMAP_LABEL_WIDTH = 250;
 /** 热力图单元格宽（px）：四列合计不超过宽幅卡片内容宽，默认不出现横向滚动。 */
 const HEATMAP_CELL_WIDTH = 120;
-const HEATMAP_LABEL_MAX_LINES = 3;
+const HEATMAP_LABEL_MAX_LINES = 4;
 /** 每行可容纳的半角字符数（中文字符按 2 计）。 */
 const HEATMAP_LABEL_LINE_UNITS = 36;
 
@@ -306,7 +306,7 @@ function buildHeatmapSvg(data: HeatmapData, dark = false): string {
     lines: wrapLabel(question, HEATMAP_LABEL_LINE_UNITS, HEATMAP_LABEL_MAX_LINES),
   }));
   const maxLines = Math.max(1, ...labelRows.map((row) => row.lines.length));
-  const rowHeight = maxLines >= 3 ? 62 : maxLines === 2 ? 56 : 54;
+  const rowHeight = maxLines >= 4 ? 70 : maxLines === 3 ? 62 : maxLines === 2 ? 56 : 54;
   const width = HEATMAP_LABEL_WIDTH + buckets.length * HEATMAP_CELL_WIDTH + 24;
   const height = headerHeight + questions.length * rowHeight + 20;
   const second = new Map<string, HeatmapCell>();
