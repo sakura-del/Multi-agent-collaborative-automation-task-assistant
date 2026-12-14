@@ -206,7 +206,7 @@ def test_taxonomy_escapes_quotes() -> None:
 
 
 def test_taxonomy_long_titles_wrap_instead_of_hard_truncating() -> None:
-    """Issue #189：长文献标题折成两行展示，不再截断成「Retrieval Augmen…」。"""
+    """Issue #189：长文献标题折行展示，不再截断成「Retrieval Augmen…」。"""
     bibliography = [
         {
             "index": 1,
@@ -227,6 +227,31 @@ def test_taxonomy_long_titles_wrap_instead_of_hard_truncating() -> None:
     assert "Retrieval Augmen…" not in code
     # 折行后的标签仍在成对双引号内，Mermaid 语法合法
     assert code.count('"') % 2 == 0
+
+
+def test_taxonomy_label_keeps_three_lines_before_truncating() -> None:
+    """Issue #189：80 字符级标题应完整折成三行，不出现省略号。"""
+    bibliography = [
+        {
+            "index": 1,
+            "title": (
+                "MultiHop-RAG: Benchmarking Retrieval-Augmented Generation " "for Multi-Hop Queries"
+            ),
+            "authors": ["Tang"],
+            "year": 2024,
+            "source_id": "ref-multihop",
+        }
+    ]
+    report = {"final_markdown": "## 评估框架\n\n多跳检索评测[1]。"}
+
+    response = build_survey_diagrams(
+        task_id="task-1", review_report=report, bibliography=bibliography
+    )
+    code = response.diagrams[2].mermaid_code or ""
+
+    assert "…" not in code
+    assert "MultiHop-RAG: Benchmarking" in code
+    assert "Multi-Hop Queries" in code
 
 
 def test_taxonomy_without_sections_degrades() -> None:
