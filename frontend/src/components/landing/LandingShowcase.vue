@@ -36,7 +36,7 @@ const props = withDefaults(
     activeTab?: ShowcaseTab;
   }>(),
   {
-    activeTab: "prisma",
+    activeTab: "review",
   },
 );
 
@@ -52,8 +52,8 @@ const currentTab = computed({
 
 const TABS: { id: ShowcaseTab; label: string; icon: typeof FileCheck2 }[] = [
   { id: "prisma", label: "PRISMA 2020 智能筛选", icon: Sparkles },
-  { id: "matrix", label: "文献提取表格 & 多智能体编排", icon: Table2 },
-  { id: "review", label: "可溯源综述 & 模板导出", icon: FileCheck2 },
+  { id: "matrix", label: "矩阵提取与智能体", icon: Table2 },
+  { id: "review", label: "可溯源综述与 CSL 导出", icon: FileCheck2 },
 ];
 
 // ===== Tab 1：PRISMA 2020 实时交互状态 =====
@@ -92,7 +92,7 @@ function inspectCell(paperTitle: string, columnLabel: string, cell: { section: s
   };
 }
 
-// ===== Tab 3：可溯源综述 & CSL 样式实时切换 =====
+// ===== Tab 3：可溯源综述 & CSL 样式内联切换 =====
 const selectedCsl = ref<DemoCslStyle>("gbt7714");
 const activeCitationIndex = ref<number>(1);
 const exportNotice = ref(false);
@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- 三胶囊分段切换槽 -->
+    <!-- 三胶囊分段切换槽（默认激活第 3 个：可溯源综述与 CSL 导出） -->
     <div
       class="mt-3.5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-white/80 bg-slate-200/60 p-1 sm:rounded-full dark:border-white/10 dark:bg-slate-900/75"
       role="tablist"
@@ -264,10 +264,7 @@ onBeforeUnmount(() => {
       data-test="showcase-panel-prisma"
       class="mt-4 space-y-3"
     >
-      <!-- 横向精简版 PRISMA 漏斗进度条 -->
-      <div
-        class="vp-glass-card flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-xs"
-      >
+      <div class="vp-glass-card flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-xs">
         <span class="text-slate-600 dark:text-slate-300">
           多库检索 <strong class="font-semibold text-slate-900 tabular-nums dark:text-slate-50">1,248</strong> 篇
         </span>
@@ -291,7 +288,6 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
-      <!-- 文献筛选列表 -->
       <ul class="vp-glass-card divide-y divide-slate-200/75 overflow-hidden dark:divide-white/8">
         <li
           v-for="paper in DEMO_SCREENING_PAPERS"
@@ -383,7 +379,6 @@ onBeforeUnmount(() => {
       data-test="showcase-panel-matrix"
       class="mt-4 space-y-3"
     >
-      <!-- 四阶段协作编排条 -->
       <div class="vp-glass-card flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-xs">
         <template v-for="(stage, idx) in DEMO_AGENT_STAGES" :key="stage.id">
           <span
@@ -415,7 +410,6 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <!-- 结构化提取矩阵表格 -->
       <div class="vp-glass-card overflow-x-auto">
         <table class="w-full min-w-[780px] border-collapse text-left text-xs">
           <thead>
@@ -468,7 +462,6 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-      <!-- 点击单元格后展示的原文定位证据条 -->
       <div
         v-if="selectedCell"
         data-test="matrix-quote-panel"
@@ -495,7 +488,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- ==================== TAB 3：可溯源综述 & 模板导出（对照图 2） ==================== -->
+    <!-- ==================== TAB 3：可溯源综述与 CSL 导出（默认激活，1:1 对齐图 2） ==================== -->
     <div
       v-else
       key="panel-review"
@@ -532,18 +525,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 左学术综述正文框 + 右证据溯源与 CSL 格式化框 -->
+      <!-- 左学术综述正文框 + 右证据溯源与 CSL 内联样式切换框 -->
       <div class="grid gap-4 lg:grid-cols-[1.12fr_1fr] lg:items-stretch">
         <article class="vp-glass-card flex flex-col justify-between p-4 sm:p-5">
           <div>
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-sm font-bold text-slate-900 dark:text-slate-50">
-                学术综述与句级引文溯源
-              </h3>
-              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                3.2 示范片段
-              </span>
-            </div>
+            <h3 class="text-sm font-bold text-slate-900 dark:text-slate-50">
+              学术综述与句级引文溯源
+            </h3>
 
             <div
               class="mt-3 rounded-[12px] border border-slate-200/85 bg-white p-4 text-[13.5px] leading-7 text-slate-800 shadow-2xs dark:border-white/10 dark:bg-[#0F172A]/85 dark:text-slate-200"
@@ -560,7 +548,7 @@ onBeforeUnmount(() => {
                       : 'border-emerald-300/60 bg-emerald-500/8 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:text-emerald-300'
                   "
                   @click="activeCitationIndex = 1"
-                >[1]</button>。
+                >[1]⁺</button>。
               </p>
               <p class="mt-2.5">
                 在文献筛选阶段，遵循 PRISMA 2020 规范的透明纳排流程同样是学术合规的核心前提。针对 12 项临床系统综述共 14,380 条候选记录的回溯实验表明，采用多智能体分工辩论与主动学习优先排序策略，可在维持 97.4% 高召回率的同时将人工审阅工作量降低 68.2%<button
@@ -574,7 +562,7 @@ onBeforeUnmount(() => {
                       : 'border-emerald-300/60 bg-emerald-500/8 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:text-emerald-300'
                   "
                   @click="activeCitationIndex = 2"
-                >[2]</button>，为高质量综述的规模化产出提供了可复现的工程路径。
+                >[2]⁺</button>，为高质量综述的规模化产出提供了可复现的工程路径。
               </p>
             </div>
           </div>
@@ -597,12 +585,12 @@ onBeforeUnmount(() => {
             </button>
 
             <span class="text-[11px] text-slate-500 dark:text-slate-400">
-              点击 [1] / [2] 实时切换右侧原文证据
+              点击 [1]⁺ / [2]⁺ 实时切换右侧原文证据
             </span>
           </div>
         </article>
 
-        <!-- 右侧：来源溯源核验侧边栏 -->
+        <!-- 右侧：来源溯源核验侧边栏（完全去除原生 <select>） -->
         <aside
           data-test="citation-verifier-panel"
           class="vp-glass-card flex flex-col justify-between p-4 sm:p-5"
@@ -611,20 +599,20 @@ onBeforeUnmount(() => {
             <div class="flex items-center justify-between gap-2">
               <span class="vp-state-verified inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
                 <Check :size="12" :stroke-width="2.4" aria-hidden="true" />
-                DOI / Crossref 真实性核验通过
+                DOI / Crossref 已核验
               </span>
               <span class="text-[11px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-                证据溯源 [{{ activeCitation.index }}]
+                证据溯源
               </span>
             </div>
 
-            <!-- 高亮原文支撑句 -->
+            <!-- 浅青蓝原文高亮引述盒 -->
             <div
               class="mt-3 rounded-[12px] border border-cyan-300/75 bg-cyan-50/75 p-3 text-xs dark:border-cyan-400/35 dark:bg-cyan-950/35"
             >
               <p class="flex items-center gap-1 text-[11px] font-bold text-slate-900 dark:text-cyan-200">
                 <Quote :size="11" class="text-cyan-700 dark:text-cyan-300" aria-hidden="true" />
-                原文支撑句 [{{ activeCitation.index }}] · {{ activeCitation.locator }}
+                原文高亮引述 [{{ activeCitation.index }}] · {{ activeCitation.locator }}
               </p>
               <p class="mt-1.5 leading-relaxed text-slate-800 dark:text-slate-200">
                 “{{ activeCitation.quote }}”
@@ -635,26 +623,35 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 下部 CSL 格式化输出框 -->
+          <!-- 下部内联竖线可点击 CSL 样式切换框 -->
           <div class="mt-3 rounded-[12px] border border-slate-200/85 bg-white/90 p-3 dark:border-white/10 dark:bg-slate-900/75">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <label for="landing-csl-select" class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                CSL 样式：
-                <span class="text-emerald-700 dark:text-emerald-400">
-                  {{ DEMO_CSL_OPTIONS.find((o) => o.value === selectedCsl)?.label }}
-                </span>
-              </label>
-
-              <select
-                id="landing-csl-select"
-                v-model="selectedCsl"
-                data-test="demo-csl-select"
-                class="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-800 outline-none focus-visible:border-sky-500 dark:border-white/15 dark:bg-slate-800 dark:text-slate-100"
-              >
-                <option v-for="opt in DEMO_CSL_OPTIONS" :key="opt.value" :value="opt.value">
-                  {{ opt.label }}
-                </option>
-              </select>
+            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
+              <span class="font-semibold text-slate-700 dark:text-slate-200">CSL 样式：</span>
+              <div class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5" role="group" aria-label="CSL 引用格式切换">
+                <template v-for="(opt, idx) in DEMO_CSL_OPTIONS" :key="opt.value">
+                  <button
+                    type="button"
+                    :data-test="`demo-csl-btn-${opt.value}`"
+                    :aria-pressed="selectedCsl === opt.value"
+                    class="rounded px-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-emerald-500"
+                    :class="
+                      selectedCsl === opt.value
+                        ? 'font-bold text-emerald-700 dark:text-emerald-400'
+                        : 'font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    "
+                    @click="selectedCsl = opt.value"
+                  >
+                    {{ opt.label }}
+                  </button>
+                  <span
+                    v-if="idx < DEMO_CSL_OPTIONS.length - 1"
+                    aria-hidden="true"
+                    class="text-slate-300 dark:text-slate-600"
+                  >
+                    |
+                  </span>
+                </template>
+              </div>
             </div>
 
             <p

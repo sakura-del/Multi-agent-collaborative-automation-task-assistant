@@ -291,9 +291,10 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
       1,
     );
 
-    // 2. LandingShowcase 计数器下一帧直达最终整数
+    // 2. LandingShowcase 计数器下一帧直达最终整数（v2.0 默认 Tab 为 review，先切到 PRISMA Tab）
     await clearAuthSession(page);
     await page.goto("/landing", { waitUntil: "domcontentloaded" });
+    await page.locator('[data-test="showcase-tab-prisma"]').click();
     const counter = page.locator('[data-test="prisma-included-counter"]');
     await expect(counter).toBeVisible({ timeout: 20_000 });
     const beforeNum = Number(((await counter.innerText()).match(/\d+/) ?? ["0"])[0]);

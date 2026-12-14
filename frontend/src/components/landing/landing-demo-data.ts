@@ -215,14 +215,12 @@ export const DEMO_CITATIONS: DemoCitation[] = [
   },
 ];
 
-export const TRUST_SOURCES = [
-  "arXiv",
-  "PubMed",
-  "OpenAlex",
-  "Semantic Scholar",
-  "Crossref",
-  "PRISMA 2020",
-  "CSL 1.0",
+export const HERO_TRUST_SOURCES = [
+  { source: "arXiv", label: "arXiv" },
+  { source: "PubMed", label: "PubMed" },
+  { source: "OpenAlex", label: "OpenAlex" },
+  { source: "Semantic Scholar", label: "Semantic Scholar" },
+  { source: "Vault", label: "BibTeX / RIS / PDF 证据库" },
 ] as const;
 
 export interface DemoFullReport {
