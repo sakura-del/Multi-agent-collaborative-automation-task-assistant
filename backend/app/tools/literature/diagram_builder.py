@@ -36,9 +36,6 @@ _CITATION_RE = re.compile(r"\[([0-9][0-9,，\-–\s]*)\]")
 _MAX_SECTIONS = 6
 _MAX_LEAVES_PER_SECTION = 4
 _MAX_LABEL = 48
-#: 分类树叶子标签上限（比时间轴宽）：超长时由 ``_mermaid_label`` 折成两行，
-#: 避免节点文字被硬截断成「Ragas: Automated Evaluation of Retrieval Augmen…」。
-_TAXONOMY_LABEL_LIMIT = 76
 
 
 class TaxonomyNode(BaseModel):
@@ -280,7 +277,9 @@ def _reference_label_map(
             index = position
         mapping[index] = (
             _entry_ref_id(entry, index),
-            _truncate(_entry_title(entry, index), _TAXONOMY_LABEL_LIMIT),
+            # 不在入口处截断：``_mermaid_label`` 会按 34 单位折成最多三行，
+            # 超出才加省略号（Issue #189）。
+            _entry_title(entry, index),
         )
     return mapping
 
@@ -385,8 +384,12 @@ def _wrap_mermaid_label(text: str, max_units: int = 34, max_lines: int = 2) -> s
 
 
 def _mermaid_label(text: str) -> str:
-    """把任意文本变成合法的 Mermaid 双引号标签（长文本折行，避免硬截断）。"""
+    """把任意文本变成合法的 Mermaid 双引号标签（长文本折行，避免硬截断）。
+
+    分类树节点最多折成三行（约 102 个半角单位）：mermaid 还会按节点宽度再自动换行，
+    三行足够容纳绝大多数论文标题，超出才以省略号收尾。
+    """
     cleaned = re.sub(r"\s+", " ", str(text)).strip() or "未命名"
     cleaned = cleaned.replace('"', "#quot;")
     cleaned = cleaned.replace("\n", " ")
-    return _wrap_mermaid_label(cleaned)
+    return _wrap_mermaid_label(cleaned, max_lines=3)
