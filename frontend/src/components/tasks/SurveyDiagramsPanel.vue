@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Copy, Download, RefreshCw, TriangleAlert } from "lucide-vue-next";
+import { Copy, Download, Maximize2, RefreshCw, TriangleAlert, X } from "lucide-vue-next";
 
 import { taskApi, type SurveyDiagramItem } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
+import { MotionDialog } from "@/components/ui/dialog";
 import { useTheme } from "@/composables/useTheme";
 import { toastError, toastSuccess } from "@/lib/toast";
 
@@ -119,6 +120,29 @@ const heatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, isDark.valu
 const exportTimelineSvg = computed(() => buildTimelineSvg(timelineData.value, false));
 const exportHeatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, false));
 
+type DiagramKind = "timeline" | "heatmap" | "taxonomy";
+
+const ZOOM_TITLES: Record<DiagramKind, string> = {
+  timeline: "研究演进时间轴",
+  heatmap: "证据强度与空白热力图",
+  taxonomy: "方法分类树",
+};
+/** 放大查看的图种；null 表示弹窗关闭。 */
+const zoomKind = ref<DiagramKind | null>(null);
+const zoomTitle = computed(() => (zoomKind.value ? ZOOM_TITLES[zoomKind.value] : ""));
+const zoomSvg = computed(() => {
+  switch (zoomKind.value) {
+    case "timeline":
+      return timelineSvg.value;
+    case "heatmap":
+      return heatmapSvg.value;
+    case "taxonomy":
+      return taxonomySvg.value ?? "";
+    default:
+      return "";
+  }
+});
+
 const BUCKET_FILL: Record<string, string> = {
   strong: "#0F4C3A",
   weak_or_caveat: "#B45309",
@@ -145,6 +169,80 @@ function truncate(value: string, limit: number): string {
   return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
 }
 
+/** 热力图标签列宽（px）：给研究问题留出换行空间，不再 22 字硬截断。 */
+const HEATMAP_LABEL_WIDTH = 240;
+/** 热力图单元格宽（px）：四列合计不超过宽幅卡片内容宽，默认不出现横向滚动。 */
+const HEATMAP_CELL_WIDTH = 120;
+const HEATMAP_LABEL_MAX_LINES = 3;
+/** 每行可容纳的半角字符数（中文字符按 2 计）。 */
+const HEATMAP_LABEL_LINE_UNITS = 36;
+
+function labelUnits(char: string): number {
+  return /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(char) ? 2 : 1;
+}
+
+/**
+ * 把长文本按词（英文）/ 字符（中文）折成多行，供 SVG `<tspan>` 渲染。
+ *
+ * 目的：避免热力图行标签被硬截断成「What are the primary …」。
+ * 超过 `maxLines` 时最后一行以省略号收尾；完整文本另由 `<title>` 提供悬停提示。
+ */
+function wrapLabel(value: string, maxUnits: number, maxLines: number): string[] {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) {
+    return [""];
+  }
+  const lines: string[] = [];
+  let current = "";
+  let currentUnits = 0;
+
+  const pushCurrent = () => {
+    if (current) {
+      lines.push(current);
+      current = "";
+      currentUnits = 0;
+    }
+  };
+
+  for (const token of text.split(" ")) {
+    const tokenUnits = Array.from(token).reduce((sum, char) => sum + labelUnits(char), 0);
+    const withSpace = current ? 1 : 0;
+    if (currentUnits + withSpace + tokenUnits <= maxUnits) {
+      current = current ? `${current} ${token}` : token;
+      currentUnits += withSpace + tokenUnits;
+      continue;
+    }
+    pushCurrent();
+    if (tokenUnits <= maxUnits) {
+      current = token;
+      currentUnits = tokenUnits;
+      continue;
+    }
+    // 单个词本身超宽（如无空格的中文长句）：按字符硬折。
+    let chunk = "";
+    let chunkUnits = 0;
+    for (const char of Array.from(token)) {
+      const charUnits = labelUnits(char);
+      if (chunkUnits + charUnits > maxUnits) {
+        lines.push(chunk);
+        chunk = "";
+        chunkUnits = 0;
+      }
+      chunk += char;
+      chunkUnits += charUnits;
+    }
+    current = chunk;
+    currentUnits = chunkUnits;
+  }
+  pushCurrent();
+  if (lines.length <= maxLines) {
+    return lines;
+  }
+  const kept = lines.slice(0, maxLines);
+  kept[maxLines - 1] = `${kept[maxLines - 1].trimEnd()}…`;
+  return kept;
+}
+
 function buildTimelineSvg(data: TimelineData, dark = false): string {
   const buckets = data.buckets ?? [];
   if (!data.available || buckets.length === 0) {
@@ -158,7 +256,8 @@ function buildTimelineSvg(data: TimelineData, dark = false): string {
   const countColor = dark ? "#E2E8F0" : "#334155";
   const itemColor = dark ? "#CBD5E1" : "#475569";
   const rowHeight = 58;
-  const width = 920;
+  // 760px 可在 840px 宽幅面板内 1:1 展示；窄屏仍保留横向滚动。
+  const width = 760;
   const top = 52;
   const height = top + buckets.length * rowHeight + 16;
   const parts: string[] = [
@@ -177,7 +276,7 @@ function buildTimelineSvg(data: TimelineData, dark = false): string {
     );
     const labels = bucket.items
       .slice(0, 2)
-      .map((item) => truncate(item.label, 46))
+      .map((item) => truncate(item.label, 40))
       .join("；");
     if (labels) {
       parts.push(
@@ -201,11 +300,14 @@ function buildHeatmapSvg(data: HeatmapData, dark = false): string {
   const emptyFill = dark ? "#1E293B" : "#F1F5F9";
   const emptyText = dark ? "#64748B" : "#94A3B8";
   const emptyStroke = dark ? "#334155" : "#E2E8F0";
-  const labelWidth = 210;
-  const cellWidth = 168;
   const headerHeight = 46;
-  const rowHeight = 54;
-  const width = labelWidth + buckets.length * cellWidth + 24;
+  const labelRows = questions.map((question) => ({
+    question,
+    lines: wrapLabel(question, HEATMAP_LABEL_LINE_UNITS, HEATMAP_LABEL_MAX_LINES),
+  }));
+  const maxLines = Math.max(1, ...labelRows.map((row) => row.lines.length));
+  const rowHeight = maxLines >= 3 ? 62 : maxLines === 2 ? 56 : 54;
+  const width = HEATMAP_LABEL_WIDTH + buckets.length * HEATMAP_CELL_WIDTH + 24;
   const height = headerHeight + questions.length * rowHeight + 20;
   const second = new Map<string, HeatmapCell>();
   for (const cell of data.cells ?? []) {
@@ -218,25 +320,33 @@ function buildHeatmapSvg(data: HeatmapData, dark = false): string {
     `<text x="24" y="28" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">证据强度与空白热力图</text>`,
   ];
   buckets.forEach((bucket, index) => {
-    const x = 24 + labelWidth + index * cellWidth;
+    const x = 24 + HEATMAP_LABEL_WIDTH + index * HEATMAP_CELL_WIDTH;
     parts.push(
       `<text x="${x + 8}" y="${headerHeight - 10}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700" fill="${labelColor}">${escapeXml(labels[bucket] ?? bucket)}</text>`,
     );
   });
-  questions.forEach((question, row) => {
+  labelRows.forEach(({ question, lines }, row) => {
     const y = headerHeight + row * rowHeight;
+    const lineHeight = 15;
+    const firstBaseline = y + rowHeight / 2 - ((lines.length - 1) * lineHeight) / 2 + 4;
+    const tspans = lines
+      .map(
+        (line, index) =>
+          `<tspan x="24" dy="${index === 0 ? 0 : lineHeight}">${escapeXml(line)}</tspan>`,
+      )
+      .join("");
     parts.push(
-      `<text x="24" y="${y + 30}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${labelColor}">${escapeXml(truncate(question, 22))}</text>`,
+      `<text y="${firstBaseline}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${labelColor}"><title>${escapeXml(question)}</title>${tspans}</text>`,
     );
     buckets.forEach((bucket, column) => {
       const cell = second.get(`${row}:${bucket}`);
       const count = cell?.count ?? 0;
-      const x = 24 + labelWidth + column * cellWidth;
+      const x = 24 + HEATMAP_LABEL_WIDTH + column * HEATMAP_CELL_WIDTH;
       const fill = count > 0 ? BUCKET_FILL[bucket] ?? "#CBD5E1" : emptyFill;
       const textColor = count > 0 ? BUCKET_TEXT[bucket] ?? "#FFFFFF" : emptyText;
       parts.push(
-        `<rect x="${x + 4}" y="${y + 4}" width="${cellWidth - 8}" height="${rowHeight - 8}" rx="6" fill="${fill}" ${count > 0 ? "" : `stroke="${emptyStroke}"`}/>`,
-        `<text x="${x + 16}" y="${y + 32}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="${textColor}">${count > 0 ? `${count} 条` : "—"}</text>`,
+        `<rect x="${x + 4}" y="${y + 4}" width="${HEATMAP_CELL_WIDTH - 8}" height="${rowHeight - 8}" rx="6" fill="${fill}" ${count > 0 ? "" : `stroke="${emptyStroke}"`}/>`,
+        `<text x="${x + 16}" y="${y + rowHeight / 2 + 5}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="${textColor}">${count > 0 ? `${count} 条` : "—"}</text>`,
       );
     });
   });
@@ -291,6 +401,7 @@ async function load(): Promise<void> {
   diagrams.value = [];
   taxonomySvg.value = null;
   taxonomyRenderFailed.value = false;
+  zoomKind.value = null;
   try {
     const response = await taskApi.getSurveyDiagrams(targetTaskId);
     if (seq !== loadSeq || targetTaskId !== props.taskId) return;
@@ -408,7 +519,7 @@ watch(isDark, () => {
       aria-busy="true"
       aria-label="正在生成配图数据"
       data-test="diagrams-skeleton"
-      class="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3"
+      class="grid gap-3"
     >
       <span class="sr-only">正在生成配图数据…</span>
       <div
@@ -441,7 +552,7 @@ watch(isDark, () => {
       </Button>
     </div>
 
-    <div v-else class="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
+    <div v-else class="grid gap-3">
       <!-- 演进时间轴 -->
       <div
         class="flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border border-border bg-background p-3.5"
@@ -449,7 +560,7 @@ watch(isDark, () => {
       >
         <div class="min-w-0">
           <p class="mb-2 text-xs font-medium">研究演进时间轴</p>
-          <div class="min-w-0 overflow-x-auto [&>svg]:h-auto [&>svg]:max-w-full">
+          <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="timelineSvg" v-html="timelineSvg" />
             <p v-else class="text-xs text-muted-foreground">暂无带年份的文献数据。</p>
           </div>
@@ -465,6 +576,16 @@ watch(isDark, () => {
           >
             <Download :size="14" aria-hidden="true" /> 下载 PNG
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="zoom-diagram-timeline"
+            :disabled="!timelineSvg"
+            @click="zoomKind = 'timeline'"
+          >
+            <Maximize2 :size="14" aria-hidden="true" /> 放大
+          </Button>
         </div>
       </div>
 
@@ -475,7 +596,7 @@ watch(isDark, () => {
       >
         <div class="min-w-0">
           <p class="mb-2 text-xs font-medium">证据强度与空白热力图</p>
-          <div class="min-w-0 overflow-x-auto [&>svg]:h-auto [&>svg]:max-w-full">
+          <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="heatmapSvg" v-html="heatmapSvg" />
             <p v-else class="text-xs text-muted-foreground">
               {{ heatmapData.empty_hint || "任务报告尚未包含研究空白矩阵。" }}
@@ -493,6 +614,16 @@ watch(isDark, () => {
           >
             <Download :size="14" aria-hidden="true" /> 下载 PNG
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="zoom-diagram-heatmap"
+            :disabled="!heatmapSvg"
+            @click="zoomKind = 'heatmap'"
+          >
+            <Maximize2 :size="14" aria-hidden="true" /> 放大
+          </Button>
         </div>
       </div>
 
@@ -503,7 +634,7 @@ watch(isDark, () => {
       >
         <div class="min-w-0">
           <p class="mb-2 text-xs font-medium">方法分类树</p>
-          <div class="min-w-0 overflow-x-auto [&>svg]:h-auto [&>svg]:max-w-full">
+          <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="taxonomySvg" v-html="taxonomySvg" />
             <pre
               v-else-if="taxonomy?.mermaid_code"
@@ -560,8 +691,47 @@ watch(isDark, () => {
           >
             <Copy :size="14" aria-hidden="true" /> 复制 Mermaid
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            data-test="zoom-diagram-taxonomy"
+            :disabled="!taxonomySvg"
+            @click="zoomKind = 'taxonomy'"
+          >
+            <Maximize2 :size="14" aria-hidden="true" /> 放大
+          </Button>
         </div>
       </div>
     </div>
+
+    <MotionDialog
+      :open="zoomKind !== null"
+      :title="zoomTitle"
+      :aria-label="`放大查看：${zoomTitle}`"
+      :panel-attrs="{
+        'data-test': 'diagram-zoom-dialog',
+        class: 'max-w-[min(94vw,1400px)] p-4',
+      }"
+      @close="zoomKind = null"
+    >
+      <div class="mb-3 flex items-center justify-between gap-3">
+        <p class="text-sm font-medium">{{ zoomTitle }}</p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-test="diagram-zoom-close"
+          @click="zoomKind = null"
+        >
+          <X :size="16" aria-hidden="true" />
+          <span class="sr-only">关闭</span>
+        </Button>
+      </div>
+      <div class="max-h-[78vh] overflow-auto rounded-md border border-border bg-background p-3">
+        <div v-if="zoomSvg" :data-test="`zoom-diagram-${zoomKind}`" v-html="zoomSvg" />
+        <p v-else class="text-xs text-muted-foreground">该图暂无可放大的内容。</p>
+      </div>
+    </MotionDialog>
   </section>
 </template>

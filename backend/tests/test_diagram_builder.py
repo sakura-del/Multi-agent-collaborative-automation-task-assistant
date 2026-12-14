@@ -205,6 +205,30 @@ def test_taxonomy_escapes_quotes() -> None:
     assert '章节"引号' not in code
 
 
+def test_taxonomy_long_titles_wrap_instead_of_hard_truncating() -> None:
+    """Issue #189：长文献标题折成两行展示，不再截断成「Retrieval Augmen…」。"""
+    bibliography = [
+        {
+            "index": 1,
+            "title": "Ragas: Automated Evaluation of Retrieval Augmented Generation",
+            "authors": ["Es"],
+            "year": 2023,
+            "source_id": "ref-ragas",
+        }
+    ]
+    report = {"final_markdown": "## 评估框架\n\nRAGAS 提出无参考指标[1]。"}
+
+    response = build_survey_diagrams(
+        task_id="task-1", review_report=report, bibliography=bibliography
+    )
+    code = response.diagrams[2].mermaid_code or ""
+
+    assert 'R0_0["Ragas: Automated Evaluation of<br/>Retrieval Augmented Generation"]' in code
+    assert "Retrieval Augmen…" not in code
+    # 折行后的标签仍在成对双引号内，Mermaid 语法合法
+    assert code.count('"') % 2 == 0
+
+
 def test_taxonomy_without_sections_degrades() -> None:
     response = build_survey_diagrams(
         task_id="task-1",
