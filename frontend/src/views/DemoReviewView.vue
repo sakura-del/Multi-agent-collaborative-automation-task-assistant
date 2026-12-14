@@ -15,6 +15,7 @@ import {
 } from "lucide-vue-next";
 
 import { trackEvent } from "@/api/growth";
+import { APP_VERSION_LABEL } from "@/lib/app-version";
 import { decorateCitationMarkers } from "@/utils/citation-quality";
 
 import {
@@ -481,6 +482,9 @@ onMounted(() => {
           <RouterLink to="/" class="hover:text-[#111827] dark:hover:text-foreground">首页</RouterLink>
           <RouterLink :to="{ name: 'privacy' }" class="hover:text-[#111827] dark:hover:text-foreground">隐私政策</RouterLink>
           <RouterLink :to="{ name: 'terms' }" class="hover:text-[#111827] dark:hover:text-foreground">用户协议</RouterLink>
+          <span data-test="demo-footer-version" class="tabular-nums opacity-70" title="构建版本 · 提交 SHA">
+            {{ APP_VERSION_LABEL }}
+          </span>
         </div>
       </div>
     </footer>

@@ -7,7 +7,7 @@
 
 export const SITE_URL = "https://veripaper.me";
 
-/** 官方支持邮箱：隐私政策、服务条款与页脚统一使用。 */
+/** 官方支持邮箱：隐私政策、用户协议与页脚统一使用。 */
 export const SUPPORT_EMAIL = "support@veripaper.me";
 
 export const SUPPORT_EMAIL_HREF = `mailto:${SUPPORT_EMAIL}`;

@@ -41,6 +41,8 @@ describe("router 权限边界（Issue #62）", () => {
     expect(canonical?.href).toBe("https://veripaper.me/privacy");
 
     await router.push("/terms");
+    // Issue #199：标题、正文、页脚、注册同意文案统一为「用户协议」
+    expect(document.title).toContain("用户协议");
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
       "index,follow",
     );

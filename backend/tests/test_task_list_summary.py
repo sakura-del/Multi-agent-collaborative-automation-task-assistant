@@ -54,7 +54,8 @@ async def factory() -> Any:
 
 def _task(user_id: uuid.UUID, i: int) -> Task:
     # created_at 显式给值：同事务批量插入的时间戳相同（AGENTS #14），
-    # 而排序键是 (created_at desc, id desc)，UUID 的次序是随机的，不能拿来断言
+    # 而排序键是 (updated_at desc, id desc)，UUID 的次序是随机的，不能拿来断言。
+    # 这里 created_at == updated_at，所以「按创建时间」与「按更新时间」结果一致。
     return Task(
         user_id=user_id,
         title=f"综述任务 {i}",
@@ -111,3 +112,51 @@ class TestListTasksSummary:
 
         # 6 条按时间倒序是 5,4,3,2,1,0（每小时一条），跳过 1 取 2
         assert [r.title for r in page] == ["综述任务 4", "综述任务 3"]
+
+    async def test_orders_by_updated_at_not_created_at(self, factory: Any) -> None:
+        """列表必须按「更新时间」倒序 —— 表头写的是更新时间（Issue #199）。
+
+        构造一个只有按 updated_at 排才对得上的集合：
+
+        - 最早创建但最近被更新（例如旧任务被取消/重试）→ 应排第一；
+        - 最新创建但很久没动 → 应排最后。
+        """
+        uid = uuid.uuid4()
+
+        def _at(title: str, created: datetime, updated: datetime) -> Task:
+            return Task(
+                user_id=uid,
+                title=title,
+                description="",
+                status="completed",
+                plan_version=1,
+                created_at=created,
+                updated_at=updated,
+            )
+
+        async with factory() as s:
+            s.add_all(
+                [
+                    _at(
+                        "旧任务最近更新",
+                        datetime(2026, 11, 1, 1, tzinfo=UTC),
+                        datetime(2026, 11, 3, 9, tzinfo=UTC),
+                    ),
+                    _at(
+                        "中间任务",
+                        datetime(2026, 11, 1, 12, tzinfo=UTC),
+                        datetime(2026, 11, 2, 12, tzinfo=UTC),
+                    ),
+                    _at(
+                        "新任务长期未动",
+                        datetime(2026, 11, 2, 1, tzinfo=UTC),
+                        datetime(2026, 11, 2, 1, 30, tzinfo=UTC),
+                    ),
+                ]
+            )
+            await s.commit()
+
+        svc = TaskExecution(_NoopContainer(), session_factory=factory)
+        rows = await svc.list_tasks(uid, workspace_ids=())
+
+        assert [r.title for r in rows] == ["旧任务最近更新", "中间任务", "新任务长期未动"]

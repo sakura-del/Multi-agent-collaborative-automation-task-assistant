@@ -457,7 +457,7 @@ async def list_tasks(
     status_group: Annotated[StatusGroup, Query(description="状态分组")] = "all",
     q: Annotated[str | None, Query(max_length=100, description="标题关键词")] = None,
 ) -> list[TaskSummaryOut]:
-    """分页列出可见任务（个人任务 + 我所属工作区的任务，按创建时间倒序）。
+    """分页列出可见任务（个人任务 + 我所属工作区的任务，按最近更新时间倒序）。
 
     总数走 `X-Total-Count` 响应头而不是塞进 body：body 保持数组，
     老客户端（只读数组）不受影响；新前端用它算总页数。

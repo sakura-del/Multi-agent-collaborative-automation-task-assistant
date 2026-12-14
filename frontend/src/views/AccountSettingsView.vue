@@ -130,7 +130,7 @@ async function confirmDelete(): Promise<void> {
               <span>
                 注销后<b class="text-destructive">不可恢复</b>：你的任务与生成结果、知识库文档及向量索引、
                 引用库、工作区、API Key 与全部上传/产物文件都会被永久删除，账号也无法再次登录。
-                已发布的公开页面（如隐私政策、服务条款）不受影响。
+                已发布的公开页面（如隐私政策、用户协议）不受影响。
               </span>
             </p>
           </div>
