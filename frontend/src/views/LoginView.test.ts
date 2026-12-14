@@ -255,6 +255,9 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     const { wrapper } = await mountLogin("/register");
     expect(wrapper.get('[data-test="auth-title"]').text()).toBe("创建 VeriPaper 账号");
     expect(wrapper.get('[data-test="auth-switch-login"]').attributes("href")).toBe("/login");
+    // Issue #200：注册语境底部改为「已有账号？去登录」，不再出现密码登录切换
+    expect(wrapper.get('[data-test="auth-switch-login-footer"]').attributes("href")).toBe("/login");
+    expect(wrapper.find('[data-test="toggle-password-login"]').exists()).toBe(false);
     expect(wrapper.get('[data-test="login-privacy-link"]').attributes("href")).toBe("/privacy");
     expect(wrapper.get('[data-test="login-terms-link"]').attributes("href")).toBe("/terms");
     // 免费额度文案只保留一处（副标题不再重复额度），避免同屏重复（Issue #101）

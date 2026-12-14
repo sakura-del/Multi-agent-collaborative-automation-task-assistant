@@ -6,6 +6,7 @@ import StatusBadge from "@/components/common/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import type { PlanNode, SubtaskSnapshot } from "@/api/types";
 import { formatDateTime } from "@/utils/task-status";
+import { formatDuration } from "@/utils/duration";
 
 // 节点详情侧栏：beUI Trace Waterfall 的 **span 详情面板**复刻
 // （https://asharca.github.io/ui/components/agents/agent-traces/ —— 详情侧栏：
@@ -73,10 +74,6 @@ const timing = computed(() => {
   };
 });
 
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
 </script>
 
 <template>

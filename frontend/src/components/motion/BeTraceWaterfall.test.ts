@@ -190,7 +190,7 @@ describe("BeTraceWaterfall", () => {
     const range = wrapper.get('input[type="range"]');
 
     expect(settledSpan.attributes("aria-hidden")).toBeUndefined();
-    expect(range.attributes("aria-valuetext")).toBe("0ms / 2.0s");
+    expect(range.attributes("aria-valuetext")).toBe("0.0s / 2.0s");
 
     // 拖拽 scrub 时 liveTimeActive 为 true
     await range.setValue("800");
@@ -198,7 +198,7 @@ describe("BeTraceWaterfall", () => {
     await nextTick();
 
     expect(settledSpan.attributes("aria-hidden")).toBe("true");
-    expect(range.attributes("aria-valuetext")).toBe("800ms / 2.0s");
+    expect(range.attributes("aria-valuetext")).toBe("0.8s / 2.0s");
 
     // change 释放后恢复非活跃态
     await range.trigger("change");

@@ -1126,7 +1126,7 @@ onBeforeUnmount(() => {
           v-else
           class="flex h-fit items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 px-4 py-6 text-center text-xs text-muted-foreground"
         >
-          点击左侧节点查看执行耗时与输出详情
+          点击节点查看执行耗时与输出详情
         </div>
       </div>
 
