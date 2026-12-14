@@ -287,7 +287,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     // 一次跑完能拿到全部不达标项（否则修一项要重跑一遍 3 视口 × 2 主题）。
     const contrastFailures: string[] = [];
 
-    // 先检查公开页与落地页真实主题按钮切换（三态 + system）
+    // 先检查落地页真实日/夜切换按钮（v2.0 极简无框图标切换）
     await clearAuthSession(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/landing", { waitUntil: "domcontentloaded" });
@@ -296,18 +296,10 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(true);
-    await page.locator('[data-test="landing-theme-mode-select"]').click();
-    await page.locator('[data-test="landing-theme-mode-light"]').click();
+    await page.locator('[data-test="landing-theme-toggle"]').click();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(false);
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.locator('[data-test="landing-theme-mode-select"]').click();
-    await page.locator('[data-test="landing-theme-mode-system"]').click();
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
-      .toBe(true);
-    await page.emulateMedia({ colorScheme: "light" });
 
     for (const vp of viewportsToRun) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -335,16 +327,12 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           if (r.label === "landing-root" || r.label === "landing-preview") {
             publicTargets.push(
               {
-                label: "landing-exclude-btn",
-                selector: '[data-test^="demo-verdict-"][data-test$="-exclude"]',
+                label: "landing-csl-btn",
+                selector: '[data-test^="demo-csl-btn-"]',
               },
               {
                 label: "landing-trust-item",
                 selector: '[data-test="landing-trust-bar"] li',
-              },
-              {
-                label: "landing-trust-label",
-                selector: '[data-test="landing-trust-bar"] p',
               },
             );
           }

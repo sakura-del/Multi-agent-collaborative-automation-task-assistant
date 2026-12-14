@@ -78,7 +78,11 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
 
 <template>
   <!-- 首屏非对称 2×2 四核能力 Bento 矩阵（严格遵守外 22px - 内距 8px = 内 14px 同心圆角公式） -->
-  <section aria-label="核心科研编排与核验能力总览" class="mx-auto mt-4 max-w-[1160px] space-y-3.5 text-left">
+  <section
+    data-test="landing-bento-grid"
+    aria-label="核心科研编排与核验能力总览"
+    class="mx-auto mt-4 max-w-[1160px] space-y-3.5 text-left"
+  >
     <!-- 第一行：7:5 非对称双托盘 -->
     <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
       <!-- 左上卡：4-Agent Pipeline（四智能体协同流水线） -->
@@ -100,10 +104,10 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
           </span>
         </div>
 
-        <!-- 桌面/平板端：4 张 .vp-glass-card + 3 组 PipelineFiberConnector + 尾端成稿纸页 -->
+        <!-- 桌面/平板端：4 张 .vp-glass-card + 3 组 Banana 光纤微缩文档连接器 + 尾端成稿纸页 -->
         <div class="mt-2.5 hidden items-center justify-between gap-0.5 sm:flex">
           <template v-for="(agent, idx) in AGENT_CARDS" :key="agent.title">
-            <div class="vp-glass-card flex min-h-[82px] min-w-0 flex-1 flex-col justify-between p-2.5">
+            <div class="vp-glass-card flex min-h-[84px] min-w-0 flex-1 flex-col justify-between p-2.5">
               <div>
                 <p class="text-[11.5px] leading-tight font-bold text-slate-900 dark:text-slate-100">
                   {{ agent.title }}
@@ -119,24 +123,15 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
             <PipelineFiberConnector v-if="idx < AGENT_CARDS.length - 1" />
           </template>
 
-          <!-- 第 4 张卡片尾端微缩成稿文档 SVG -->
-          <div class="relative flex h-14 w-7 shrink-0 items-center justify-center select-none" aria-hidden="true">
-            <svg class="h-12 w-7" viewBox="0 0 34 56" fill="none">
-              <rect
-                x="4"
-                y="6"
-                width="26"
-                height="42"
-                rx="4"
-                class="fill-white/95 stroke-slate-300/90 dark:fill-slate-800/90 dark:stroke-slate-600/80"
-                stroke-width="1"
-              />
-              <path d="M22 6v8h8" class="stroke-slate-300/80 dark:stroke-slate-600" stroke-width="1" fill="none" />
-              <line x1="9" y1="20" x2="25" y2="20" class="stroke-slate-200 dark:stroke-slate-700" stroke-width="1.5" stroke-linecap="round" />
-              <line x1="9" y1="25" x2="23" y2="25" class="stroke-slate-200 dark:stroke-slate-700" stroke-width="1.5" stroke-linecap="round" />
-              <line x1="9" y1="30" x2="25" y2="30" class="stroke-slate-200 dark:stroke-slate-700" stroke-width="1.5" stroke-linecap="round" />
-              <line x1="9" y1="35" x2="20" y2="35" class="stroke-slate-200 dark:stroke-slate-700" stroke-width="1.5" stroke-linecap="round" />
-            </svg>
+          <!-- 第 4 张卡片尾端微缩成稿文档指示 -->
+          <div
+            class="vp-glass-card ml-1 flex h-12 w-8 shrink-0 flex-col justify-center gap-1 rounded-[8px] px-1.5 py-2 select-none"
+            aria-hidden="true"
+          >
+            <span class="h-0.5 w-full rounded-full bg-slate-200 dark:bg-slate-600" />
+            <span class="h-0.5 w-4/5 rounded-full bg-slate-200 dark:bg-slate-600" />
+            <span class="h-0.5 w-full rounded-full bg-slate-200 dark:bg-slate-600" />
+            <span class="h-0.5 w-3/5 rounded-full bg-emerald-400/70 dark:bg-emerald-400/60" />
           </div>
         </div>
 
@@ -175,7 +170,7 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
         </div>
 
         <div class="mt-2.5 grid grid-cols-2 gap-2 sm:flex sm:items-stretch sm:gap-1">
-          <div class="vp-glass-card flex min-h-[82px] flex-1 flex-col justify-between p-2.5">
+          <div class="vp-glass-card flex min-h-[84px] flex-1 flex-col justify-between p-2">
             <p class="text-[11.5px] font-bold text-slate-900 dark:text-slate-100">检索识别</p>
             <p class="mt-1 text-[10px] leading-snug text-slate-600 dark:text-slate-400">
               数据库初检<br />
@@ -183,13 +178,16 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
             </p>
           </div>
 
-          <span class="hidden shrink-0 items-center text-indigo-400/80 dark:text-sky-400/70 sm:flex" aria-hidden="true">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-              <path d="M2 6h7.5M7 3.5L9.8 6 7 8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <span
+            class="hidden size-5 shrink-0 self-center items-center justify-center rounded-full border border-sky-200/90 bg-gradient-to-r from-indigo-50 via-sky-50 to-cyan-50 text-sky-600 shadow-[0_0_10px_rgba(56,189,248,0.22)] sm:inline-flex dark:border-sky-400/30 dark:from-indigo-500/15 dark:to-cyan-500/15 dark:text-sky-300 dark:shadow-[0_0_12px_rgba(56,189,248,0.28)]"
+            aria-hidden="true"
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+              <path d="M2.5 6h6.8M6.8 3.5L9.5 6 6.8 8.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </span>
 
-          <div class="vp-glass-card flex min-h-[82px] flex-1 flex-col justify-between p-2.5">
+          <div class="vp-glass-card flex min-h-[84px] flex-1 flex-col justify-between p-2">
             <p class="text-[11.5px] font-bold text-slate-900 dark:text-slate-100">初筛去重</p>
             <p class="mt-1 text-[10px] leading-snug text-slate-600 dark:text-slate-400">
               摘要 <span class="tabular-nums">(1,840)</span><br />
@@ -197,13 +195,16 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
             </p>
           </div>
 
-          <span class="hidden shrink-0 items-center text-indigo-400/80 dark:text-sky-400/70 sm:flex" aria-hidden="true">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-              <path d="M2 6h7.5M7 3.5L9.8 6 7 8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <span
+            class="hidden size-5 shrink-0 self-center items-center justify-center rounded-full border border-sky-200/90 bg-gradient-to-r from-indigo-50 via-sky-50 to-cyan-50 text-sky-600 shadow-[0_0_10px_rgba(56,189,248,0.22)] sm:inline-flex dark:border-sky-400/30 dark:from-indigo-500/15 dark:to-cyan-500/15 dark:text-sky-300 dark:shadow-[0_0_12px_rgba(56,189,248,0.28)]"
+            aria-hidden="true"
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+              <path d="M2.5 6h6.8M6.8 3.5L9.5 6 6.8 8.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </span>
 
-          <div class="vp-glass-card flex min-h-[82px] flex-1 flex-col justify-between p-2.5">
+          <div class="vp-glass-card flex min-h-[84px] flex-1 flex-col justify-between p-2">
             <p class="text-[11.5px] font-bold text-slate-900 dark:text-slate-100">全文评估</p>
             <p class="mt-1 text-[10px] leading-snug text-slate-600 dark:text-slate-400">
               核验 <span class="tabular-nums">(420)</span><br />
@@ -211,14 +212,17 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
             </p>
           </div>
 
-          <span class="hidden shrink-0 items-center text-emerald-500/80 dark:text-emerald-400/80 sm:flex" aria-hidden="true">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-              <path d="M2 6h7.5M7 3.5L9.8 6 7 8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <span
+            class="hidden size-5 shrink-0 self-center items-center justify-center rounded-full border border-emerald-300/80 bg-gradient-to-r from-cyan-50 to-emerald-100 text-emerald-700 shadow-[0_0_12px_rgba(16,185,129,0.28)] sm:inline-flex dark:border-emerald-400/40 dark:from-cyan-500/15 dark:to-emerald-500/20 dark:text-emerald-300 dark:shadow-[0_0_14px_rgba(52,211,153,0.32)]"
+            aria-hidden="true"
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+              <path d="M2.5 6h6.8M6.8 3.5L9.5 6 6.8 8.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </span>
 
           <div
-            class="flex min-h-[82px] flex-1 flex-col justify-between rounded-[14px] border border-[#5EEAD4] bg-[#E8FBF3] p-2.5 shadow-[0_0_20px_rgba(16,185,129,0.18)] dark:border-emerald-400/60 dark:bg-emerald-950/45 dark:shadow-[0_0_24px_rgba(16,185,129,0.25)]"
+            class="flex min-h-[84px] flex-1 flex-col justify-between rounded-[14px] border border-[#5EEAD4] bg-[#E8FBF3] p-2 shadow-[0_0_20px_rgba(16,185,129,0.18)] dark:border-emerald-400/60 dark:bg-emerald-950/45 dark:shadow-[0_0_24px_rgba(16,185,129,0.25)]"
           >
             <p class="text-[11.5px] font-bold text-[#065F46] dark:text-[#6EE7B7]">最终纳入</p>
             <p class="mt-1 text-[10px] leading-snug text-[#047857] dark:text-emerald-200">
@@ -249,30 +253,32 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
           <VerifiedRosetteSeal />
         </div>
 
-        <div class="mt-2.5 grid grid-cols-2 gap-1.5">
-          <div class="vp-state-verified rounded-[10px] px-2.5 py-1.5">
-            <p class="text-[10.5px] leading-snug font-bold">✓ 已核验 (94% 共识)</p>
-            <p class="mt-0.5 text-[9.5px] opacity-85">[陈林 等, 2025 #12]</p>
+        <div class="mt-2.5 flex flex-col gap-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <div class="vp-state-verified rounded-[10px] px-2.5 py-1.5">
+              <p class="text-[10.5px] leading-snug font-bold">✓ 已核验 (94% 共识)</p>
+              <p class="mt-0.5 text-[9.5px] opacity-85">[陈林 等, 2025 #12]</p>
+            </div>
+            <div class="vp-state-conflicting rounded-[10px] px-2.5 py-1.5">
+              <p class="text-[10.5px] leading-snug font-bold">⚠ 存在冲突 (3 项研究)</p>
+              <p class="mt-0.5 text-[9.5px] opacity-85">[赵与金, 2024 #24]</p>
+            </div>
+            <div class="vp-state-validated rounded-[10px] px-2.5 py-1.5">
+              <p class="text-[10.5px] leading-snug font-bold">✦ 荟萃分析已验证</p>
+              <p class="mt-0.5 text-[9.5px] opacity-85">[Lancet DH 2025]</p>
+            </div>
+            <div class="vp-state-audited rounded-[10px] px-2.5 py-1.5">
+              <p class="text-[10.5px] leading-snug font-bold">✓ Crossref &amp; OpenAlex</p>
+              <p class="mt-0.5 text-[9.5px] opacity-85">[DOI 双源审计通过]</p>
+            </div>
           </div>
-          <div class="vp-state-conflicting rounded-[10px] px-2.5 py-1.5">
-            <p class="text-[10.5px] leading-snug font-bold">⚠ 存在冲突 (3 项研究)</p>
-            <p class="mt-0.5 text-[9.5px] opacity-85">[赵与金, 2024 #24]</p>
-          </div>
-          <div class="vp-state-validated rounded-[10px] px-2.5 py-1.5">
-            <p class="text-[10.5px] leading-snug font-bold">✦ 荟萃分析已验证</p>
-            <p class="mt-0.5 text-[9.5px] opacity-85">[Lancet DH 2025]</p>
-          </div>
-          <div class="vp-state-audited rounded-[10px] px-2.5 py-1.5">
-            <p class="text-[10.5px] leading-snug font-bold">✓ Crossref &amp; OpenAlex</p>
-            <p class="mt-0.5 text-[9.5px] opacity-85">[DOI 双源审计通过]</p>
-          </div>
-        </div>
 
-        <div
-          class="mt-2 rounded-[10px] border border-slate-200/80 bg-white/95 px-2.5 py-1.5 text-[10.5px] leading-snug text-slate-700 shadow-2xs dark:border-white/10 dark:bg-slate-900/80 dark:text-slate-300"
-        >
-          <span class="font-semibold text-slate-900 dark:text-slate-100">[论点 1]</span>
-          大语言模型在跨临床场景识别急性颅内病灶时达到 91.4% 诊断敏感度…
+          <div
+            class="rounded-t-[8px] rounded-b-[13px] border border-slate-200/80 bg-white/95 px-2.5 py-1.5 text-[10.5px] leading-snug text-slate-700 shadow-2xs dark:border-white/10 dark:bg-slate-900/80 dark:text-slate-300"
+          >
+            <span class="font-semibold text-slate-900 dark:text-slate-100">[论点 1]</span>
+            大语言模型在跨临床场景识别急性颅内病灶时达到 91.4% 诊断敏感度…
+          </div>
         </div>
       </article>
 
