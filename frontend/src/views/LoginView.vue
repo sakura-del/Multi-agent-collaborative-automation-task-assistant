@@ -467,8 +467,17 @@ onBeforeUnmount(() => {
 
         <!-- 底部密码登录切换与安全声明 -->
         <div class="mt-6 border-t border-border pt-4 text-center">
+          <RouterLink
+            v-if="isRegisterRoute && step !== 'password'"
+            to="/login"
+            data-test="auth-switch-login-footer"
+            class="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft :size="12" aria-hidden="true" />
+            已有账号？去登录
+          </RouterLink>
           <button
-            v-if="step !== 'password'"
+            v-else-if="step !== 'password'"
             type="button"
             data-test="toggle-password-login"
             class="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"

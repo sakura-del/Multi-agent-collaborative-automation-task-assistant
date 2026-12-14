@@ -37,6 +37,16 @@ const activeCitation = computed(
   () => DEMO_CITATIONS.find((item) => item.index === activeCitationIndex.value) ?? DEMO_CITATIONS[0],
 );
 
+const verificationCounts = computed(() => DEMO_FULL_REPORT.verification);
+const verificationTotal = computed(() => {
+  const v = verificationCounts.value;
+  return v.verified + v.partial + v.dubious + v.unverified;
+});
+const verificationTitle = computed(() => {
+  const v = verificationCounts.value;
+  return `四态核验（共 ${verificationTotal.value} 条）：核验通过 ${v.verified}、部分匹配 ${v.partial}、存疑拦截 ${v.dubious}、未核验 ${v.unverified}`;
+});
+
 const VERDICT_LABEL: Record<string, string> = {
   include: "已纳入",
   maybe: "待定复核",
@@ -179,16 +189,22 @@ onMounted(() => {
               {{ DEMO_FULL_REPORT.includedCount }} 篇
             </p>
           </div>
-          <div class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30">
-            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">引文核验通过</p>
+          <div
+            class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30"
+            :title="verificationTitle"
+          >
+            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">严格核验通过</p>
             <p class="mt-0.5 text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-success">
-              {{ DEMO_FULL_REPORT.verification.verified }} / {{ DEMO_FULL_REPORT.verification.verified + DEMO_FULL_REPORT.verification.partial }} 条
+              {{ verificationCounts.verified }} / {{ verificationTotal }} 条
             </p>
           </div>
-          <div class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30">
-            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">存疑 / 幻觉拦截</p>
+          <div
+            class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30"
+            :title="verificationTitle"
+          >
+            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">部分匹配 / 存疑拦截</p>
             <p class="mt-0.5 text-sm font-semibold tabular-nums">
-              {{ DEMO_FULL_REPORT.verification.dubious }} 条
+              {{ verificationCounts.partial }} / {{ verificationCounts.dubious }} 条
             </p>
           </div>
         </div>

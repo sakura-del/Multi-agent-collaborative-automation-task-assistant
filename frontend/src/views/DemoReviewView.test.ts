@@ -58,6 +58,12 @@ describe("DemoReviewView（免登录只读示例综述页 · Issue #61 P0-2）",
     expect(wrapper.get('[data-test="demo-panel-matrix"]').text()).toContain("68.2%");
     // Issue #199：公开页页脚补构建版本，和登录后侧栏同格式
     expect(wrapper.get('[data-test="demo-footer-version"]').text()).toMatch(/^v\S+ · \S+$/);
+    // Issue #200：引文四态指标口径一致——严格通过 16/18，部分匹配 2、存疑 0，不再自相矛盾
+    const pageText = wrapper.text();
+    expect(pageText).toContain("严格核验通过");
+    expect(pageText).toContain("部分匹配 / 存疑拦截");
+    expect(pageText).toContain("16 / 18 条");
+    expect(pageText).toContain("2 / 0 条");
 
     wrapper.unmount();
   });

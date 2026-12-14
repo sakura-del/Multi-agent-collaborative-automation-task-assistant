@@ -157,7 +157,7 @@ function statusOf(nodeId: string): SubtaskStatus | undefined {
     <div class="flex items-center gap-3">
       <span class="text-xs text-muted-foreground">
         共 {{ nodes.length }} 个节点
-        <template v-if="isVertical"> · 纵向排列（横向放不下会自动换向）</template>
+        <template v-if="isVertical"> · 自适应布局（宽度不足时自动换向）</template>
       </span>
     </div>
 

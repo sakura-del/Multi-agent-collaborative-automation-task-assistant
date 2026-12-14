@@ -18,6 +18,7 @@ import { useReducedMotion } from "motion-v";
 import { Brain, CircleAlert, Pause, Play, Search, Wrench, Clock3 } from "lucide-vue-next";
 
 import { useTheme } from "@/composables/useTheme";
+import { formatDuration } from "@/utils/duration";
 
 export interface TraceSpan {
   id: string;
@@ -291,11 +292,6 @@ function spanScale(span: TraceSpan): number {
 const playheadRatio = computed(() =>
   totalDurationMs.value > 0 ? Math.min(1, playheadMs.value / totalDurationMs.value) : 0,
 );
-
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
 
 function spanStyle(span: TraceSpan) {
   const start = minStartMs.value;

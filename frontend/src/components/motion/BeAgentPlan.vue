@@ -33,6 +33,7 @@ import {
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import { DURATION, EASE_OUT } from "@/lib/ease";
+import { formatDuration } from "@/utils/duration";
 
 export type AgentStepStatus =
   | "pending"
@@ -123,15 +124,9 @@ const totalDurationMs = computed(() =>
 const summaryText = computed(() => {
   if (props.planStatus === "failed") return "执行遇阻，请展开查看详情";
   if (completedCount.value === props.steps.length && props.steps.length)
-    return `共 ${props.steps.length} 步 · 耗时 ${formatDuration(totalDurationMs.value)}`;
+    return `共 ${props.steps.length} 步 · 耗时 ${totalDurationMs.value > 0 ? formatDuration(totalDurationMs.value) : "—"}`;
   return `已完成 ${completedCount.value}/${props.steps.length} 步`;
 });
-
-function formatDuration(ms: number): string {
-  if (ms <= 0) return "—";
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
 
 function stepDotClass(status: AgentStepStatus): string {
   if (status === "completed") return "bg-foreground text-background";
