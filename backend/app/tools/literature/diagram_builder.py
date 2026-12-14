@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -35,6 +36,9 @@ _CITATION_RE = re.compile(r"\[([0-9][0-9,，\-–\s]*)\]")
 _MAX_SECTIONS = 6
 _MAX_LEAVES_PER_SECTION = 4
 _MAX_LABEL = 48
+#: 分类树叶子标签上限（比时间轴宽）：超长时由 ``_mermaid_label`` 折成两行，
+#: 避免节点文字被硬截断成「Ragas: Automated Evaluation of Retrieval Augmen…」。
+_TAXONOMY_LABEL_LIMIT = 76
 
 
 class TaxonomyNode(BaseModel):
@@ -276,7 +280,7 @@ def _reference_label_map(
             index = position
         mapping[index] = (
             _entry_ref_id(entry, index),
-            _truncate(_entry_title(entry, index), _MAX_LABEL),
+            _truncate(_entry_title(entry, index), _TAXONOMY_LABEL_LIMIT),
         )
     return mapping
 
@@ -325,9 +329,64 @@ def _parse_year(value: Any) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _label_units(text: str) -> int:
+    """估算标签显示宽度：半角字符计 1，全角/CJK 字符计 2。"""
+    return sum(2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1 for char in text)
+
+
+def _wrap_mermaid_label(text: str, max_units: int = 34, max_lines: int = 2) -> str:
+    """把长标签按词（英文）/ 字符（中文）折行，用 ``<br/>`` 连接。
+
+    Mermaid 的 ``flowchart`` 节点标签支持 HTML 换行；折行后节点宽度可控，
+    同时保留完整标题（不再 48 字硬截断）。超过 ``max_lines`` 时末行以省略号收尾。
+    """
+    lines: list[str] = []
+    current = ""
+    current_units = 0
+
+    def flush() -> None:
+        nonlocal current, current_units
+        if current:
+            lines.append(current)
+            current = ""
+            current_units = 0
+
+    for token in text.split(" "):
+        token_units = _label_units(token)
+        space = 1 if current else 0
+        if current_units + space + token_units <= max_units:
+            current = f"{current} {token}" if current else token
+            current_units += space + token_units
+            continue
+        flush()
+        if token_units <= max_units:
+            current = token
+            current_units = token_units
+            continue
+        # 单个词本身超宽（如无空格的中文长句）：按字符硬折。
+        chunk = ""
+        chunk_units = 0
+        for char in token:
+            char_units = _label_units(char)
+            if chunk_units + char_units > max_units:
+                lines.append(chunk)
+                chunk = ""
+                chunk_units = 0
+            chunk += char
+            chunk_units += char_units
+        current = chunk
+        current_units = chunk_units
+    flush()
+    if len(lines) <= max_lines:
+        return "<br/>".join(lines)
+    kept = lines[:max_lines]
+    kept[-1] = kept[-1].rstrip() + "…"
+    return "<br/>".join(kept)
+
+
 def _mermaid_label(text: str) -> str:
-    """把任意文本变成合法的 Mermaid 双引号标签。"""
+    """把任意文本变成合法的 Mermaid 双引号标签（长文本折行，避免硬截断）。"""
     cleaned = re.sub(r"\s+", " ", str(text)).strip() or "未命名"
     cleaned = cleaned.replace('"', "#quot;")
     cleaned = cleaned.replace("\n", " ")
-    return cleaned[:80]
+    return _wrap_mermaid_label(cleaned)

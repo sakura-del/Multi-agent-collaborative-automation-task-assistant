@@ -30,7 +30,7 @@ describe("SurveyDiagramsPanel", () => {
     mermaidMock.render.mockReset();
   });
 
-  it("加载态展示贴合三列栅格的骨架屏与无障碍属性，完成后渲染内容", async () => {
+  it("加载态展示全宽堆叠的骨架屏与无障碍属性，完成后渲染内容", async () => {
     let resolveDiagrams!: (value: { diagrams: unknown[] }) => void;
     vi.mocked(taskApi.getSurveyDiagrams).mockReturnValue(
       new Promise((resolve) => {
@@ -49,8 +49,10 @@ describe("SurveyDiagramsPanel", () => {
     expect(skeleton.exists()).toBe(true);
     expect(skeleton.attributes("role")).toBe("status");
     expect(skeleton.attributes("aria-busy")).toBe("true");
-    expect(skeleton.classes()).toContain("@2xl:grid-cols-2");
-    expect(skeleton.classes()).toContain("@5xl:grid-cols-3");
+    expect(skeleton.classes()).toContain("grid");
+    // Issue #189：三张图改为纵向全宽堆叠，不再在宽面板内挤成三列（导致文字缩到不可读）。
+    expect(skeleton.classes()).not.toContain("@2xl:grid-cols-2");
+    expect(skeleton.classes()).not.toContain("@5xl:grid-cols-3");
 
     resolveDiagrams({ diagrams: [] });
     await flushPromises();
@@ -59,6 +61,86 @@ describe("SurveyDiagramsPanel", () => {
     expect(wrapper.find('[data-test="diagram-timeline"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="diagram-heatmap"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="diagram-taxonomy"]').exists()).toBe(true);
+  });
+
+  it("热力图行标签按词换行并保留完整文本，不再 22 字硬截断（Issue #189）", async () => {
+    const question = "What are the primary research questions addressed by the reviewed studies?";
+    vi.mocked(taskApi.getSurveyDiagrams).mockResolvedValue({
+      diagrams: [
+        {
+          kind: "evidence_heatmap",
+          title: "证据强度与空白热力图",
+          mermaid_code: "",
+          chart_data: {
+            available: true,
+            questions: [question],
+            buckets: ["strong", "weak_or_caveat", "conflicting", "gap"],
+            bucket_labels: {
+              strong: "强证据",
+              weak_or_caveat: "弱证据/需限定",
+              conflicting: "存在冲突",
+              gap: "研究空白",
+            },
+            cells: [{ question_index: 0, bucket: "strong", count: 8 }],
+          },
+        },
+      ],
+    } as never);
+
+    const wrapper = mount(SurveyDiagramsPanel, {
+      props: { taskId: "task-1", disableMermaid: true },
+    });
+    await flushPromises();
+
+    const svg = wrapper.get('[data-test="diagram-heatmap"] svg').html();
+    expect(svg).toContain(`<title>${question}</title>`);
+    expect(svg).toContain("What are the primary research");
+    expect(svg).not.toContain("What are the primary …");
+    expect((svg.match(/<tspan/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    // 240 标签列 + 4×120 单元格 + 24 右边距，保证 840px 宽幅面板内不横向滚动。
+    expect(svg).toContain('width="744"');
+  });
+
+  it("点击「放大」在弹窗内按原始尺寸展示配图，可关闭（Issue #189）", async () => {
+    vi.mocked(taskApi.getSurveyDiagrams).mockResolvedValue({
+      diagrams: [
+        {
+          kind: "evidence_heatmap",
+          title: "证据强度与空白热力图",
+          mermaid_code: "",
+          chart_data: {
+            available: true,
+            questions: ["What are the primary research questions?"],
+            buckets: ["strong", "weak_or_caveat", "conflicting", "gap"],
+            bucket_labels: {
+              strong: "强证据",
+              weak_or_caveat: "弱证据/需限定",
+              conflicting: "存在冲突",
+              gap: "研究空白",
+            },
+            cells: [{ question_index: 0, bucket: "strong", count: 2 }],
+          },
+        },
+      ],
+    } as never);
+
+    const wrapper = mount(SurveyDiagramsPanel, {
+      props: { taskId: "task-1", disableMermaid: true },
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="diagram-zoom-dialog"]').exists()).toBe(false);
+    await wrapper.get('[data-test="zoom-diagram-heatmap"]').trigger("click");
+    await flushPromises();
+
+    const dialog = wrapper.get('[data-test="diagram-zoom-dialog"]');
+    expect(dialog.text()).toContain("证据强度与空白热力图");
+    expect(dialog.find('[data-test="zoom-diagram-heatmap"] svg').exists()).toBe(true);
+
+    await wrapper.get('[data-test="diagram-zoom-close"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="diagram-zoom-dialog"]').exists()).toBe(false);
   });
 
   it("切换 taskId 时清空旧图重新拉取，且失败态支持点击重试与 Mermaid 未就绪时禁用下载 PNG（Wave 1A）", async () => {
