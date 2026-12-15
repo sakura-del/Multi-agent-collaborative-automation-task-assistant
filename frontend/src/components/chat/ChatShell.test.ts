@@ -118,8 +118,8 @@ describe("ChatShell 会话内核", () => {
 
     const floatingShell = document.body.querySelector('[data-test="chat-shell"]') as HTMLElement;
     expect(floatingShell).not.toBeNull();
-    expect(floatingShell.className).toContain("w-[min(380px,calc(100vw-2rem))]");
-    expect(floatingShell.className).toContain("max-h-[min(580px,calc(100svh-2rem))]");
+    expect(floatingShell.className).toContain("w-[min(640px,calc(100vw-1.5rem))]");
+    expect(floatingShell.className).toContain("max-h-[min(540px,calc(100svh-5.5rem))]");
     expect(floatingShell.className.split(/\s+/)).toContain("z-40");
     expect(floatingShell.className).not.toContain("z-[200]");
     expect(floatingShell.className.split(/\s+/)).not.toContain("relative");

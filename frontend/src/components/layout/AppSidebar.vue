@@ -6,10 +6,12 @@
  * 移动端变成带遮罩的抽屉，顶部补齐快速搜索与全局 AI 入口且分组可折叠展开。
  */
 import GlobalPromptEntry from "@/components/layout/GlobalPromptEntry.vue";
+import VeriPaperPrismLogo from "@/components/common/VeriPaperPrismLogo.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   ChevronRight,
+  HelpCircle,
   LogOut,
   MessageSquarePlus,
   PanelLeftClose,
@@ -54,6 +56,7 @@ const emit = defineEmits<{
   (event: "update:collapsed", value: boolean): void;
   (event: "update:mobileOpen", value: boolean): void;
   (event: "openCommand"): void;
+  (event: "openShortcuts"): void;
   (event: "openFeedback"): void;
   (event: "logout"): void;
 }>();
@@ -209,7 +212,12 @@ function onSheetKeydown(event: KeyboardEvent) {
   }
 }
 
-const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
+const width = computed(() => (props.collapsed ? "4.75rem" : "14.5rem"));
+const LEAF_SHORT_LABELS: Record<string, string> = {
+  tasks: "任务",
+  knowledge: "知识库",
+  "manuscript-review": "预审",
+};
 
 // 版本标识（Issue #139）：构建期注入，hover 展示完整信息。放在 setup 中
 // 暴露给模板，避免直接引用全局标识符被 Vue 当成未定义的 _ctx 属性。
@@ -220,32 +228,31 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
 </script>
 
 <template>
-  <!-- 桌面侧栏（Linear / Notion 极简侧栏） -->
+  <!-- 桌面左悬浮水晶导航轨（Glisse 外框禁 overflow-hidden；折叠态 76px 图标+短标签；严禁 transition-all / max-w-0） -->
   <Motion
     as="aside"
     :initial="false"
-    :animate="{ width: reduced ? (props.collapsed ? '3.75rem' : '14.5rem') : width }"
+    :animate="{ width: reduced ? (props.collapsed ? '4.75rem' : '14.5rem') : width }"
     :transition="reduced ? { duration: 0 } : SPRING_MORPH"
-    class="sticky top-0 hidden h-svh shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex"
+    class="vp-glass-tray sticky top-[4.25rem] mt-4 hidden h-[calc(100dvh-5.25rem)] shrink-0 flex-col rounded-[26px] text-sidebar-foreground transition-[width] md:flex"
     :data-state="props.collapsed ? 'collapsed' : 'expanded'"
     data-test="app-sidebar"
   >
-    <!-- 品牌头：h-11 与 TopBar 等高对齐 -->
-    <div data-test="nav-brand" class="flex h-11 shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
+    <!-- 导航头 -->
+    <div data-test="nav-brand" class="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
       <button
         v-if="props.collapsed"
         type="button"
         data-test="nav-expand"
         aria-label="展开侧栏"
         title="展开侧栏"
-        class="group/brand relative mx-auto size-8 shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="group/brand relative mx-auto flex size-8 shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('update:collapsed', false)"
       >
-        <img
-          src="/logo.svg"
-          alt=""
-          aria-hidden="true"
-          class="mx-auto size-7 transition-opacity duration-150 group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0"
+        <VeriPaperPrismLogo
+          :size="22"
+          class="transition-opacity duration-150 group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0"
         />
         <span
           class="absolute inset-0 grid place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/brand:bg-sidebar-accent group-hover/brand:opacity-100 group-focus-visible/brand:bg-sidebar-accent group-focus-visible/brand:opacity-100"
@@ -253,12 +260,12 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           <PanelLeftOpen :size="15" aria-hidden="true" />
         </span>
       </button>
-      <img v-else src="/logo.svg" alt="" aria-hidden="true" class="size-6 shrink-0" />
+      <VeriPaperPrismLogo v-else :size="22" class="shrink-0" />
       <div
         v-if="!props.collapsed"
         class="min-w-0 flex-1 overflow-hidden"
       >
-        <p class="truncate text-[13px] font-semibold tracking-tight text-foreground">VeriPaper</p>
+        <p class="truncate text-[13px] font-semibold tracking-tight text-foreground">工作区导航</p>
       </div>
       <button
         v-if="!props.collapsed"
@@ -320,20 +327,27 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
               : item.label
             : undefined
         "
-        class="relative flex min-h-8 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
+        class="relative flex w-full items-center overflow-hidden rounded-xl outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
         :class="[
-          props.collapsed ? 'justify-center px-0' : '',
+          props.collapsed
+            ? 'flex-col justify-center gap-0.5 px-1 py-2 text-center'
+            : 'min-h-8 gap-2.5 px-2.5 text-left text-[13px]',
           props.current === item.name
-            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground shadow-2xs'
             : 'text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
         ]"
         @click="closeMobileIfOpen"
       >
         <component :is="item.icon" :size="15" aria-hidden="true" class="shrink-0" />
         <span
+          v-if="props.collapsed"
+          aria-hidden="true"
+          class="max-w-full truncate text-[9.5px] leading-tight font-medium opacity-85"
+        >{{ LEAF_SHORT_LABELS[item.name] ?? item.label }}</span>
+        <span
           v-if="props.collapsed && item.badge && item.badge > 0"
           aria-hidden="true"
-          class="absolute top-1.5 right-2 size-1.5 rounded-full bg-warning"
+          class="absolute top-1.5 right-2.5 size-1.5 rounded-full bg-warning"
         />
         <span
           v-if="!props.collapsed"
@@ -359,9 +373,11 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           :aria-expanded="!props.collapsed && openGroup === group.label"
           :aria-label="props.collapsed ? group.label : undefined"
           :title="props.collapsed ? group.label : undefined"
-          class="relative flex min-h-8 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
+          class="relative flex w-full items-center overflow-hidden rounded-xl font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
           :class="[
-            props.collapsed ? 'justify-center px-0' : '',
+            props.collapsed
+              ? 'flex-col justify-center gap-0.5 px-1 py-2 text-center'
+              : 'min-h-8 gap-2.5 px-2.5 text-left text-[13px]',
             currentInGroup(group)
               ? 'text-foreground'
               : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
@@ -369,6 +385,11 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           @click="toggleGroup(group)"
         >
           <component :is="group.icon" :size="15" aria-hidden="true" class="shrink-0" />
+          <span
+            v-if="props.collapsed"
+            aria-hidden="true"
+            class="max-w-full truncate text-[9.5px] leading-tight font-medium opacity-80"
+          >{{ group.label }}</span>
           <span
             v-if="!props.collapsed"
             class="flex-1 truncate whitespace-nowrap transition-opacity duration-150"
@@ -427,14 +448,25 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       </div>
     </nav>
 
-    <!-- 意见反馈快捷入口 -->
-    <div class="px-2 pb-1.5">
+    <!-- 帮助 + 意见反馈快捷入口 -->
+    <div class="space-y-0.5 px-2 pb-1.5">
+      <button
+        type="button"
+        aria-label="快捷键帮助"
+        :title="props.collapsed ? '快捷键帮助 (Shift+?)' : undefined"
+        class="flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 text-left text-xs text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+        :class="props.collapsed ? 'justify-center' : ''"
+        @click="emit('openShortcuts')"
+      >
+        <HelpCircle :size="14" aria-hidden="true" class="shrink-0" />
+        <span v-if="!props.collapsed" class="truncate">帮助</span>
+      </button>
       <button
         type="button"
         data-test="nav-feedback"
         :aria-label="props.collapsed ? '意见反馈' : undefined"
         :title="props.collapsed ? '意见反馈' : undefined"
-        class="flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-md px-2 text-left text-xs text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+        class="flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 text-left text-xs text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
         :class="props.collapsed ? 'justify-center' : ''"
         @click="emit('openFeedback')"
       >
@@ -445,7 +477,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
 
     <!-- 用户尾 -->
     <div
-      class="flex items-center gap-2 border-t border-sidebar-border py-2.5"
+      class="flex items-center gap-2 border-t border-border/60 py-2.5"
       :class="props.collapsed ? 'justify-center px-2' : 'px-2.5'"
     >
       <button
@@ -489,7 +521,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
     <div
       v-if="!props.collapsed"
       data-test="app-version"
-      class="shrink-0 border-t border-sidebar-border px-2.5 py-1.5"
+      class="shrink-0 border-t border-border/60 px-2.5 py-1.5"
     >
       <p
         class="truncate text-center font-mono text-[10px] leading-4 text-muted-foreground/70"
@@ -497,6 +529,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       >
         v{{ appVersion }} · {{ appCommitSha }}
       </p>
+    </div>
     </div>
   </Motion>
 
@@ -531,11 +564,12 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             duration: reduced ? DURATION.micro : DURATION.panel,
             ease: reduced ? EASE_OUT : EASE_DRAWER,
           }"
-          class="absolute inset-y-0 left-0 flex w-[18rem] max-w-[88vw] flex-col border-r border-border bg-card shadow-raised"
+          class="vp-glass-tray absolute inset-y-0 left-0 flex w-[18rem] max-w-[88vw] flex-col rounded-r-[24px] shadow-2xl"
           @keydown="onSheetKeydown"
         >
-          <div class="flex min-h-14 shrink-0 items-center gap-2.5 border-b border-border px-4">
-            <img src="/logo.svg" alt="" aria-hidden="true" class="size-8" />
+          <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
+          <div class="flex min-h-14 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
+            <VeriPaperPrismLogo :size="28" />
             <div class="min-w-0 flex-1">
               <p class="text-sm font-semibold tracking-tight">VeriPaper</p>
               <p class="text-[10px] tracking-wide text-muted-foreground">证据驱动的学术综述</p>
@@ -678,11 +712,12 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           <!-- 版本标识（Issue #139） -->
           <p
             data-test="app-version-mobile"
-            class="shrink-0 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center font-mono text-[10px] text-muted-foreground/70"
+            class="shrink-0 border-t border-border/60 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center font-mono text-[10px] text-muted-foreground/70"
             :title="versionTitle"
           >
             v{{ appVersion }} · {{ appCommitSha }}
           </p>
+          </div>
         </Motion>
       </div>
     </AnimatePresence>

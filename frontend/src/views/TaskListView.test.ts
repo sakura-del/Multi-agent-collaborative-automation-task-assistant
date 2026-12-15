@@ -13,18 +13,34 @@ import { saveTaskDraft, taskDraftStorageKey } from "@/lib/task-draft";
 // 模型凭据」。单测里不能让它发真请求（happy-dom 会报 AsyncTaskManager 中止的
 // 未处理拒绝）。
 const getDraftSpy = vi.fn(async () => null as unknown);
+const getTaskSpy = vi.fn(async (_taskId: string) => null as unknown);
+const downloadArtifactSpy = vi.fn(async () => ({
+  blob: new Blob(["docx"]),
+  filename: "report.docx",
+}));
 vi.mock("@/api/tasks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/tasks")>();
   return {
     ...actual,
     taskApi: {
       ...actual.taskApi,
+      get: (taskId: string) => getTaskSpy(taskId),
+      downloadArtifact: (...args: unknown[]) => downloadArtifactSpy(...(args as [])),
       getDraft: () => getDraftSpy(),
       saveDraft: vi.fn(async () => ({ payload: {}, revision: 1, updated_at: "" })),
       deleteDraft: vi.fn(async () => undefined),
     },
   };
 });
+vi.mock("@/api/intent", () => ({
+  classifyIntent: vi.fn(async () => ({
+    intent: "literature_review",
+    topic: "",
+    keywords: [],
+    source: "fallback",
+    workflow_preset: "literature_review",
+  })),
+}));
 vi.mock("@/api/reference-library", () => ({
   getLibrarySummary: vi.fn(async () => ({ total: 0, usable_as_source: 0 })),
 }));
@@ -664,7 +680,7 @@ describe("M3 任务列表 UX 与动效收口", () => {
     expect(alerts[0].text()).toContain("配额已满，请升级套餐");
   });
 
-  it("新用户首次进入空任务列表时展示欢迎引导，并支持一键运行示例任务（Issue #61 P1-4/6）", async () => {
+  it("新用户首次进入科研指挥台时展示免费额度胶囊，并支持一键运行示例任务（Stage 3）", async () => {
     localStorage.setItem("vp:welcome_banner", "1");
     const wrapper = await mountWith([]);
     const { useTaskStore } = await import("@/stores/tasks");
@@ -672,7 +688,7 @@ describe("M3 任务列表 UX 与动效收口", () => {
     const createSpy = vi.fn().mockResolvedValue({ task_id: "demo-1", status: "planning" });
     store.create = createSpy;
 
-    expect(wrapper.find('[data-test="welcome-onboarding-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="hub-quota-capsule"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="run-demo-task"]').exists()).toBe(true);
 
     await wrapper.get('[data-test="run-demo-task"]').trigger("click");
@@ -838,5 +854,131 @@ describe("任务创建草稿保留", () => {
     expect(router.currentRoute.value.query.filter).toBe("done");
     expect(router.currentRoute.value.query.page).toBeUndefined();
     wrapper.unmount();
+  });
+});
+
+describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
+  beforeEach(() => {
+    getTaskSpy.mockReset();
+    getTaskSpy.mockResolvedValue(null);
+    downloadArtifactSpy.mockReset();
+    downloadArtifactSpy.mockResolvedValue({
+      blob: new Blob(["docx"]),
+      filename: "report.docx",
+    });
+  });
+
+  it("渲染 6 枚科研指挥台磁贴，点击「外文精译」唤起 ChatShell 会话而非新建任务", async () => {
+    const wrapper = await mountWith([]);
+    const { useTaskStore } = await import("@/stores/tasks");
+    const { useChatStore } = await import("@/stores/chat");
+    const store = useTaskStore();
+    const chat = useChatStore();
+    const createSpy = vi.fn();
+    store.create = createSpy as never;
+    const openShellSpy = vi.spyOn(chat, "openShell");
+
+    expect(wrapper.findAll('[data-test^="hub-tile-"]')).toHaveLength(6);
+    await wrapper.get('[data-test="hub-tile-paper_translation"]').trigger("click");
+    await flushPromises();
+
+    expect(openShellSpy).toHaveBeenCalled();
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(chat.draft).toContain("高保真中文精译");
+    wrapper.unmount();
+  });
+
+  it("在快捷输入框键入课题后点击「文献综述」磁贴直接发起创建请求", async () => {
+    const wrapper = await mountWith([]);
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    const createSpy = vi.fn().mockResolvedValue({ task_id: "hub-created-1", status: "planning" });
+    store.create = createSpy as never;
+
+    await wrapper.get('[data-test="hub-quick-input"]').setValue("多模态 RAG 在临床诊断中的幻觉治理");
+    await wrapper.get('[data-test="hub-tile-literature_review"]').trigger("click");
+    await flushPromises();
+
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflow_preset: "literature_review",
+        topic: "多模态 RAG 在临床诊断中的幻觉治理",
+      }),
+    );
+    wrapper.unmount();
+  });
+
+  it("待确认卡片支持在列表页直接一键批准规划（携带真实 revision）", async () => {
+    const wrapper = await mountWith([
+      task({ task_id: "t-wait", status: "waiting_approval", revision: 4 }),
+    ]);
+    const { useTaskStore } = await import("@/stores/tasks");
+    const store = useTaskStore();
+    const approveSpy = vi.fn().mockResolvedValue({ task_id: "t-wait", status: "running", revision: 5 });
+    store.approve = approveSpy as never;
+
+    await wrapper.get('[data-test="quick-approve-t-wait"]').trigger("click");
+    await flushPromises();
+
+    expect(approveSpy).toHaveBeenCalledWith("t-wait", 4);
+    wrapper.unmount();
+  });
+
+  it("已完成卡片水合快照后展示引文核验率、PRISMA 纳入数，并支持一键下载 .docx", async () => {
+    getTaskSpy.mockResolvedValue({
+      task_id: "t-done-snap",
+      status: "completed",
+      title: "临床 NLP 偏差基准综述",
+      plan_version: 1,
+      revision: 3,
+      plan: null,
+      subtasks: [],
+      artifacts: [
+        {
+          artifact_id: "art-docx-1",
+          kind: "docx",
+          filename: "clinical-nlp.docx",
+          download_name: "clinical-nlp.docx",
+          size: 1024,
+          sha256: "abc",
+          created_at: "2026-12-10T00:00:00Z",
+        },
+      ],
+      review_report: {
+        final_markdown: "# Summary",
+        bibliography: [{ title: "Ref 1" }, { title: "Ref 2" }, { title: "Ref 3" }],
+        scores: {},
+        issues: [],
+        stats: {},
+        claim_stats: { total: 20, supported: 19, supported_rate: 0.95 },
+      },
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T01:00:00Z",
+    });
+
+    const createUrlOrig = URL.createObjectURL;
+    const revokeUrlOrig = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:mock-docx");
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const wrapper = await mountWith([
+        task({ task_id: "t-done-snap", status: "completed", title: "临床 NLP 偏差基准综述" }),
+      ]);
+      await flushPromises();
+
+      const card = wrapper.get('[data-test="task-row-t-done-snap"]');
+      expect(card.text()).toContain("95% 引文已核验");
+      expect(card.text()).toContain("PRISMA 纳入 3 篇");
+
+      await wrapper.get('[data-test="quick-docx-t-done-snap"]').trigger("click");
+      await flushPromises();
+
+      expect(downloadArtifactSpy).toHaveBeenCalledWith("t-done-snap", "art-docx-1");
+      wrapper.unmount();
+    } finally {
+      URL.createObjectURL = createUrlOrig;
+      URL.revokeObjectURL = revokeUrlOrig;
+    }
   });
 });

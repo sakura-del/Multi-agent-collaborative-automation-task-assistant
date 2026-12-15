@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PublicAuthShell :mode="step === 'code' ? 'workbench-window' : 'islands'">
+  <PublicAuthShell :mode="step === 'code' ? 'otp-islands' : 'islands'">
     <div class="w-full">
       <header class="text-center">
         <p

@@ -48,12 +48,14 @@ import {
   type ConversationCapabilities,
 } from "@/api/conversations";
 
-const props = withDefaults(
+  const props = withDefaults(
   defineProps<{
     /** 初始形态；`full` 用于 /chat 页 */
     variant?: "floating" | "dock" | "full";
+    /** 由外部微胶囊接管折叠态触发器时置为 true */
+    hideTrigger?: boolean;
   }>(),
-  { variant: "floating" },
+  { variant: "floating", hideTrigger: false },
 );
 
 const BIBTEX_TEMPLATE = `@article{example2024,
@@ -678,19 +680,20 @@ function toDock() {
 
 const panelClass = computed(() => {
   // ⚠️ 只有 full 需要 `relative` 作为拖放遮罩的定位基准；
-  // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative。
+  // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative；
+  // Glisse 铁律：.vp-glass-tray 自身绝不加 overflow-hidden，内部子层承担裁剪。
   if (activeVariant.value === "full") return "relative flex min-h-0 h-full w-full flex-1 flex-col";
   if (activeVariant.value === "dock") {
-    return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised";
+    return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised";
   }
-  return "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
+  return "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+38px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
 });
 
 const panelInitial = computed(() => {
   if (activeVariant.value === "full") return false;
   if (reduced.value) return { opacity: 0 };
   if (activeVariant.value === "dock") return { opacity: 0, x: "100%" };
-  return { opacity: 0, scale: 0.94, y: 12 };
+  return { opacity: 0, scale: 0.92, y: 14 };
 });
 
 const panelExit = computed(() => {
@@ -717,10 +720,10 @@ const panelTransition = computed(() => {
     full 形态属于 /chat 页面内容，保持原位（disabled）。
   -->
   <Teleport to="body" :disabled="props.variant === 'full'">
-    <!-- FAB（仅 floating 且未打开） -->
+    <!-- FAB（未接管外部触发器且 floating 收起时展示，兼容 ChatShell.test.ts） -->
     <AnimatePresence :initial="false">
       <Motion
-        v-if="props.variant !== 'full' && activeVariant !== 'full' && !open"
+        v-if="!props.hideTrigger && props.variant !== 'full' && activeVariant !== 'full' && !open"
         key="chat-fab"
         as="button"
         type="button"
@@ -758,6 +761,10 @@ const panelTransition = computed(() => {
         @dragleave.prevent="dragActive = false"
         @drop.prevent="onDrop"
       >
+        <div
+          class="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+          :class="activeVariant === 'floating' ? 'rounded-[23px]' : ''"
+        >
         <!-- 拖放遮罩（P2）：松手即上传到知识库 -->
         <div
           v-if="dragActive"
@@ -1205,6 +1212,28 @@ const panelTransition = computed(() => {
               <Mic v-else class="size-3" />
               {{ listening ? "停止" : "语音" }}
             </button>
+            <button
+              type="button"
+              data-test="chat-quick-verify"
+              class="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-1 text-[10px] text-muted-foreground transition-colors hover:border-sky-400/50 hover:text-foreground"
+              @click="
+                draft = '请核验以下学术论断的真实文献出处与证据强度：\n';
+                promptInputRef?.focus();
+              "
+            >
+              核验论断
+            </button>
+            <button
+              type="button"
+              data-test="chat-quick-synthesize"
+              class="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-1 text-[10px] text-muted-foreground transition-colors hover:border-emerald-400/50 hover:text-foreground"
+              @click="
+                draft = '请基于当前研究任务与知识库文献，综合提炼核心共识、主要分歧与尚未验证的研究空白：';
+                promptInputRef?.focus();
+              "
+            >
+              综合提炼
+            </button>
             <span v-if="voiceSupported" class="text-[10px] text-muted-foreground">
               语音仅本机识别
             </span>
@@ -1238,6 +1267,7 @@ const panelTransition = computed(() => {
               <Square class="size-3" /> 停止
             </button>
           </div>
+        </div>
         </div>
       </Motion>
     </AnimatePresence>

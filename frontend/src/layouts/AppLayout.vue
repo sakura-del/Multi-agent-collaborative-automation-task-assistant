@@ -13,7 +13,6 @@ import {
   Library,
   ListChecks,
   Loader2,
-  MessageSquare,
   Palette,
   RotateCcw,
   Settings2,
@@ -36,6 +35,7 @@ import { useRoute, useRouter } from "vue-router";
 import { getActivePinia } from "pinia";
 
 import AppSidebar from "@/components/layout/AppSidebar.vue";
+import AiPromptIsland from "@/components/chat/AiPromptIsland.vue";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
 import FeedbackDialog from "@/components/common/FeedbackDialog.vue";
 import ShortcutsHelpDialog from "@/components/layout/ShortcutsHelpDialog.vue";
@@ -59,8 +59,8 @@ const chatShellRetryKey = ref(0);
 
 function chatPanelCls(): string {
   return chat.shellVariant === "dock"
-    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised"
-    : "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
+    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised"
+    : "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+38px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
 }
 
 function retryChatShell() {
@@ -433,10 +433,6 @@ function visibleItems(items: NavItem[]): NavItem[] {
   return items.filter((item) => !item.adminOnly || auth.user?.role === "admin");
 }
 
-function openChatShell() {
-  chat.openShell();
-}
-
 const logoutConfirmOpen = ref(false);
 const hasActiveChatWork = computed(
   () =>
@@ -466,69 +462,72 @@ function handleLogout() {
 
 <template>
   <div
-    class="flex bg-background text-foreground"
+    class="vp-aurora-canvas flex w-full flex-col text-foreground"
     :class="isChatPage ? 'h-dvh overflow-hidden' : 'min-h-dvh'"
   >
-    <AppSidebar
-      :leaves="leafItems"
-      :groups="sidebarGroups"
-      :current="currentNav"
-      :collapsed="effectiveNavCollapsed"
-      :mobile-open="mobileOpen"
-      :username="auth.user?.username ?? '未登录'"
-      :email="auth.user?.email ?? ''"
-      @update:collapsed="handleSidebarCollapsedUpdate"
-      @update:mobile-open="mobileOpen = $event"
+    <!-- 顶部全宽悬浮水晶栏（左沿与左轨平齐，右沿与主内容区平齐） -->
+    <TopBar
+      @open-mobile="mobileOpen = true"
       @open-command="commandOpen = true"
-      @open-feedback="feedbackOpen = true"
-      @logout="handleLogout"
     />
 
-    <div
-      class="flex min-w-0 flex-1 flex-col bg-background transition-[padding] duration-200 motion-reduce:transition-none"
-      :class="isDockActive ? 'md:pr-[360px] xl:pr-[440px]' : ''"
-    >
-      <TopBar
-        @open-mobile="mobileOpen = true"
+    <div class="flex min-h-0 flex-1 gap-4 px-4 pb-3">
+      <AppSidebar
+        :leaves="leafItems"
+        :groups="sidebarGroups"
+        :current="currentNav"
+        :collapsed="effectiveNavCollapsed"
+        :mobile-open="mobileOpen"
+        :username="auth.user?.username ?? '未登录'"
+        :email="auth.user?.email ?? ''"
+        @update:collapsed="handleSidebarCollapsedUpdate"
+        @update:mobile-open="mobileOpen = $event"
         @open-command="commandOpen = true"
+        @open-shortcuts="shortcutsOpen = true"
+        @open-feedback="feedbackOpen = true"
+        @logout="handleLogout"
       />
-      <main
-        class="min-w-0 flex-1"
-        :class="
-          isChatPage
-            ? 'flex min-h-0 flex-col px-4 py-0 md:px-8'
-            : isDockActive
-              ? 'px-4 pt-5 pb-24 xl:px-8 md:pt-6 md:pb-24'
-              : 'px-4 pt-5 pb-24 md:px-8 md:pt-6 md:pb-24'
-        "
+
+      <div
+        class="flex min-w-0 flex-1 flex-col transition-[padding] duration-200 motion-reduce:transition-none"
+        :class="isDockActive ? 'md:pr-[360px] xl:pr-[440px]' : ''"
       >
-        <div
-          class="mx-auto w-full max-w-[1440px]"
-          :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
+        <main
+          class="min-w-0 flex-1"
+          :class="
+            isChatPage
+              ? 'flex min-h-0 flex-col py-0'
+              : 'pt-5 pb-24 md:pt-5 md:pb-24'
+          "
         >
-          <RouterView v-slot="{ Component, route: childRoute }">
-            <AnimatePresence mode="wait" :initial="false">
-              <Motion
-                v-if="Component"
-                :key="childRoute.path"
-                :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
-                :initial="{ opacity: 0, y: reduced ? 0 : OFFSET.microY }"
-                :animate="{
-                  opacity: 1,
-                  y: 0,
-                  transition: { duration: reduced ? DURATION.micro : 0.18, ease: EASE_OUT },
-                }"
-                :exit="{
-                  opacity: 0,
-                  transition: { duration: reduced ? DURATION.micro : 0.1, ease: EASE_IN },
-                }"
-              >
-                <component :is="Component" />
-              </Motion>
-            </AnimatePresence>
-          </RouterView>
-        </div>
-      </main>
+          <div
+            class="mx-auto w-full max-w-[1440px]"
+            :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
+          >
+            <RouterView v-slot="{ Component, route: childRoute }">
+              <AnimatePresence mode="wait" :initial="false">
+                <Motion
+                  v-if="Component"
+                  :key="childRoute.path"
+                  :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
+                  :initial="{ opacity: 0, y: reduced ? 0 : OFFSET.microY }"
+                  :animate="{
+                    opacity: 1,
+                    y: 0,
+                    transition: { duration: reduced ? DURATION.micro : 0.18, ease: EASE_OUT },
+                  }"
+                  :exit="{
+                    opacity: 0,
+                    transition: { duration: reduced ? DURATION.micro : 0.1, ease: EASE_IN },
+                  }"
+                >
+                  <component :is="Component" />
+                </Motion>
+              </AnimatePresence>
+            </RouterView>
+          </div>
+        </main>
+      </div>
     </div>
 
     <CommandPalette
@@ -573,21 +572,10 @@ function handleLogout() {
       </div>
     </MotionDialog>
 
-    <!-- 全局会话小窗（Issue #8 P0）：默认收起时仅渲染轻量 FAB，避免首屏加载 292KB ChatShell 并抢占并发带宽 -->
+    <!-- 方案 A 底部 38px 袖珍 AI 灵动胶囊 & 原位水晶会话舱 -->
     <template v-if="!isChatPage">
-      <ChatShell v-if="chat.shellHydrated" :key="chatShellRetryKey" />
-      <Teleport v-else to="body">
-        <button
-          type="button"
-          data-test="chat-fab"
-          class="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-30 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-raised transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
-          aria-label="打开会话"
-          title="打开会话"
-          @click="openChatShell"
-        >
-          <MessageSquare class="size-5" />
-        </button>
-      </Teleport>
+      <ChatShell v-if="chat.shellHydrated" :key="chatShellRetryKey" :hide-trigger="true" />
+      <AiPromptIsland v-if="!chat.shellOpen" />
     </template>
   </div>
 </template>

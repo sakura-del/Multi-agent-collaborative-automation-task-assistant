@@ -277,17 +277,22 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(wrapper.get('[data-test="auth-title"]').text()).toBe("登录或创建账号");
   });
 
-  it("Step 2 切换一体式工作台总窗舱（隐藏顶栏与底部多余密码链接），经「更换邮箱」回 Step 1 再切密码零崩溃", async () => {
+  it("Step 2 切换无外框悬浮水晶双岛（顶栏常驻、无假窗口与三圆点、经「更换邮箱」回 Step 1 再切密码零崩溃）", async () => {
     const { wrapper } = await mountLogin();
 
     await wrapper.get('[data-test="otp-email-input"]').setValue("alice@example.com");
     await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
     expect(wrapper.find('[data-test="otp-code-input"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="auth-workbench-window"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="auth-workbench-window"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="auth-workbench-preview"]').exists()).toBe(true);
-    expect(wrapper.find("header.sticky").exists()).toBe(false);
+    expect(wrapper.find("header.sticky").exists()).toBe(true);
     expect(wrapper.find('[data-test="toggle-password-login"]').exists()).toBe(false);
+
+    const html = wrapper.html();
+    for (const hex of ["FF5F56", "FFBD2E", "27C93F"]) {
+      expect(html).not.toContain(`#${hex}`);
+    }
 
     // 4 枚智能体开口进度弧圆章 + 3 枚弧端圆珠 + 1 枚琥珀警示三角
     const arcs = wrapper.findAll('[data-test="agent-progress-arc"]');

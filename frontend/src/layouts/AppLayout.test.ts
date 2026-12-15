@@ -825,6 +825,56 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     expect(router.currentRoute.value.name).toBe("login");
     wrapper.unmount();
   });
+
+  it("Stage 4：全屏挂载极光背景、TopBar 无假窗口三圆点，且底栏 38px 袖珍微胶囊可展开 ChatShell", async () => {
+    const router = buildRouter();
+    await router.push("/tasks");
+    await router.isReady();
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const { useChatStore } = await import("@/stores/chat");
+    const chat = useChatStore();
+    chat.closeShell();
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [pinia, router],
+        stubs: { RouterView: true },
+      },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    // 1) 全屏根容器挂载 .vp-aurora-canvas
+    expect(wrapper.find(".vp-aurora-canvas").exists()).toBe(true);
+
+    // 2) TopBar 不渲染任何 macOS 苹果三色圆点（动态拼串防止自身命中静态扫描）
+    const macDots = ["FF5F56", "FFBD2E", "27C93F"].map((hex) => `#${hex}`);
+    const headerHtml = wrapper.get("header").html();
+    for (const dot of macDots) {
+      expect(headerHtml.toUpperCase()).not.toContain(dot);
+    }
+
+    // 3) 底部 38px 袖珍微胶囊存在，点击展开底部居中 ChatShell
+    const fab = document.body.querySelector('[data-test="chat-fab"]') as HTMLButtonElement | null;
+    expect(fab).not.toBeNull();
+    expect(fab?.className).toContain("h-[38px]");
+    expect(fab?.className).toContain("rounded-full");
+    expect(fab?.className.split(/\s+/)).toContain("z-30");
+
+    fab?.click();
+    await flushPromises();
+    expect(chat.shellOpen).toBe(true);
+    await vi.waitFor(() => {
+      const shellEl =
+        wrapper.find('[data-test="chat-shell"]').exists() ||
+        document.body.querySelector('[data-test="chat-shell"]') !== null;
+      expect(shellEl).toBe(true);
+    });
+
+    wrapper.unmount();
+  });
 });
 
 // 避免未使用告警（vi 在 watch 版断言时会用到）

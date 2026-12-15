@@ -855,8 +855,6 @@ const GLASS_SELECTOR = [
   ".vp-glass-card",
   ".vp-auth-island-left",
   ".vp-auth-island-right",
-  ".vp-workbench-window",
-  ".vp-workbench-otp-card",
   "[data-vp-glass]",
 ].join(",");
 
