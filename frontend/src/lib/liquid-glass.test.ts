@@ -52,6 +52,13 @@ describe("lib/liquid-glass Glisse 框体光学内核", () => {
     expect(Math.hypot(circleCorner.nx, circleCorner.ny)).toBeCloseTo(1, 5);
     expect(Math.hypot(squircleCorner.nx, squircleCorner.ny)).toBeCloseTo(1, 5);
     expect(squircleCorner.distance).toBeLessThan(circleCorner.distance);
+
+    // 3. 回归验证：直边与 e=4 超椭圆圆角交界处 (qx=-0.001 vs qx=+0.001, depth=4px) C2 连续零断层
+    const yAtDepth4 = -(hh - radius) - (radius - 4);
+    const straightSide = edgeOf(hw - radius - 0.001, yAtDepth4, hw, hh, radius, 4);
+    const cornerSide = edgeOf(hw - radius + 0.001, yAtDepth4, hw, hh, radius, 4);
+    expect(straightSide.distance).toBeCloseTo(-4, 2);
+    expect(Math.abs(cornerSide.distance - straightSide.distance)).toBeLessThan(0.005);
   });
 
   it("rimMap / sampleRimPixel 在 diagonal 模式下呈现左上亮棱与右上/左下自然消隐及 4 层水晶壁厚", () => {
@@ -66,8 +73,8 @@ describe("lib/liquid-glass Glisse 框体光学内核", () => {
     expect(topLeft.a).toBeGreaterThan(180);
     expect(bottomRight.a).toBeGreaterThan(80);
     expect(topLeft.a).toBeGreaterThan(bottomRight.a);
-    expect(topRight.a).toBeLessThan(35);
-    expect(bottomLeft.a).toBeLessThan(35);
+    expect(topRight.a).toBeLessThan(48);
+    expect(bottomLeft.a).toBeLessThan(48);
 
     // 2. 验证第 3 层水晶侧壁折射槽 (2.6px) 与第 4 层内倒角二次微回光 (4.5px) 非零 Alpha
     const wallSlot = sampleRimPixel(2.6, -invSqrt2, -invSqrt2, "diagonal", false);
@@ -93,7 +100,7 @@ describe("lib/liquid-glass Glisse 框体光学内核", () => {
       }
     }
     expect(maxTopLeft).toBeGreaterThan(180);
-    expect(maxTopRight).toBeLessThan(35);
+    expect(maxTopRight).toBeLessThan(48);
   });
 
   it("sampleRimPixel 在 along 模式下呈现上下唇边高光与指数焦散，左右侧边平滑消隐", () => {

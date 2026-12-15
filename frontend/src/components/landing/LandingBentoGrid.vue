@@ -265,7 +265,7 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
               data-test="prisma-stage-card"
               data-vp-interactive
               tabindex="0"
-              class="relative flex min-h-[84px] flex-1 cursor-default flex-col justify-between overflow-hidden rounded-[14px] p-2 transition-all outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+              class="relative flex min-h-[84px] flex-1 cursor-default flex-col justify-between rounded-[14px] p-2 transition-all outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               :class="[
                 stage.isFinal
                   ? 'border border-[#5EEAD4] bg-[#E8FBF3] shadow-[0_0_20px_rgba(16,185,129,0.18)] dark:border-emerald-400/60 dark:bg-emerald-950/45 dark:shadow-[0_0_24px_rgba(16,185,129,0.25)]'

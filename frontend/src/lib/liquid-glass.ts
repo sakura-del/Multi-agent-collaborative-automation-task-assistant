@@ -15,7 +15,7 @@ export const VAST = 115_000;
 const CACHE_LIMIT = 96;
 const RIM_BAND_PAD = 7;
 const REFRACTIVE_INDEX = 1.5;
-const DEFAULT_DISPERSION = 0.28;
+const DEFAULT_DISPERSION = 0.55;
 const GLISSE_SVG_DEFS_ID = "vp-glisse-defs";
 
 export type GlassRimMode = "diagonal" | "along";
@@ -157,21 +157,23 @@ export function edgeOf(
   // 角部圆角 / 超椭圆区域
   if (r > 0.5 && qx > 0 && qy > 0) {
     if (exponent === 4) {
-      const u = qx / r;
-      const v = qy / r;
-      const u3 = u * u * u;
-      const v3 = v * v * v;
-      const u4 = u3 * u;
-      const v4 = v3 * v;
-      const gradLen = Math.hypot(u3, v3);
-
-      if (gradLen > 1e-6) {
-        // 一阶梯度归一化带符号距离，保证对角线误差 < 0.03px
-        const distance = ((u4 + v4 - 1) / (4 * gradLen)) * r;
+      // Glisse 原版 C2 连续水平集缓和公式：保证直边-圆角交界 qx=0+ / qy=0+ 零断层
+      const most = Math.max(qx, qy);
+      const across = qx / most;
+      const down = qy / most;
+      const level = most * Math.pow(Math.pow(across, 4) + Math.pow(down, 4), 0.25);
+      const nxRaw = Math.pow(across, 3);
+      const nyRaw = Math.pow(down, 3);
+      const len = Math.hypot(nxRaw, nyRaw);
+      if (len > 1e-6 && level > 1e-6) {
+        const slope = len / Math.pow(level / most, 3);
+        const rawDepth = r - level;
+        const eased = rawDepth > 0 ? slope + ((1 - slope) * rawDepth) / r : slope;
+        const distance = -Math.min(r, rawDepth / eased);
         return {
           distance,
-          nx: (sx * u3) / gradLen,
-          ny: (sy * v3) / gradLen,
+          nx: (sx * nxRaw) / len,
+          ny: (sy * nyRaw) / len,
         };
       }
     }
@@ -219,7 +221,7 @@ export function sampleRimPixel(
     // 1. 第 1 层：0 ~ 0.6px 亚像素物理外切线（画在镜面高光之下）
     const outerBand = smoothBand(depth, 0, 0.58);
     if (outerBand > 0) {
-      const cutAlpha = outerBand * (dark ? 0.11 : 0.10);
+      const cutAlpha = outerBand * (dark ? 0.11 : 0.15);
       const cutRgb = dark ? 255 : 15;
       const cutG = dark ? 255 : 23;
       const cutB = dark ? 255 : 42;
@@ -248,7 +250,7 @@ export function sampleRimPixel(
       const bandB = smoothBand(depth + 0.35, 1.45, 2.75);
       const wallPeak = Math.max(bandBase, bandR * 0.5, bandB * 0.5);
       if (wallPeak > 0) {
-        const wallAlpha = wallPeak * wallWeight * (dark ? 0.12 : 0.16);
+        const wallAlpha = wallPeak * wallWeight * (dark ? 0.12 : 0.24);
         const wallR = dark ? 115 + bandR * 20 : 118 + bandR * 24;
         const wallG = dark ? 205 : 172;
         const wallB = dark ? 250 : 222 + bandB * 22;

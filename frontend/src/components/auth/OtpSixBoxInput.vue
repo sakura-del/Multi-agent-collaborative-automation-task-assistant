@@ -42,7 +42,7 @@ function getBoxClass(digit: string, idx: number): string {
     return "border-[1.5px] border-solid border-[#38BDF8] bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.16)_0%,rgba(255,255,255,0.92)_100%)] text-slate-900 shadow-[0_0_0_2px_rgba(56,189,248,0.25),0_8px_22px_-2px_rgba(56,189,248,0.55),inset_0_0_16px_rgba(56,189,248,0.24)] dark:bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.20)_0%,rgba(24,38,60,0.92)_100%)] dark:text-white";
   }
   if (digit) {
-    return "border border-solid border-transparent bg-white/90 text-slate-900 shadow-xs dark:border-transparent dark:bg-[#253146]/90 dark:text-white dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_4px_10px_rgba(0,0,0,0.35)]";
+    return "border border-solid border-transparent bg-transparent text-slate-900 shadow-none dark:border-transparent dark:bg-transparent dark:text-white";
   }
   return "border-[1.5px] border-dashed border-slate-300/85 bg-white/30 text-slate-900 dark:border-white/20 dark:bg-white/[0.02] dark:text-white";
 }
@@ -129,16 +129,16 @@ function onBoxPaste(event: ClipboardEvent): void {
       @input="onHiddenInput"
     />
 
-    <!-- 6 枚物理毛玻璃晶格：非空与聚焦升级为立体水晶键帽，空置保持 1.5px 虚线 + 6px 实心圆点 -->
+    <!-- 6 枚物理毛玻璃晶格：仅已填且未聚焦时挂立体球面水晶键帽，聚焦格保留纯净电光青框，空置保持虚线 + 6px 圆点 -->
     <div class="grid grid-cols-6 gap-1.5 sm:gap-2.5" role="group" aria-label="6 位邮箱验证码">
       <div
         v-for="(digit, idx) in digits"
         :key="idx"
-        :data-vp-glass="digit || focusedIndex === idx ? 'along' : undefined"
-        :data-vp-interactive="digit || focusedIndex === idx ? '' : undefined"
+        :data-vp-glass="digit && focusedIndex !== idx ? 'along' : undefined"
+        :data-vp-interactive="digit && focusedIndex !== idx ? '' : undefined"
         :class="[
           'relative min-w-0 rounded-[12px]',
-          digit || focusedIndex === idx ? 'vp-otp-keycap' : '',
+          digit && focusedIndex !== idx ? 'vp-otp-keycap' : '',
         ]"
       >
         <span

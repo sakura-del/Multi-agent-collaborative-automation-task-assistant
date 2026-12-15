@@ -767,10 +767,10 @@
 
   .vp-glass-tray {
     --vp-blur: 16px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-tray-bg);
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-tray-border);
     border-radius: 22px;
     corner-shape: squircle;
@@ -780,15 +780,15 @@
   /* Stage 2 鉴权双岛对角高通透磨砂折射材质 */
   .vp-auth-island-left {
     --vp-blur: 16px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       145deg,
       rgba(255, 255, 255, 0.68) 0%,
       rgba(240, 247, 255, 0.48) 55%,
       rgba(246, 251, 255, 0.62) 100%
     );
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.92);
     border-radius: 22px;
     corner-shape: squircle;
@@ -814,15 +814,15 @@
 
   .vp-auth-island-right {
     --vp-blur: 16px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       215deg,
       rgba(226, 252, 245, 0.58) 0%,
       rgba(255, 255, 255, 0.66) 46%,
       rgba(235, 244, 255, 0.56) 100%
     );
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.92);
     border-radius: 22px;
     corner-shape: squircle;
@@ -849,15 +849,15 @@
   /* Step 2 一体式工作台毛玻璃总窗舱 */
   .vp-workbench-window {
     --vp-blur: 16px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.56) 0%,
       rgba(241, 247, 255, 0.48) 52%,
       rgba(232, 252, 246, 0.54) 100%
     );
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.90);
     border-radius: 20px;
     corner-shape: squircle;
@@ -883,14 +883,14 @@
   /* Step 2 右侧内嵌独立磨砂验证码卡 */
   .vp-workbench-otp-card {
     --vp-blur: 10px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       160deg,
       rgba(255, 255, 255, 0.78) 0%,
       rgba(246, 251, 255, 0.72) 100%
     );
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1px solid rgba(255, 255, 255, 0.92);
     border-radius: 18px;
     corner-shape: squircle;
@@ -958,10 +958,10 @@
 
   .vp-glass-card {
     --vp-blur: 10px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-card-bg);
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-card-border);
     border-radius: 14px;
     corner-shape: squircle;
@@ -970,10 +970,10 @@
 
   .vp-glass-navbar {
     --vp-blur: 8px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-navbar-bg);
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-navbar-border);
     border-radius: 18px;
     corner-shape: squircle;
@@ -982,10 +982,10 @@
 
   .vp-search-shell {
     --vp-blur: 8px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-search-shell-bg);
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-search-shell-border);
     border-radius: 20px;
     corner-shape: squircle;
@@ -994,9 +994,9 @@
 
   [data-vp-glass="along"] {
     --vp-blur: 8px;
-    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
-    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
-    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     corner-shape: squircle;
   }
 
@@ -1007,6 +1007,11 @@
 
   [data-vp-rim] {
     border-color: transparent;
+  }
+
+  [data-vp-rim].overflow-hidden {
+    overflow: clip;
+    overflow-clip-margin: border-box;
   }
 
   .vp-glass-tray[data-vp-rim],
@@ -1085,12 +1090,18 @@
     opacity: 1;
   }
 
-  /* Step 2 OTP 非空与聚焦晶格立体水晶键帽（顶部微弧面高光 + 底部凹陷内倒角） */
+  /* Step 2 OTP 已填晶格立体球面水晶键帽（顶部弧面高光 + 底部凹陷内倒角 + 背后折射） */
   .vp-otp-keycap > input {
     corner-shape: squircle;
   }
 
   .vp-otp-keycap {
+    background: radial-gradient(
+      120% 95% at 50% 12%,
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(241, 247, 255, 0.78) 65%,
+      rgba(226, 236, 248, 0.84) 100%
+    );
     box-shadow:
       inset 0 2px 3px rgba(255, 255, 255, 0.55),
       inset 0 -2px 4px rgba(15, 23, 42, 0.08),
@@ -1098,6 +1109,12 @@
   }
 
   .dark .vp-otp-keycap {
+    background: radial-gradient(
+      120% 95% at 50% 12%,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(30, 43, 66, 0.74) 56%,
+      rgba(15, 23, 42, 0.86) 100%
+    );
     box-shadow:
       inset 0 2px 3px rgba(255, 255, 255, 0.18),
       inset 0 -3px 5px rgba(0, 0, 0, 0.45),
