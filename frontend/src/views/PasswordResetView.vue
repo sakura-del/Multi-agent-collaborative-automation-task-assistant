@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ArrowLeft, CircleCheck, KeyRound, Loader2, LockKeyhole, Send } from "lucide-vue-next";
+import { ArrowLeft, CircleCheck, KeyRound, Loader2, LockKeyhole, Mail, Send } from "lucide-vue-next";
 
-import AuthBrandPanel from "@/components/auth/AuthBrandPanel.vue";
+import PublicAuthShell from "@/components/auth/PublicAuthShell.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { confirmPasswordReset, requestPasswordReset } from "@/api/account";
 
-// 密码重置页（Phase 1 P1-C；Issue #39 统一至登录页双栏品牌版式与主色）：
-//   - 无 token（从登录页「忘记密码」进入）→ 申请阶段：填邮箱
-//   - 有 token（从邮件链接进入）→ 确认阶段：设新密码
 const props = withDefaults(defineProps<{ token?: string }>(), { token: "" });
 
 const email = ref("");
@@ -72,161 +68,162 @@ async function handleConfirm() {
 </script>
 
 <template>
-  <!-- 与登录/注册页共用双栏品牌版式、全宽深绿主按钮与留白节奏（Issue #39） -->
-  <div class="grid min-h-dvh bg-background text-foreground lg:grid-cols-[1.05fr_1fr]">
-    <AuthBrandPanel heading-tag="p" />
+  <PublicAuthShell mode="islands">
+    <header class="text-center">
+      <p class="text-[11px] font-bold tracking-widest text-cyan-700 uppercase dark:text-cyan-300">
+        ACCOUNT RECOVERY · 密码安全重置
+      </p>
+      <h1 class="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
+        重置密码
+      </h1>
+      <p class="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <template v-if="isConfirmPhase">
+          设置新密码后，此前签发的登录令牌会全部失效，需要重新登录。
+        </template>
+        <template v-else>
+          输入注册邮箱，我们会发送重置链接（有效期 24 小时）。
+        </template>
+      </p>
+    </header>
 
-    <section class="flex items-center justify-center bg-background px-4 py-10 sm:px-8">
-      <div class="w-full max-w-[22rem]">
-        <div class="mb-6 flex items-center justify-between gap-4 lg:hidden">
+    <div class="mt-6 space-y-4">
+      <ErrorBanner :message="error" testid="reset-error" @dismiss="error = null" />
+
+      <Alert
+        v-if="message && isConfirmPhase"
+        variant="success"
+        data-test="reset-success"
+      >
+        <CircleCheck />
+        <span>{{ message }}</span>
+      </Alert>
+      <Alert v-else-if="message" variant="success" data-test="reset-requested">
+        <CircleCheck />
+        <span>{{ message }}</span>
+      </Alert>
+
+      <form
+        v-if="!isConfirmPhase"
+        class="space-y-3.5"
+        data-test="reset-request-form"
+        novalidate
+        @submit.prevent="handleRequest"
+      >
+        <div class="space-y-1.5">
+          <Label for="reset-email" class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+            注册邮箱
+          </Label>
+          <div class="relative">
+            <Mail
+              :size="15"
+              class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-500 dark:text-slate-400"
+              aria-hidden="true"
+            />
+            <Input
+              id="reset-email"
+              v-model="email"
+              data-test="reset-email"
+              type="email"
+              autocomplete="email"
+              placeholder="researcher@university.edu"
+              required
+              class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          data-test="reset-request-submit"
+          :disabled="requesting"
+          class="vp-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] text-xs font-bold disabled:opacity-60 sm:text-sm"
+        >
+          <Loader2 v-if="requesting" :size="15" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <Send v-else :size="15" aria-hidden="true" />
+          <span>{{ requesting ? "发送中…" : "发送重置邮件" }}</span>
+        </button>
+      </form>
+
+      <form
+        v-else
+        class="space-y-3.5"
+        data-test="reset-confirm-form"
+        @submit.prevent="handleConfirm"
+      >
+        <div class="space-y-1.5">
+          <Label for="reset-password" class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+            新密码（至少 {{ MIN_PASSWORD }} 位）
+          </Label>
+          <Input
+            id="reset-password"
+            v-model="password"
+            data-test="reset-password"
+            type="password"
+            :minlength="MIN_PASSWORD"
+            autocomplete="new-password"
+            placeholder="至少 8 位"
+            required
+            class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+          />
+        </div>
+
+        <button
+          type="submit"
+          data-test="reset-confirm-submit"
+          :disabled="confirming"
+          class="vp-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] text-xs font-bold disabled:opacity-60 sm:text-sm"
+        >
+          <Loader2 v-if="confirming" :size="15" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <KeyRound v-else :size="15" aria-hidden="true" />
+          <span>{{ confirming ? "提交中…" : "设置新密码" }}</span>
+        </button>
+      </form>
+
+      <p v-if="message && isConfirmPhase" class="text-center text-xs">
+        <RouterLink
+          to="/login"
+          data-test="reset-go-login"
+          class="font-semibold text-sky-700 underline-offset-4 hover:underline dark:text-sky-300"
+        >
+          用新密码登录
+        </RouterLink>
+      </p>
+    </div>
+
+    <div class="mt-7 text-center">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <RouterLink
+          to="/login"
+          data-test="reset-back-to-login"
+          class="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-300"
+        >
+          <ArrowLeft :size="12" aria-hidden="true" />
+          <span>返回登录</span>
+        </RouterLink>
+
+        <p class="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
           <RouterLink
-            to="/"
-            aria-label="VeriPaper 首页"
-            class="flex w-fit items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
+            to="/privacy"
+            data-test="reset-privacy-link"
+            class="underline-offset-4 hover:text-slate-950 hover:underline dark:hover:text-white"
           >
-            <img src="/logo.svg" alt="" aria-hidden="true" class="size-7" />
-            <span class="text-sm font-semibold tracking-tight">VeriPaper</span>
+            隐私政策
           </RouterLink>
-        </div>
-
-        <header>
-          <h1 class="text-xl font-semibold tracking-tight text-foreground">重置密码</h1>
-          <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
-            <template v-if="isConfirmPhase">
-              设置新密码后，此前签发的登录令牌会全部失效，需要重新登录。
-            </template>
-            <template v-else>
-              输入注册邮箱，我们会发送重置链接（有效期 24 小时）。
-            </template>
-          </p>
-        </header>
-
-        <div class="mt-6 space-y-4">
-          <ErrorBanner :message="error" testid="reset-error" @dismiss="error = null" />
-
-          <Alert
-            v-if="message && isConfirmPhase"
-            variant="success"
-            data-test="reset-success"
-          >
-            <CircleCheck />
-            <span>{{ message }}</span>
-          </Alert>
-          <Alert v-else-if="message" variant="success" data-test="reset-requested">
-            <CircleCheck />
-            <span>{{ message }}</span>
-          </Alert>
-
-          <form
-            v-if="!isConfirmPhase"
-            class="flex flex-col gap-3.5"
-            data-test="reset-request-form"
-            novalidate
-            @submit.prevent="handleRequest"
-          >
-            <!-- 申请阶段 -->
-            <div class="grid gap-1.5">
-              <Label for="reset-email" class="text-xs">注册邮箱</Label>
-              <Input
-                id="reset-email"
-                v-model="email"
-                data-test="reset-email"
-                type="email"
-                autocomplete="email"
-                placeholder="name@university.edu"
-                required
-                class="h-10 rounded-lg border-neutral-200 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
-              />
-            </div>
-            <Button
-              type="submit"
-              data-test="reset-request-submit"
-              :disabled="requesting"
-              class="h-10 w-full rounded-lg bg-[#0F4C3A] text-white hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
-            >
-              <Loader2 v-if="requesting" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              <Send v-else :size="15" aria-hidden="true" />
-              <span>{{ requesting ? "发送中…" : "发送重置邮件" }}</span>
-            </Button>
-          </form>
-
-          <form
-            v-else
-            class="flex flex-col gap-3.5"
-            data-test="reset-confirm-form"
-            @submit.prevent="handleConfirm"
-          >
-            <!-- 确认阶段 -->
-            <div class="grid gap-1.5">
-              <Label for="reset-password" class="text-xs">新密码（至少 {{ MIN_PASSWORD }} 位）</Label>
-              <Input
-                id="reset-password"
-                v-model="password"
-                data-test="reset-password"
-                type="password"
-                :minlength="MIN_PASSWORD"
-                autocomplete="new-password"
-                placeholder="至少 8 位"
-                required
-                class="h-10 rounded-lg border-neutral-200 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
-              />
-            </div>
-            <Button
-              type="submit"
-              data-test="reset-confirm-submit"
-              :disabled="confirming"
-              class="h-10 w-full rounded-lg bg-[#0F4C3A] text-white hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
-            >
-              <Loader2 v-if="confirming" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              <KeyRound v-else :size="15" aria-hidden="true" />
-              <span>{{ confirming ? "提交中…" : "设置新密码" }}</span>
-            </Button>
-          </form>
-
-          <p v-if="message && isConfirmPhase" class="text-center text-xs">
-            <!-- 重置成功后直接给下一步：此前用户要自己想起再回 /login -->
-            <RouterLink
-              :to="{ name: 'login' }"
-              data-test="reset-go-login"
-              class="font-medium text-[#0F4C3A] underline-offset-4 hover:underline dark:text-primary"
-            >
-              用新密码登录
-            </RouterLink>
-          </p>
-        </div>
-
-        <div class="mt-6 border-t border-border pt-4 text-center">
+          <span aria-hidden="true">·</span>
           <RouterLink
-            :to="{ name: 'login' }"
-            data-test="reset-back-to-login"
-            class="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            to="/terms"
+            data-test="reset-terms-link"
+            class="underline-offset-4 hover:text-slate-950 hover:underline dark:hover:text-white"
           >
-            <ArrowLeft :size="12" aria-hidden="true" />
-            返回登录
+            用户协议
           </RouterLink>
-          <p class="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
-            <LockKeyhole :size="12" aria-hidden="true" />
-            你的研究数据仅对当前工作空间可见
-          </p>
-          <p class="mt-2 flex items-center justify-center gap-3 text-[11px] text-muted-foreground">
-            <RouterLink
-              to="/privacy"
-              data-test="reset-privacy-link"
-              class="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              隐私政策
-            </RouterLink>
-            <span aria-hidden="true">·</span>
-            <RouterLink
-              to="/terms"
-              data-test="reset-terms-link"
-              class="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              用户协议
-            </RouterLink>
-          </p>
-        </div>
+        </p>
       </div>
-    </section>
-  </div>
+
+      <p class="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+        <LockKeyhole :size="12" aria-hidden="true" />
+        <span>你的研究数据仅对当前工作空间可见</span>
+      </p>
+    </div>
+  </PublicAuthShell>
 </template>

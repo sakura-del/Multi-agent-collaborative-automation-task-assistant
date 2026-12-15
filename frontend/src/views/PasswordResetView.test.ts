@@ -70,17 +70,17 @@ describe("重置密码页", () => {
     expect(router.currentRoute.value.name).toBe("login");
   });
 
-  it("版式、品牌主色与邮箱占位与登录页统一（Issue #39）", async () => {
+  it("版式、流体毛玻璃主按钮与邮箱占位与登录页统一（Stage 2）", async () => {
     const { wrapper } = await mountReset();
 
-    expect(wrapper.find('[data-test="auth-brand-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="auth-glass-showcase"]').exists()).toBe(true);
     expect(wrapper.findAll("h1")).toHaveLength(1);
     expect(wrapper.get('[data-test="reset-email"]').attributes("placeholder")).toBe(
-      "name@university.edu",
+      "researcher@university.edu",
     );
     const submitClasses = wrapper.get('[data-test="reset-request-submit"]').classes();
     expect(submitClasses).toContain("w-full");
-    expect(submitClasses).toContain("bg-[#0F4C3A]");
+    expect(submitClasses).toContain("vp-cta-btn");
   });
 
   it("ErrorBanner 绑定 @dismiss 关闭后可再现同文错误", async () => {

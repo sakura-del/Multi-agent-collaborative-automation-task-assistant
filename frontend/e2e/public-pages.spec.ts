@@ -64,13 +64,13 @@ test.describe("公开页（Issue #26）", () => {
 
     // 路由懒加载且 App.vue 包裹路由过渡，先用 Web-first 自动重试断言等待目标视图挂载就位
     await expect(page.locator('[data-test="auth-title"]')).toBeVisible();
-    await expect(page.locator("body")).toContainText("你负责判断，系统负责");
+    await expect(page.locator("body")).toContainText("证据驱动的综述合成");
 
     // 用 textContent 而不是 innerText：`<br>` 在 innerText 里是换行，
     // 会被 /，\s/ 误判成「逗号后空格」（这正是巡检报告里标题那条的来源）。
     const text = (await page.locator("body").textContent()) ?? "";
     expect(text).not.toMatch(/[\u4e00-\u9fa5]，\s/);
-    expect(text).toContain("你负责判断，系统负责");
+    expect(text).toContain("证据驱动的综述合成");
   });
 
   test("重置密码页有品牌页头与「返回登录」入口", async ({ page }) => {

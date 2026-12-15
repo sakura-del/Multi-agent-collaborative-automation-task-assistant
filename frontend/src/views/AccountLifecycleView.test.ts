@@ -194,16 +194,16 @@ describe("VerifyEmailView", () => {
     expect(routerPush).toHaveBeenCalledWith({ name: "login" });
   });
 
-  it("公共页显式声明前景色/背景色（深色对比度回归，issue #76）", async () => {
-    // 真正的对比度由 e2e/ux-matrix.spec.ts 用浏览器实测；这里锁住修复结构，
-    // 防止后续把外层 bg-background/text-foreground 或 h1 的 text-foreground 删掉。
+  it("公共页显式声明极光画布背景色与高对比前景色（深色对比度回归，issue #76）", async () => {
     const wrapper = mount(VerifyEmailView, { props: { token: "" } });
     await flushPromises();
 
-    expect(wrapper.get("div").classes()).toContain("bg-background");
-    expect(wrapper.get("div").classes()).toContain("text-foreground");
-    expect(wrapper.get("section").classes()).toContain("text-card-foreground");
-    expect(wrapper.get("h1").classes()).toContain("text-foreground");
+    expect(wrapper.get("div").classes()).toContain("vp-aurora-canvas");
+    expect(wrapper.get("div").classes()).toContain("text-slate-900");
+    expect(wrapper.get("div").classes()).toContain("dark:text-slate-50");
+    expect(wrapper.find(".vp-glass-tray").exists()).toBe(true);
+    expect(wrapper.get("h1").classes()).toContain("text-slate-900");
+    expect(wrapper.get("h1").classes()).toContain("dark:text-slate-50");
   });
 });
 
