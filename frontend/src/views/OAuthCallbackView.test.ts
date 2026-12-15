@@ -57,8 +57,8 @@ describe("OAuthCallbackView", () => {
     expect(alert.exists()).toBe(true);
     expect(alert.text()).toContain("缺少第三方授权交换码");
 
-    const link = wrapper.get("a");
-    expect(link.classes()).toContain("dark:text-primary");
+    const link = wrapper.get('[data-test="oauth-back-login"]');
+    expect(link.classes()).toContain("dark:text-sky-300");
     expect(link.classes()).toContain("focus-visible:ring-2");
 
     // 点击关闭后错误清零（切回加载提示态，不再卡在错误态）

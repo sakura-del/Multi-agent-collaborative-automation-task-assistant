@@ -129,7 +129,8 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     // #169：等待页必须给出垃圾箱与 OAuth 兜底引导，避免新用户卡在收信环节
     const spamHint = wrapper.get('[data-test="otp-spam-hint"]');
     expect(spamHint.text()).toContain("垃圾邮件");
-    expect(spamHint.text()).toContain("GitHub / Google");
+    expect(spamHint.text()).toContain("Google");
+    expect(spamHint.text()).toContain("GitHub");
 
     await wrapper.get('[data-test="otp-code-input"]').setValue("123456");
     await wrapper.get("form").trigger("submit.prevent");
@@ -162,7 +163,7 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(wrapper.find('[data-test="forgot-password"]').exists()).toBe(true);
   });
 
-  it("Logo 是可点的首页链接，左侧双层溯源卡支持 [1]/[2] 切换且引用不硬截断", async () => {
+  it("Logo 是可点的首页链接，左侧玻璃能力岛展示 3 张能力子卡且不含旧版色值或 SVG 壳", async () => {
     const { wrapper } = await mountLogin();
 
     const brand = wrapper.get('[data-test="brand-home"]');
@@ -173,12 +174,51 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(tag.element.tagName).toBe("SPAN");
     expect(tag.element.closest("a")).toBeNull();
 
-    const footer = wrapper.get('[data-test="login-proof-footer"]');
-    expect(footer.text()).toContain("ACL Findings 2025");
-    expect(footer.text()).not.toContain("...");
-    await wrapper.get('[data-test="login-proof-marker-2"]').trigger("click");
-    expect(wrapper.get('[data-test="login-proof-footer"]').text()).toContain("J. Biomed. Inform. 2025");
-    expect(wrapper.text()).toContain("你负责判断，系统负责");
+    const showcase = wrapper.get('[data-test="auth-glass-showcase"]');
+    expect(showcase.text()).toContain("证据驱动的综述合成");
+    expect(showcase.text()).toContain("四智能体自主交叉核验");
+    expect(showcase.text()).toContain("98.6% Crossref & OpenAlex DOI 审计");
+    expect(showcase.text()).toContain("PRISMA 2020 与 GB/T 7714-2025 就绪");
+
+    const html = wrapper.html();
+    expect(html).not.toContain("#FAF9F6");
+    expect(html).not.toContain("#0F4C3A");
+    expect(html).not.toContain("/logo.svg");
+  });
+
+  it("Step 2 展示 6 格毛玻璃验证码晶格，支持逐位输入与虚/实线态区分", async () => {
+    const { wrapper } = await mountLogin();
+    await wrapper.get('[data-test="otp-email-input"]').setValue("alice@example.com");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+
+    // 初始 6 格均为空槽（border-dashed）
+    const d0 = wrapper.get('[data-test="otp-digit-0"]');
+    const d5 = wrapper.get('[data-test="otp-digit-5"]');
+    expect(d0.classes()).toContain("border-dashed");
+    expect(d5.classes()).toContain("border-dashed");
+
+    // 逐位输入前 4 位，切换为实线已填格，未填格保持虚线
+    for (const [idx, ch] of ["4", "8", "2", "9"].entries()) {
+      await wrapper.get(`[data-test="otp-digit-${idx}"]`).setValue(ch);
+    }
+    expect(d0.classes()).toContain("border-solid");
+    expect(d5.classes()).toContain("border-dashed");
+    expect((wrapper.get('[data-test="otp-code-input"]').element as HTMLInputElement).value).toBe("4829");
+  });
+
+  it("URL 携带 ?topic= 参数时，认证成功后透传跳转至工作台", async () => {
+    const { wrapper, router } = await mountLogin("/login?topic=LLM+Radiology");
+
+    await wrapper.get('[data-test="otp-email-input"]').setValue("alice@example.com");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    await wrapper.get('[data-test="otp-code-input"]').setValue("123456");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe("tasks");
+    expect(router.currentRoute.value.query.topic).toBe("LLM Radiology");
   });
 
   it("OAuth 入口文案全中文化，验证码重发按钮带 tabular-nums 与最小宽度防抖，ErrorBanner 可关闭复位", async () => {
