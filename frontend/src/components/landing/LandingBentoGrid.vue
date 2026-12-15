@@ -263,6 +263,7 @@ const GAP_MATRIX_ROWS: GapMatrixRow[] = [
           <template v-for="(stage, idx) in PRISMA_STAGES" :key="stage.title">
             <div
               data-test="prisma-stage-card"
+              data-vp-interactive
               tabindex="0"
               class="relative flex min-h-[84px] flex-1 cursor-default flex-col justify-between overflow-hidden rounded-[14px] p-2 transition-all outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               :class="[

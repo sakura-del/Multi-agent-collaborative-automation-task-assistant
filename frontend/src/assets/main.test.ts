@@ -89,4 +89,15 @@ describe("assets/main.css 全局 Token 与 GPU 动画规则", () => {
       expect(reduceBlock).toContain(cls);
     }
   });
+
+  it("包含 Glisse v2.2 9-Slice 水晶框体接管规则、squircle 与完整无障碍降级兜底", () => {
+    expect(mainCss).toContain("[data-vp-rim]::after");
+    expect(mainCss).toContain("corner-shape: squircle;");
+    expect(mainCss).toContain("backdrop-filter: var(--vp-filter, var(--vp-finish));");
+    expect(mainCss).toContain("@media (prefers-reduced-transparency: reduce)");
+    expect(mainCss).toContain("@media (prefers-contrast: more)");
+
+    const reduceIdx = mainCss.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    expect(mainCss.slice(reduceIdx)).toContain("[data-vp-interactive]::before");
+  });
 });

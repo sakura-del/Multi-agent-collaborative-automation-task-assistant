@@ -264,6 +264,8 @@ onBeforeUnmount(() => {
           <a
             :href="googleAuthUrl"
             data-test="oauth-google-btn"
+            data-vp-glass="along"
+            data-vp-interactive
             class="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-slate-200/85 bg-white/75 px-4 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none dark:border-white/14 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:bg-slate-800/90"
           >
             <svg class="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -290,6 +292,8 @@ onBeforeUnmount(() => {
           <a
             :href="githubAuthUrl"
             data-test="oauth-github-btn"
+            data-vp-glass="along"
+            data-vp-interactive
             class="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-slate-200/85 bg-white/75 px-4 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none dark:border-white/14 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:bg-slate-800/90"
           >
             <svg

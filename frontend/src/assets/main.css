@@ -98,7 +98,8 @@
     rgba(236, 244, 255, 0.28) 52%,
     rgba(240, 252, 248, 0.40) 100%
   );
-  --vp-glass-tray-blur: blur(28px) saturate(195%);
+  --vp-glass-tray-blur: blur(16px) saturate(185%);
+  --vp-glass-saturate: 185%;
   --vp-glass-tray-border: 1.5px solid rgba(255, 255, 255, 0.90);
   --vp-glass-tray-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.30),
@@ -124,7 +125,7 @@
     rgba(255, 255, 255, 0.66) 0%,
     rgba(244, 249, 255, 0.52) 100%
   );
-  --vp-glass-navbar-blur: blur(28px) saturate(195%);
+  --vp-glass-navbar-blur: blur(8px) saturate(185%);
   --vp-glass-navbar-border: 1.5px solid rgba(255, 255, 255, 0.92);
   --vp-glass-navbar-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.26),
@@ -214,7 +215,8 @@
     rgba(13, 21, 37, 0.44) 54%,
     rgba(14, 29, 43, 0.56) 100%
   );
-  --vp-glass-tray-blur: blur(28px) saturate(190%);
+  --vp-glass-tray-blur: blur(16px) saturate(175%);
+  --vp-glass-saturate: 175%;
   --vp-glass-tray-border: 1px solid rgba(255, 255, 255, 0.14);
   --vp-glass-tray-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.12),
@@ -237,7 +239,7 @@
     rgba(16, 26, 44, 0.72) 0%,
     rgba(12, 20, 36, 0.58) 100%
   );
-  --vp-glass-navbar-blur: blur(28px) saturate(190%);
+  --vp-glass-navbar-blur: blur(8px) saturate(175%);
   --vp-glass-navbar-border: 1px solid rgba(255, 255, 255, 0.15);
   --vp-glass-navbar-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.12),
@@ -676,6 +678,10 @@
       animation: none !important;
       transform: none !important;
     }
+
+    [data-vp-interactive]::before {
+      display: none !important;
+    }
   }
 
   /* ============================================================
@@ -760,26 +766,32 @@
   }
 
   .vp-glass-tray {
+    --vp-blur: 16px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-tray-bg);
-    -webkit-backdrop-filter: var(--vp-glass-tray-blur);
-    backdrop-filter: var(--vp-glass-tray-blur);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-tray-border);
     border-radius: 22px;
+    corner-shape: squircle;
     box-shadow: var(--vp-glass-tray-shadow);
   }
 
   /* Stage 2 鉴权双岛对角高通透磨砂折射材质 */
   .vp-auth-island-left {
+    --vp-blur: 16px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       145deg,
       rgba(255, 255, 255, 0.68) 0%,
       rgba(240, 247, 255, 0.48) 55%,
       rgba(246, 251, 255, 0.62) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.92);
     border-radius: 22px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.28),
       0 22px 48px -16px rgba(30, 64, 175, 0.12),
@@ -801,16 +813,19 @@
   }
 
   .vp-auth-island-right {
+    --vp-blur: 16px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       215deg,
       rgba(226, 252, 245, 0.58) 0%,
       rgba(255, 255, 255, 0.66) 46%,
       rgba(235, 244, 255, 0.56) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.92);
     border-radius: 22px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.28),
       0 22px 48px -16px rgba(30, 64, 175, 0.12),
@@ -833,16 +848,19 @@
 
   /* Step 2 一体式工作台毛玻璃总窗舱 */
   .vp-workbench-window {
+    --vp-blur: 16px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.56) 0%,
       rgba(241, 247, 255, 0.48) 52%,
       rgba(232, 252, 246, 0.54) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.90);
     border-radius: 20px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.30),
       0 28px 64px -16px rgba(30, 64, 175, 0.14),
@@ -864,15 +882,18 @@
 
   /* Step 2 右侧内嵌独立磨砂验证码卡 */
   .vp-workbench-otp-card {
+    --vp-blur: 10px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       160deg,
       rgba(255, 255, 255, 0.78) 0%,
       rgba(246, 251, 255, 0.72) 100%
     );
-    -webkit-backdrop-filter: blur(22px) saturate(185%);
-    backdrop-filter: blur(22px) saturate(185%);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: 1px solid rgba(255, 255, 255, 0.92);
     border-radius: 18px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.22),
       0 16px 40px -12px rgba(30, 64, 175, 0.12),
@@ -936,28 +957,194 @@
   }
 
   .vp-glass-card {
+    --vp-blur: 10px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-card-bg);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-card-border);
     border-radius: 14px;
+    corner-shape: squircle;
     box-shadow: var(--vp-glass-card-shadow);
   }
 
   .vp-glass-navbar {
+    --vp-blur: 8px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-navbar-bg);
-    -webkit-backdrop-filter: var(--vp-glass-navbar-blur);
-    backdrop-filter: var(--vp-glass-navbar-blur);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-navbar-border);
     border-radius: 18px;
+    corner-shape: squircle;
     box-shadow: var(--vp-glass-navbar-shadow);
   }
 
   .vp-search-shell {
+    --vp-blur: 8px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-search-shell-bg);
-    -webkit-backdrop-filter: var(--vp-glass-tray-blur);
-    backdrop-filter: var(--vp-glass-tray-blur);
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
     border: var(--vp-search-shell-border);
     border-radius: 20px;
+    corner-shape: squircle;
     box-shadow: var(--vp-search-shell-shadow);
+  }
+
+  [data-vp-glass="along"] {
+    --vp-blur: 8px;
+    --vp-finish: blur(var(--vp-blur)) saturate(var(--vp-glass-saturate, 185%));
+    -webkit-backdrop-filter: var(--vp-filter, var(--vp-finish));
+    backdrop-filter: var(--vp-filter, var(--vp-finish));
+    corner-shape: squircle;
+  }
+
+  /* Glisse v2.2 9-Slice 水晶棱接管：消除均等粗白塑料描边，叠合 4 层对角消隐水晶侧壁 */
+  :where([data-vp-rim], [data-vp-interactive]):not(.sticky):not(.fixed):not(.absolute) {
+    position: relative;
+  }
+
+  [data-vp-rim] {
+    border-color: transparent;
+  }
+
+  .vp-glass-tray[data-vp-rim],
+  .vp-auth-island-left[data-vp-rim],
+  .vp-auth-island-right[data-vp-rim],
+  .vp-workbench-window[data-vp-rim] {
+    box-shadow: 0 22px 48px -16px rgba(30, 64, 175, 0.12), 0 4px 12px rgba(15, 23, 42, 0.04);
+  }
+
+  .dark .vp-glass-tray[data-vp-rim],
+  .dark .vp-auth-island-left[data-vp-rim],
+  .dark .vp-auth-island-right[data-vp-rim],
+  .dark .vp-workbench-window[data-vp-rim] {
+    box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.76);
+  }
+
+  .vp-glass-navbar[data-vp-rim],
+  .vp-search-shell[data-vp-rim] {
+    box-shadow: 0 16px 36px -14px rgba(30, 64, 175, 0.11), 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+
+  .dark .vp-glass-navbar[data-vp-rim],
+  .dark .vp-search-shell[data-vp-rim] {
+    box-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.72);
+  }
+
+  .vp-glass-card[data-vp-rim],
+  .vp-workbench-otp-card[data-vp-rim] {
+    box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.08);
+  }
+
+  .dark .vp-glass-card[data-vp-rim],
+  .dark .vp-workbench-otp-card[data-vp-rim] {
+    box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.50);
+  }
+
+  [data-vp-rim]::after {
+    content: "";
+    position: absolute;
+    inset: var(--vp-rim-offset, 0px);
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    z-index: 2;
+    background: var(--vp-rim) no-repeat center / 100% 100%;
+  }
+
+  [data-vp-interactive]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0;
+    transition: opacity 200ms ease;
+    background: radial-gradient(
+      180px circle at var(--vp-gx, -999px) var(--vp-gy, -999px),
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(186, 230, 253, 0.10) 42%,
+      rgba(255, 255, 255, 0) 72%
+    );
+  }
+
+  .dark [data-vp-interactive]::before {
+    background: radial-gradient(
+      180px circle at var(--vp-gx, -999px) var(--vp-gy, -999px),
+      rgba(186, 230, 253, 0.16) 0%,
+      rgba(56, 189, 248, 0.06) 44%,
+      rgba(56, 189, 248, 0) 72%
+    );
+  }
+
+  [data-vp-interactive]:hover::before {
+    opacity: 1;
+  }
+
+  /* Step 2 OTP 非空与聚焦晶格立体水晶键帽（顶部微弧面高光 + 底部凹陷内倒角） */
+  .vp-otp-keycap > input {
+    corner-shape: squircle;
+  }
+
+  .vp-otp-keycap {
+    box-shadow:
+      inset 0 2px 3px rgba(255, 255, 255, 0.55),
+      inset 0 -2px 4px rgba(15, 23, 42, 0.08),
+      0 6px 14px -4px rgba(15, 23, 42, 0.08);
+  }
+
+  .dark .vp-otp-keycap {
+    box-shadow:
+      inset 0 2px 3px rgba(255, 255, 255, 0.18),
+      inset 0 -3px 5px rgba(0, 0, 0, 0.45),
+      0 6px 16px -4px rgba(0, 0, 0, 0.52);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .vp-glass-tray,
+    .vp-glass-card,
+    .vp-glass-navbar,
+    .vp-search-shell,
+    .vp-auth-island-left,
+    .vp-auth-island-right,
+    .vp-workbench-window,
+    .vp-workbench-otp-card,
+    [data-vp-glass] {
+      /* 减弱透明下关闭 SVG 斯涅尔置换折射并提升底色可辨识度，保留 9-Slice 外切线轮廓 */
+      --vp-filter: var(--vp-finish);
+    }
+
+    .vp-glass-tray,
+    .vp-auth-island-left,
+    .vp-auth-island-right,
+    .vp-workbench-window {
+      background: rgba(248, 251, 255, 0.88);
+    }
+
+    .dark .vp-glass-tray,
+    .dark .vp-auth-island-left,
+    .dark .vp-auth-island-right,
+    .dark .vp-workbench-window {
+      background: rgba(15, 24, 40, 0.90);
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    [data-vp-rim]::after {
+      display: none !important;
+    }
+
+    [data-vp-rim] {
+      border-color: rgba(30, 41, 59, 0.55);
+    }
+
+    .dark [data-vp-rim] {
+      border-color: rgba(226, 232, 240, 0.45);
+    }
   }
 
   .vp-cta-btn {
