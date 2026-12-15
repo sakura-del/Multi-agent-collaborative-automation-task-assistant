@@ -212,6 +212,14 @@ function onFloatingInputKeydown(event: KeyboardEvent) {
     void submit(draft.value);
   }
 }
+
+function onFloatingSendClick() {
+  if (!draft.value.trim()) {
+    focusActiveInput();
+    return;
+  }
+  void submit(draft.value);
+}
 const deferredUndo = useDeferredUndo();
 const editingConvId = ref<string | null>(null);
 const editingTitle = ref("");
@@ -858,7 +866,7 @@ const panelTransition = computed(() => {
       >
         <div
           class="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-          :class="activeVariant === 'floating' ? 'rounded-[23px]' : ''"
+          :class="activeVariant === 'floating' ? 'rounded-[23px] vp-chat-floating-inner' : ''"
         >
         <!-- 拖放遮罩（P2）：松手即上传到知识库 -->
         <div
@@ -1160,7 +1168,7 @@ const panelTransition = computed(() => {
                 :key="seed.label"
                 type="button"
                 :disabled="isBusy"
-                class="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white/65 px-3.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-sky-400/50 hover:bg-white/90 disabled:opacity-50 dark:border-white/12 dark:bg-white/[0.06] dark:hover:border-sky-400/40 dark:hover:bg-white/[0.11]"
+                class="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/70 bg-white/45 px-3.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-sky-400/50 hover:bg-white/70 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.045] dark:hover:border-sky-400/40 dark:hover:bg-white/[0.09]"
                 @click="handleSeed(seed)"
               >
                 <span class="flex min-w-0 items-center gap-2.5">
@@ -1289,7 +1297,7 @@ const panelTransition = computed(() => {
         <div
           v-if="activeVariant === 'floating'"
           data-test="chat-floating-input-cabin"
-          class="border-t border-slate-200/75 bg-white/40 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+          class="border-t border-slate-200/60 bg-transparent px-3.5 py-2.5 dark:border-white/10"
         >
           <input
             ref="fileInput"
@@ -1422,25 +1430,6 @@ const panelTransition = computed(() => {
                 <Paperclip class="size-3.5" />
               </button>
               <button
-                v-if="voiceSupported"
-                type="button"
-                data-test="chat-voice"
-                class="inline-flex size-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40"
-                :class="
-                  listening
-                    ? 'text-destructive'
-                    : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10'
-                "
-                :disabled="isStreaming"
-                :aria-pressed="listening"
-                :aria-label="listening ? '停止语音输入' : '语音输入'"
-                :title="listening ? '停止语音输入' : '语音输入（本机识别）'"
-                @click="toggleVoice"
-              >
-                <MicOff v-if="listening" class="size-3.5" />
-                <Mic v-else class="size-3.5" />
-              </button>
-              <button
                 v-if="isStreaming"
                 type="button"
                 data-test="chat-stop"
@@ -1455,9 +1444,12 @@ const panelTransition = computed(() => {
                 type="button"
                 data-test="chat-send"
                 aria-label="发送消息"
-                :disabled="isBusy || !draft.trim()"
-                class="inline-flex size-8 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] text-white shadow-[0_4px_12px_rgba(59,130,246,0.45)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-                @click="submit(draft)"
+                :disabled="isBusy"
+                :class="[
+                  'inline-flex size-8 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] text-white shadow-[0_4px_14px_rgba(59,130,246,0.45)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45',
+                  draft.trim() ? 'opacity-100' : 'opacity-90',
+                ]"
+                @click="onFloatingSendClick"
               >
                 <Send class="size-3.5 -translate-x-[0.5px] translate-y-[0.5px]" :stroke-width="2" />
               </button>

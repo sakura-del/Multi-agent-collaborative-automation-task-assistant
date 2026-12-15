@@ -130,6 +130,11 @@ describe("ChatShell 会话内核", () => {
     const floatingTextarea = floatingShell.querySelector('[data-test="chat-input"]') as HTMLElement | null;
     expect(floatingTextarea?.tagName).toBe("TEXTAREA");
     expect(floatingTextarea?.className).toContain("bg-transparent");
+    expect(floatingShell.querySelector('[data-test="chat-voice"]')).toBeNull();
+    const floatingSendBtn = floatingShell.querySelector('[data-test="chat-send"]') as HTMLButtonElement | null;
+    expect(floatingSendBtn).not.toBeNull();
+    expect(floatingSendBtn?.disabled).toBe(false);
+    expect(floatingSendBtn?.className).toContain("opacity-90");
 
     const toggleBtn = document.body.querySelector('[data-test="chat-variant-toggle"]') as HTMLButtonElement;
     toggleBtn.click();

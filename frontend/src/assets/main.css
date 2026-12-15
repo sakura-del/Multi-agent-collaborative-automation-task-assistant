@@ -122,17 +122,17 @@
 
   --vp-glass-navbar-bg: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.66) 0%,
-    rgba(244, 249, 255, 0.52) 100%
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(244, 249, 255, 0.42) 100%
   );
-  --vp-glass-navbar-blur: blur(8px) saturate(185%);
+  --vp-glass-navbar-blur: blur(14px) saturate(185%);
   --vp-glass-navbar-border: 1.5px solid rgba(255, 255, 255, 0.92);
   --vp-glass-navbar-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.26),
     0 16px 36px -14px rgba(30, 64, 175, 0.12),
     inset 0 1.5px 0 #FFFFFF;
 
-  --vp-search-shell-bg: rgba(241, 245, 251, 0.68);
+  --vp-search-shell-bg: rgba(255, 255, 255, 0.50);
   --vp-search-shell-border: 1.5px solid rgba(255, 255, 255, 0.95);
   --vp-search-shell-shadow: 0 16px 36px -14px rgba(30, 64, 175, 0.12), 0 2px 8px rgba(15, 23, 42, 0.04), inset 0 1px 2px rgba(148, 163, 184, 0.14);
 
@@ -236,17 +236,17 @@
 
   --vp-glass-navbar-bg: linear-gradient(
     135deg,
-    rgba(16, 26, 44, 0.72) 0%,
-    rgba(12, 20, 36, 0.58) 100%
+    rgba(16, 26, 44, 0.52) 0%,
+    rgba(12, 20, 36, 0.38) 100%
   );
-  --vp-glass-navbar-blur: blur(8px) saturate(175%);
+  --vp-glass-navbar-blur: blur(14px) saturate(175%);
   --vp-glass-navbar-border: 1px solid rgba(255, 255, 255, 0.15);
   --vp-glass-navbar-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.12),
     0 18px 42px -14px rgba(0, 0, 0, 0.70),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
-  --vp-search-shell-bg: rgba(13, 20, 34, 0.75);
+  --vp-search-shell-bg: rgba(9, 15, 28, 0.44);
   --vp-search-shell-border: 1px solid rgba(255, 255, 255, 0.12);
   --vp-search-shell-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 
@@ -902,7 +902,7 @@
   }
 
   .vp-glass-navbar {
-    --vp-blur: 8px;
+    --vp-blur: 14px;
     --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-navbar-bg);
     -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
@@ -923,6 +923,22 @@
     border-radius: 20px;
     corner-shape: squircle;
     box-shadow: var(--vp-search-shell-shadow);
+  }
+
+  /* 跑道型全圆角胶囊强制恢复纯正半圆弧度（覆盖 squircle 压扁效应） */
+  .vp-glass-navbar.rounded-full,
+  .vp-search-shell.rounded-full,
+  [data-vp-rim].rounded-full {
+    border-radius: 9999px;
+    corner-shape: round;
+  }
+
+  @media (min-width: 640px) {
+    .vp-pill-bar,
+    .vp-pill-bar[data-vp-rim] {
+      border-radius: 9999px;
+      corner-shape: round;
+    }
   }
 
   [data-vp-glass="along"] {
@@ -1132,26 +1148,47 @@
     color: var(--vp-state-audited-text);
   }
 
-  /* Stage 3 & 4 科研指挥台：高雾度乳白冰晶面（消除浅色薄荷绿染色）、运行态卡片流光提权 & 奶油琥珀按钮 */
+  /* Stage 3 & 4 科研指挥台：高通透水光玻璃面、Bento 卡片通透面、运行态卡片流光提权 & 奶油琥珀按钮 */
   .vp-command-hub-surface,
   .vp-command-hub-surface[data-vp-rim] {
     background: linear-gradient(
-      155deg,
-      rgba(255, 255, 255, 0.82) 0%,
-      rgba(248, 251, 255, 0.76) 52%,
-      rgba(252, 254, 255, 0.80) 100%
+      145deg,
+      rgba(255, 255, 255, 0.54) 0%,
+      rgba(246, 250, 255, 0.40) 54%,
+      rgba(255, 255, 255, 0.48) 100%
     );
-    --vp-blur: 28px;
+    --vp-blur: 16px;
   }
 
   .dark .vp-command-hub-surface,
   .dark .vp-command-hub-surface[data-vp-rim] {
     background: linear-gradient(
-      155deg,
-      rgba(15, 23, 42, 0.72) 0%,
-      rgba(17, 26, 46, 0.64) 100%
+      145deg,
+      rgba(16, 26, 46, 0.46) 0%,
+      rgba(11, 19, 35, 0.34) 54%,
+      rgba(15, 25, 44, 0.44) 100%
     );
-    --vp-blur: 28px;
+    --vp-blur: 16px;
+  }
+
+  .vp-bento-surface,
+  .vp-bento-surface[data-vp-rim] {
+    background: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.60) 0%,
+      rgba(248, 252, 255, 0.46) 100%
+    );
+    --vp-blur: 14px;
+  }
+
+  .dark .vp-bento-surface,
+  .dark .vp-bento-surface[data-vp-rim] {
+    background: linear-gradient(
+      165deg,
+      rgba(22, 34, 58, 0.48) 0%,
+      rgba(14, 23, 40, 0.36) 100%
+    );
+    --vp-blur: 14px;
   }
 
   .vp-glass-card.vp-bento-card--running,
@@ -1202,10 +1239,10 @@
   .vp-chat-floating-cabin[data-vp-rim] {
     background: linear-gradient(
       160deg,
-      rgba(255, 255, 255, 0.86) 0%,
-      rgba(246, 250, 255, 0.82) 100%
+      rgba(255, 255, 255, 0.64) 0%,
+      rgba(244, 249, 255, 0.50) 100%
     );
-    --vp-blur: 28px;
+    --vp-blur: 18px;
     box-shadow:
       0 24px 60px -16px rgba(15, 23, 42, 0.22),
       0 8px 24px -10px rgba(56, 189, 248, 0.14),
@@ -1216,14 +1253,18 @@
   .dark .vp-chat-floating-cabin[data-vp-rim] {
     background: linear-gradient(
       160deg,
-      rgba(13, 21, 36, 0.86) 0%,
-      rgba(15, 24, 42, 0.80) 100%
+      rgba(14, 23, 40, 0.58) 0%,
+      rgba(10, 17, 32, 0.46) 100%
     );
-    --vp-blur: 28px;
+    --vp-blur: 18px;
     box-shadow:
       0 28px 70px -16px rgba(2, 6, 23, 0.72),
       0 0 0 1px rgba(148, 163, 184, 0.20),
       inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  .vp-chat-floating-inner {
+    corner-shape: inherit;
   }
 
   .vp-amber-approve-btn:hover {

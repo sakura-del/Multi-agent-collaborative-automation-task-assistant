@@ -203,6 +203,14 @@ const FILTER_DOT_CLASS: Record<FilterValue, string> = {
   ended: "bg-slate-400 dark:bg-slate-500",
 };
 
+const FILTER_BADGE_CLASS: Record<FilterValue, string> = {
+  all: "bg-slate-900/[0.07] text-slate-700 dark:bg-white/12 dark:text-slate-200",
+  active: "bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300",
+  "needs-me": "bg-amber-500/16 text-amber-800 dark:bg-amber-400/20 dark:text-amber-300",
+  done: "bg-emerald-500/16 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-300",
+  ended: "bg-slate-500/14 text-slate-600 dark:bg-white/10 dark:text-slate-300",
+};
+
 const billingQuotaText = computed(() => {
   const usage = billingUsage.value;
   if (!usage) return "本月免费体验额度";
@@ -859,7 +867,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center gap-2">
           <div
             data-test="hub-quota-capsule"
-            class="inline-flex items-center gap-2 rounded-full border border-slate-200/85 bg-white/85 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs backdrop-blur-md dark:border-white/15 dark:bg-slate-900/70"
+            class="inline-flex items-center gap-2 rounded-full border border-white/75 bg-white/45 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs backdrop-blur-md dark:border-white/12 dark:bg-white/[0.05]"
           >
             <span
               class="size-1.5 shrink-0 rounded-full bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.75)]"
@@ -928,7 +936,7 @@ onBeforeUnmount(() => {
           :data-test="`hub-tile-${tile.id}`"
           :aria-pressed="selectedTileId === tile.id"
           :class="[
-            'vp-glass-card group flex items-start gap-2.5 rounded-[16px] p-3 text-left transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5',
+            'vp-glass-card vp-bento-surface group flex items-start gap-2.5 rounded-[16px] p-3 text-left transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5',
             selectedTileId === tile.id || (selectedFormPreset === tile.id && showForm)
               ? 'ring-1 ring-primary/50'
               : '',
@@ -994,7 +1002,7 @@ onBeforeUnmount(() => {
       class="flex flex-wrap items-center justify-between gap-2.5"
     >
       <div
-        class="vp-glass-navbar inline-flex flex-wrap items-center gap-1 rounded-2xl p-1 sm:rounded-full"
+        class="vp-glass-navbar vp-pill-bar inline-flex flex-wrap items-center gap-1 rounded-2xl p-1 sm:rounded-full"
         role="group"
         aria-label="按状态筛选"
       >
@@ -1015,13 +1023,16 @@ onBeforeUnmount(() => {
         >
           <span
             v-if="FILTER_DOT_CLASS[option.value]"
-            :class="['size-1.5 shrink-0 rounded-full', FILTER_DOT_CLASS[option.value]]"
+            :class="['size-2 shrink-0 rounded-full', FILTER_DOT_CLASS[option.value]]"
             aria-hidden="true"
           />
           <span>{{ option.label }}</span>
           <span
             :data-test="option.statTestid"
-            class="rounded-md bg-slate-900/[0.06] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums dark:bg-white/10"
+            :class="[
+              'rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
+              FILTER_BADGE_CLASS[option.value],
+            ]"
           >{{ counts[option.key] }}</span>
         </button>
       </div>

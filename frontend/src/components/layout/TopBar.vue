@@ -272,7 +272,7 @@ const crumbs = computed<Crumb[]>(() => {
           :class="
             currentRouteName === tool.name
               ? 'border-slate-300/90 bg-white font-semibold text-slate-900 shadow-xs dark:border-white/25 dark:bg-white/16 dark:text-white'
-              : 'border-slate-200/80 bg-white/75 font-medium text-slate-700 hover:bg-white hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.10]'
+              : 'border-white/70 bg-white/42 font-medium text-slate-700 hover:bg-white/70 hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.045] dark:text-slate-200 dark:hover:bg-white/[0.10]'
           "
         >
           <component

@@ -179,7 +179,7 @@ function subtaskPillLabel(status: string): string {
   <article
     :data-test="`task-row-${task.task_id}`"
     :class="[
-      'vp-glass-card group relative flex cursor-pointer flex-col justify-between gap-3 rounded-[22px] p-4 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5',
+      'vp-glass-card vp-bento-surface group relative flex cursor-pointer flex-col justify-between gap-3 rounded-[22px] p-4 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5',
       active ? 'vp-bento-card--running' : '',
     ]"
     @click="emit('open', task.task_id)"
@@ -419,8 +419,8 @@ function subtaskPillLabel(status: string): string {
       </p>
     </div>
 
-    <!-- 底部操作栏：每卡有且仅有一个 aria-label="打开" 按钮 -->
-    <div class="flex items-center justify-between gap-3 border-t border-black/8 pt-2.5 text-[12px] dark:border-white/10">
+    <!-- 底部操作栏：每卡有且仅有一个 aria-label="打开" 按钮（无横向分割线） -->
+    <div class="flex items-center justify-between gap-3 pt-1 text-[12px]">
       <template v-if="isDone">
         <div class="flex flex-wrap items-center gap-2.5">
           <button

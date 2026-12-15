@@ -4,13 +4,12 @@
  * 收起态体积轻量零遮挡，兼容既有 [data-test="chat-fab"] / z-30 契约；
  * 点击或按 Cmd/Ctrl+J 原位展开 ChatShell 液态水晶对话舱。
  */
-import { Send, Sparkles } from "lucide-vue-next";
+import { Command, Send, Sparkles } from "lucide-vue-next";
 
 import { useChatStore } from "@/stores/chat";
-import { IS_MAC, formatShortcut } from "@/utils/platform";
+import { formatShortcut } from "@/utils/platform";
 
 const chat = useChatStore();
-const compactShortcut = IS_MAC ? "⌘J" : "⌃J";
 </script>
 
 <template>
@@ -29,10 +28,11 @@ const compactShortcut = IS_MAC ? "⌘J" : "⌃J";
       <span class="text-muted-foreground" aria-hidden="true">·</span>
       <span class="whitespace-nowrap text-muted-foreground">核验论断</span>
       <kbd
-        :title="`快捷键 ${formatShortcut('J')}`"
-        class="ml-0.5 hidden rounded-md border border-slate-300/70 bg-white/75 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block dark:border-white/14 dark:bg-white/[0.07]"
+        title="快捷键 Ctrl+J / ⌘J"
+        class="ml-0.5 hidden items-center gap-0.5 rounded-[7px] border border-slate-300/60 bg-white/55 px-1.5 py-0.5 font-sans text-[10.5px] font-semibold text-slate-600 sm:inline-flex dark:border-white/15 dark:bg-white/[0.08] dark:text-slate-300"
       >
-        {{ compactShortcut }}
+        <Command class="size-2.5 stroke-[2]" aria-hidden="true" />
+        <span>J</span>
       </kbd>
       <span
         class="ml-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] shadow-[0_0_12px_rgba(59,130,246,0.45)]"

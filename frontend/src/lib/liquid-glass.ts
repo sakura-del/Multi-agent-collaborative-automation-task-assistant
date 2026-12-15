@@ -870,17 +870,37 @@ function resolveMode(el: HTMLElement): GlassRimMode {
   return "diagonal";
 }
 
-function resolveExponent(): 2 | 4 {
+/**
+ * 从元素计算样式 `corner-shape` 字符串解析超椭圆指数：
+ * - `round` / `superellipse(1)` → `2`（纯正半圆弧，用于胶囊组件）
+ * - `squircle` / `superellipse(2)` → `4`（超椭圆，用于 Bento 与主岛框体）
+ * - 未识别或空值时按浏览器是否支持 squircle 兜底。
+ */
+export function parseCornerShapeExponent(
+  rawCornerShape: string,
+  supportsSquircle: boolean,
+): 2 | 4 {
+  const normalized = rawCornerShape.trim().toLowerCase();
+  if (/\bround\b|superellipse\(\s*1(?:\.0+)?\s*\)/.test(normalized)) {
+    return 2;
+  }
+  if (/\bsquircle\b|superellipse\(\s*2(?:\.0+)?\s*\)/.test(normalized)) {
+    return 4;
+  }
+  return supportsSquircle ? 4 : 2;
+}
+
+function resolveExponent(el: HTMLElement): 2 | 4 {
+  let supportsSquircle = false;
   if (typeof CSS !== "undefined" && typeof CSS.supports === "function") {
     try {
-      if (CSS.supports("corner-shape", "squircle")) {
-        return 4;
-      }
+      supportsSquircle = CSS.supports("corner-shape", "squircle");
     } catch {
-      return 2;
+      supportsSquircle = false;
     }
   }
-  return 2;
+  const rawCornerShape = window.getComputedStyle(el).getPropertyValue("corner-shape") || "";
+  return parseCornerShapeExponent(rawCornerShape, supportsSquircle);
 }
 
 function readBorderRadiusPx(el: HTMLElement): number {
@@ -946,7 +966,7 @@ export function applyLiquidGlassToElement(el: HTMLElement): void {
   }
 
   const mode = resolveMode(el);
-  const exponent = resolveExponent();
+  const exponent = resolveExponent(el);
   const radius = readBorderRadiusPx(el);
   const dark = isDarkTheme();
 

@@ -256,7 +256,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
     class="vp-glass-tray vp-command-hub-surface sticky top-[4.25rem] z-30 mt-3.5 hidden h-[calc(100dvh-5.25rem)] w-[80px] shrink-0 flex-col justify-between rounded-[26px] px-1.5 py-3 select-none md:flex"
   >
     <!-- 上半区：6 大核心工作区严格顶对齐 -->
-    <nav class="app-nav__links flex flex-1 flex-col justify-start gap-2 pt-1" aria-label="主工作区导航">
+    <nav class="app-nav__links flex flex-1 flex-col justify-start gap-2.5 pt-1.5" aria-label="主工作区导航">
       <RouterLink
         v-for="item in props.leaves"
         :key="item.name"
@@ -266,19 +266,14 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         class="relative flex w-full flex-col items-center justify-center gap-1 rounded-[16px] px-1 py-2 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :class="
           props.current === item.name
-            ? 'bg-sky-500/12 font-semibold text-sky-700 ring-1 ring-sky-400/30 dark:bg-sky-400/16 dark:text-sky-200'
+            ? 'bg-sky-500/14 font-semibold text-sky-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:bg-sky-400/18 dark:text-sky-200 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
             : 'font-medium text-muted-foreground hover:bg-white/55 hover:text-foreground dark:hover:bg-white/[0.06]'
         "
       >
-        <component :is="item.icon" :size="18" aria-hidden="true" />
+        <component :is="item.icon" :size="20" :stroke-width="1.7" aria-hidden="true" />
         <span class="max-w-full truncate text-[11px] leading-none tracking-tight">
           {{ LEAF_SHORT_LABELS[item.name] ?? item.label }}
         </span>
-        <span
-          v-if="props.current === item.name"
-          class="absolute top-1.5 right-2 size-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.75)]"
-          aria-hidden="true"
-        />
       </RouterLink>
     </nav>
 

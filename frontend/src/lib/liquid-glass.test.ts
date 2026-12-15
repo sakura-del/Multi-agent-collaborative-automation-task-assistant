@@ -8,6 +8,7 @@ import {
   edgeOf,
   fitBackdropLens,
   installLiquidGlassAutoObserver,
+  parseCornerShapeExponent,
   rimMap,
   sampleRimPixel,
 } from "./liquid-glass";
@@ -165,5 +166,14 @@ describe("lib/liquid-glass Glisse 框体光学内核", () => {
     stop();
 
     el.remove();
+  });
+
+  it("parseCornerShapeExponent 对 round / superellipse(1) 返回 2，对 squircle / superellipse(2) 返回 4", () => {
+    expect(parseCornerShapeExponent("round", true)).toBe(2);
+    expect(parseCornerShapeExponent("superellipse(1)", true)).toBe(2);
+    expect(parseCornerShapeExponent("squircle", false)).toBe(4);
+    expect(parseCornerShapeExponent("superellipse(2)", false)).toBe(4);
+    expect(parseCornerShapeExponent("", true)).toBe(4);
+    expect(parseCornerShapeExponent("", false)).toBe(2);
   });
 });
