@@ -132,7 +132,7 @@ function onBoxPaste(event: ClipboardEvent): void {
         maxlength="1"
         placeholder="·"
         :aria-label="`第 ${idx + 1} 位验证码`"
-        class="h-13 w-full rounded-[13px] border text-center font-mono text-xl font-extrabold tabular-nums transition-all focus:border-solid focus:border-cyan-500 focus:bg-white focus:ring-3 focus:ring-cyan-400/25 focus:shadow-[0_0_20px_-2px_rgba(34,211,238,0.42)] focus:outline-none disabled:opacity-55 sm:h-14 sm:text-2xl dark:focus:border-cyan-400 dark:focus:bg-slate-800/95"
+        class="h-13 w-full rounded-[13px] border text-center font-mono text-xl font-extrabold caret-cyan-500 tabular-nums transition-all focus:border-solid focus:border-cyan-400 focus:bg-white focus:ring-2 focus:ring-cyan-400/35 focus:shadow-[0_0_22px_-2px_rgba(34,211,238,0.52),inset_0_0_12px_rgba(34,211,238,0.16)] focus:placeholder:text-transparent focus:outline-none disabled:opacity-55 sm:h-14 sm:text-2xl dark:caret-cyan-300 dark:focus:border-cyan-400 dark:focus:bg-slate-800/95"
         :class="
           digit
             ? 'border-solid border-slate-300/95 bg-white/95 text-slate-900 shadow-xs dark:border-white/22 dark:bg-slate-800/85 dark:text-white'

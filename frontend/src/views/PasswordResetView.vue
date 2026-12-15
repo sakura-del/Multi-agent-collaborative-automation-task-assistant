@@ -127,7 +127,7 @@ async function handleConfirm() {
               autocomplete="email"
               placeholder="researcher@university.edu"
               required
-              class="h-11 rounded-xl border-slate-200/90 bg-white/95 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+              class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
             />
           </div>
         </div>
@@ -136,7 +136,7 @@ async function handleConfirm() {
           type="submit"
           data-test="reset-request-submit"
           :disabled="requesting"
-          class="vp-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold disabled:opacity-60 sm:text-sm"
+          class="vp-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] text-xs font-bold disabled:opacity-60 sm:text-sm"
         >
           <Loader2 v-if="requesting" :size="15" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <Send v-else :size="15" aria-hidden="true" />
@@ -163,7 +163,7 @@ async function handleConfirm() {
             autocomplete="new-password"
             placeholder="至少 8 位"
             required
-            class="h-11 rounded-xl border-slate-200/90 bg-white/95 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+            class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
           />
         </div>
 
@@ -171,7 +171,7 @@ async function handleConfirm() {
           type="submit"
           data-test="reset-confirm-submit"
           :disabled="confirming"
-          class="vp-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold disabled:opacity-60 sm:text-sm"
+          class="vp-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] text-xs font-bold disabled:opacity-60 sm:text-sm"
         >
           <Loader2 v-if="confirming" :size="15" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <KeyRound v-else :size="15" aria-hidden="true" />
@@ -190,7 +190,7 @@ async function handleConfirm() {
       </p>
     </div>
 
-    <div class="mt-6 border-t border-slate-200/75 pt-4 text-center dark:border-white/10">
+    <div class="mt-7 text-center">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <RouterLink
           to="/login"

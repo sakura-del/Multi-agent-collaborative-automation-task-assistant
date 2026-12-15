@@ -19,11 +19,9 @@ import { useTheme } from "@/composables/useTheme";
 withDefaults(
   defineProps<{
     variant?: "split" | "compact";
-    mobileQuotaBadge?: boolean;
   }>(),
   {
     variant: "split",
-    mobileQuotaBadge: false,
   },
 );
 
@@ -39,8 +37,8 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
 
 <template>
   <div class="vp-aurora-canvas min-h-dvh text-slate-900 dark:text-slate-50">
-    <!-- 顶部悬浮毛玻璃胶囊顶栏（桌面与平板端，1:1 对齐参考图 1） -->
-    <header class="sticky top-0 z-30 hidden px-4 pt-3 sm:block sm:px-6">
+    <!-- 顶部悬浮毛玻璃胶囊顶栏（与下方双岛严格 1120px 外缘对齐） -->
+    <header class="sticky top-0 z-30 hidden px-4 pt-4 sm:block sm:px-6">
       <div
         class="vp-glass-navbar mx-auto flex h-14 max-w-[1120px] items-center justify-between gap-3 px-5"
       >
@@ -60,19 +58,31 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
           aria-label="产品核心能力"
           class="hidden items-center gap-3.5 text-xs font-medium text-slate-600 md:flex dark:text-slate-300"
         >
-          <RouterLink to="/#showcase" class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300">
+          <RouterLink
+            to="/#showcase"
+            class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300"
+          >
             PRISMA 筛选
           </RouterLink>
           <span aria-hidden="true" class="text-slate-400 dark:text-slate-600">·</span>
-          <RouterLink to="/#showcase" class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300">
+          <RouterLink
+            to="/#showcase"
+            class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300"
+          >
             矩阵提取
           </RouterLink>
           <span aria-hidden="true" class="text-slate-400 dark:text-slate-600">·</span>
-          <RouterLink to="/#showcase" class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300">
+          <RouterLink
+            to="/#showcase"
+            class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300"
+          >
             引文审计
           </RouterLink>
           <span aria-hidden="true" class="text-slate-400 dark:text-slate-600">·</span>
-          <RouterLink to="/demo" class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300">
+          <RouterLink
+            to="/demo"
+            class="transition-colors hover:text-sky-700 dark:hover:text-emerald-300"
+          >
             在线示例
           </RouterLink>
         </nav>
@@ -83,7 +93,7 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
             data-test="auth-theme-toggle"
             :aria-label="toggleTitle"
             :title="toggleTitle"
-            class="inline-flex size-8 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="inline-flex size-8 items-center justify-center rounded-[10px] text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             @click="toggleTheme"
           >
             <Sun v-if="isDark" :size="15" aria-hidden="true" />
@@ -92,10 +102,10 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
 
           <RouterLink
             to="/login"
-            class="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[11px] px-3 text-xs font-medium transition-colors"
+            class="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-3 text-xs font-medium transition-colors"
             :class="
               currentPath === '/login'
-                ? 'border border-slate-200/90 bg-white/90 font-semibold text-slate-900 shadow-2xs dark:border-white/15 dark:bg-slate-800/85 dark:text-white'
+                ? 'border border-slate-200/80 bg-slate-100/80 font-semibold text-slate-900 dark:border-white/12 dark:bg-slate-800/80 dark:text-white'
                 : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white'
             "
           >
@@ -104,7 +114,7 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
 
           <RouterLink
             to="/register"
-            class="vp-cta-btn inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[11px] px-3.5 text-xs font-semibold"
+            class="vp-cta-btn inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] px-3.5 text-xs font-semibold"
           >
             <span>免费开始</span>
             <ArrowRight :size="13" aria-hidden="true" />
@@ -113,24 +123,32 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
       </div>
     </header>
 
-    <!-- 布局变体 A：左右等宽双毛玻璃悬浮岛（登录 / 注册 / 重置密码） -->
+    <!-- 布局变体 A：左右等宽双冰白毛玻璃悬浮岛（严格与顶栏 1120px 外缘齐平） -->
     <main
       v-if="variant === 'split'"
-      class="mx-auto flex min-h-dvh max-w-[1080px] items-center px-4 py-6 sm:min-h-[calc(100dvh-4.5rem)] sm:px-6 sm:py-10"
+      class="mx-auto flex min-h-dvh max-w-[1120px] items-center px-4 py-6 sm:min-h-[calc(100dvh-4.75rem)] sm:px-6 sm:py-8"
     >
-      <div class="grid w-full gap-6 lg:grid-cols-2 lg:items-stretch">
-        <!-- 左岛：星座节点网络暗纹 + 品牌头 + 3 张能力玻璃子卡 -->
+      <div class="grid w-full gap-6 lg:grid-cols-2 lg:items-stretch lg:gap-7">
+        <!-- 左岛：对角星座节点暗纹 + 品牌头 + 垂直对齐 3 张能力子卡 -->
         <section
           data-test="auth-glass-showcase"
-          class="vp-glass-tray relative hidden overflow-hidden p-7 lg:flex lg:flex-col lg:justify-between xl:p-9"
+          class="vp-glass-tray relative hidden overflow-hidden !bg-white/80 p-7 sm:p-9 lg:flex lg:flex-col lg:justify-between lg:p-10 dark:!bg-[#111928]/80"
         >
           <img
             :src="constellationMeshUrl"
-            width="280"
-            height="233"
+            width="350"
+            height="292"
             alt=""
             aria-hidden="true"
-            class="pointer-events-none absolute top-0 right-0 w-[260px] select-none opacity-65 dark:opacity-35"
+            class="pointer-events-none absolute top-0 right-0 w-[320px] select-none opacity-75 xl:w-[350px] dark:opacity-40"
+          />
+          <img
+            :src="constellationMeshUrl"
+            width="220"
+            height="183"
+            alt=""
+            aria-hidden="true"
+            class="pointer-events-none absolute -bottom-4 -left-4 w-[220px] rotate-180 select-none opacity-40 dark:opacity-20"
           />
 
           <div class="relative">
@@ -145,17 +163,17 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
             </div>
 
             <p
-              class="mt-5 text-2xl leading-[1.22] font-extrabold tracking-tight text-slate-900 xl:text-[30px] dark:text-slate-50"
+              class="mt-6 text-2xl leading-[1.22] font-extrabold tracking-tight text-slate-900 xl:text-[30px] dark:text-slate-50"
             >
               <span class="block">证据驱动的综述合成，</span><span class="block">零虚构学术引文。</span>
             </p>
-            <p class="mt-2.5 text-sm leading-6 text-slate-600 dark:text-slate-300">
+            <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
               专为循证科研打造的自主系统文献综述与句级引文审计引擎。
             </p>
           </div>
 
-          <div class="relative mt-6 space-y-3">
-            <!-- 子卡 1：四智能体自主交叉核验 -->
+          <div class="relative mt-7 space-y-3">
+            <!-- 子卡 1：胶囊组全部收拢在 flex-1 右列，与子卡 2/3 标签严格同列左对齐 -->
             <div class="vp-glass-card p-4">
               <div class="flex items-start gap-3">
                 <span
@@ -171,16 +189,16 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
                   <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                     自主交叉校验与多源文献协同编排
                   </p>
+                  <div class="mt-2.5 flex flex-wrap gap-1.5">
+                    <span
+                      v-for="pill in AGENT_PILLS"
+                      :key="pill"
+                      class="rounded-full border border-slate-200/85 bg-slate-50/90 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-700 dark:border-white/12 dark:bg-slate-800/80 dark:text-slate-200"
+                    >
+                      {{ pill }}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <div class="mt-2.5 flex flex-wrap gap-1.5">
-                <span
-                  v-for="pill in AGENT_PILLS"
-                  :key="pill"
-                  class="rounded-full border border-slate-200/85 bg-slate-50/90 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-700 dark:border-white/12 dark:bg-slate-800/80 dark:text-slate-200"
-                >
-                  {{ pill }}
-                </span>
               </div>
             </div>
 
@@ -239,20 +257,22 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
           </div>
         </section>
 
-        <!-- 右岛：表单与验证码交互主舱 -->
-        <section class="vp-glass-tray relative flex flex-col justify-center p-6 sm:p-9">
+        <!-- 右岛：高净度冰白磨砂底，内部 max-w-[436px] 舒展居中 -->
+        <section
+          class="vp-glass-tray relative flex flex-col justify-center !bg-white/80 p-7 sm:p-9 lg:p-10 dark:!bg-[#111928]/80"
+        >
           <button
             type="button"
             :aria-label="toggleTitle"
             :title="toggleTitle"
-            class="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-[10px] text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             @click="toggleTheme"
           >
             <Sun v-if="isDark" :size="15" aria-hidden="true" />
             <Moon v-else :size="15" aria-hidden="true" />
           </button>
 
-          <!-- 390×844 手机端顶部居中紧凑品牌头（严格对齐参考图 3） -->
+          <!-- 手机端顶部极简居中品牌头（不再重复渲染多余额度胶囊） -->
           <div class="mb-5 flex flex-col items-center text-center lg:hidden">
             <RouterLink
               to="/"
@@ -264,16 +284,9 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
                 VeriPaper
               </span>
             </RouterLink>
-            <span
-              v-if="mobileQuotaBadge"
-              class="vp-state-verified mt-2.5 inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[11px] font-semibold"
-            >
-              <Sparkles :size="11" aria-hidden="true" />
-              <span>每月免费 3 篇额度</span>
-            </span>
           </div>
 
-          <div class="mx-auto w-full max-w-[390px]">
+          <div class="mx-auto w-full max-w-[436px]">
             <slot />
           </div>
         </section>
@@ -283,14 +296,14 @@ const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "�
     <!-- 布局变体 B：居中单毛玻璃岛（邮箱验证独立页 / OAuth 回调） -->
     <main
       v-else
-      class="mx-auto flex min-h-dvh max-w-[480px] items-center justify-center px-4 py-8 sm:min-h-[calc(100dvh-4.5rem)] sm:py-12"
+      class="mx-auto flex min-h-dvh max-w-[480px] items-center justify-center px-4 py-8 sm:min-h-[calc(100dvh-4.75rem)] sm:py-12"
     >
-      <section class="vp-glass-tray relative w-full p-6 sm:p-8">
+      <section class="vp-glass-tray relative w-full !bg-white/80 p-6 sm:p-8 dark:!bg-[#111928]/80">
         <button
           type="button"
           :aria-label="toggleTitle"
           :title="toggleTitle"
-          class="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+          class="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-[10px] text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
           @click="toggleTheme"
         >
           <Sun v-if="isDark" :size="15" aria-hidden="true" />
