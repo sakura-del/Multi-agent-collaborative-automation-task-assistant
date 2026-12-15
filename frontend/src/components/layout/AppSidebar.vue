@@ -263,7 +263,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
     ref="asideRef"
     data-test="app-sidebar"
     aria-label="主导航"
-    class="vp-glass-tray sticky top-[4.25rem] mt-3.5 hidden h-[calc(100dvh-5.25rem)] w-[80px] shrink-0 flex-col justify-between rounded-[26px] px-1.5 py-3 select-none md:flex"
+    class="vp-glass-tray sticky top-[4.25rem] z-30 mt-3.5 hidden h-[calc(100dvh-5.25rem)] w-[80px] shrink-0 flex-col justify-between rounded-[26px] px-1.5 py-3 select-none md:flex"
   >
     <!-- 上半区：6 枚垂直居中的图标 + 11px 短标签 -->
     <nav class="app-nav__links flex flex-1 flex-col justify-center gap-1" aria-label="主工作区导航">

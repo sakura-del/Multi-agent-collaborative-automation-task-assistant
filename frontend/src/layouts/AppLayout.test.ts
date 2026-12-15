@@ -65,6 +65,7 @@ describe("AppLayout 空间玻璃 80px 窄轨", () => {
     const wrapper = await mountLayout();
     const sidebar = wrapper.get('[data-test="app-sidebar"]');
     expect(sidebar.classes()).toContain("w-[80px]");
+    expect(sidebar.classes()).toContain("z-30");
     expect(sidebar.find(".app-nav__links").exists()).toBe(true);
     expect(sidebar.find('[data-test="nav-collapse"]').exists()).toBe(false);
     expect(sidebar.find('[data-test="nav-expand"]').exists()).toBe(false);
