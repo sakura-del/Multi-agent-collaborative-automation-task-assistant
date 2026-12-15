@@ -81,7 +81,7 @@ function openResendForm() {
 <template>
   <component
     :is="isWorkspaceEmbedded ? 'div' : PublicAuthShell"
-    v-bind="isWorkspaceEmbedded ? { class: 'mx-auto w-full max-w-lg px-4 py-8' } : { variant: 'compact' }"
+    v-bind="isWorkspaceEmbedded ? { class: 'mx-auto w-full max-w-lg px-4 py-8' } : { mode: 'compact' }"
   >
     <section
       :class="isWorkspaceEmbedded ? 'vp-glass-tray p-6 text-slate-900 sm:p-7 dark:text-slate-50' : ''"

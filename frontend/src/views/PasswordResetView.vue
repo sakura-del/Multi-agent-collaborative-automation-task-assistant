@@ -68,7 +68,7 @@ async function handleConfirm() {
 </script>
 
 <template>
-  <PublicAuthShell variant="split">
+  <PublicAuthShell mode="islands">
     <header class="text-center">
       <p class="text-[11px] font-bold tracking-widest text-cyan-700 uppercase dark:text-cyan-300">
         ACCOUNT RECOVERY · 密码安全重置

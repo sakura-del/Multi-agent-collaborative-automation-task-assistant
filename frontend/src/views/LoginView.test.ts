@@ -192,11 +192,14 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
 
-    // 初始 6 格均为空槽（border-dashed）
+    // 初始 6 格均为空槽（border-dashed + 真实 6px 几何圆点，无 placeholder 字体圆点）
     const d0 = wrapper.get('[data-test="otp-digit-0"]');
+    const d4 = wrapper.get('[data-test="otp-digit-4"]');
     const d5 = wrapper.get('[data-test="otp-digit-5"]');
     expect(d0.classes()).toContain("border-dashed");
     expect(d5.classes()).toContain("border-dashed");
+    expect(d5.attributes("placeholder")).toBeUndefined();
+    expect(wrapper.findAll('[data-test="otp-empty-dot"]')).toHaveLength(6);
 
     // 逐位输入前 4 位，切换为实线已填格，未填格保持虚线
     for (const [idx, ch] of ["4", "8", "2", "9"].entries()) {
@@ -205,6 +208,11 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(d0.classes()).toContain("border-solid");
     expect(d5.classes()).toContain("border-dashed");
     expect((wrapper.get('[data-test="otp-code-input"]').element as HTMLInputElement).value).toBe("4829");
+
+    // 聚焦第 5 格时切换为强青蓝实线聚焦框并隐藏中心空槽圆点
+    await d4.trigger("focus");
+    expect(d4.classes()).toContain("border-solid");
+    expect(wrapper.findAll('[data-test="otp-empty-dot"]')).toHaveLength(1);
   });
 
   it("URL 携带 ?topic= 参数时，认证成功后透传跳转至工作台", async () => {
@@ -265,13 +273,21 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(wrapper.get('[data-test="auth-title"]').text()).toBe("登录或创建账号");
   });
 
-  it("从 Step 2 切换至 Step 3（账号密码）再返回 Step 1 时不触发运行时崩溃", async () => {
+  it("Step 2 切换一体式工作台总窗舱（隐藏顶栏与底部多余密码链接），经「更换邮箱」回 Step 1 再切密码零崩溃", async () => {
     const { wrapper } = await mountLogin();
 
     await wrapper.get('[data-test="otp-email-input"]').setValue("alice@example.com");
     await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
     expect(wrapper.find('[data-test="otp-code-input"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="auth-workbench-window"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="auth-workbench-preview"]').exists()).toBe(true);
+    expect(wrapper.find("header.sticky").exists()).toBe(false);
+    expect(wrapper.find('[data-test="toggle-password-login"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="otp-change-email"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="auth-glass-showcase"]').exists()).toBe(true);
 
     await wrapper.get('[data-test="toggle-password-login"]').trigger("click");
     await flushPromises();

@@ -84,10 +84,10 @@
   /* VeriPaper 流体毛玻璃设计系统基座 v1.0（日间晨曦态） */
   --vp-canvas-bg: #F4F8FC;
   --vp-canvas-aurora:
-    radial-gradient(circle at 8% 36%, rgba(164, 202, 254, 0.44) 0%, rgba(164, 202, 254, 0) 46%),
-    radial-gradient(circle at 92% 30%, rgba(134, 239, 172, 0.36) 0%, rgba(134, 239, 172, 0) 48%),
-    radial-gradient(circle at 85% 84%, rgba(153, 246, 228, 0.34) 0%, rgba(153, 246, 228, 0) 46%),
-    linear-gradient(180deg, #F1F5FB 0%, #F7FAFD 48%, #EEF4FA 100%);
+    radial-gradient(circle at 8% 36%, rgba(147, 197, 253, 0.50) 0%, rgba(147, 197, 253, 0) 46%),
+    radial-gradient(circle at 92% 30%, rgba(110, 231, 183, 0.44) 0%, rgba(110, 231, 183, 0) 48%),
+    radial-gradient(circle at 85% 84%, rgba(153, 246, 228, 0.36) 0%, rgba(153, 246, 228, 0) 46%),
+    linear-gradient(180deg, #EFF5FC 0%, #F5F9FE 48%, #ECF4FB 100%);
   --vp-cta-gradient: linear-gradient(92deg, #5B9CF6 0%, #4DC4C0 52%, #5CE0AA 100%);
   --vp-cta-shadow: 0 8px 20px -5px rgba(59, 130, 246, 0.38), 0 4px 12px -3px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 
@@ -175,10 +175,10 @@
   /* VeriPaper 流体毛玻璃设计系统基座 v1.0（极光夜间态） */
   --vp-canvas-bg: #070B14;
   --vp-canvas-aurora:
-    radial-gradient(circle at 10% 34%, rgba(37, 99, 235, 0.28) 0%, rgba(37, 99, 235, 0) 48%),
-    radial-gradient(circle at 90% 26%, rgba(16, 185, 129, 0.26) 0%, rgba(16, 185, 129, 0) 48%),
-    radial-gradient(circle at 50% 92%, rgba(20, 184, 166, 0.16) 0%, rgba(20, 184, 166, 0) 50%),
-    linear-gradient(180deg, #070B14 0%, #0B1220 52%, #080E1A 100%);
+    radial-gradient(circle at 10% 34%, rgba(37, 99, 235, 0.34) 0%, rgba(37, 99, 235, 0) 48%),
+    radial-gradient(circle at 90% 26%, rgba(16, 185, 129, 0.36) 0%, rgba(16, 185, 129, 0) 48%),
+    radial-gradient(circle at 50% 92%, rgba(14, 165, 233, 0.16) 0%, rgba(14, 165, 233, 0) 50%),
+    linear-gradient(180deg, #060912 0%, #09101D 52%, #070C17 100%);
   --vp-cta-gradient: linear-gradient(92deg, #4F8FF7 0%, #38BDF8 48%, #34D399 100%);
   --vp-cta-shadow: 0 10px 26px -5px rgba(56, 189, 248, 0.36), 0 4px 14px -3px rgba(52, 211, 153, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 
@@ -667,6 +667,173 @@
     border: var(--vp-glass-tray-border);
     border-radius: 22px;
     box-shadow: var(--vp-glass-tray-shadow);
+  }
+
+  /* Stage 2 鉴权双岛对角高通透磨砂折射材质 */
+  .vp-auth-island-left {
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.68) 0%,
+      rgba(240, 247, 255, 0.48) 55%,
+      rgba(246, 251, 255, 0.62) 100%
+    );
+    -webkit-backdrop-filter: blur(28px) saturate(195%);
+    backdrop-filter: blur(28px) saturate(195%);
+    border: 1.5px solid rgba(255, 255, 255, 0.92);
+    border-radius: 22px;
+    box-shadow:
+      0 0 0 1px rgba(148, 163, 184, 0.28),
+      0 22px 48px -16px rgba(30, 64, 175, 0.12),
+      inset 0 1.5px 0 #ffffff;
+  }
+
+  .dark .vp-auth-island-left {
+    background: linear-gradient(
+      145deg,
+      rgba(18, 28, 46, 0.62) 0%,
+      rgba(14, 22, 38, 0.52) 58%,
+      rgba(16, 28, 46, 0.64) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 0 0 1px rgba(148, 163, 184, 0.12),
+      0 26px 56px -14px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  .vp-auth-island-right {
+    background: linear-gradient(
+      215deg,
+      rgba(226, 252, 245, 0.58) 0%,
+      rgba(255, 255, 255, 0.66) 46%,
+      rgba(235, 244, 255, 0.56) 100%
+    );
+    -webkit-backdrop-filter: blur(28px) saturate(195%);
+    backdrop-filter: blur(28px) saturate(195%);
+    border: 1.5px solid rgba(255, 255, 255, 0.92);
+    border-radius: 22px;
+    box-shadow:
+      0 0 0 1px rgba(148, 163, 184, 0.28),
+      0 22px 48px -16px rgba(30, 64, 175, 0.12),
+      inset 0 1.5px 0 #ffffff;
+  }
+
+  .dark .vp-auth-island-right {
+    background: linear-gradient(
+      215deg,
+      rgba(16, 42, 48, 0.56) 0%,
+      rgba(15, 24, 40, 0.60) 48%,
+      rgba(16, 26, 48, 0.58) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 0 0 1px rgba(148, 163, 184, 0.12),
+      0 26px 56px -14px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  /* Step 2 一体式工作台毛玻璃总窗舱 */
+  .vp-workbench-window {
+    background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.56) 0%,
+      rgba(241, 247, 255, 0.48) 52%,
+      rgba(232, 252, 246, 0.54) 100%
+    );
+    -webkit-backdrop-filter: blur(28px) saturate(195%);
+    backdrop-filter: blur(28px) saturate(195%);
+    border: 1.5px solid rgba(255, 255, 255, 0.90);
+    border-radius: 20px;
+    box-shadow:
+      0 0 0 1px rgba(148, 163, 184, 0.30),
+      0 28px 64px -16px rgba(30, 64, 175, 0.14),
+      inset 0 1.5px 0 #ffffff;
+  }
+
+  .dark .vp-workbench-window {
+    background: linear-gradient(
+      125deg,
+      rgba(14, 24, 42, 0.72) 0%,
+      rgba(13, 21, 36, 0.76) 52%,
+      rgba(13, 30, 38, 0.72) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 32px 80px -16px rgba(0, 0, 0, 0.82),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  /* Step 2 右侧内嵌独立磨砂验证码卡 */
+  .vp-workbench-otp-card {
+    background: linear-gradient(
+      160deg,
+      rgba(255, 255, 255, 0.78) 0%,
+      rgba(246, 251, 255, 0.72) 100%
+    );
+    -webkit-backdrop-filter: blur(22px) saturate(185%);
+    backdrop-filter: blur(22px) saturate(185%);
+    border: 1px solid rgba(255, 255, 255, 0.92);
+    border-radius: 18px;
+    box-shadow:
+      0 0 0 1px rgba(148, 163, 184, 0.22),
+      0 16px 40px -12px rgba(30, 64, 175, 0.12),
+      inset 0 1px 0 #ffffff;
+  }
+
+  .dark .vp-workbench-otp-card {
+    background: linear-gradient(
+      155deg,
+      rgba(24, 37, 58, 0.76) 0%,
+      rgba(18, 29, 46, 0.82) 55%,
+      rgba(17, 34, 44, 0.78) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 20px 50px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  }
+
+  /* Step 2 高饱和电光钴蓝→青翠核验主按钮 + 底部正中央冰青台面反射光斑 */
+  .vp-otp-cta-btn {
+    position: relative;
+    background: linear-gradient(92deg, #2563EB 0%, #0EA5E9 48%, #10B981 100%);
+    color: #ffffff;
+    box-shadow:
+      0 12px 26px -4px rgba(56, 189, 248, 0.52),
+      0 4px 12px rgba(16, 185, 129, 0.30),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    transition:
+      filter 160ms ease,
+      transform 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .vp-otp-cta-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    width: 58%;
+    height: 12px;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(165, 243, 252, 0.82) 0%,
+      rgba(56, 189, 248, 0.45) 48%,
+      rgba(56, 189, 248, 0) 75%
+    );
+    filter: blur(5px);
+  }
+
+  .vp-otp-cta-btn:hover {
+    filter: brightness(1.05);
+    transform: translateY(-1px);
+  }
+
+  .vp-otp-cta-btn:active {
+    transform: translateY(0);
   }
 
   .vp-glass-card {

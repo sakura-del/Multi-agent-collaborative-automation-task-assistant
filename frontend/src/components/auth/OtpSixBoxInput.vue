@@ -18,6 +18,7 @@ const emit = defineEmits<{
 }>();
 
 const inputRefs = ref<(HTMLInputElement | null)[]>([]);
+const focusedIndex = ref<number | null>(null);
 
 const digits = computed(() =>
   Array.from({ length: 6 }, (_, index) => props.modelValue[index] ?? ""),
@@ -34,6 +35,16 @@ function focusIndex(index: number): void {
 
 function setRef(index: number, el: unknown): void {
   inputRefs.value[index] = el instanceof HTMLInputElement ? el : null;
+}
+
+function getBoxClass(digit: string, idx: number): string {
+  if (focusedIndex.value === idx) {
+    return "border-[1.5px] border-solid border-[#38BDF8] bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.16)_0%,rgba(255,255,255,0.92)_100%)] text-slate-900 shadow-[0_0_0_2px_rgba(56,189,248,0.25),0_8px_22px_-2px_rgba(56,189,248,0.55),inset_0_0_16px_rgba(56,189,248,0.24)] dark:bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.20)_0%,rgba(24,38,60,0.92)_100%)] dark:text-white";
+  }
+  if (digit) {
+    return "border border-solid border-slate-300/95 bg-white/90 text-slate-900 shadow-xs dark:border-white/22 dark:bg-[#253146]/90 dark:text-white dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_4px_10px_rgba(0,0,0,0.35)]";
+  }
+  return "border-[1.5px] border-dashed border-slate-300/85 bg-white/30 text-slate-900 dark:border-white/20 dark:bg-white/[0.02] dark:text-white";
 }
 
 function onHiddenInput(event: Event): void {
@@ -118,30 +129,33 @@ function onBoxPaste(event: ClipboardEvent): void {
       @input="onHiddenInput"
     />
 
-    <!-- 6 枚物理毛玻璃晶格：实线已填 / 青蓝发光聚焦 / 虚线待填空槽 -->
-    <div class="grid grid-cols-6 gap-2 sm:gap-2.5" role="group" aria-label="6 位邮箱验证码">
-      <input
-        v-for="(digit, idx) in digits"
-        :key="idx"
-        :ref="(el) => setRef(idx, el)"
-        :data-test="`otp-digit-${idx}`"
-        :value="digit"
-        :disabled="disabled"
-        type="text"
-        inputmode="numeric"
-        maxlength="1"
-        placeholder="·"
-        :aria-label="`第 ${idx + 1} 位验证码`"
-        class="h-13 w-full rounded-[13px] border text-center font-mono text-xl font-extrabold caret-cyan-500 tabular-nums transition-all focus:border-solid focus:border-cyan-400 focus:bg-white focus:ring-2 focus:ring-cyan-400/35 focus:shadow-[0_0_22px_-2px_rgba(34,211,238,0.52),inset_0_0_12px_rgba(34,211,238,0.16)] focus:placeholder:text-transparent focus:outline-none disabled:opacity-55 sm:h-14 sm:text-2xl dark:caret-cyan-300 dark:focus:border-cyan-400 dark:focus:bg-slate-800/95"
-        :class="
-          digit
-            ? 'border-solid border-slate-300/95 bg-white/95 text-slate-900 shadow-xs dark:border-white/22 dark:bg-slate-800/85 dark:text-white'
-            : 'border-dashed border-slate-300/85 bg-slate-100/50 text-slate-900 placeholder:text-slate-400 dark:border-white/18 dark:bg-slate-900/40 dark:text-white dark:placeholder:text-slate-500'
-        "
-        @input="onBoxInput(idx, $event)"
-        @keydown="onBoxKeyDown(idx, $event)"
-        @paste.prevent="onBoxPaste"
-      />
+    <!-- 6 枚物理毛玻璃晶格：实线已填 / 青蓝径向内发光聚焦 / 虚线加真实 6px 圆点空槽 -->
+    <div class="grid grid-cols-6 gap-1.5 sm:gap-2.5" role="group" aria-label="6 位邮箱验证码">
+      <div v-for="(digit, idx) in digits" :key="idx" class="relative min-w-0">
+        <span
+          v-if="!digit && focusedIndex !== idx"
+          data-test="otp-empty-dot"
+          aria-hidden="true"
+          class="pointer-events-none absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400/75 dark:bg-slate-400/60"
+        />
+        <input
+          :ref="(el) => setRef(idx, el)"
+          :data-test="`otp-digit-${idx}`"
+          :value="digit"
+          :disabled="disabled"
+          type="text"
+          inputmode="numeric"
+          maxlength="1"
+          :aria-label="`第 ${idx + 1} 位验证码`"
+          class="h-12 w-full rounded-[12px] text-center font-mono text-xl font-extrabold caret-cyan-500 tabular-nums transition-all focus:outline-none focus-visible:outline-none disabled:opacity-55 sm:h-[64px] sm:text-[26px] dark:caret-cyan-300"
+          :class="getBoxClass(digit, idx)"
+          @focus="focusedIndex = idx"
+          @blur="if (focusedIndex === idx) focusedIndex = null;"
+          @input="onBoxInput(idx, $event)"
+          @keydown="onBoxKeyDown(idx, $event)"
+          @paste.prevent="onBoxPaste"
+        />
+      </div>
     </div>
   </div>
 </template>

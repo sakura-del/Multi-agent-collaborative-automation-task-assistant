@@ -32,7 +32,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PublicAuthShell variant="compact">
+  <PublicAuthShell mode="compact">
     <div class="py-2 text-center">
       <VeriPaperPrismLogo :size="38" class="mx-auto" />
 

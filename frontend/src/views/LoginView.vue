@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
+  Check,
   Clock,
   Loader2,
   LockKeyhole,
@@ -48,7 +48,7 @@ const heading = computed(() => {
   if (step.value === "code") {
     return {
       title: "输入邮箱验证码",
-      hint: "输入发送至您学术邮箱的 6 位确认码以进入工作台",
+      hint: "输入发送至您学术邮箱的 6 位确认码，即刻进入科研工作台。",
     };
   }
   if (step.value === "password") {
@@ -190,19 +190,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PublicAuthShell variant="split">
+  <PublicAuthShell :mode="step === 'code' ? 'workbench-window' : 'islands'">
     <div class="w-full">
       <header class="text-center">
         <p
           v-if="step === 'code'"
-          class="text-[11px] font-bold tracking-widest text-cyan-700 uppercase dark:text-cyan-300"
+          class="text-[11px] font-bold tracking-[0.14em] text-cyan-700 uppercase dark:text-cyan-300"
         >
           STEP 2 OF 2 · 验证码核验
         </p>
 
         <h1
           data-test="auth-title"
-          class="text-[26px] leading-tight font-extrabold tracking-tight text-slate-900 dark:text-slate-50"
+          class="text-2xl leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[28px] dark:text-white"
           :class="{ 'mt-1.5': step === 'code' }"
         >
           {{ heading.title }}
@@ -217,9 +217,13 @@ onBeforeUnmount(() => {
         <div
           v-if="step === 'email'"
           data-test="auth-unified-callout"
-          class="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-[10px] border border-sky-200/80 bg-gradient-to-r from-sky-50/90 via-cyan-50/85 to-emerald-50/85 px-3.5 py-2 text-[11.5px] font-medium text-slate-700 dark:border-cyan-400/30 dark:from-sky-500/12 dark:via-cyan-500/12 dark:to-emerald-500/12 dark:text-cyan-100"
+          class="mt-5 flex w-full flex-wrap items-center justify-center gap-x-1 gap-y-1 rounded-[10px] border border-[#9EE6D8] bg-[#E8FBF6]/85 px-3 py-2 text-[11.5px] font-medium text-slate-700 dark:border-emerald-400/30 dark:bg-emerald-500/12 dark:text-emerald-100"
         >
-          <Sparkles :size="12" class="shrink-0 text-sky-600 dark:text-cyan-300" aria-hidden="true" />
+          <Sparkles
+            :size="12"
+            class="shrink-0 text-emerald-600 dark:text-emerald-300"
+            aria-hidden="true"
+          />
           <span>新邮箱验证后自动建号，每月免费获得 3 篇额度</span>
           <span aria-hidden="true">·</span>
           <RouterLink
@@ -254,13 +258,13 @@ onBeforeUnmount(() => {
         <span>正在验证一键登录链接…</span>
       </div>
 
-      <div v-else-if="step === 'email'" key="step-email" class="mt-5 space-y-4">
+      <div v-else-if="step === 'email'" key="step-email" class="mt-4 space-y-4">
         <!-- Step 1：Google / GitHub + 邮箱一键登录注册一体流 -->
         <div class="space-y-2.5">
           <a
             :href="googleAuthUrl"
             data-test="oauth-google-btn"
-            class="vp-glass-card flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none dark:text-slate-100 dark:hover:bg-slate-800/95"
+            class="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-slate-200/85 bg-white/75 px-4 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none dark:border-white/14 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:bg-slate-800/90"
           >
             <svg class="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -286,7 +290,7 @@ onBeforeUnmount(() => {
           <a
             :href="githubAuthUrl"
             data-test="oauth-github-btn"
-            class="vp-glass-card flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none dark:text-slate-100 dark:hover:bg-slate-800/95"
+            class="flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] border border-slate-200/85 bg-white/75 px-4 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none dark:border-white/14 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:bg-slate-800/90"
           >
             <svg
               class="size-4 shrink-0 text-slate-900 dark:text-white"
@@ -327,7 +331,7 @@ onBeforeUnmount(() => {
                 required
                 autocomplete="email"
                 placeholder="researcher@university.edu"
-                class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+                class="h-11 rounded-[10px] border-slate-200/90 bg-white/85 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
               />
             </div>
           </div>
@@ -358,15 +362,22 @@ onBeforeUnmount(() => {
         class="mt-5"
         @submit.prevent="handleVerifyOtp"
       >
-        <!-- Step 2：6 格毛玻璃验证码核验流（1:1 对齐原定稿图 2） -->
+        <!-- Step 2：一体式工作台总窗舱内的 6 格验证码核验流（1:1 对齐图 2） -->
         <div
           v-if="statusMessage"
           data-test="otp-sent-notice"
-          class="vp-state-verified flex items-center justify-center gap-2 rounded-[10px] px-3.5 py-2.5 text-xs"
+          class="flex max-w-full items-center gap-2 overflow-hidden rounded-[10px] border border-emerald-400/45 bg-emerald-500/12 px-3 py-2.5 text-xs text-emerald-800 sm:px-3.5 dark:text-emerald-200"
         >
-          <CheckCircle2 :size="15" class="shrink-0" aria-hidden="true" />
-          <p class="min-w-0 truncate">
-            验证码已发送至 <strong class="font-bold">{{ otpEmail }}</strong>
+          <span
+            class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"
+            aria-hidden="true"
+          >
+            <Check :size="11" :stroke-width="3" />
+          </span>
+          <p class="min-w-0 flex-1 truncate">
+            6 位验证码已发送至
+            <strong class="font-bold text-slate-900 dark:text-white">{{ otpEmail }}</strong>
+            （含一键登录链接）
           </p>
         </div>
 
@@ -380,7 +391,7 @@ onBeforeUnmount(() => {
           type="submit"
           data-test="otp-verify-btn"
           :disabled="loading"
-          class="vp-cta-btn inline-flex h-12 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] text-xs font-bold disabled:opacity-60 sm:text-sm dark:shadow-[0_12px_28px_-4px_rgba(56,189,248,0.45),0_4px_16px_-2px_rgba(52,211,153,0.35)]"
+          class="vp-otp-cta-btn inline-flex h-12 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[11px] text-sm font-bold disabled:opacity-60"
         >
           <Loader2
             v-if="loading"
@@ -392,7 +403,7 @@ onBeforeUnmount(() => {
           <ArrowRight v-if="!loading" :size="15" aria-hidden="true" />
         </button>
 
-        <div class="mt-3.5 flex items-center justify-between gap-2 text-xs">
+        <div class="mt-4 flex items-center justify-between gap-2 text-xs">
           <button
             type="button"
             data-test="otp-change-email"
@@ -434,7 +445,7 @@ onBeforeUnmount(() => {
             required
             autocomplete="username"
             placeholder="请输入用户名或邮箱"
-            class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+            class="h-11 rounded-[10px] border-slate-200/90 bg-white/85 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
           />
         </div>
 
@@ -449,7 +460,7 @@ onBeforeUnmount(() => {
             required
             placeholder="请输入密码"
             autocomplete="current-password"
-            class="h-11 rounded-[10px] border-slate-200/90 bg-white/95 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
+            class="h-11 rounded-[10px] border-slate-200/90 bg-white/85 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
           />
         </div>
 
@@ -484,91 +495,62 @@ onBeforeUnmount(() => {
           <RouterLink
             to="/password-reset"
             data-test="forgot-password"
-            class="font-medium text-sky-700 underline-offset-4 hover:underline dark:text-sky-300"
+            class="font-medium text-blue-600 underline-offset-4 hover:underline dark:text-sky-400"
           >
             忘记密码？
           </RouterLink>
         </div>
       </form>
 
-      <!-- 卡片底部极简双端栏 / Step 2 垃圾箱与 OAuth 兜底条 -->
-      <div v-if="step === 'code'" key="footer-code" class="mt-6 pt-2">
-        <p
-          data-test="otp-spam-hint"
-          class="text-center text-[11px] leading-relaxed text-slate-600 dark:text-slate-300"
-        >
-          <span>邮件延迟？请检查「垃圾邮件」文件夹，或改用</span>
-          <svg
-            class="mx-1 inline-block size-3.5 align-[-2px]"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
+      <div
+        v-if="step === 'code'"
+        key="footer-code"
+        class="mt-5 border-t border-slate-200/70 pt-4 text-center text-[11.5px] text-slate-600 dark:border-white/10 dark:text-slate-400"
+      >
+        <p data-test="otp-spam-hint" class="leading-relaxed">
+          <span>邮件延迟？请检查「垃圾邮件」或使用</span>
+          <a
+            :href="googleAuthUrl"
+            class="mx-1 inline-flex items-center gap-1 font-semibold text-slate-800 underline-offset-2 hover:underline dark:text-slate-200"
           >
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29a11.98 11.98 0 0 0 0 10.76l3.99-3.14Z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-            />
-          </svg>
-          <span>Google / GitHub 一键登录</span>
+            <svg class="size-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29a11.98 11.98 0 0 0 0 10.76l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            <span>Google</span>
+          </a>
+          <span>/</span>
+          <a
+            :href="githubAuthUrl"
+            class="ml-1 font-semibold text-slate-800 underline-offset-2 hover:underline dark:text-slate-200"
+          >
+            GitHub
+          </a>
+          <span class="ml-0.5">一键登录</span>
         </p>
-
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <RouterLink
-            v-if="isRegisterRoute"
-            to="/login"
-            data-test="auth-switch-login-footer"
-            class="font-medium text-sky-700 hover:underline dark:text-sky-300"
-          >
-            已有账号？去登录
-          </RouterLink>
-          <button
-            v-else
-            type="button"
-            data-test="toggle-password-login"
-            class="cursor-pointer font-medium text-sky-700 hover:underline dark:text-sky-300"
-            @click="switchStep('password')"
-          >
-            使用账号密码登录
-          </button>
-
-          <p class="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-            <RouterLink
-              to="/terms"
-              data-test="login-terms-link"
-              class="underline-offset-4 hover:text-slate-950 hover:underline dark:hover:text-white"
-            >
-              用户协议
-            </RouterLink>
-            <span aria-hidden="true">·</span>
-            <RouterLink
-              to="/privacy"
-              data-test="login-privacy-link"
-              class="underline-offset-4 hover:text-slate-950 hover:underline dark:hover:text-white"
-            >
-              隐私政策
-            </RouterLink>
-          </p>
-        </div>
       </div>
 
-      <div v-else-if="step === 'email'" key="footer-email" class="mt-7">
+      <div v-else-if="step === 'email'" key="footer-email" class="mt-6">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <RouterLink
             v-if="isRegisterRoute"
             to="/login"
             data-test="auth-switch-login-footer"
-            class="font-medium text-sky-700 hover:underline dark:text-sky-300"
+            class="font-medium text-blue-600 hover:underline dark:text-sky-400"
           >
             已有账号？去登录
           </RouterLink>
@@ -576,7 +558,7 @@ onBeforeUnmount(() => {
             v-else
             type="button"
             data-test="toggle-password-login"
-            class="cursor-pointer font-medium text-sky-700 hover:underline dark:text-sky-300"
+            class="cursor-pointer font-medium text-blue-600 hover:underline dark:text-sky-400"
             @click="switchStep('password')"
           >
             使用账号密码登录
