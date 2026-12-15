@@ -229,7 +229,7 @@ test.describe("会话内核：流式状态机（SSE 桩）", () => {
       .toBe("fixed");
     const vw = page.viewportSize()?.width ?? 1280;
     const box = await shell.boundingBox();
-    expect(box?.width ?? 0).toBeLessThanOrEqual(Math.min(380, vw - 24));
+    expect(box?.width ?? 0).toBeLessThanOrEqual(Math.min(640, vw - 24));
 
     // 主内容区仍有正常宽度（没有被挤成一条竖线）
     const mainBox = await page.locator("main").boundingBox();

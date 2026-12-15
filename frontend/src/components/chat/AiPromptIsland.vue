@@ -2,14 +2,15 @@
 /**
  * 方案 A：底部居中 38px 袖珍微型 AI 灵动胶囊（Teleport 到 body）。
  * 收起态体积轻量零遮挡，兼容既有 [data-test="chat-fab"] / z-30 契约；
- * 点击或按 Cmd/Ctrl+J 原位展开 ChatShell 水晶对话舱。
+ * 点击或按 Cmd/Ctrl+J 原位展开 ChatShell 液态水晶对话舱。
  */
-import { Sparkles } from "lucide-vue-next";
+import { Send, Sparkles } from "lucide-vue-next";
 
 import { useChatStore } from "@/stores/chat";
-import { formatShortcut } from "@/utils/platform";
+import { IS_MAC, formatShortcut } from "@/utils/platform";
 
 const chat = useChatStore();
+const compactShortcut = IS_MAC ? "⌘J" : "⌃J";
 </script>
 
 <template>
@@ -28,18 +29,21 @@ const chat = useChatStore();
       <span class="text-muted-foreground" aria-hidden="true">·</span>
       <span class="whitespace-nowrap text-muted-foreground">核验论断</span>
       <kbd
-        class="ml-0.5 hidden rounded-md border border-slate-300/70 bg-white/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block dark:border-white/14 dark:bg-white/[0.06]"
+        :title="`快捷键 ${formatShortcut('J')}`"
+        class="ml-0.5 hidden rounded-md border border-slate-300/70 bg-white/75 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block dark:border-white/14 dark:bg-white/[0.07]"
       >
-        {{ formatShortcut("J") }}
+        {{ compactShortcut }}
       </kbd>
       <span
-        class="ml-0.5 inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] shadow-[0_0_10px_rgba(59,130,246,0.45)]"
+        class="ml-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] shadow-[0_0_12px_rgba(59,130,246,0.45)]"
+        :class="
+          chat.sending || chat.streamingMessageId
+            ? 'ring-2 ring-sky-300/65 animate-pulse motion-reduce:animate-none'
+            : ''
+        "
         aria-hidden="true"
       >
-        <span
-          v-if="chat.sending || chat.streamingMessageId"
-          class="size-1.5 animate-ping rounded-full bg-white motion-reduce:animate-none"
-        />
+        <Send class="size-3 -translate-x-[0.5px] translate-y-[0.5px] text-white" :stroke-width="2" />
       </span>
     </button>
   </Teleport>

@@ -595,7 +595,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           };
         });
         expect(floatGeom.position).toBe("fixed");
-        expect(floatGeom.width).toBeLessThanOrEqual(Math.min(380, vp.width - 24) + 1);
+        expect(floatGeom.width).toBeLessThanOrEqual(Math.min(640, vp.width - 24) + 1);
         expect(floatGeom.x).toBeGreaterThanOrEqual(-1);
         expect(floatGeom.x + floatGeom.width).toBeLessThanOrEqual(vp.width + 1);
         expect(floatGeom.y).toBeGreaterThanOrEqual(-1);

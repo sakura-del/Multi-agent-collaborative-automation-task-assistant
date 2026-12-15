@@ -42,6 +42,8 @@ function buildRouter() {
       { path: "/settings/api-keys", name: "api-keys", component: stub },
       { path: "/settings/plan", name: "plan", component: stub },
       { path: "/settings/account", name: "account-settings", component: stub },
+      { path: "/admin", name: "admin-console", component: stub },
+      { path: "/admin/byok", name: "admin-byok", component: stub },
     ],
   });
 }
@@ -74,8 +76,11 @@ describe("AppLayout 空间玻璃 80px 窄轨", () => {
     expect(sidebar.html()).not.toContain("max-w-0");
   });
 
-  it("上半区渲染 5 个直达 RouterLink 与设置触发按钮，当前页带 aria-current 冰蓝高亮", async () => {
+  it("上半区渲染 6 大核心工作区直达 RouterLink 且严格顶对齐，无设置冗余弹窗与橙饼角标", async () => {
     const wrapper = await mountLayout();
+    const navEl = wrapper.get('[data-test="app-sidebar"] .app-nav__links');
+    expect(navEl.classes()).toContain("justify-start");
+
     const tasksLink = wrapper.get('[data-test="nav-tasks"]');
     expect(tasksLink.element.tagName).toBe("A");
     expect(tasksLink.text()).toContain("任务大厅");
@@ -85,31 +90,53 @@ describe("AppLayout 空间玻璃 80px 窄轨", () => {
     expect(wrapper.get('[data-test="nav-manuscript-review"]').text()).toContain("草稿预审");
     expect(wrapper.get('[data-test="nav-reference-library"]').text()).toContain("引用库");
     expect(wrapper.get('[data-test="nav-extractions"]').text()).toContain("抽取矩阵");
-    expect(wrapper.get('[data-test="nav-settings-trigger"]').text()).toContain("设置");
+    expect(wrapper.get('[data-test="nav-workspaces"]').text()).toContain("团队空间");
+    expect(wrapper.find('[data-test="nav-settings-trigger"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="nav-settings-popover"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="nav-badge-tasks"]').exists()).toBe(false);
 
     const current = wrapper.findAll('.app-nav__links [aria-current="page"]');
     expect(current).toHaveLength(1);
     expect(current[0].text()).toContain("任务大厅");
   });
 
-  it("点击设置弹出二级水晶浮层展示全部素材/协作/设置子路由，点击账号气泡支持退出登录", async () => {
+  it("顶栏 5 枚随手工具胶囊与左轨 6 项 0 重复，账号气泡包含套餐/API Key/账号设置/意见反馈/退出登录及管理员入口", async () => {
     const wrapper = await mountLayout();
-    expect(wrapper.find('[data-test="nav-settings-popover"]').exists()).toBe(false);
-    await wrapper.get('[data-test="nav-settings-trigger"]').trigger("click");
-    await flushPromises();
 
-    const settingsPopover = wrapper.get('[data-test="nav-settings-popover"]');
-    for (const label of ["引用样式", "Word 模板", "导入文献", "团队", "用量", "我的模型", "API Key", "我的套餐", "账号设置"]) {
-      expect(settingsPopover.text()).toContain(label);
+    // 顶栏 5 枚零重复随手工具
+    const topbarLinks = [
+      wrapper.get('[data-test="topbar-nav-reference-import"]'),
+      wrapper.get('[data-test="topbar-nav-styles"]'),
+      wrapper.get('[data-test="topbar-nav-templates"]'),
+      wrapper.get('[data-test="topbar-nav-models"]'),
+      wrapper.get('[data-test="topbar-nav-observability"]'),
+    ];
+    const topbarLabels = topbarLinks.map((l) => l.text().trim());
+    const sidebarLabels = wrapper
+      .findAll('.app-nav__links a')
+      .map((l) => l.text().trim());
+    for (const label of topbarLabels) {
+      expect(sidebarLabels).not.toContain(label);
     }
 
-    // 点账号弹出账号小气泡并关闭设置浮层
+    // 点左轨账号弹出账户菜单
     await wrapper.get('[data-test="nav-account-trigger"]').trigger("click");
     await flushPromises();
-    expect(wrapper.find('[data-test="nav-settings-popover"]').exists()).toBe(false);
     const accountPopover = wrapper.get('[data-test="nav-account-popover"]');
+    expect(accountPopover.find('[data-test="nav-plan"]').exists()).toBe(true);
+    expect(accountPopover.find('[data-test="nav-api-keys"]').exists()).toBe(true);
     expect(accountPopover.find('[data-test="nav-account-settings"]').exists()).toBe(true);
+    expect(accountPopover.find('[data-test="nav-feedback"]').exists()).toBe(true);
     expect(accountPopover.find('button[aria-label="退出登录"]').exists()).toBe(true);
+    expect(accountPopover.find('[data-test="nav-admin-console"]').exists()).toBe(false);
+
+    // 管理员角色可见后台管理与 BYOK 看板
+    const { useAuthStore } = await import("@/stores/auth");
+    const auth = useAuthStore();
+    auth.user = { id: "u-admin", username: "admin", email: "a@vp.me", role: "admin" } as never;
+    await flushPromises();
+    expect(accountPopover.find('[data-test="nav-admin-console"]').exists()).toBe(true);
+    expect(accountPopover.find('[data-test="nav-admin-byok"]').exists()).toBe(true);
   });
 
   it("顶栏默认渲染移动端导航触发按钮，点击可展开并关闭移动端抽屉（Issue #64）", async () => {
@@ -413,10 +440,10 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
       b.textContent?.includes("设置"),
     );
     expect(settingsBtn).toBeDefined();
-    expect(mobileNav.textContent).not.toContain("我的模型");
+    expect(mobileNav.textContent).not.toContain("模型配置");
     settingsBtn?.click();
     await flushPromises();
-    expect(mobileNav.textContent).toContain("我的模型");
+    expect(mobileNav.textContent).toContain("模型配置");
 
     const mobileCmdBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("快速搜索"),
@@ -607,7 +634,7 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     wrapper.unmount();
   });
 
-  it("子路由侧栏高亮父级、显示待办角标且 TopBar 动态呈现匹配任务标题（Wave 2B）", async () => {
+  it("子路由侧栏高亮父级（无橙饼角标），TopBar 动态呈现匹配任务标题（Wave 2B）", async () => {
     const router = buildRouter();
     await router.push("/tasks/t-wave2b");
     await router.isReady();
@@ -631,9 +658,9 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     });
     await flushPromises();
 
-    // 子路由 /tasks/t-wave2b 高亮父级任务导航
+    // 子路由 /tasks/t-wave2b 高亮父级任务导航且不渲染橙饼角标
     expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sky-500/12");
-    expect(wrapper.get('[data-test="nav-badge-tasks"]').text()).toBe("4");
+    expect(wrapper.find('[data-test="nav-badge-tasks"]').exists()).toBe(false);
 
     // 切到筛选子路由仍高亮任务，且面包屑包含指向任务详情的真实标题
     await router.push("/tasks/t-wave2b/screening");
@@ -643,13 +670,10 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     expect(breadcrumb.text()).toContain("多智能体 RAG 综述实验");
     expect(breadcrumb.text()).toContain("PRISMA 筛选");
 
-    // /workspaces/w1 高亮设置触发入口，点开浮层可见团队导航项高亮
+    // /workspaces/w1 直接高亮左轨「团队空间」一级入口
     await router.push("/workspaces/w1");
     await flushPromises();
-    expect(wrapper.get('[data-test="nav-settings-trigger"]').classes().join(" ")).toContain("bg-sky-500/12");
-    await wrapper.get('[data-test="nav-settings-trigger"]').trigger("click");
-    await flushPromises();
-    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sky-500/14");
+    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sky-500/12");
     wrapper.unmount();
   });
 
@@ -727,12 +751,13 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
       expect(headerHtml.toUpperCase()).not.toContain(dot);
     }
 
-    // 3) 底部 38px 袖珍微胶囊存在，点击展开底部居中 ChatShell
+    // 3) 底部 38px 袖珍微胶囊存在且内嵌纸飞机 SVG 图标，点击展开底部居中 ChatShell
     const fab = document.body.querySelector('[data-test="chat-fab"]') as HTMLButtonElement | null;
     expect(fab).not.toBeNull();
     expect(fab?.className).toContain("h-[38px]");
     expect(fab?.className).toContain("rounded-full");
     expect(fab?.className.split(/\s+/)).toContain("z-30");
+    expect(fab?.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
 
     fab?.click();
     await flushPromises();

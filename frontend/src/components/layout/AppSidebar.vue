@@ -1,23 +1,23 @@
 <script setup lang="ts">
 /**
- * 空间玻璃窄轨导航（Stage 3 & 4 1:1 终态）：
- * - 桌面端固定唯一 `w-[80px]` 悬浮圆角水晶窄轨（图标 + 下方 11px 短标签），彻底移除旧 232px 宽侧栏、搜索框与 GlobalPromptEntry；
- * - 点击「设置」在窄轨右侧 `left-[92px]` 弹出 `.vp-glass-tray` 二级浮层菜单；
- * - 底部贴底保留 `? 帮助` 与 `👤 账号`（点击弹出账号设置与退出登录气泡）；
+ * 空间玻璃窄轨导航（Stage 3 & 4 终极零重复收口）：
+ * - 桌面端固定唯一 `w-[80px]` 悬浮圆角水晶窄轨，顶部 `justify-start pt-1 gap-2` 对齐主舞台；
+ * - 上半区直达 6 大核心工作区（任务大厅 / 知识库 / 草稿预审 / 引用库 / 抽取矩阵 / 团队空间）；
+ * - 底部贴底无分割线展示 `? 帮助` 与 `账号`（弹出含套餐 / API Key / 账号设置 / 意见反馈 / 退出登录的气泡）；
  * - 移动端保持完整滑出抽屉（`md:hidden`）。
  */
+import AccountPopoverMenu from "@/components/layout/AccountPopoverMenu.vue";
 import GlobalPromptEntry from "@/components/layout/GlobalPromptEntry.vue";
 import VeriPaperPrismLogo from "@/components/common/VeriPaperPrismLogo.vue";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   ChevronRight,
+  CircleUserRound,
   HelpCircle,
   LogOut,
   MessageSquarePlus,
   Search,
-  Settings2,
-  UserRound,
   X,
 } from "lucide-vue-next";
 
@@ -48,6 +48,7 @@ const props = defineProps<{
   mobileOpen: boolean;
   username: string;
   email: string;
+  isAdmin?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -61,7 +62,6 @@ const emit = defineEmits<{
 const reduced = useReducedMotion();
 
 const asideRef = ref<HTMLElement | null>(null);
-const settingsPopoverOpen = ref(false);
 const accountPopoverOpen = ref(false);
 const mobileOpenGroup = ref<string | null>(null);
 
@@ -72,13 +72,9 @@ function groupOfCurrent(): string | null {
 const currentInGroup = (group: SidebarNavGroup) =>
   group.items.some((item) => item.name === props.current);
 
-const isAnyGroupCurrent = () =>
-  props.groups.some((group) => currentInGroup(group));
-
 watch(
   () => props.current,
   () => {
-    settingsPopoverOpen.value = false;
     accountPopoverOpen.value = false;
     const label = groupOfCurrent();
     if (label) {
@@ -88,23 +84,16 @@ watch(
   { immediate: true },
 );
 
-function toggleSettingsPopover() {
-  accountPopoverOpen.value = false;
-  settingsPopoverOpen.value = !settingsPopoverOpen.value;
-}
-
 function toggleAccountPopover() {
-  settingsPopoverOpen.value = false;
   accountPopoverOpen.value = !accountPopoverOpen.value;
 }
 
 function closeDesktopPopovers() {
-  settingsPopoverOpen.value = false;
   accountPopoverOpen.value = false;
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
-  if (!settingsPopoverOpen.value && !accountPopoverOpen.value) return;
+  if (!accountPopoverOpen.value) return;
   const target = event.target as Node | null;
   if (asideRef.value && target && !asideRef.value.contains(target)) {
     closeDesktopPopovers();
@@ -112,7 +101,7 @@ function onDocumentPointerDown(event: PointerEvent) {
 }
 
 function onDesktopKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && (settingsPopoverOpen.value || accountPopoverOpen.value)) {
+  if (event.key === "Escape" && accountPopoverOpen.value) {
     event.stopPropagation();
     closeDesktopPopovers();
   }
@@ -250,6 +239,7 @@ const LEAF_SHORT_LABELS: Record<string, string> = {
   "manuscript-review": "草稿预审",
   "reference-library": "引用库",
   extractions: "抽取矩阵",
+  workspaces: "团队空间",
 };
 
 const appVersion = typeof __APP_VERSION__ === "undefined" ? "dev" : __APP_VERSION__;
@@ -258,15 +248,15 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
 </script>
 
 <template>
-  <!-- 桌面端：唯一固定 80px 悬浮圆角水晶窄轨（Glisse 铁律：外框禁 overflow-hidden） -->
+  <!-- 桌面端：唯一固定 80px 悬浮圆角水晶窄轨（Glisse 铁律：外框禁 overflow-hidden，保留 z-30） -->
   <aside
     ref="asideRef"
     data-test="app-sidebar"
     aria-label="主导航"
-    class="vp-glass-tray sticky top-[4.25rem] z-30 mt-3.5 hidden h-[calc(100dvh-5.25rem)] w-[80px] shrink-0 flex-col justify-between rounded-[26px] px-1.5 py-3 select-none md:flex"
+    class="vp-glass-tray vp-command-hub-surface sticky top-[4.25rem] z-30 mt-3.5 hidden h-[calc(100dvh-5.25rem)] w-[80px] shrink-0 flex-col justify-between rounded-[26px] px-1.5 py-3 select-none md:flex"
   >
-    <!-- 上半区：6 枚垂直居中的图标 + 11px 短标签 -->
-    <nav class="app-nav__links flex flex-1 flex-col justify-center gap-1" aria-label="主工作区导航">
+    <!-- 上半区：6 大核心工作区严格顶对齐 -->
+    <nav class="app-nav__links flex flex-1 flex-col justify-start gap-2 pt-1" aria-label="主工作区导航">
       <RouterLink
         v-for="item in props.leaves"
         :key="item.name"
@@ -284,48 +274,16 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         <span class="max-w-full truncate text-[11px] leading-none tracking-tight">
           {{ LEAF_SHORT_LABELS[item.name] ?? item.label }}
         </span>
-        <!-- 激活态右上角小蓝点，或待办计数微徽标 -->
         <span
-          v-if="item.badge && item.badge > 0"
-          :data-test="`nav-badge-${item.name}`"
-          class="absolute top-1 right-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 py-0.2 text-[9.5px] font-bold text-white tabular-nums shadow-2xs"
-        >
-          {{ item.badge > 99 ? "99+" : item.badge }}
-        </span>
-        <span
-          v-else-if="props.current === item.name"
+          v-if="props.current === item.name"
           class="absolute top-1.5 right-2 size-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.75)]"
           aria-hidden="true"
         />
       </RouterLink>
-
-      <!-- 第 6 枚：设置（点击在右侧 left-[92px] 弹出二级水晶菜单） -->
-      <button
-        type="button"
-        data-test="nav-settings-trigger"
-        :aria-expanded="settingsPopoverOpen"
-        aria-haspopup="menu"
-        title="工作区设置与更多工具"
-        class="relative flex w-full flex-col items-center justify-center gap-1 rounded-[16px] px-1 py-2 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        :class="
-          settingsPopoverOpen || isAnyGroupCurrent()
-            ? 'bg-sky-500/12 font-semibold text-sky-700 ring-1 ring-sky-400/30 dark:bg-sky-400/16 dark:text-sky-200'
-            : 'font-medium text-muted-foreground hover:bg-white/55 hover:text-foreground dark:hover:bg-white/[0.06]'
-        "
-        @click="toggleSettingsPopover"
-      >
-        <Settings2 :size="18" aria-hidden="true" />
-        <span class="text-[11px] leading-none tracking-tight">设置</span>
-        <span
-          v-if="isAnyGroupCurrent()"
-          class="absolute top-1.5 right-2 size-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.75)]"
-          aria-hidden="true"
-        />
-      </button>
     </nav>
 
-    <!-- 底部贴底：仅 ? 帮助 与 👤 账号 -->
-    <div class="mt-2 flex shrink-0 flex-col gap-1 border-t border-black/8 pt-2.5 dark:border-white/10">
+    <!-- 底部贴底：仅 ? 帮助 与 账号（无生硬分割横线） -->
+    <div class="mt-2 flex shrink-0 flex-col gap-1.5 pt-1">
       <button
         type="button"
         data-test="nav-help"
@@ -347,50 +305,14 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         :aria-expanded="accountPopoverOpen"
         aria-haspopup="menu"
         aria-label="账号与退出"
-        title="账号设置与退出登录"
+        title="账号、套餐与密钥管理"
         class="flex w-full flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-muted-foreground transition-colors hover:bg-white/55 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-white/[0.06]"
         :class="accountPopoverOpen ? 'bg-white/60 text-foreground dark:bg-white/10' : ''"
         @click="toggleAccountPopover"
       >
-        <UserRound :size="18" aria-hidden="true" />
+        <CircleUserRound :size="18" aria-hidden="true" />
         <span class="text-[11px] leading-none font-medium tracking-tight">账号</span>
       </button>
-    </div>
-
-    <!-- 设置二级水晶浮层菜单（窄轨右侧 left-[92px]） -->
-    <div
-      v-if="settingsPopoverOpen"
-      data-test="nav-settings-popover"
-      role="menu"
-      aria-label="设置与更多功能"
-      class="vp-glass-tray absolute top-3 left-[92px] z-40 w-60 rounded-[22px] p-3 shadow-2xl"
-    >
-      <div class="space-y-3 overflow-hidden rounded-[inherit]">
-        <div v-for="group in props.groups" :key="group.label" class="space-y-1">
-          <p class="px-2 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-            {{ group.label }}
-          </p>
-          <div class="grid grid-cols-1 gap-0.5">
-            <RouterLink
-              v-for="item in group.items"
-              :key="item.name"
-              :to="{ name: item.name }"
-              :data-test="`nav-${item.name}`"
-              role="menuitem"
-              class="flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors"
-              :class="
-                props.current === item.name
-                  ? 'bg-sky-500/14 font-semibold text-sky-700 dark:bg-sky-400/18 dark:text-sky-200'
-                  : 'text-foreground/85 hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.07]'
-              "
-              @click="closeDesktopPopovers"
-            >
-              <component :is="item.icon" :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span class="truncate">{{ item.label }}</span>
-            </RouterLink>
-          </div>
-        </div>
-      </div>
     </div>
 
     <!-- 账号小气泡（窄轨右下 left-[92px]） -->
@@ -399,53 +321,17 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       data-test="nav-account-popover"
       role="menu"
       aria-label="账号操作"
-      class="vp-glass-tray absolute bottom-0 left-[92px] z-40 w-52 rounded-[18px] p-2.5 shadow-xl"
+      class="vp-glass-tray vp-command-hub-surface absolute bottom-0 left-[92px] z-40 w-56 rounded-[18px] p-2.5 shadow-xl"
     >
-      <div class="space-y-2 overflow-hidden rounded-[inherit]">
-        <div class="border-b border-black/8 px-2 pb-2 dark:border-white/10">
-          <p class="truncate text-xs font-semibold text-foreground">{{ props.username }}</p>
-          <p v-if="props.email" class="truncate text-[11px] text-muted-foreground">{{ props.email }}</p>
-        </div>
-        <div class="flex flex-col gap-0.5">
-          <RouterLink
-            :to="{ name: 'account-settings' }"
-            data-test="nav-account-settings"
-            role="menuitem"
-            class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground/90 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.07]"
-            @click="closeDesktopPopovers"
-          >
-            <UserRound :size="13" aria-hidden="true" />
-            <span>账号设置</span>
-          </RouterLink>
-          <button
-            type="button"
-            data-test="nav-feedback"
-            role="menuitem"
-            class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-foreground/90 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.07]"
-            @click="
-              closeDesktopPopovers();
-              emit('openFeedback');
-            "
-          >
-            <MessageSquarePlus :size="13" aria-hidden="true" />
-            <span>意见反馈</span>
-          </button>
-          <button
-            type="button"
-            data-test="nav-logout"
-            aria-label="退出登录"
-            role="menuitem"
-            class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
-            @click="
-              closeDesktopPopovers();
-              emit('logout');
-            "
-          >
-            <LogOut :size="13" aria-hidden="true" />
-            <span>退出登录</span>
-          </button>
-        </div>
-      </div>
+      <AccountPopoverMenu
+        :username="props.username"
+        :email="props.email"
+        :is-admin="Boolean(props.isAdmin)"
+        test-prefix="nav"
+        @close="closeDesktopPopovers"
+        @open-feedback="emit('openFeedback')"
+        @logout="emit('logout')"
+      />
     </div>
   </aside>
 

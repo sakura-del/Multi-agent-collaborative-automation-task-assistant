@@ -835,14 +835,23 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
     wrapper.unmount();
   });
 
-  it("待确认卡片支持在列表页直接一键批准规划（携带真实 revision）", async () => {
+  it("待确认卡片支持一键批准规划且不渲染冗余查看规划详情按钮，失败卡片不含修订版术语", async () => {
     const wrapper = await mountWith([
-      task({ task_id: "t-wait", status: "waiting_approval", revision: 4 }),
+      task({ task_id: "t-wait", status: "waiting_approval", revision: 4, plan_version: 2 }),
+      task({ task_id: "t-fail", status: "failed", revision: 3, plan_version: 1 }),
     ]);
     const { useTaskStore } = await import("@/stores/tasks");
     const store = useTaskStore();
     const approveSpy = vi.fn().mockResolvedValue({ task_id: "t-wait", status: "running", revision: 5 });
     store.approve = approveSpy as never;
+
+    const waitCard = wrapper.get('[data-test="task-row-t-wait"]');
+    expect(waitCard.text()).not.toContain("查看规划详情");
+    expect(waitCard.findAll('button[aria-label="打开"]')).toHaveLength(1);
+
+    const failCard = wrapper.get('[data-test="task-row-t-fail"]');
+    expect(failCard.text()).not.toContain("修订版 r");
+    expect(failCard.text()).toContain("规划 v1 · 自动止损保护");
 
     await wrapper.get('[data-test="quick-approve-t-wait"]').trigger("click");
     await flushPromises();
@@ -851,12 +860,15 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
     wrapper.unmount();
   });
 
-  it("运行中卡片带流光类名，且 4 枚智能体阶段胶囊排在进度条上方", async () => {
+  it("运行中卡片带流光类名、无裸文本 ✓，且 4 枚智能体阶段胶囊排在进度条上方", async () => {
     const wrapper = await mountWith([task({ task_id: "t-run-ui", status: "running" })]);
     const card = wrapper.get('[data-test="task-row-t-run-ui"]');
     expect(card.classes()).toContain("vp-bento-card--running");
 
-    const pillsEl = card.get('[data-test="agent-stage-pills"]').element;
+    const pills = card.get('[data-test="agent-stage-pills"]');
+    expect(pills.text()).not.toContain("✓");
+    expect(card.text()).toContain("执行进度");
+    const pillsEl = pills.element;
     const barEl = card.get('[role="progressbar"]').element;
     expect(
       Boolean(pillsEl.compareDocumentPosition(barEl) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -864,7 +876,7 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
     wrapper.unmount();
   });
 
-  it("已完成卡片水合 .docx 后右上仅保留单一 .docx 按钮（无双角标），仍保留已完成副标题并可导出", async () => {
+  it("已完成卡片水合 .docx 后渲染微缩三节点 PRISMA 文档流向图且右上仅留单一 .docx 按钮", async () => {
     getTaskSpy.mockResolvedValue({
       task_id: "t-done-snap",
       status: "completed",
@@ -889,7 +901,7 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
         bibliography: [{ title: "Ref 1" }, { title: "Ref 2" }, { title: "Ref 3" }],
         scores: {},
         issues: [],
-        stats: {},
+        stats: { identified_total: 1240 },
         claim_stats: { total: 20, supported: 19, supported_rate: 0.95 },
       },
       created_at: "2026-12-10T00:00:00Z",
@@ -913,6 +925,16 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
       expect(card.text()).toContain("PRISMA 纳入 3 篇");
       // 存在 .docx 时消除右上角「✓ 已完成」双角标
       expect(card.find('[data-test="terminal-status-label"]').exists()).toBe(false);
+
+      const miniFlow = card.get('[data-test="prisma-mini-flow"]');
+      expect(miniFlow.findAll("rect")).toHaveLength(3);
+      expect(miniFlow.findAll("path")).toHaveLength(2);
+      expect(miniFlow.text()).toContain("1,240 → 纳入 3 篇");
+
+      // 6 枚磁贴均含 22×22 双细节学术 SVG，配额胶囊链接指向 plan
+      expect(wrapper.find('[data-test="hub-quota-link"]').exists()).toBe(true);
+      const firstTileSvg = wrapper.get('[data-test="hub-tile-literature_review"] svg');
+      expect(firstTileSvg.attributes("width")).toBe("22");
 
       await wrapper.get('[data-test="quick-docx-t-done-snap"]').trigger("click");
       await flushPromises();

@@ -89,7 +89,7 @@ test("我的模型：接入 / 脱敏 / 测试失败不伪装 / 二次确认删�
   }
 });
 
-test("侧栏：固定 80px 水晶窄轨可直接切页与弹出设置菜单", async ({ page, request }) => {
+test("侧栏与顶栏：固定 80px 水晶窄轨直达核心区，顶栏工具胶囊直达模型配置", async ({ page, request }) => {
   test.skip(test.info().project.name === "mobile-chrome", "移动端侧栏为抽屉，无桌面窄轨");
   await login(page, request);
 
@@ -98,14 +98,14 @@ test("侧栏：固定 80px 水晶窄轨可直接切页与弹出设置菜单", as
   const box = await sidebar.boundingBox();
   expect(box?.width ?? 0).toBeLessThanOrEqual(96);
 
-  // 窄轨直达链接切页
+  // 窄轨直达链接切页（含第 6 项团队空间）
   await page.locator('[data-test="nav-knowledge"]').click();
   await page.waitForURL("**/knowledge", { timeout: 10_000 });
+  await page.locator('[data-test="nav-workspaces"]').click();
+  await page.waitForURL("**/workspaces", { timeout: 10_000 });
 
-  // 点击设置弹出二级浮层进入模型设置
-  await page.locator('[data-test="nav-settings-trigger"]').click();
-  await expect(page.locator('[data-test="nav-settings-popover"]')).toBeVisible();
-  await page.locator('[data-test="nav-models"]').click();
+  // 顶栏随手工具胶囊直达模型配置
+  await page.locator('[data-test="topbar-nav-models"]').click();
   await page.waitForURL("**/settings/models", { timeout: 10_000 });
 });
 

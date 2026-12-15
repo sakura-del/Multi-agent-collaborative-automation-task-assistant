@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { ArrowRight, CheckCircle2, FileDown, FileText, Play } from "lucide-vue-next";
 
 import type { Artifact, TaskSnapshot, TaskStatus, TaskSummary } from "@/api/types";
+import PrismaMiniFlowDiagram from "@/components/tasks/PrismaMiniFlowDiagram.vue";
 import TaskStatusIcon from "@/components/tasks/TaskStatusIcon.vue";
 import {
   formatDateTime,
@@ -128,6 +129,25 @@ const bibliographyCount = computed<number | null>(() => {
   return Array.isArray(bib) ? bib.length : null;
 });
 
+const candidateCount = computed<number | null>(() => {
+  const stats = props.snapshot?.review_report?.stats;
+  if (!stats || typeof stats !== "object") return null;
+  for (const key of ["identified_total", "candidate_count", "screened_total", "total_papers"]) {
+    const val = stats[key];
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+      return Math.round(val);
+    }
+  }
+  return null;
+});
+
+const activeSubtaskSummary = computed(() => {
+  if (subtasks.value.length > 0) {
+    return `已完成 ${completedSubtasksCount.value} / ${subtasks.value.length} 阶段`;
+  }
+  return "四智能体协同编排中";
+});
+
 const planNodeCount = computed(() => props.snapshot?.plan?.nodes?.length ?? 0);
 const acceptanceCount = computed(() => props.snapshot?.plan?.acceptance_criteria?.length ?? 0);
 
@@ -148,10 +168,10 @@ const statusPillClass = computed(() => {
 });
 
 function subtaskPillLabel(status: string): string {
-  if (status === "completed") return "已完成 ✓";
+  if (status === "completed") return "100%";
   if (status === "running" || status === "retrying") return "进行中";
   if (status === "failed") return "异常";
-  return "等待中";
+  return "（等待中）";
 }
 </script>
 
@@ -173,7 +193,19 @@ function subtaskPillLabel(status: string): string {
             class="line-clamp-2 text-[15px] font-semibold leading-snug tracking-tight text-foreground"
             :title="task.title"
           >
-            {{ titleParts.main || task.title }}
+            <button
+              v-if="needsAction"
+              type="button"
+              data-test="open-task-btn"
+              aria-label="打开"
+              class="text-left transition-colors hover:text-primary focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              @click.stop="emit('open', task.task_id)"
+            >
+              {{ titleParts.main || task.title }}
+            </button>
+            <template v-else>
+              {{ titleParts.main || task.title }}
+            </template>
           </h3>
         </div>
         <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground">
@@ -248,13 +280,10 @@ function subtaskPillLabel(status: string): string {
     </div>
 
     <!-- 主体内容区：按四态精准分层 -->
-    <!-- 1) 进行中：阶段小字 → 4 枚智能体胶囊（在上）→ 蓝紫至翠绿进度条（在下，仅运行中含 role="progressbar"） -->
+    <!-- 1) 进行中：合并进度提示 → 4 枚智能体胶囊（在上，严禁裸 ✓）→ 蓝紫至翠绿进度条（在下） -->
     <div v-if="active" class="space-y-2.5">
-      <div class="flex items-center justify-between text-[12px]">
-        <span class="font-medium text-foreground">
-          {{ subtasks.length > 0 ? `执行节点进度 ${completedSubtasksCount} / ${subtasks.length}` : '四智能体协同编排流水线' }}
-        </span>
-        <span class="font-semibold text-primary tabular-nums">{{ progressPercent }}%</span>
+      <div class="text-[12px] font-semibold text-foreground tabular-nums">
+        执行进度 {{ progressPercent }}% · {{ activeSubtaskSummary }}
       </div>
 
       <div data-test="agent-stage-pills" class="flex flex-wrap gap-1.5">
@@ -357,7 +386,8 @@ function subtaskPillLabel(status: string): string {
             v-if="!verifiedRateLabel && bibliographyCount === null"
             class="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
           >
-            ✓ 综述报告已就绪
+            <CheckCircle2 class="size-3.5" aria-hidden="true" />
+            综述报告已就绪
           </span>
         </div>
 
@@ -370,22 +400,11 @@ function subtaskPillLabel(status: string): string {
         </p>
       </div>
 
-      <!-- 微缩三步 PRISMA 流向小卡 -->
-      <div
-        class="hidden shrink-0 flex-col items-center gap-1.5 rounded-xl border border-black/8 bg-white/70 px-2.5 py-2 sm:flex dark:border-white/10 dark:bg-white/[0.05]"
-        aria-hidden="true"
-      >
-        <div class="flex items-center gap-1">
-          <span class="h-3.5 w-3.5 rounded-[4px] border border-sky-500/30 bg-sky-500/10" />
-          <span class="h-px w-2 bg-slate-400/60 dark:bg-slate-500/60" />
-          <span class="h-3.5 w-3.5 rounded-[4px] border border-cyan-500/30 bg-cyan-500/10" />
-          <span class="h-px w-2 bg-slate-400/60 dark:bg-slate-500/60" />
-          <span class="h-3.5 w-3.5 rounded-[4px] border border-emerald-500/45 bg-emerald-500/20" />
-        </div>
-        <span class="text-[10px] font-medium text-muted-foreground tabular-nums">
-          {{ bibliographyCount !== null ? `纳入 ${bibliographyCount} 篇` : 'PRISMA' }}
-        </span>
-      </div>
+      <!-- 微缩三节点 PRISMA 文档流向图 -->
+      <PrismaMiniFlowDiagram
+        :included-count="bibliographyCount"
+        :candidate-count="candidateCount"
+      />
     </div>
 
     <!-- 4) 失败 / 已取消 -->
@@ -457,19 +476,20 @@ function subtaskPillLabel(status: string): string {
         >
           {{
             needsAction
-              ? `${planNodeCount || 4} 智能体编排 · 规划 v${task.plan_version}`
-              : `修订版 r${task.revision}`
+              ? `${planNodeCount || 4} 智能体协同 · 规划 v${task.plan_version}`
+              : `规划 v${task.plan_version} · 自动止损保护`
           }}
         </span>
 
         <button
+          v-if="!needsAction"
           type="button"
           data-test="open-task-btn"
           aria-label="打开"
           class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/90 bg-white/85 px-3 py-1 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:bg-white hover:text-slate-950 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/14"
           @click.stop="emit('open', task.task_id)"
         >
-          <span>{{ needsAction ? '查看规划详情' : '查看诊断详情' }}</span>
+          <span>查看诊断详情</span>
           <ArrowRight class="size-3.5" aria-hidden="true" />
         </button>
       </template>

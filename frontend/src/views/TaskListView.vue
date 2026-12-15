@@ -3,22 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import {
   ArrowRight,
-  BookOpen,
   ChevronUp,
   Clock,
-  FileText,
-  GitBranch,
-  Languages,
   LayoutGrid,
   Loader2,
   Plus,
-  ShieldCheck,
   Sparkles,
-  Target,
 } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import BeTimeline from "@/components/motion/BeTimeline.vue";
+import CommandHubTileIcon from "@/components/tasks/CommandHubTileIcon.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import TaskBentoCard from "@/components/tasks/TaskBentoCard.vue";
@@ -208,23 +203,14 @@ const FILTER_DOT_CLASS: Record<FilterValue, string> = {
   ended: "bg-slate-400 dark:bg-slate-500",
 };
 
-const TILE_ICONS: Record<CommandHubTileMeta["id"], unknown> = {
-  literature_review: BookOpen,
-  research_gaps: Target,
-  verify_citations: ShieldCheck,
-  citation_snowballing: GitBranch,
-  thesis_proposal: FileText,
-  paper_translation: Languages,
-};
-
 const billingQuotaText = computed(() => {
   const usage = billingUsage.value;
-  if (!usage) return "免费体验额度";
+  if (!usage) return "本月免费体验额度";
   if (usage.monthly_reviews === -1) {
     return `${usage.plan_name || "专业版"} · 不限额度`;
   }
   const remaining = usage.reviews_remaining ?? Math.max(0, usage.monthly_reviews - usage.reviews_used);
-  return `${remaining} / ${usage.monthly_reviews} 本月篇数`;
+  return `本月剩余 ${remaining} / ${usage.monthly_reviews} 篇免费额度`;
 });
 
 onMounted(() => {
@@ -873,19 +859,28 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center gap-2">
           <div
             data-test="hub-quota-capsule"
-            class="inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/85 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs backdrop-blur-md dark:border-white/15 dark:bg-slate-900/70"
+            class="inline-flex items-center gap-2 rounded-full border border-slate-200/85 bg-white/85 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs backdrop-blur-md dark:border-white/15 dark:bg-slate-900/70"
           >
-            <span class="text-muted-foreground tabular-nums">{{ billingQuotaText }}</span>
+            <span
+              class="size-1.5 shrink-0 rounded-full bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.75)]"
+              aria-hidden="true"
+            />
+            <RouterLink
+              to="/settings/plan"
+              data-test="hub-quota-link"
+              class="text-muted-foreground tabular-nums transition-colors hover:text-foreground"
+            >
+              {{ billingQuotaText }}
+            </RouterLink>
             <span class="text-muted-foreground/50" aria-hidden="true">·</span>
             <button
               type="button"
               data-test="run-demo-task"
               :disabled="demoRunning"
-              class="inline-flex items-center gap-1 font-semibold text-primary transition-colors hover:text-primary/80 disabled:opacity-50"
+              class="font-semibold text-foreground transition-colors hover:text-primary disabled:opacity-50"
               @click="handleRunDemoTask"
             >
-              <Sparkles class="size-3" aria-hidden="true" />
-              <span>{{ demoRunning ? "启动中…" : "运行免费示例" }}</span>
+              {{ demoRunning ? "启动中…" : "运行免费示例" }}
             </button>
           </div>
         </div>
@@ -923,7 +918,7 @@ onBeforeUnmount(() => {
         </button>
       </form>
 
-      <!-- 6 等宽预设磁贴矩阵 -->
+      <!-- 6 等宽预设磁贴矩阵（左右双栏：左侧 22×22 双细节学术 SVG + 右侧标题与两行简介） -->
       <div class="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         <button
           v-for="tile in COMMAND_HUB_TILES"
@@ -933,26 +928,25 @@ onBeforeUnmount(() => {
           :data-test="`hub-tile-${tile.id}`"
           :aria-pressed="selectedTileId === tile.id"
           :class="[
-            'vp-glass-card group flex flex-col items-start gap-1.5 rounded-[16px] p-3 text-left transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5',
+            'vp-glass-card group flex items-start gap-2.5 rounded-[16px] p-3 text-left transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5',
             selectedTileId === tile.id || (selectedFormPreset === tile.id && showForm)
               ? 'ring-1 ring-primary/50'
               : '',
           ]"
           @click="handleTileClick(tile)"
         >
-          <div class="flex w-full items-center gap-1.5">
-            <component
-              :is="TILE_ICONS[tile.id]"
-              class="size-4 shrink-0 text-primary transition-transform duration-150 group-hover:scale-105"
-              aria-hidden="true"
-            />
-            <span class="truncate text-[12.5px] font-semibold text-foreground">
+          <CommandHubTileIcon
+            :tile-id="tile.id"
+            class="mt-0.5 transition-transform duration-150 group-hover:scale-105"
+          />
+          <div class="min-w-0 flex-1 space-y-1">
+            <span class="block truncate text-[12.5px] font-semibold text-foreground">
               {{ tile.label }}
             </span>
+            <p class="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+              {{ tile.subtitle }}
+            </p>
           </div>
-          <p class="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-            {{ tile.subtitle }}
-          </p>
         </button>
       </div>
     </section>
@@ -1027,7 +1021,7 @@ onBeforeUnmount(() => {
           <span>{{ option.label }}</span>
           <span
             :data-test="option.statTestid"
-            class="rounded-md bg-slate-900/[0.06] px-1.5 py-0.5 text-[11px] font-medium tabular-nums dark:bg-white/10"
+            class="rounded-md bg-slate-900/[0.06] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums dark:bg-white/10"
           >{{ counts[option.key] }}</span>
         </button>
       </div>

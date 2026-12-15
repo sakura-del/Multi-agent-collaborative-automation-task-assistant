@@ -1,23 +1,24 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { getActivePinia } from "pinia";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
-  FileInput,
-  FileSearch,
-  Library,
+  Activity,
+  FileText,
   Moon,
   PanelLeftOpen,
+  SlidersHorizontal,
   Sun,
-  Table2,
+  TextQuote,
+  Upload,
 } from "lucide-vue-next";
 
+import AccountPopoverMenu from "@/components/layout/AccountPopoverMenu.vue";
 import VeriPaperPrismLogo from "@/components/common/VeriPaperPrismLogo.vue";
 import { useTheme } from "@/composables/useTheme";
 import { DURATION, EASE_OUT } from "@/lib/ease";
 import { useAuthStore } from "@/stores/auth";
-import { useKnowledgeStore } from "@/stores/knowledge";
 import { useTaskStore } from "@/stores/tasks";
 
 // 注意：Vue 3 对未指定默认值的 boolean prop 会自动强转为 false，
@@ -33,23 +34,79 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (event: "openMobile"): void;
+  (event: "openFeedback"): void;
+  (event: "logout"): void;
 }>();
 
 const route = useRoute();
 const reduced = useReducedMotion();
 const hasPinia = Boolean(getActivePinia());
 const taskStore = hasPinia ? useTaskStore() : null;
-const knowledgeStore = hasPinia ? useKnowledgeStore() : null;
 const authStore = hasPinia ? useAuthStore() : null;
 // Issue #78 #5：只保留一个主题入口（两态快捷切换），删除重复的「主题模式」下拉。
 const { mode, isDark, toggleTheme } = useTheme();
 
 const activeTaskCount = computed(() => taskStore?.counts.active ?? 0);
-const libraryCount = computed(() => knowledgeStore?.documents.length ?? 0);
+const currentRouteName = computed(() => String(route.name ?? "tasks"));
 const avatarInitial = computed(() => {
   const name = authStore?.user?.username?.trim() || "V";
   return name.slice(0, 1).toUpperCase();
 });
+
+const accountMenuOpen = ref(false);
+const accountMenuWrapRef = ref<HTMLElement | null>(null);
+
+function closeAccountMenu() {
+  accountMenuOpen.value = false;
+}
+
+function toggleAccountMenu() {
+  accountMenuOpen.value = !accountMenuOpen.value;
+}
+
+function onTopbarPointerDown(event: PointerEvent) {
+  if (!accountMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (accountMenuWrapRef.value && target && !accountMenuWrapRef.value.contains(target)) {
+    closeAccountMenu();
+  }
+}
+
+function onTopbarKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && accountMenuOpen.value) {
+    event.stopPropagation();
+    closeAccountMenu();
+  }
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    accountMenuOpen.value = false;
+  },
+);
+
+onMounted(() => {
+  if (typeof document !== "undefined") {
+    document.addEventListener("pointerdown", onTopbarPointerDown);
+    document.addEventListener("keydown", onTopbarKeydown);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof document !== "undefined") {
+    document.removeEventListener("pointerdown", onTopbarPointerDown);
+    document.removeEventListener("keydown", onTopbarKeydown);
+  }
+});
+
+const QUICK_TOOL_LINKS = [
+  { name: "reference-import", label: "导入文献", icon: Upload },
+  { name: "styles", label: "引用样式", icon: TextQuote },
+  { name: "templates", label: "Word 模板", icon: FileText },
+  { name: "models", label: "模型配置", icon: SlidersHorizontal },
+  { name: "observability", label: "用量监控", icon: Activity },
+] as const;
 
 const toggleTitle = computed(() => {
   const currentText =
@@ -204,34 +261,28 @@ const crumbs = computed<Crumb[]>(() => {
     </div>
 
     <div class="flex shrink-0 items-center gap-1.5">
-      <nav aria-label="快捷入口" class="hidden items-center gap-1.5 xl:flex">
+      <!-- 顶栏右侧 5 枚零重复随手辅助工具胶囊（与左侧 6 大核心模块 0 重叠） -->
+      <nav aria-label="快捷工具" class="hidden items-center gap-1 lg:flex xl:gap-1.5">
         <RouterLink
-          :to="{ name: 'reference-import' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+          v-for="tool in QUICK_TOOL_LINKS"
+          :key="tool.name"
+          :to="{ name: tool.name }"
+          :data-test="`topbar-nav-${tool.name}`"
+          class="inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[12px] whitespace-nowrap transition-colors xl:px-3"
+          :class="
+            currentRouteName === tool.name
+              ? 'border-slate-300/90 bg-white font-semibold text-slate-900 shadow-xs dark:border-white/25 dark:bg-white/16 dark:text-white'
+              : 'border-slate-200/80 bg-white/75 font-medium text-slate-700 hover:bg-white hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.10]'
+          "
         >
-          <FileInput :size="12" aria-hidden="true" />
-          <span>导入文献</span>
-        </RouterLink>
-        <RouterLink
-          :to="{ name: 'extractions' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
-        >
-          <Table2 :size="12" aria-hidden="true" />
-          <span>论文抽取表</span>
-        </RouterLink>
-        <RouterLink
-          :to="{ name: 'manuscript-review' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
-        >
-          <FileSearch :size="12" aria-hidden="true" />
-          <span>草稿预审</span>
-        </RouterLink>
-        <RouterLink
-          :to="{ name: 'knowledge' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
-        >
-          <Library :size="12" aria-hidden="true" />
-          <span class="tabular-nums">{{ libraryCount > 0 ? `知识库 (${libraryCount})` : "知识库" }}</span>
+          <component
+            :is="tool.icon"
+            :size="14"
+            :stroke-width="1.75"
+            class="shrink-0 text-slate-600 dark:text-slate-300"
+            aria-hidden="true"
+          />
+          <span>{{ tool.label }}</span>
         </RouterLink>
       </nav>
 
@@ -241,7 +292,7 @@ const crumbs = computed<Crumb[]>(() => {
         data-test="theme-toggle"
         :aria-label="toggleTitle"
         :title="toggleTitle"
-        class="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+        class="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
         @click="toggleTheme"
       >
         <AnimatePresence mode="wait" :initial="false">
@@ -255,7 +306,7 @@ const crumbs = computed<Crumb[]>(() => {
             :exit="{ opacity: 0, scale: reduced ? 1 : 0.85 }"
             :transition="{ duration: DURATION.micro, ease: EASE_OUT }"
           >
-            <Sun :size="14" aria-hidden="true" />
+            <Sun :size="15" aria-hidden="true" />
           </Motion>
           <Motion
             v-else
@@ -267,23 +318,48 @@ const crumbs = computed<Crumb[]>(() => {
             :exit="{ opacity: 0, scale: reduced ? 1 : 0.85 }"
             :transition="{ duration: DURATION.micro, ease: EASE_OUT }"
           >
-            <Moon :size="14" aria-hidden="true" />
+            <Moon :size="15" aria-hidden="true" />
           </Motion>
         </AnimatePresence>
       </button>
 
-      <RouterLink
-        :to="{ name: 'account-settings' }"
-        aria-label="账号设置"
-        title="账号设置"
-        class="relative inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] text-[11px] font-bold text-white shadow-xs transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        {{ avatarInitial }}
-        <span
-          class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-sky-400 ring-2 ring-white dark:ring-slate-900"
-          aria-hidden="true"
-        />
-      </RouterLink>
+      <!-- 银白冰晶双环质感头像徽章 + 右上 7px 在线蓝点 + 共享账户气泡 -->
+      <div ref="accountMenuWrapRef" class="relative shrink-0">
+        <button
+          type="button"
+          data-test="topbar-account-trigger"
+          :aria-expanded="accountMenuOpen"
+          aria-haspopup="menu"
+          aria-label="账号设置与菜单"
+          title="账号设置、套餐与密钥管理"
+          class="relative inline-flex size-8 items-center justify-center rounded-full border border-white/90 bg-gradient-to-br from-slate-100 via-white to-slate-200/90 text-[11.5px] font-bold text-slate-700 shadow-[0_2px_8px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-slate-300/60 transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-white/25 dark:from-slate-700 dark:via-slate-800 dark:to-slate-900 dark:text-slate-100 dark:shadow-[0_2px_10px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] dark:ring-white/15"
+          @click="toggleAccountMenu"
+        >
+          <span>{{ avatarInitial }}</span>
+          <span
+            class="absolute -top-0.5 -right-0.5 size-[7px] rounded-full bg-sky-500 ring-2 ring-white dark:bg-sky-400 dark:ring-slate-900"
+            aria-hidden="true"
+          />
+        </button>
+
+        <div
+          v-if="accountMenuOpen"
+          data-test="topbar-account-popover"
+          role="menu"
+          aria-label="账号操作"
+          class="vp-glass-tray vp-command-hub-surface absolute top-11 right-0 z-40 w-56 rounded-[18px] p-2.5 shadow-xl"
+        >
+          <AccountPopoverMenu
+            :username="authStore?.user?.username ?? '未登录'"
+            :email="authStore?.user?.email ?? ''"
+            :is-admin="authStore?.user?.role === 'admin'"
+            test-prefix="topbar"
+            @close="closeAccountMenu"
+            @open-feedback="emit('openFeedback')"
+            @logout="emit('logout')"
+          />
+        </div>
+      </div>
     </div>
   </header>
 </template>

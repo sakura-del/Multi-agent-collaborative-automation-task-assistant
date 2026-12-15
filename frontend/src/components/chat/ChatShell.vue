@@ -11,6 +11,9 @@ import { useRoute, useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   Archive,
+  ChevronDown,
+  ChevronRight,
+  Compass,
   FileText,
   Loader2,
   Maximize2,
@@ -23,6 +26,9 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Scale,
+  Send,
+  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
@@ -80,6 +86,59 @@ const activeSeedPrompts = computed(
   () => pageContext.value?.seedPrompts ?? DEFAULT_CHAT_SEED_PROMPTS,
 );
 
+const FLOATING_ROUTE_LABELS: Record<string, string> = {
+  tasks: "科研任务大厅",
+  "task-detail": "任务详情",
+  "task-screening": "PRISMA 筛选",
+  knowledge: "知识库",
+  "manuscript-review": "草稿预审",
+  "reference-library": "引用库",
+  "reference-import": "导入文献",
+  extractions: "抽取矩阵",
+  workspaces: "团队空间",
+  "workspace-detail": "团队空间",
+  styles: "引用样式",
+  templates: "Word 模板",
+  models: "模型配置",
+  observability: "用量监控",
+};
+
+const floatingPageLabel = computed(() => {
+  const name = typeof route.name === "string" ? route.name : "tasks";
+  return FLOATING_ROUTE_LABELS[name] ?? "科研任务大厅";
+});
+
+const FLOATING_SEED_ITEMS = [
+  {
+    label: "核验某条临床敏感度论断的原始 DOI 出处",
+    action: "prefill" as const,
+    prefillText: "请核验以下论断的原始 DOI 出处与临床敏感度证据：",
+    icon: ShieldCheck,
+  },
+  {
+    label: "对比进行中综述的核心方法学分歧",
+    action: "submit" as const,
+    icon: Scale,
+  },
+  {
+    label: "提炼当前领域尚未验证的研究空白",
+    action: "submit" as const,
+    icon: Compass,
+  },
+];
+
+const floatingDisplaySeeds = computed(() => {
+  if (activeContext.value?.seedPrompts?.length) {
+    const icons = [ShieldCheck, Scale, Compass];
+    return activeContext.value.seedPrompts.map((item, idx) => ({
+      ...item,
+      prefillText: undefined as string | undefined,
+      icon: icons[idx % icons.length],
+    }));
+  }
+  return FLOATING_SEED_ITEMS;
+});
+
 const isFull = computed(() => props.variant === "full");
 const open = computed({
   get: () => isFull.value || store.shellOpen,
@@ -129,6 +188,30 @@ const draft = computed({
   },
 });
 const promptInputRef = ref<{ focus: () => void } | null>(null);
+const floatingTextareaRef = ref<HTMLTextAreaElement | null>(null);
+
+function focusActiveInput() {
+  if (activeVariant.value === "floating") {
+    floatingTextareaRef.value?.focus();
+    return;
+  }
+  promptInputRef.value?.focus();
+}
+
+function autoResizeFloatingTextarea() {
+  const el = floatingTextareaRef.value;
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+}
+
+function onFloatingInputKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    void submit(draft.value);
+  }
+}
 const deferredUndo = useDeferredUndo();
 const editingConvId = ref<string | null>(null);
 const editingTitle = ref("");
@@ -419,7 +502,7 @@ watch(
         if (target) void store.open(target);
       }
       await nextTick();
-      promptInputRef.value?.focus();
+      focusActiveInput();
     }
   },
   { immediate: true },
@@ -508,11 +591,12 @@ async function submit(value: string) {
   }
 }
 
-async function handleSeed(seed: { label: string; action: "submit" | "prefill" }) {
+async function handleSeed(seed: { label: string; action: "submit" | "prefill"; prefillText?: string }) {
   if (seed.action === "prefill") {
-    draft.value = BIBTEX_TEMPLATE;
+    draft.value = seed.prefillText ?? BIBTEX_TEMPLATE;
     await nextTick();
-    promptInputRef.value?.focus();
+    autoResizeFloatingTextarea();
+    focusActiveInput();
     return;
   }
   await submit(seed.label);
@@ -678,6 +762,14 @@ function toDock() {
   store.setShellVariant(store.shellVariant === "dock" ? "floating" : "dock");
 }
 
+const isFloatingCompact = computed(
+  () =>
+    activeVariant.value === "floating" &&
+    store.activePath.length === 0 &&
+    !showList.value &&
+    !store.loading,
+);
+
 const panelClass = computed(() => {
   // ⚠️ 只有 full 需要 `relative` 作为拖放遮罩的定位基准；
   // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative；
@@ -686,7 +778,10 @@ const panelClass = computed(() => {
   if (activeVariant.value === "dock") {
     return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised";
   }
-  return "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
+  const heightCls = isFloatingCompact.value
+    ? "max-h-[340px]"
+    : "h-[min(500px,calc(100svh-5.5rem))] max-h-[min(500px,calc(100svh-5.5rem))]";
+  return `vp-glass-tray vp-chat-floating-cabin fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex ${heightCls} w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl`;
 });
 
 const panelInitial = computed(() => {
@@ -774,8 +869,85 @@ const panelTransition = computed(() => {
           松开上传到知识库
         </div>
 
-        <!-- 头部 -->
+        <!-- 头部：floating 采用定稿图 3 液态水晶专属顶栏；dock/full 保持标准顶栏 -->
         <header
+          v-if="activeVariant === 'floating'"
+          class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 px-3.5 py-2.5 dark:border-white/10"
+        >
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <Sparkles class="size-4 shrink-0 text-sky-500 dark:text-cyan-400" aria-hidden="true" />
+            <h2 class="shrink-0 text-[13px] font-semibold tracking-tight text-foreground">
+              AI 科研核验助手
+            </h2>
+            <span
+              v-if="activeContext"
+              data-test="chat-page-context"
+              class="inline-flex min-w-0 items-center gap-1 rounded-full border border-slate-200/80 bg-white/70 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/12 dark:bg-white/[0.08] dark:text-slate-300"
+            >
+              <span class="truncate" :title="activeContext.badgeLabel">
+                {{ activeContext.badgeLabel }}
+              </span>
+              <button
+                type="button"
+                data-test="chat-page-context-dismiss"
+                class="shrink-0 rounded p-0.5 text-slate-500 transition-colors hover:bg-black/5 hover:text-foreground dark:text-slate-300 dark:hover:bg-white/10"
+                aria-label="本次不使用页面上下文"
+                title="本次不附带页面上下文"
+                @click="dismissedContextKey = activeContext.key"
+              >
+                <X class="size-2.5" />
+              </button>
+            </span>
+            <span
+              v-else
+              class="inline-flex min-w-0 items-center truncate rounded-full border border-slate-200/80 bg-white/70 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/12 dark:bg-white/[0.08] dark:text-slate-300"
+            >
+              当前上下文：{{ floatingPageLabel }}
+            </span>
+            <span
+              v-if="isStreaming"
+              class="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-sky-600 dark:text-sky-300"
+            >
+              <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 生成中
+            </span>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-test="chat-toggle-list"
+              class="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+              aria-label="会话列表"
+              @click="showList = !showList"
+            >
+              <span>会话历史</span>
+            </button>
+            <button
+              type="button"
+              data-test="chat-variant-toggle"
+              class="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+              aria-label="展开为右侧面板"
+              title="右侧停靠模式"
+              @click="toDock"
+            >
+              <span>右侧停靠</span>
+            </button>
+            <button
+              type="button"
+              data-test="chat-close"
+              class="inline-flex h-6 items-center gap-0.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+              aria-label="收起会话"
+              title="收起"
+              @click="open = false"
+            >
+              <span>收起</span>
+              <ChevronDown class="size-3" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <header
+          v-else
           class="flex items-center gap-1.5 border-b border-border px-3 py-2"
           :class="activeVariant === 'full' ? 'shrink-0' : ''"
         >
@@ -979,6 +1151,33 @@ const panelTransition = computed(() => {
               <div class="h-3 w-64 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
             </div>
             <div
+              v-else-if="!store.activePath.length && activeVariant === 'floating'"
+              data-test="chat-floating-seeds"
+              class="flex flex-1 flex-col justify-center gap-2 py-0.5"
+            >
+              <button
+                v-for="seed in floatingDisplaySeeds"
+                :key="seed.label"
+                type="button"
+                :disabled="isBusy"
+                class="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white/65 px-3.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-sky-400/50 hover:bg-white/90 disabled:opacity-50 dark:border-white/12 dark:bg-white/[0.06] dark:hover:border-sky-400/40 dark:hover:bg-white/[0.11]"
+                @click="handleSeed(seed)"
+              >
+                <span class="flex min-w-0 items-center gap-2.5">
+                  <component
+                    :is="seed.icon"
+                    class="size-3.5 shrink-0 text-slate-500 dark:text-slate-300"
+                    aria-hidden="true"
+                  />
+                  <span class="truncate">{{ seed.label }}</span>
+                </span>
+                <ChevronRight
+                  class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+            <div
               v-else-if="!store.activePath.length"
               class="flex flex-1 flex-col items-center justify-center gap-2 text-center"
             >
@@ -1086,8 +1285,187 @@ const panelTransition = computed(() => {
           </div>
         </div>
 
-        <!-- 输入区 -->
-        <div class="border-t border-border p-2">
+        <!-- 输入区：floating 启用全透明一体式无边框液态水晶输入舱；dock/full 保留 BePromptInput -->
+        <div
+          v-if="activeVariant === 'floating'"
+          data-test="chat-floating-input-cabin"
+          class="border-t border-slate-200/75 bg-white/40 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+        >
+          <input
+            ref="fileInput"
+            data-test="chat-file-input"
+            type="file"
+            class="hidden"
+            multiple
+            accept=".pdf,.docx,.md,.markdown,.txt"
+            @change="onFilePicked"
+          />
+
+          <!-- 已选附件 / 上传状态 / 错误 -->
+          <div v-if="attachments.length || uploadingCount || attachmentError" class="mb-2">
+            <div v-if="attachments.length || uploadingCount" class="flex flex-wrap gap-1">
+              <span
+                v-for="(attachment, index) in attachments"
+                :key="attachment.document_id"
+                data-test="chat-attachment-chip"
+                class="inline-flex max-w-full items-center gap-1 rounded-md bg-white/75 px-1.5 py-0.5 text-[10px] text-slate-700 dark:bg-white/10 dark:text-slate-200"
+                :title="attachment.title"
+              >
+                <FileText class="size-3 shrink-0" />
+                <span class="truncate">{{ attachment.title }}</span>
+                <button
+                  type="button"
+                  class="ml-0.5 text-muted-foreground hover:text-destructive"
+                  :aria-label="`移除附件 ${attachment.title}`"
+                  @click="removeAttachment(index)"
+                >
+                  <X class="size-3" />
+                </button>
+              </span>
+              <span v-if="uploadingCount" class="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 上传中 {{ uploadingCount }}
+              </span>
+            </div>
+            <div
+              v-if="attachmentError"
+              data-test="chat-attachment-error"
+              role="alert"
+              class="mt-1 flex items-start justify-between gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1 text-[10px] leading-4 text-destructive"
+            >
+              <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="attachmentError">{{
+                attachmentError
+              }}</span>
+              <button
+                type="button"
+                data-test="chat-attachment-error-dismiss"
+                class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                aria-label="关闭附件错误提示"
+                @click="attachmentError = null"
+              >
+                <X class="size-3" />
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            ref="floatingTextareaRef"
+            v-model="draft"
+            data-test="chat-input"
+            rows="1"
+            placeholder="向 VeriPaper 提问或粘贴待核验论断…"
+            aria-label="向 VeriPaper 提问"
+            class="max-h-28 min-h-[30px] w-full resize-none overflow-y-auto bg-transparent text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/80 focus:outline-none"
+            @keydown="onFloatingInputKeydown"
+            @input="autoResizeFloatingTextarea"
+          />
+
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              data-test="chat-tools-toggle"
+              class="inline-flex items-center gap-1.5 rounded-full px-1 py-0.5 text-[11px] font-medium transition-colors"
+              :class="
+                store.toolsEnabled
+                  ? 'text-sky-600 dark:text-sky-400'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              :aria-pressed="store.toolsEnabled"
+              :title="
+                store.toolsEnabled
+                  ? '工具已开启：可查询/建任务，写操作会先请你确认'
+                  : '工具已关闭：纯聊天（更快）'
+              "
+              @click="store.toolsEnabled = !store.toolsEnabled"
+            >
+              <Sparkles class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>综述合成与句级核验 · 工具已{{ store.toolsEnabled ? "开启" : "关闭" }}</span>
+            </button>
+
+            <div class="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-test="chat-quick-verify"
+                class="inline-flex h-7 items-center rounded-lg border border-slate-200/80 bg-white/70 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-sky-400/50 hover:bg-white dark:border-white/12 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]"
+                @click="
+                  draft = '请核验以下学术论断的真实文献出处与证据强度：\n';
+                  nextTick(() => {
+                    autoResizeFloatingTextarea();
+                    focusActiveInput();
+                  });
+                "
+              >
+                核验论断
+              </button>
+              <button
+                type="button"
+                data-test="chat-quick-synthesize"
+                class="inline-flex h-7 items-center rounded-lg border border-slate-200/80 bg-white/70 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-emerald-400/50 hover:bg-white dark:border-white/12 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]"
+                @click="
+                  draft = '请基于当前研究任务与知识库文献，综合提炼核心共识、主要分歧与尚未验证的研究空白：';
+                  nextTick(() => {
+                    autoResizeFloatingTextarea();
+                    focusActiveInput();
+                  });
+                "
+              >
+                综合提炼
+              </button>
+              <button
+                type="button"
+                data-test="chat-attach"
+                class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground disabled:opacity-40 dark:hover:bg-white/10"
+                :disabled="isStreaming || uploadingCount > 0"
+                aria-label="上传文档附件"
+                title="上传文档到知识库（也可直接拖进窗口）"
+                @click="fileInput?.click()"
+              >
+                <Paperclip class="size-3.5" />
+              </button>
+              <button
+                v-if="voiceSupported"
+                type="button"
+                data-test="chat-voice"
+                class="inline-flex size-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40"
+                :class="
+                  listening
+                    ? 'text-destructive'
+                    : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10'
+                "
+                :disabled="isStreaming"
+                :aria-pressed="listening"
+                :aria-label="listening ? '停止语音输入' : '语音输入'"
+                :title="listening ? '停止语音输入' : '语音输入（本机识别）'"
+                @click="toggleVoice"
+              >
+                <MicOff v-if="listening" class="size-3.5" />
+                <Mic v-else class="size-3.5" />
+              </button>
+              <button
+                v-if="isStreaming"
+                type="button"
+                data-test="chat-stop"
+                aria-label="停止生成"
+                class="inline-flex size-8 items-center justify-center rounded-full border border-destructive/40 bg-destructive/15 text-destructive transition-colors hover:bg-destructive/25"
+                @click="store.stopStream"
+              >
+                <Square class="size-3.5" />
+              </button>
+              <button
+                v-else
+                type="button"
+                data-test="chat-send"
+                aria-label="发送消息"
+                :disabled="isBusy || !draft.trim()"
+                class="inline-flex size-8 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] text-white shadow-[0_4px_12px_rgba(59,130,246,0.45)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                @click="submit(draft)"
+              >
+                <Send class="size-3.5 -translate-x-[0.5px] translate-y-[0.5px]" :stroke-width="2" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-else class="border-t border-border p-2">
           <!-- 当前页面上下文感知胶囊（#147 #1） -->
           <div
             v-if="activeContext"
@@ -1218,7 +1596,7 @@ const panelTransition = computed(() => {
               class="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-1 text-[10px] text-muted-foreground transition-colors hover:border-sky-400/50 hover:text-foreground"
               @click="
                 draft = '请核验以下学术论断的真实文献出处与证据强度：\n';
-                promptInputRef?.focus();
+                focusActiveInput();
               "
             >
               核验论断
@@ -1229,7 +1607,7 @@ const panelTransition = computed(() => {
               class="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-1 text-[10px] text-muted-foreground transition-colors hover:border-emerald-400/50 hover:text-foreground"
               @click="
                 draft = '请基于当前研究任务与知识库文献，综合提炼核心共识、主要分歧与尚未验证的研究空白：';
-                promptInputRef?.focus();
+                focusActiveInput();
               "
             >
               综合提炼

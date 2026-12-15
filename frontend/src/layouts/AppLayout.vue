@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import {
   Activity,
-  BookMarked,
-  Cpu,
   CreditCard,
+  FileCheck2,
   FileInput,
   FileText,
   Folder,
   Gauge,
   KeyRound,
   LayoutDashboard,
+  LayoutGrid,
   Library,
-  ListChecks,
   Loader2,
   Palette,
   RotateCcw,
   Settings2,
+  Share2,
+  SlidersHorizontal,
   Table2,
   UserRound,
   Users,
+  Wrench,
   X,
 } from "lucide-vue-next";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
@@ -33,7 +35,6 @@ import {
   watch,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getActivePinia } from "pinia";
 
 import AppSidebar from "@/components/layout/AppSidebar.vue";
 import AiPromptIsland from "@/components/chat/AiPromptIsland.vue";
@@ -47,11 +48,9 @@ import { DURATION, EASE_IN, EASE_OUT, OFFSET } from "@/lib/ease";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { useAuthStore } from "@/stores/auth";
 import { useChatStore } from "@/stores/chat";
-import { useTaskStore } from "@/stores/tasks";
 
 const auth = useAuthStore();
 const chat = useChatStore();
-const taskStore = getActivePinia() ? useTaskStore() : null;
 const router = useRouter();
 const route = useRoute();
 const reduced = useReducedMotion();
@@ -61,7 +60,7 @@ const chatShellRetryKey = ref(0);
 function chatPanelCls(): string {
   return chat.shellVariant === "dock"
     ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised"
-    : "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
+    : "vp-glass-tray vp-chat-floating-cabin fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex h-[min(500px,calc(100svh-5.5rem))] max-h-[min(500px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
 }
 
 function retryChatShell() {
@@ -233,19 +232,13 @@ watch(
   },
 );
 
-const GROUP_ICONS: Record<string, typeof ListChecks> = {
-  素材: Palette,
-  协作: Users,
+const GROUP_ICONS: Record<string, typeof LayoutGrid> = {
+  工具: Wrench,
   设置: Settings2,
 };
 
 const leafItems = computed(() =>
-  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []).map((item) => {
-    if (item.name === "tasks" && (taskStore?.counts.needs_me ?? 0) > 0) {
-      return { ...item, badge: taskStore?.counts.needs_me };
-    }
-    return item;
-  }),
+  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []),
 );
 const sidebarGroups = computed(() =>
   NAV_GROUPS.filter((group) => group.label).map((group) => ({
@@ -323,43 +316,37 @@ onBeforeUnmount(() => {
 type NavItem = {
   name: string;
   label: string;
-  icon: typeof ListChecks;
+  icon: typeof LayoutGrid;
   /** 仅管理员可见（服务端仍会鉴权，这里只是不展示入口） */
   adminOnly?: boolean;
 };
 
-/** 导航分组：`label` 为空对应桌面 80px 窄轨核心 5 项直达入口（第 6 项为「设置」二级浮层）。 */
+/** 导航分组：`label` 为空对应桌面 80px 窄轨 6 大核心工作区，其余分组供移动端抽屉使用（与顶栏 0 重复）。 */
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "",
     items: [
-      { name: "tasks", label: "任务大厅", icon: ListChecks },
+      { name: "tasks", label: "任务大厅", icon: LayoutGrid },
       { name: "knowledge", label: "知识库", icon: Library },
-      { name: "manuscript-review", label: "草稿预审", icon: FileText },
-      { name: "reference-library", label: "引用库", icon: BookMarked },
+      { name: "manuscript-review", label: "草稿预审", icon: FileCheck2 },
+      { name: "reference-library", label: "引用库", icon: Share2 },
       { name: "extractions", label: "抽取矩阵", icon: Table2 },
+      { name: "workspaces", label: "团队空间", icon: Users },
     ],
   },
   {
-    label: "素材",
+    label: "工具",
     items: [
+      { name: "reference-import", label: "导入文献", icon: FileInput },
       { name: "styles", label: "引用样式", icon: Palette },
       { name: "templates", label: "Word 模板", icon: FileText },
-      { name: "reference-import", label: "导入文献", icon: FileInput },
-      { name: "reference-library", label: "引用库", icon: BookMarked },
-    ],
-  },
-  {
-    label: "协作",
-    items: [
-      { name: "workspaces", label: "团队", icon: Users },
-      { name: "observability", label: "用量", icon: Activity },
+      { name: "observability", label: "用量监控", icon: Activity },
     ],
   },
   {
     label: "设置",
     items: [
-      { name: "models", label: "我的模型", icon: Cpu },
+      { name: "models", label: "模型配置", icon: SlidersHorizontal },
       { name: "api-keys", label: "API Key", icon: KeyRound },
       { name: "plan", label: "我的套餐", icon: CreditCard },
       // 账号设置（Issue #170）：账号信息查看 + 自助注销
@@ -408,7 +395,11 @@ function handleLogout() {
     :class="isChatPage ? 'h-dvh overflow-hidden' : 'min-h-dvh'"
   >
     <!-- 顶部全宽悬浮水晶栏（左沿与左轨平齐，右沿与主内容区平齐） -->
-    <TopBar @open-mobile="mobileOpen = true" />
+    <TopBar
+      @open-mobile="mobileOpen = true"
+      @open-feedback="feedbackOpen = true"
+      @logout="handleLogout"
+    />
 
     <div class="flex min-h-0 flex-1 gap-4 px-4 pb-3">
       <AppSidebar
@@ -418,6 +409,7 @@ function handleLogout() {
         :mobile-open="mobileOpen"
         :username="auth.user?.username ?? '未登录'"
         :email="auth.user?.email ?? ''"
+        :is-admin="auth.user?.role === 'admin'"
         @update:mobile-open="mobileOpen = $event"
         @open-command="commandOpen = true"
         @open-shortcuts="shortcutsOpen = true"
