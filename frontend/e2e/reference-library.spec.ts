@@ -68,7 +68,7 @@ test("引用库页与导入页保存入口在真实浏览器里可用", async ({
   await page.goto("/tasks");
   await page.waitForLoadState("networkidle");
 
-  const createBtn = page.locator('[data-test="new-task"], button:has-text("新建任务")').first();
+  const createBtn = page.locator('[data-test="hub-tile-literature_review"]').first();
   if ((await createBtn.count()) > 0) {
     await createBtn.click();
     const sourceCheckbox = page.locator('[data-test="reference-library"]');

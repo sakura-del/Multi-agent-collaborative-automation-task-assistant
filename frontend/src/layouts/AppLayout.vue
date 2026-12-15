@@ -16,6 +16,7 @@ import {
   Palette,
   RotateCcw,
   Settings2,
+  Table2,
   UserRound,
   Users,
   X,
@@ -60,7 +61,7 @@ const chatShellRetryKey = ref(0);
 function chatPanelCls(): string {
   return chat.shellVariant === "dock"
     ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised"
-    : "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+38px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
+    : "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
 }
 
 function retryChatShell() {
@@ -212,52 +213,19 @@ const ChatShell = defineAsyncComponent({
   timeout: 15_000,
 });
 
-// ===== 侧栏折叠 =====
+// ===== 侧栏与全局浮层 =====
 
-const COLLAPSE_KEY = "vp:nav-collapsed";
-const COMPACT_DESKTOP_QUERY = "(min-width: 768px) and (max-width: 1279px)";
-const navCollapsed = ref(localStorage.getItem(COLLAPSE_KEY) === "1");
 const mobileOpen = ref(false);
 const commandOpen = ref(false);
 const shortcutsOpen = ref(false);
 const feedbackOpen = ref(false);
-const isCompactDesktop = ref(false);
-const userExpandedWithDock = ref(false);
-let compactMedia: MediaQueryList | null = null;
-
-function onCompactMediaChange(event: MediaQueryListEvent | MediaQueryList) {
-  isCompactDesktop.value = event.matches;
-}
 
 const isChatPage = computed(() => route.name === "chat");
 const isDockActive = computed(
   () => !isChatPage.value && chat.shellOpen && chat.shellVariant === "dock",
 );
-const autoCollapseForDock = computed(
-  () => isDockActive.value && isCompactDesktop.value && !userExpandedWithDock.value,
-);
-const effectiveNavCollapsed = computed(
-  () => navCollapsed.value || autoCollapseForDock.value,
-);
 
-watch([isDockActive, isCompactDesktop], ([dock, compact]) => {
-  if (!dock || !compact) {
-    userExpandedWithDock.value = false;
-  }
-});
-
-function handleSidebarCollapsedUpdate(nextCollapsed: boolean) {
-  if (isDockActive.value && isCompactDesktop.value) {
-    userExpandedWithDock.value = !nextCollapsed;
-  }
-  navCollapsed.value = nextCollapsed;
-}
-
-watch(navCollapsed, (value) => {
-  localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
-});
-
-// 任意途径跳转路由（含 GlobalPromptEntry 与程序化导航）后自动收起移动端抽屉并释放滚动锁
+// 任意途径跳转路由后自动收起移动端抽屉并释放滚动锁
 watch(
   () => route.fullPath,
   () => {
@@ -289,7 +257,6 @@ const sidebarGroups = computed(() =>
 const NAV_PARENT_MAP: Record<string, string> = {
   "task-detail": "tasks",
   "task-screening": "tasks",
-  extractions: "knowledge",
   "workspace-detail": "workspaces",
 };
 const currentNav = computed(() => {
@@ -332,16 +299,6 @@ function onGlobalKeydown(event: KeyboardEvent) {
     }
     return;
   }
-  // Ctrl/Cmd+B：桌面折叠侧栏，移动端开关 sheet
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
-    event.preventDefault();
-    if (window.matchMedia("(max-width: 767px)").matches) {
-      mobileOpen.value = !mobileOpen.value;
-    } else {
-      handleSidebarCollapsedUpdate(!effectiveNavCollapsed.value);
-    }
-    return;
-  }
   // Shift + ?：非编辑态弹出快捷键速查
   if (
     event.key === "?" &&
@@ -357,27 +314,10 @@ function onGlobalKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener("keydown", onGlobalKeydown);
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    compactMedia = window.matchMedia(COMPACT_DESKTOP_QUERY);
-    isCompactDesktop.value = compactMedia.matches;
-    if (typeof compactMedia.addEventListener === "function") {
-      compactMedia.addEventListener("change", onCompactMediaChange);
-    } else if (typeof compactMedia.addListener === "function") {
-      compactMedia.addListener(onCompactMediaChange);
-    }
-  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
-  if (compactMedia) {
-    if (typeof compactMedia.removeEventListener === "function") {
-      compactMedia.removeEventListener("change", onCompactMediaChange);
-    } else if (typeof compactMedia.removeListener === "function") {
-      compactMedia.removeListener(onCompactMediaChange);
-    }
-    compactMedia = null;
-  }
 });
 
 type NavItem = {
@@ -388,14 +328,16 @@ type NavItem = {
   adminOnly?: boolean;
 };
 
-/** 导航分组：`label` 为空表示不显示分组标题（第一组省掉，避免视觉噪音）。 */
+/** 导航分组：`label` 为空对应桌面 80px 窄轨核心 5 项直达入口（第 6 项为「设置」二级浮层）。 */
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "",
     items: [
-      { name: "tasks", label: "任务", icon: ListChecks },
+      { name: "tasks", label: "任务大厅", icon: ListChecks },
       { name: "knowledge", label: "知识库", icon: Library },
       { name: "manuscript-review", label: "草稿预审", icon: FileText },
+      { name: "reference-library", label: "引用库", icon: BookMarked },
+      { name: "extractions", label: "抽取矩阵", icon: Table2 },
     ],
   },
   {
@@ -466,21 +408,16 @@ function handleLogout() {
     :class="isChatPage ? 'h-dvh overflow-hidden' : 'min-h-dvh'"
   >
     <!-- 顶部全宽悬浮水晶栏（左沿与左轨平齐，右沿与主内容区平齐） -->
-    <TopBar
-      @open-mobile="mobileOpen = true"
-      @open-command="commandOpen = true"
-    />
+    <TopBar @open-mobile="mobileOpen = true" />
 
     <div class="flex min-h-0 flex-1 gap-4 px-4 pb-3">
       <AppSidebar
         :leaves="leafItems"
         :groups="sidebarGroups"
         :current="currentNav"
-        :collapsed="effectiveNavCollapsed"
         :mobile-open="mobileOpen"
         :username="auth.user?.username ?? '未登录'"
         :email="auth.user?.email ?? ''"
-        @update:collapsed="handleSidebarCollapsedUpdate"
         @update:mobile-open="mobileOpen = $event"
         @open-command="commandOpen = true"
         @open-shortcuts="shortcutsOpen = true"
@@ -497,7 +434,7 @@ function handleLogout() {
           :class="
             isChatPage
               ? 'flex min-h-0 flex-col py-0'
-              : 'pt-5 pb-24 md:pt-5 md:pb-24'
+              : 'pt-3.5 pb-20 md:pt-3.5 md:pb-20'
           "
         >
           <div

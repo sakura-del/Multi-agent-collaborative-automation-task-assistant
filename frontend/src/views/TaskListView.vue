@@ -12,7 +12,6 @@ import {
   LayoutGrid,
   Loader2,
   Plus,
-  Search,
   ShieldCheck,
   Sparkles,
   Target,
@@ -25,10 +24,8 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import TaskBentoCard from "@/components/tasks/TaskBentoCard.vue";
 import TaskCreateForm from "@/components/tasks/TaskCreateForm.vue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { useSearchShortcut } from "@/composables/useSearchShortcut";
 import { useTaskCardSnapshots } from "@/composables/useTaskCardSnapshots";
 import { COMMAND_HUB_TILES, type CommandHubTileId, type CommandHubTileMeta } from "@/config/workflow-presets";
 import { getBillingUsage } from "@/api/billing";
@@ -555,18 +552,11 @@ async function handleTileClick(tile: CommandHubTileMeta) {
     return;
   }
 
-  if (selectedTileId.value === tile.id) {
-    selectedFormPreset.value = preset;
-    if (!showForm.value) {
-      toggleCreateForm();
-    }
-    return;
-  }
-
   selectedTileId.value = tile.id;
-  void nextTick(() => {
-    quickInputRef.value?.focus?.();
-  });
+  selectedFormPreset.value = preset;
+  if (!showForm.value) {
+    toggleCreateForm();
+  }
 }
 
 async function quickApprove(taskId: string) {
@@ -718,18 +708,18 @@ const FILTERS = [
     hint: "全部状态（= 待我处理 + 进行中 + 已完成 + 失败/取消）",
   },
   {
-    value: "needs-me",
-    label: "待我处理",
-    key: "needs_me",
-    statTestid: "stat-needs-me",
-    hint: "等待你确认规划、介入校验或恢复的任务",
-  },
-  {
     value: "active",
     label: "进行中",
     key: "active",
     statTestid: "stat-active",
     hint: "系统正在自动推进、无需你操作的任务",
+  },
+  {
+    value: "needs-me",
+    label: "待我处理",
+    key: "needs_me",
+    statTestid: "stat-needs-me",
+    hint: "等待你确认规划、介入校验或恢复的任务",
   },
   {
     value: "done",
@@ -782,8 +772,7 @@ const rows = computed(() =>
 const { snapshots, invalidateSnapshot } = useTaskCardSnapshots(visibleTasks);
 const showSkeleton = useDelayedLoading(() => store.listLoading && !rows.value.length);
 
-// ===== 列表键盘流（/ 搜、N 新建、J/K 移动、Enter 打开，#143）=====
-useSearchShortcut('[data-test="task-search"]');
+// ===== 列表键盘流（N 新建、J/K 移动、Enter 打开，#143）=====
 const focusedTaskIndex = ref(-1);
 
 watch(
@@ -865,11 +854,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="space-y-4">
-    <!-- 顶部科研指挥台玻璃主舱 -->
+  <section class="space-y-3.5">
+    <!-- 顶部科研指挥台玻璃主舱（高雾度乳白冰晶面，消除浅色绿染） -->
     <section
       data-test="research-command-hub"
-      class="vp-glass-tray rounded-[24px] p-4 sm:p-5"
+      class="vp-glass-tray vp-command-hub-surface rounded-[24px] p-4 sm:p-5"
     >
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
@@ -884,7 +873,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center gap-2">
           <div
             data-test="hub-quota-capsule"
-            class="inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/75 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-xs backdrop-blur-md dark:border-white/15 dark:bg-slate-900/70"
+            class="inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/85 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs backdrop-blur-md dark:border-white/15 dark:bg-slate-900/70"
           >
             <span class="text-muted-foreground tabular-nums">{{ billingQuotaText }}</span>
             <span class="text-muted-foreground/50" aria-hidden="true">·</span>
@@ -899,27 +888,16 @@ onBeforeUnmount(() => {
               <span>{{ demoRunning ? "启动中…" : "运行免费示例" }}</span>
             </button>
           </div>
-
-          <Button
-            size="sm"
-            variant="outline"
-            data-test="new-task"
-            class="rounded-full"
-            @click="toggleCreateForm"
-          >
-            <component :is="showForm ? ChevronUp : Plus" :size="14" aria-hidden="true" />
-            <span>{{ showForm ? "收起配置" : "高级配置" }}</span>
-          </Button>
         </div>
       </div>
 
       <!-- 全宽快捷启动搜索舱 -->
       <form
         data-vp-interactive
-        class="vp-search-shell mt-4 flex items-center gap-2 rounded-full p-1.5 pl-4"
+        class="vp-search-shell mt-3.5 flex items-center gap-2 rounded-full p-1.5 pl-4"
         @submit.prevent="launchQuickTask(hubQuickText)"
       >
-        <Search class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <Sparkles class="size-4 shrink-0 text-sky-500 dark:text-cyan-400" aria-hidden="true" />
         <input
           ref="quickInputRef"
           v-model="hubQuickText"
@@ -933,7 +911,7 @@ onBeforeUnmount(() => {
           type="submit"
           data-test="hub-quick-submit"
           :disabled="hubLaunching"
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#2563EB] to-[#10B981] px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-95 disabled:opacity-45"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5B8DEF] to-[#7C69EF] px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-95 disabled:opacity-45"
         >
           <Loader2
             v-if="hubLaunching"
@@ -946,7 +924,7 @@ onBeforeUnmount(() => {
       </form>
 
       <!-- 6 等宽预设磁贴矩阵 -->
-      <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+      <div class="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         <button
           v-for="tile in COMMAND_HUB_TILES"
           :key="tile.id"
@@ -984,6 +962,18 @@ onBeforeUnmount(() => {
     <!-- 折叠新建任务高级配置表单（内包于空间托盘） -->
     <AnimatedCollapse :open="showForm">
       <div class="vp-glass-tray rounded-[24px] p-4 sm:p-5">
+        <div class="mb-3 flex items-center justify-between gap-2 border-b border-black/8 pb-2.5 dark:border-white/10">
+          <span class="text-xs font-semibold text-foreground">高级研究任务配置</span>
+          <button
+            type="button"
+            data-test="close-create-form"
+            class="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white/80 px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.06]"
+            @click="toggleCreateForm"
+          >
+            <ChevronUp :size="13" aria-hidden="true" />
+            <span>收起配置</span>
+          </button>
+        </div>
         <TaskCreateForm
           :key="selectedFormPreset ?? 'base'"
           ref="formRef"
@@ -1004,13 +994,13 @@ onBeforeUnmount(() => {
       </div>
     </AnimatedCollapse>
 
-    <!-- 唯一单排空间工具栏：状态胶囊筛选 + 待我处理提醒 + 搜索 + 视图切换 -->
+    <!-- 唯一单排空间工具栏：左端状态胶囊轨 + 右端常驻 Bento 网格 | 时间线 切换轨 -->
     <div
       data-test="task-toolbar"
-      class="flex flex-wrap items-center gap-2.5"
+      class="flex flex-wrap items-center justify-between gap-2.5"
     >
       <div
-        class="vp-glass-navbar inline-flex flex-wrap items-center gap-1 rounded-2xl px-2 py-1 sm:rounded-full"
+        class="vp-glass-navbar inline-flex flex-wrap items-center gap-1 rounded-2xl p-1 sm:rounded-full"
         role="group"
         aria-label="按状态筛选"
       >
@@ -1022,10 +1012,10 @@ onBeforeUnmount(() => {
           :title="option.hint"
           :aria-pressed="filter === option.value"
           :class="[
-            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors',
+            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors',
             filter === option.value
-              ? 'bg-foreground text-background shadow-xs'
-              : 'text-muted-foreground hover:text-foreground',
+              ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
+              : 'font-medium text-muted-foreground hover:text-foreground',
           ]"
           @click="filter = option.value"
         >
@@ -1035,86 +1025,48 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
           <span>{{ option.label }}</span>
-          <span :data-test="option.statTestid" class="tabular-nums opacity-75">{{
-            counts[option.key]
-          }}</span>
+          <span
+            :data-test="option.statTestid"
+            class="rounded-md bg-slate-900/[0.06] px-1.5 py-0.5 text-[11px] font-medium tabular-nums dark:bg-white/10"
+          >{{ counts[option.key] }}</span>
         </button>
       </div>
 
-      <div class="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full">
+      <div
+        class="vp-glass-navbar ml-auto inline-flex items-center rounded-full p-1"
+        role="group"
+        aria-label="切换任务视图"
+      >
         <button
           type="button"
-          data-test="attention-needs-me"
-          class="inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs whitespace-nowrap transition-colors"
+          data-test="view-mode-list"
+          :aria-pressed="viewMode === 'list'"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-colors"
           :class="
-            counts.needs_me > 0
-              ? 'border-warning/40 bg-warning/12 text-warning hover:bg-warning/18'
-              : 'border-black/10 bg-white/65 text-muted-foreground hover:text-foreground dark:border-white/12 dark:bg-white/[0.04]'
+            viewMode === 'list'
+              ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
+              : 'font-medium text-muted-foreground hover:text-foreground'
           "
-          :aria-pressed="filter === 'needs-me'"
-          @click="filter = filter === 'needs-me' ? 'all' : 'needs-me'"
+          @click="viewMode = 'list'"
         >
-          <span class="font-medium">
-            {{ counts.needs_me > 0 ? `${counts.needs_me} 项等待你的判断` : "暂无等待你的判断" }}
-          </span>
-          <span v-if="counts.needs_me > 0" class="opacity-80">
-            {{ filter === "needs-me" ? "查看全部" : "查看" }} →
-          </span>
+          <LayoutGrid :size="13" aria-hidden="true" />
+          <span>Bento 网格</span>
         </button>
-
-        <div class="vp-search-shell relative flex w-full items-center rounded-full px-3 sm:w-52">
-          <Search
-            :size="14"
-            class="pointer-events-none shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            v-model="keyword"
-            data-test="task-search"
-            type="search"
-            placeholder="搜索标题…（/）"
-            aria-label="搜索任务标题"
-            class="h-8 border-0 bg-transparent px-2 text-xs shadow-none focus-visible:ring-0"
-          />
-        </div>
-
-        <div
-          v-if="timelineTasks.length && store.listPage === 1"
-          class="vp-glass-navbar inline-flex items-center rounded-full p-0.5"
-          role="group"
-          aria-label="切换任务视图"
+        <button
+          type="button"
+          data-test="view-mode-timeline"
+          :aria-pressed="viewMode === 'timeline'"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-colors"
+          :class="
+            viewMode === 'timeline'
+              ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
+              : 'font-medium text-muted-foreground hover:text-foreground'
+          "
+          @click="viewMode = 'timeline'"
         >
-          <button
-            type="button"
-            data-test="view-mode-list"
-            :aria-pressed="viewMode === 'list'"
-            class="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors"
-            :class="
-              viewMode === 'list'
-                ? 'bg-foreground text-background shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="viewMode = 'list'"
-          >
-            <LayoutGrid :size="13" aria-hidden="true" />
-            <span>Bento 矩阵</span>
-          </button>
-          <button
-            type="button"
-            data-test="view-mode-timeline"
-            :aria-pressed="viewMode === 'timeline'"
-            class="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors"
-            :class="
-              viewMode === 'timeline'
-                ? 'bg-foreground text-background shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="viewMode = 'timeline'"
-          >
-            <Clock :size="13" aria-hidden="true" />
-            <span>时间线</span>
-          </button>
-        </div>
+          <Clock :size="13" aria-hidden="true" />
+          <span>时间线</span>
+        </button>
       </div>
     </div>
 
@@ -1268,7 +1220,7 @@ onBeforeUnmount(() => {
     <div
       v-else-if="!(viewMode === 'timeline' && timelineTasks.length && store.listPage === 1)"
       data-test="task-bento-grid"
-      class="grid grid-cols-1 gap-4 lg:grid-cols-2"
+      class="grid grid-cols-1 gap-3.5 lg:grid-cols-2"
     >
       <TaskBentoCard
         v-for="(row, rowIndex) in rows"

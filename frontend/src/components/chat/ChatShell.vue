@@ -686,7 +686,7 @@ const panelClass = computed(() => {
   if (activeVariant.value === "dock") {
     return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised";
   }
-  return "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+38px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
+  return "vp-glass-tray fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex h-[min(540px,calc(100svh-5.5rem))] max-h-[min(540px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
 });
 
 const panelInitial = computed(() => {

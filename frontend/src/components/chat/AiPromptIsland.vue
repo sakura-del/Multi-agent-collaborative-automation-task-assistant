@@ -20,7 +20,7 @@ const chat = useChatStore();
       data-vp-interactive
       aria-label="打开会话"
       :title="`打开 AI 助手与论断核验 (${formatShortcut('J')})`"
-      class="vp-glass-navbar fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 z-30 inline-flex h-[38px] -translate-x-1/2 cursor-pointer items-center gap-2.5 rounded-full px-3.5 text-xs shadow-lg transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0 md:left-[calc(50%+38px)]"
+      class="vp-glass-navbar fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 z-30 inline-flex h-[38px] -translate-x-1/2 cursor-pointer items-center gap-2.5 rounded-full px-3.5 text-xs shadow-lg transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0 md:left-[calc(50%+48px)]"
       @click="chat.openShell()"
     >
       <Sparkles class="size-3.5 shrink-0 text-sky-500 dark:text-cyan-400" aria-hidden="true" />

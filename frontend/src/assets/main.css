@@ -1132,35 +1132,70 @@
     color: var(--vp-state-audited-text);
   }
 
-  /* Stage 3 科研指挥台：运行中 Bento 卡片柔和蓝青绿流光外晕 & 待审批琥珀金按钮 */
-  .vp-bento-card--running {
-    box-shadow:
-      0 12px 32px -12px rgba(14, 165, 233, 0.24),
-      0 6px 20px -8px rgba(16, 185, 129, 0.18),
-      0 0 0 1px rgba(56, 189, 248, 0.26);
+  /* Stage 3 & 4 科研指挥台：高雾度乳白冰晶面（消除浅色薄荷绿染色）、运行态卡片流光提权 & 奶油琥珀按钮 */
+  .vp-command-hub-surface,
+  .vp-command-hub-surface[data-vp-rim] {
+    background: linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.82) 0%,
+      rgba(248, 251, 255, 0.76) 52%,
+      rgba(252, 254, 255, 0.80) 100%
+    );
+    --vp-blur: 28px;
   }
 
-  .dark .vp-bento-card--running {
+  .dark .vp-command-hub-surface,
+  .dark .vp-command-hub-surface[data-vp-rim] {
+    background: linear-gradient(
+      155deg,
+      rgba(15, 23, 42, 0.72) 0%,
+      rgba(17, 26, 46, 0.64) 100%
+    );
+    --vp-blur: 28px;
+  }
+
+  .vp-glass-card.vp-bento-card--running,
+  .vp-glass-card.vp-bento-card--running[data-vp-rim] {
     box-shadow:
-      0 16px 38px -12px rgba(14, 165, 233, 0.28),
-      0 6px 22px -6px rgba(16, 185, 129, 0.22),
-      0 0 0 1px rgba(56, 189, 248, 0.32);
+      0 14px 36px -10px rgba(14, 165, 233, 0.28),
+      0 6px 22px -8px rgba(16, 185, 129, 0.22),
+      0 0 0 1.5px rgba(56, 189, 248, 0.42);
+  }
+
+  .dark .vp-glass-card.vp-bento-card--running,
+  .dark .vp-glass-card.vp-bento-card--running[data-vp-rim] {
+    box-shadow:
+      0 18px 42px -10px rgba(14, 165, 233, 0.34),
+      0 8px 24px -8px rgba(16, 185, 129, 0.26),
+      0 0 0 1.5px rgba(56, 189, 248, 0.48);
   }
 
   .vp-amber-approve-btn {
-    background: linear-gradient(92deg, #F59E0B 0%, #FBBF24 55%, #F97316 100%);
-    color: #ffffff;
+    background: linear-gradient(180deg, #fde68a 0%, #fbbf24 100%);
+    color: #78350f;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 12px;
+    font-weight: 600;
     box-shadow:
-      0 8px 20px -4px rgba(245, 158, 11, 0.42),
-      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+      0 6px 16px -6px rgba(245, 158, 11, 0.35),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
     transition:
       filter 160ms ease,
       transform 160ms ease,
       box-shadow 160ms ease;
   }
 
+  .dark .vp-amber-approve-btn {
+    background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+    color: #ffffff;
+    border-color: rgba(251, 191, 36, 0.48);
+    box-shadow:
+      0 8px 20px -6px rgba(245, 158, 11, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  }
+
   .vp-amber-approve-btn:hover {
-    filter: brightness(1.05);
+    filter: brightness(1.04);
     transform: translateY(-1px);
   }
 

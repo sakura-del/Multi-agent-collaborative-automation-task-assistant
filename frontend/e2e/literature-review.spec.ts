@@ -74,7 +74,7 @@ async function uploadFixture(page: Page, title: string) {
 
 async function createOfflineTask(page: Page, topic: string) {
   await page.goto("/tasks");
-  await page.locator('[data-test="new-task"]').click();
+  await page.locator('[data-test="hub-tile-literature_review"]').click();
   await page.locator('[data-test="topic"]').fill(topic);
   const keyword = page.locator('[data-test="keyword-input"]');
   await keyword.fill("retrieval augmented generation");

@@ -269,30 +269,6 @@ describe("进度列：不再有说谎的百分比进度条", () => {
 });
 
 describe("汇总统计", () => {
-  it("待人工介入时明确等待判断，不误导为尚未开始", async () => {
-    const wrapper = await mountWith([task({ task_id: "human", status: "waiting_human" })]);
-    const action = wrapper.find('[data-test="attention-needs-me"]');
-
-    // b629900 改版后文案为「N 项等待你的判断 / 筛选待办 →」，仍是「等你处理」而不是「未开始」
-    expect(action.text()).toContain("等待你的判断");
-    expect(action.text()).not.toContain("开始检索");
-  });
-
-  it("待办行动区只筛选需要我处理的任务", async () => {
-    const wrapper = await mountWith([
-      task({ task_id: "wait", status: "waiting_approval" }),
-      task({ task_id: "done", status: "completed" }),
-    ]);
-
-    const action = wrapper.find('[data-test="attention-needs-me"]');
-    expect(action.exists()).toBe(true);
-    expect(action.text()).toContain("1");
-    await action.trigger("click");
-
-    expect(wrapper.find('[data-test="task-row-wait"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="task-row-done"]').exists()).toBe(false);
-  });
-
   it("把「待我确认」单独统计（唯一需要用户行动的状态）", async () => {
     const wrapper = await mountWith([
       task({ task_id: "a", status: "waiting_approval" }),
@@ -324,8 +300,8 @@ describe("汇总统计", () => {
   });
 });
 
-describe("筛选与搜索", () => {
-  it("有「待我确认」快捷筛选，且只显示该状态", async () => {
+describe("状态筛选与视图切换", () => {
+  it("有「待我处理」快捷筛选且选中胶囊采用浮起水晶而非死黑底", async () => {
     const wrapper = await mountWith([
       task({ task_id: "a", status: "waiting_approval", title: "待确认的（x）" }),
       task({ task_id: "b", status: "completed", title: "完成的（y）" }),
@@ -335,52 +311,24 @@ describe("筛选与搜索", () => {
     expect(chip.exists()).toBe(true);
     await chip.trigger("click");
 
+    expect(chip.classes()).toContain("bg-white");
+    expect(chip.classes()).not.toContain("bg-foreground");
     expect(wrapper.find('[data-test="task-row-a"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="task-row-b"]').exists()).toBe(false);
   });
 
-  it("搜索按标题过滤（含被拆到次级标记里的后缀）", async () => {
-    const wrapper = await mountWith([
-      task({ task_id: "a", title: "综述甲（Issue #6）" }),
-      task({ task_id: "b", title: "综述乙（Issue #7）" }),
-    ]);
-
-    vi.useFakeTimers();
-    try {
-      const input = wrapper.find('[data-test="task-search"]');
-      expect(input.exists()).toBe(true);
-      await input.setValue("Issue #7");
-
-      // 防抖窗口内保持当前列表不突变；300ms 到期后应用过滤
-      await vi.advanceTimersByTimeAsync(300);
-      await flushPromises();
-
-      expect(wrapper.find('[data-test="task-row-a"]').exists()).toBe(false);
-      expect(wrapper.find('[data-test="task-row-b"]').exists()).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("筛选后无结果时给出可读提示（不是空白表格）", async () => {
+  it("筛选后无结果时给出可读提示，且工具栏与视图切换轨常驻", async () => {
     const wrapper = await mountWith([task({ status: "completed" })]);
     await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
 
     const empty = wrapper.find('[data-test="filtered-empty"]');
     expect(empty.exists()).toBe(true);
     expect(empty.text()).toContain("没有");
-  });
-
-  it("筛选/搜索无结果时顶部工具栏不被卸载，仍可切回全部（issue #77）", async () => {
-    const wrapper = await mountWith([task({ status: "completed" })]);
-    await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
-
-    expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="view-mode-list"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="view-mode-timeline"]').exists()).toBe(true);
 
     await wrapper.find('[data-test="reset-filters"]').trigger("click");
-    expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="filter-all"]').attributes("aria-pressed")).toBe("true");
   });
 });
@@ -407,7 +355,9 @@ describe("既有测试契约必须保留", () => {
     // 首帧：空态被 loaded 守卫拦住；骨架按既有 180ms 延迟展示（不闪烁但有占位）
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="new-task"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="attention-needs-me"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(false);
 
     await vi.advanceTimersByTimeAsync(200);
     await nextTick();
@@ -416,10 +366,10 @@ describe("既有测试契约必须保留", () => {
     vi.useRealTimers();
   });
 
-  it("保留 new-task / task-row-<id> / empty-state", async () => {
+  it("保留 research-command-hub / task-row-<id> / empty-state", async () => {
     const wrapper = await mountWith([task({ task_id: "keep-me" })]);
 
-    expect(wrapper.find('[data-test="new-task"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="research-command-hub"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="task-row-keep-me"]').exists()).toBe(true);
   });
 
@@ -428,11 +378,10 @@ describe("既有测试契约必须保留", () => {
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(true);
   });
 
-  it("空任务列表也保留筛选工具栏与搜索入口（issue #77）", async () => {
+  it("空任务列表也保留筛选工具栏（issue #77）", async () => {
     const wrapper = await mountWith([]);
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="task-toolbar"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="filter-all"]').exists()).toBe(true);
   });
 
@@ -471,27 +420,15 @@ describe("服务端分页", () => {
     expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
   });
 
-  it("筛选/搜索无结果时隐藏旧页脚与分页（Issue #94 / #146）", async () => {
-    const wrapper = await mountWith([task({ title: "文献综述" })], { total: 23, page: 1 });
+  it("筛选无结果时隐藏旧页脚与分页（Issue #94 / #146）", async () => {
+    const wrapper = await mountWith([task({ title: "文献综述", status: "completed" })], { total: 23, page: 1 });
     expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(true);
 
-    vi.useFakeTimers();
-    try {
-      const search = wrapper.find('[data-test="task-search"]');
-      await search.setValue("zzz-no-match-xyz123");
-      await nextTick();
+    await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
+    await flushPromises();
 
-      // 300ms 防抖窗口内不抢跑闪现假空态
-      expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(300);
-      await flushPromises();
-
-      expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
-      expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="task-page-summary"]').exists()).toBe(false);
   });
 
   it("筛选切换加载中不闪现假空态，也不展示旧分页（Issue #94）", async () => {
@@ -560,14 +497,12 @@ describe("服务端分页", () => {
 
 describe("新建表单：指定知识库文档（Issue #35 验收发现的 P2）", () => {
   it("展开表单时把可用的知识库文档传给表单，用户可以直接勾选", async () => {
-    // 回归点：TaskListView 曾漏传 `:documents`，而 TaskCreateForm 的字段集是
-    // `v-if="props.documents.length"` → 生产上这一整块永远不渲染。
     const wrapper = await mountWith([task()], {
       realForm: true,
       documents: [{ id: "doc-1", title: "RAG 原文" }],
     });
 
-    await wrapper.find('[data-test="new-task"]').trigger("click");
+    await wrapper.find('[data-test="hub-tile-literature_review"]').trigger("click");
     await nextTick();
 
     expect(wrapper.find('[data-test="doc-doc-1"]').exists()).toBe(true);
@@ -578,7 +513,7 @@ describe("新建表单：指定知识库文档（Issue #35 验收发现的 P2）
   it("知识库没有文档时不渲染空字段集", async () => {
     const wrapper = await mountWith([task()], { realForm: true, documents: [] });
 
-    await wrapper.find('[data-test="new-task"]').trigger("click");
+    await wrapper.find('[data-test="hub-tile-literature_review"]').trigger("click");
     await nextTick();
 
     expect(wrapper.text()).not.toContain("指定知识库文档（可选）");
@@ -597,20 +532,13 @@ describe("M3 任务列表 UX 与动效收口", () => {
     expect(wrapper.findAll('[data-test="stat-total"]')).toHaveLength(1);
   });
 
-  it("待办为 0 时 attention-needs-me 仍保留「等待你的判断」语义锚点", async () => {
-    const wrapper = await mountWith([task({ status: "completed" })]);
-    const action = wrapper.find('[data-test="attention-needs-me"]');
-    expect(action.exists()).toBe(true);
-    expect(action.text()).toContain("等待你的判断");
-  });
-
-  it("筛选无结果时工具栏仍保持渲染（不消失）", async () => {
+  it("筛选无结果时工具栏与视图切换仍保持渲染（不消失）", async () => {
     const wrapper = await mountWith([task({ status: "completed" })]);
     await wrapper.find('[data-test="filter-needs-me"]').trigger("click");
 
     expect(wrapper.find('[data-test="filtered-empty"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="filter-all"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="task-search"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="view-mode-list"]').exists()).toBe(true);
   });
 
   it("切换到时间线视图且在第 1 页有任务时不重复渲染下方表格", async () => {
@@ -664,7 +592,7 @@ describe("M3 任务列表 UX 与动效收口", () => {
     const store = useTaskStore();
     store.create = vi.fn().mockRejectedValue(new Error("配额已满，请升级套餐"));
 
-    await wrapper.get('[data-test="new-task"]').trigger("click");
+    await wrapper.get('[data-test="hub-tile-literature_review"]').trigger("click");
     await nextTick();
 
     await wrapper.get('[data-test="topic"]').setValue("去重错误横幅验证主题");
@@ -846,7 +774,6 @@ describe("任务创建草稿保留", () => {
     await flushPromises();
 
     expect(loadListSpy).toHaveBeenCalledWith(2, { group: "needs_me", query: "RAG" });
-    expect((wrapper.get('[data-test="task-search"]').element as HTMLInputElement).value).toBe("RAG");
 
     // 切换筛选条件应回写 URL query（去掉 defaults 后 filter=done，页码重置不带 page）
     await wrapper.get('[data-test="filter-done"]').trigger("click");
@@ -924,7 +851,20 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
     wrapper.unmount();
   });
 
-  it("已完成卡片水合快照后展示引文核验率、PRISMA 纳入数，并支持一键下载 .docx", async () => {
+  it("运行中卡片带流光类名，且 4 枚智能体阶段胶囊排在进度条上方", async () => {
+    const wrapper = await mountWith([task({ task_id: "t-run-ui", status: "running" })]);
+    const card = wrapper.get('[data-test="task-row-t-run-ui"]');
+    expect(card.classes()).toContain("vp-bento-card--running");
+
+    const pillsEl = card.get('[data-test="agent-stage-pills"]').element;
+    const barEl = card.get('[role="progressbar"]').element;
+    expect(
+      Boolean(pillsEl.compareDocumentPosition(barEl) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("已完成卡片水合 .docx 后右上仅保留单一 .docx 按钮（无双角标），仍保留已完成副标题并可导出", async () => {
     getTaskSpy.mockResolvedValue({
       task_id: "t-done-snap",
       status: "completed",
@@ -968,8 +908,11 @@ describe("Stage 3 科研指挥台与 2×2 Bento 卡片", () => {
       await flushPromises();
 
       const card = wrapper.get('[data-test="task-row-t-done-snap"]');
+      expect(card.text()).toContain("已完成");
       expect(card.text()).toContain("95% 引文已核验");
       expect(card.text()).toContain("PRISMA 纳入 3 篇");
+      // 存在 .docx 时消除右上角「✓ 已完成」双角标
+      expect(card.find('[data-test="terminal-status-label"]').exists()).toBe(false);
 
       await wrapper.get('[data-test="quick-docx-t-done-snap"]').trigger("click");
       await flushPromises();

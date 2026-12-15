@@ -48,6 +48,13 @@ const PRESET_LABEL: Record<string, string> = {
   thesis_proposal: "开题报告",
 };
 
+const DEFAULT_AGENT_STAGES = [
+  { node_id: "stage-plan", title: "检索规划", status: "completed" },
+  { node_id: "stage-extract", title: "论点抽取", status: "running" },
+  { node_id: "stage-verify", title: "引文核验", status: "pending" },
+  { node_id: "stage-weave", title: "综述编织", status: "pending" },
+] as const;
+
 const titleParts = computed(() => splitTaskTitle(props.task.title));
 const active = computed(() => isActive(props.task.status));
 const terminal = computed(() => isTerminal(props.task.status));
@@ -60,7 +67,7 @@ const isFailedOrCancelled = computed(
 const statusText = computed(() => STATUS_LABEL[props.task.status] ?? props.task.status);
 const presetLabel = computed(() => {
   const preset = props.snapshot?.workflow_preset;
-  if (!preset) return "多智能体任务";
+  if (!preset) return "系统综述";
   return PRESET_LABEL[preset] ?? preset;
 });
 
@@ -76,7 +83,24 @@ const progressPercent = computed(() => {
   return taskProgress(props.task.status);
 });
 
-const visibleSubtasks = computed(() => subtasks.value.slice(0, 4));
+const agentStagePills = computed(() => {
+  if (subtasks.value.length > 0) {
+    return subtasks.value.slice(0, 4);
+  }
+  if (props.task.status === "planning" || props.task.status === "created") {
+    return DEFAULT_AGENT_STAGES.map((s, i) => ({
+      ...s,
+      status: i === 0 ? "running" : "pending",
+    }));
+  }
+  if (props.task.status === "reviewing") {
+    return DEFAULT_AGENT_STAGES.map((s, i) => ({
+      ...s,
+      status: i < 3 ? "completed" : "running",
+    }));
+  }
+  return [...DEFAULT_AGENT_STAGES];
+});
 
 const docxArtifact = computed<Artifact | null>(() => {
   const list = props.snapshot?.artifacts ?? [];
@@ -87,7 +111,10 @@ const verifiedRateLabel = computed<string | null>(() => {
   const stats = props.snapshot?.review_report?.claim_stats;
   if (!stats) return null;
   if (typeof stats.supported_rate === "number") {
-    const pct = stats.supported_rate <= 1 ? Math.round(stats.supported_rate * 100) : Math.round(stats.supported_rate);
+    const pct =
+      stats.supported_rate <= 1
+        ? Math.round(stats.supported_rate * 100)
+        : Math.round(stats.supported_rate);
     return `${pct}% 引文已核验`;
   }
   if (typeof stats.total === "number" && stats.total > 0 && typeof stats.supported === "number") {
@@ -132,12 +159,12 @@ function subtaskPillLabel(status: string): string {
   <article
     :data-test="`task-row-${task.task_id}`"
     :class="[
-      'vp-glass-card group relative flex cursor-pointer flex-col justify-between gap-4 rounded-[22px] p-5 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5',
+      'vp-glass-card group relative flex cursor-pointer flex-col justify-between gap-3 rounded-[22px] p-4 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5',
       active ? 'vp-bento-card--running' : '',
     ]"
     @click="emit('open', task.task_id)"
   >
-    <!-- 顶部行：标题 + 状态胶囊 / .docx 快捷导出 -->
+    <!-- 顶部行：标题 + 右上角唯一状态/动作胶囊 -->
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -151,13 +178,17 @@ function subtaskPillLabel(status: string): string {
         </div>
         <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground">
           <span>{{ presetLabel }}</span>
+          <template v-if="isDone">
+            <span aria-hidden="true">·</span>
+            <span>已完成</span>
+          </template>
           <span aria-hidden="true">·</span>
           <span class="tabular-nums">{{ formatDateTime(task.updated_at || task.created_at) }}</span>
           <template v-if="titleParts.meta">
             <span aria-hidden="true">·</span>
             <span
               data-test="task-title-meta"
-              class="truncate text-muted-foreground/80"
+              class="truncate text-muted-foreground opacity-85"
             >
               {{ titleParts.meta }}
             </span>
@@ -166,14 +197,14 @@ function subtaskPillLabel(status: string): string {
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
-        <!-- 已完成且存在 .docx 产物时：快捷导出按钮 -->
+        <!-- 已完成且存在 .docx 产物时：右上角仅展示唯一一枚 .docx 浅白玻璃按钮（消除双角标） -->
         <button
           v-if="isDone && docxArtifact"
           type="button"
           :data-test="`quick-docx-${task.task_id}`"
           aria-label="导出 Word 文档"
           :disabled="pendingAction === 'docx'"
-          class="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/15 dark:bg-slate-900/75"
+          class="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-slate-800 shadow-2xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-slate-100"
           @click.stop="
             emit('downloadDocx', {
               taskId: task.task_id,
@@ -186,8 +217,24 @@ function subtaskPillLabel(status: string): string {
           <span>.docx</span>
         </button>
 
-        <!-- 状态徽标胶囊：仅终态带 terminal-status-label；非终态用普通标签 -->
+        <!-- 运行中：实心圆点（不转菊花） -->
         <span
+          v-else-if="active"
+          :class="[
+            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
+            statusPillClass,
+          ]"
+        >
+          <span
+            class="size-1.5 rounded-full bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.8)]"
+            aria-hidden="true"
+          />
+          <span>{{ statusText }}</span>
+        </span>
+
+        <!-- 其它状态（含无 .docx 的已完成 / 失败 / 取消 / 待处理） -->
+        <span
+          v-else
           :class="[
             'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
             statusPillClass,
@@ -201,13 +248,26 @@ function subtaskPillLabel(status: string): string {
     </div>
 
     <!-- 主体内容区：按四态精准分层 -->
-    <!-- 1) 进行中（仅此处渲染 role="progressbar"） -->
-    <div v-if="active" class="space-y-3">
+    <!-- 1) 进行中：阶段小字 → 4 枚智能体胶囊（在上）→ 蓝紫至翠绿进度条（在下，仅运行中含 role="progressbar"） -->
+    <div v-if="active" class="space-y-2.5">
       <div class="flex items-center justify-between text-[12px]">
         <span class="font-medium text-foreground">
-          {{ subtasks.length > 0 ? `执行节点进度 ${completedSubtasksCount} / ${subtasks.length}` : '正在协同调度智能体' }}
+          {{ subtasks.length > 0 ? `执行节点进度 ${completedSubtasksCount} / ${subtasks.length}` : '四智能体协同编排流水线' }}
         </span>
         <span class="font-semibold text-primary tabular-nums">{{ progressPercent }}%</span>
+      </div>
+
+      <div data-test="agent-stage-pills" class="flex flex-wrap gap-1.5">
+        <span
+          v-for="node in agentStagePills"
+          :key="node.node_id"
+          class="inline-flex max-w-[165px] items-center gap-1 truncate rounded-lg border border-black/8 bg-white/75 px-2 py-1 text-[11px] text-foreground dark:border-white/10 dark:bg-white/[0.06]"
+        >
+          <span class="truncate">{{ node.title }}</span>
+          <span class="shrink-0 text-muted-foreground tabular-nums">
+            {{ subtaskPillLabel(node.status) }}
+          </span>
+        </span>
       </div>
 
       <div
@@ -219,30 +279,14 @@ function subtaskPillLabel(status: string): string {
         class="h-2 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.09]"
       >
         <div
-          class="h-full rounded-full bg-gradient-to-r from-[#2563EB] via-[#0EA5E9] to-[#10B981] transition-[width] duration-300"
+          class="h-full rounded-full bg-gradient-to-r from-[#4F7BFF] via-[#22B8CF] to-[#10B981] transition-[width] duration-300"
           :style="{ width: `${Math.max(progressPercent, 8)}%` }"
         />
       </div>
-
-      <div v-if="visibleSubtasks.length > 0" class="flex flex-wrap gap-1.5">
-        <span
-          v-for="node in visibleSubtasks"
-          :key="node.node_id"
-          class="inline-flex max-w-[165px] items-center gap-1 truncate rounded-lg border border-black/8 bg-white/70 px-2 py-1 text-[11px] text-foreground dark:border-white/10 dark:bg-white/[0.05]"
-        >
-          <span class="truncate">{{ node.title }}</span>
-          <span class="shrink-0 text-muted-foreground tabular-nums">
-            {{ subtaskPillLabel(node.status) }}
-          </span>
-        </span>
-      </div>
-      <p v-else class="text-[11.5px] text-muted-foreground">
-        智能体正在检索学术文献并构建证据图谱…
-      </p>
     </div>
 
     <!-- 2) 待我处理（审批规划 / 暂停恢复 / 人工介入） -->
-    <div v-else-if="needsAction" class="space-y-2.5">
+    <div v-else-if="needsAction" class="space-y-2">
       <div class="flex flex-wrap items-center gap-2">
         <button
           v-if="task.status === 'waiting_approval'"
@@ -263,7 +307,7 @@ function subtaskPillLabel(status: string): string {
           :data-test="`quick-resume-${task.task_id}`"
           aria-label="恢复任务"
           :disabled="pendingAction === 'resume'"
-          class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-[12px] font-semibold text-amber-800 transition-colors hover:bg-amber-500/25 disabled:opacity-60 dark:border-amber-400/45 dark:text-amber-200"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-[12px] font-semibold text-amber-800 transition-colors hover:bg-amber-500/25 disabled:opacity-60 dark:border-amber-400/45 dark:text-amber-200"
           @click.stop="emit('resume', task.task_id)"
         >
           <Play class="size-3.5" aria-hidden="true" />
@@ -293,7 +337,7 @@ function subtaskPillLabel(status: string): string {
 
     <!-- 3) 已完成：真实核验微标 + PRISMA 微缩三步流向图 -->
     <div v-else-if="isDone" class="flex items-center justify-between gap-3">
-      <div class="min-w-0 flex-1 space-y-2.5">
+      <div class="min-w-0 flex-1 space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <span
             v-if="verifiedRateLabel"
@@ -326,9 +370,9 @@ function subtaskPillLabel(status: string): string {
         </p>
       </div>
 
-      <!-- 微缩三步 PRISMA 流向小卡（纯矢量三格示意 + 真实纳入数标注） -->
+      <!-- 微缩三步 PRISMA 流向小卡 -->
       <div
-        class="hidden shrink-0 flex-col items-center gap-1.5 rounded-xl border border-black/8 bg-white/65 px-2.5 py-2 sm:flex dark:border-white/10 dark:bg-white/[0.04]"
+        class="hidden shrink-0 flex-col items-center gap-1.5 rounded-xl border border-black/8 bg-white/70 px-2.5 py-2 sm:flex dark:border-white/10 dark:bg-white/[0.05]"
         aria-hidden="true"
       >
         <div class="flex items-center gap-1">
@@ -345,7 +389,7 @@ function subtaskPillLabel(status: string): string {
     </div>
 
     <!-- 4) 失败 / 已取消 -->
-    <div v-else-if="isFailedOrCancelled" class="space-y-2">
+    <div v-else-if="isFailedOrCancelled" class="space-y-1.5">
       <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
         {{
           snapshot?.error ||
@@ -357,25 +401,25 @@ function subtaskPillLabel(status: string): string {
     </div>
 
     <!-- 底部操作栏：每卡有且仅有一个 aria-label="打开" 按钮 -->
-    <div class="flex items-center justify-between gap-3 border-t border-black/8 pt-3 text-[12px] dark:border-white/10">
+    <div class="flex items-center justify-between gap-3 border-t border-black/8 pt-2.5 text-[12px] dark:border-white/10">
       <template v-if="isDone">
         <div class="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             data-test="open-task-btn"
             aria-label="打开"
-            class="inline-flex shrink-0 items-center gap-1 font-medium text-primary transition-colors hover:text-primary/80"
+            class="inline-flex shrink-0 items-center gap-1 font-semibold text-slate-800 transition-colors hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-400"
             @click.stop="emit('open', task.task_id)"
           >
             <span>查看综述摘要</span>
           </button>
           <template v-if="docxArtifact">
-            <span class="h-3 w-px bg-black/12 dark:bg-white/15" aria-hidden="true" />
+            <span class="h-3 w-px bg-black/15 dark:bg-white/18" aria-hidden="true" />
             <button
               type="button"
               aria-label="下载 Word 报告"
               :disabled="pendingAction === 'docx'"
-              class="inline-flex shrink-0 items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              class="inline-flex shrink-0 items-center gap-1 font-semibold text-slate-800 transition-colors hover:text-sky-600 disabled:opacity-50 dark:text-slate-200 dark:hover:text-sky-400"
               @click.stop="
                 emit('downloadDocx', {
                   taskId: task.task_id,
@@ -388,24 +432,44 @@ function subtaskPillLabel(status: string): string {
             </button>
           </template>
         </div>
-        <span class="truncate text-[11px] text-muted-foreground tabular-nums">
-          修订版 r{{ task.revision }}
-        </span>
       </template>
 
-      <template v-else>
-        <span class="truncate text-[11px] text-muted-foreground tabular-nums">
-          {{ planNodeCount > 0 ? `${planNodeCount} 个协同节点` : `修订版 r${task.revision}` }}
+      <template v-else-if="active">
+        <span class="truncate text-[11px] font-medium text-muted-foreground tabular-nums">
+          {{ subtasks.length > 0 ? `${subtasks.length} 个协同智能体活跃` : `规划 v${task.plan_version}` }}
         </span>
 
         <button
           type="button"
           data-test="open-task-btn"
           aria-label="打开"
-          class="inline-flex shrink-0 items-center gap-1 font-medium text-primary transition-colors hover:text-primary/80"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-white dark:border-white/14 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/16"
           @click.stop="emit('open', task.task_id)"
         >
-          <span>{{ active ? '进入实时工作台' : needsAction ? '查看规划详情' : '查看诊断详情' }}</span>
+          <span>进入实时工作台</span>
+          <ArrowRight class="size-3.5" aria-hidden="true" />
+        </button>
+      </template>
+
+      <template v-else>
+        <span
+          class="inline-flex items-center rounded-full border border-slate-200/75 bg-slate-900/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-white/[0.06]"
+        >
+          {{
+            needsAction
+              ? `${planNodeCount || 4} 智能体编排 · 规划 v${task.plan_version}`
+              : `修订版 r${task.revision}`
+          }}
+        </span>
+
+        <button
+          type="button"
+          data-test="open-task-btn"
+          aria-label="打开"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/90 bg-white/85 px-3 py-1 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:bg-white hover:text-slate-950 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/14"
+          @click.stop="emit('open', task.task_id)"
+        >
+          <span>{{ needsAction ? '查看规划详情' : '查看诊断详情' }}</span>
           <ArrowRight class="size-3.5" aria-hidden="true" />
         </button>
       </template>

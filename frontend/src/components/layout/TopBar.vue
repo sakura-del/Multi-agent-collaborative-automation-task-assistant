@@ -4,8 +4,7 @@ import { useRoute } from "vue-router";
 import { getActivePinia } from "pinia";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
-  ChevronRight,
-  Command,
+  FileInput,
   FileSearch,
   Library,
   Moon,
@@ -20,7 +19,6 @@ import { DURATION, EASE_OUT } from "@/lib/ease";
 import { useAuthStore } from "@/stores/auth";
 import { useKnowledgeStore } from "@/stores/knowledge";
 import { useTaskStore } from "@/stores/tasks";
-import { formatShortcut } from "@/utils/platform";
 
 // 注意：Vue 3 对未指定默认值的 boolean prop 会自动强转为 false，
 // 必须用 withDefaults 显式设默认 true，否则移动端菜单触发按钮不会渲染（Issue #64）。
@@ -35,7 +33,6 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (event: "openMobile"): void;
-  (event: "openCommand"): void;
 }>();
 
 const route = useRoute();
@@ -77,7 +74,7 @@ function clipTitle(raw: string, max = 28): string {
 }
 
 const ROUTE_CRUMBS: Record<string, Crumb[]> = {
-  tasks: [{ label: "研究任务 · 科研指挥台" }],
+  tasks: [{ label: "科研任务大厅" }],
   chat: [{ label: "AI 助手" }],
   "task-detail": [{ label: "研究任务", to: { name: "tasks" } }, { label: "任务详情" }],
   "task-screening": [{ label: "研究任务", to: { name: "tasks" } }, { label: "PRISMA 筛选" }],
@@ -159,15 +156,16 @@ const crumbs = computed<Crumb[]>(() => {
 
       <span class="hidden h-4 w-px bg-border/80 sm:inline-block" aria-hidden="true" />
 
-      <nav aria-label="面包屑" class="flex min-w-0 items-center gap-1 text-xs">
+      <nav aria-label="面包屑" class="flex min-w-0 items-center gap-1.5 text-xs">
         <span class="hidden shrink-0 text-muted-foreground sm:inline">工作台</span>
         <template v-for="(crumb, index) in crumbs" :key="`${crumb.label}-${index}`">
-          <ChevronRight
-            :size="12"
+          <span
             aria-hidden="true"
-            class="shrink-0 text-muted-foreground/60"
+            class="shrink-0 text-muted-foreground/55"
             :class="index === 0 ? 'hidden sm:inline-block' : ''"
-          />
+          >
+            /
+          </span>
           <RouterLink
             v-if="crumb.to && index < crumbs.length - 1"
             :to="crumb.to"
@@ -208,43 +206,36 @@ const crumbs = computed<Crumb[]>(() => {
     <div class="flex shrink-0 items-center gap-1.5">
       <nav aria-label="快捷入口" class="hidden items-center gap-1.5 xl:flex">
         <RouterLink
-          :to="{ name: 'manuscript-review' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/60 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+          :to="{ name: 'reference-import' }"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
         >
-          <FileSearch :size="12" aria-hidden="true" />
-          <span>草稿预审</span>
+          <FileInput :size="12" aria-hidden="true" />
+          <span>导入文献</span>
         </RouterLink>
         <RouterLink
           :to="{ name: 'extractions' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/60 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
         >
           <Table2 :size="12" aria-hidden="true" />
           <span>论文抽取表</span>
         </RouterLink>
         <RouterLink
+          :to="{ name: 'manuscript-review' }"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+        >
+          <FileSearch :size="12" aria-hidden="true" />
+          <span>草稿预审</span>
+        </RouterLink>
+        <RouterLink
           :to="{ name: 'knowledge' }"
-          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/60 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+          class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/75 px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
         >
           <Library :size="12" aria-hidden="true" />
           <span class="tabular-nums">{{ libraryCount > 0 ? `知识库 (${libraryCount})` : "知识库" }}</span>
         </RouterLink>
       </nav>
 
-      <button
-        type="button"
-        data-test="open-command-palette"
-        aria-label="打开命令面板"
-        class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-white/60 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
-        @click="emit('openCommand')"
-      >
-        <Command :size="12" aria-hidden="true" />
-        <span class="hidden sm:inline">命令</span>
-        <kbd class="hidden rounded border border-border/70 bg-background/80 px-1 font-mono text-[10px] text-muted-foreground sm:inline">
-          {{ formatShortcut("K") }}
-        </kbd>
-      </button>
-
-      <!-- RECHECK-B2：保留两态快速切换守卫 AppLayout.test.ts:235-251 -->
+      <!-- RECHECK-B2：保留两态快速切换守卫 AppLayout.test.ts -->
       <button
         type="button"
         data-test="theme-toggle"
@@ -285,9 +276,13 @@ const crumbs = computed<Crumb[]>(() => {
         :to="{ name: 'account-settings' }"
         aria-label="账号设置"
         title="账号设置"
-        class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-sky-500/85 to-emerald-500/85 text-[11px] font-bold text-white shadow-xs transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        class="relative inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#6366F1] text-[11px] font-bold text-white shadow-xs transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         {{ avatarInitial }}
+        <span
+          class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-sky-400 ring-2 ring-white dark:ring-slate-900"
+          aria-hidden="true"
+        />
       </RouterLink>
     </div>
   </header>
