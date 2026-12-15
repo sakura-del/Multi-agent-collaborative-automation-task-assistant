@@ -4,11 +4,11 @@ import { useRoute, useRouter } from "vue-router";
 import {
   ArrowRight,
   ChevronUp,
-  Clock,
   LayoutGrid,
   Loader2,
   Plus,
   Sparkles,
+  WandSparkles,
 } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
@@ -867,7 +867,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center gap-2">
           <div
             data-test="hub-quota-capsule"
-            class="inline-flex items-center gap-2 rounded-full border border-white/75 bg-white/45 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs backdrop-blur-md dark:border-white/12 dark:bg-white/[0.05]"
+            class="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/75 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-2xs dark:border-white/12 dark:bg-white/[0.06]"
           >
             <span
               class="size-1.5 shrink-0 rounded-full bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.75)]"
@@ -900,7 +900,7 @@ onBeforeUnmount(() => {
         class="vp-search-shell mt-3.5 flex items-center gap-2 rounded-full p-1.5 pl-4"
         @submit.prevent="launchQuickTask(hubQuickText)"
       >
-        <Sparkles class="size-4 shrink-0 text-sky-500 dark:text-cyan-400" aria-hidden="true" />
+        <WandSparkles class="size-4 shrink-0 text-slate-500 dark:text-slate-300" aria-hidden="true" />
         <input
           ref="quickInputRef"
           v-model="hubQuickText"
@@ -914,7 +914,7 @@ onBeforeUnmount(() => {
           type="submit"
           data-test="hub-quick-submit"
           :disabled="hubLaunching"
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5B8DEF] to-[#7C69EF] px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-95 disabled:opacity-45"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5694F7] via-[#757BF6] to-[#986BFF] px-4 py-1.5 text-xs font-semibold text-white shadow-[0_6px_16px_-4px_rgba(99,102,241,0.45),inset_0_1px_0_rgba(255,255,255,0.35)] transition-opacity hover:opacity-95 disabled:opacity-45"
         >
           <Loader2
             v-if="hubLaunching"
@@ -926,7 +926,7 @@ onBeforeUnmount(() => {
         </button>
       </form>
 
-      <!-- 6 等宽预设磁贴矩阵（左右双栏：左侧 22×22 双细节学术 SVG + 右侧标题与两行简介） -->
+      <!-- 6 等宽预设磁贴矩阵（走父级 .vp-command-hub-surface .vp-glass-card 叠层色，绝不重复加 .vp-bento-surface） -->
       <div class="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         <button
           v-for="tile in COMMAND_HUB_TILES"
@@ -936,7 +936,7 @@ onBeforeUnmount(() => {
           :data-test="`hub-tile-${tile.id}`"
           :aria-pressed="selectedTileId === tile.id"
           :class="[
-            'vp-glass-card vp-bento-surface group flex items-start gap-2.5 rounded-[16px] p-3 text-left transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5',
+            'vp-glass-card group flex items-start gap-2.5 rounded-[15px] px-3 py-2.5 text-left transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5',
             selectedTileId === tile.id || (selectedFormPreset === tile.id && showForm)
               ? 'ring-1 ring-primary/50'
               : '',
@@ -947,7 +947,7 @@ onBeforeUnmount(() => {
             :tile-id="tile.id"
             class="mt-0.5 transition-transform duration-150 group-hover:scale-105"
           />
-          <div class="min-w-0 flex-1 space-y-1">
+          <div class="min-w-0 flex-1 space-y-0.5">
             <span class="block truncate text-[12.5px] font-semibold text-foreground">
               {{ tile.label }}
             </span>
@@ -1069,7 +1069,20 @@ onBeforeUnmount(() => {
           "
           @click="viewMode = 'timeline'"
         >
-          <Clock :size="13" aria-hidden="true" />
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M2 3.5H8.5" />
+            <path d="M4 7H11.5" />
+            <path d="M6 10.5H12.5" />
+          </svg>
           <span>时间线</span>
         </button>
       </div>

@@ -890,7 +890,7 @@ const panelTransition = computed(() => {
             <span
               v-if="activeContext"
               data-test="chat-page-context"
-              class="inline-flex min-w-0 items-center gap-1 rounded-full border border-slate-200/80 bg-white/70 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/12 dark:bg-white/[0.08] dark:text-slate-300"
+              class="inline-flex min-w-0 items-center gap-1 rounded-full border border-slate-200/85 bg-slate-100/80 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-300"
             >
               <span class="truncate" :title="activeContext.badgeLabel">
                 {{ activeContext.badgeLabel }}
@@ -908,7 +908,7 @@ const panelTransition = computed(() => {
             </span>
             <span
               v-else
-              class="inline-flex min-w-0 items-center truncate rounded-full border border-slate-200/80 bg-white/70 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/12 dark:bg-white/[0.08] dark:text-slate-300"
+              class="inline-flex min-w-0 items-center truncate rounded-full border border-slate-200/85 bg-slate-100/80 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-300"
             >
               当前上下文：{{ floatingPageLabel }}
             </span>
@@ -1168,7 +1168,7 @@ const panelTransition = computed(() => {
                 :key="seed.label"
                 type="button"
                 :disabled="isBusy"
-                class="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/70 bg-white/45 px-3.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-sky-400/50 hover:bg-white/70 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.045] dark:hover:border-sky-400/40 dark:hover:bg-white/[0.09]"
+                class="group flex w-full items-center justify-between gap-2.5 rounded-[13px] border border-slate-200/85 bg-white/74 px-3.5 py-2.5 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-sky-400/50 hover:bg-white/95 disabled:opacity-50 dark:border-white/12 dark:bg-white/[0.055] dark:hover:border-sky-400/40 dark:hover:bg-white/[0.10]"
                 @click="handleSeed(seed)"
               >
                 <span class="flex min-w-0 items-center gap-2.5">
@@ -1393,7 +1393,7 @@ const panelTransition = computed(() => {
               <button
                 type="button"
                 data-test="chat-quick-verify"
-                class="inline-flex h-7 items-center rounded-lg border border-slate-200/80 bg-white/70 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-sky-400/50 hover:bg-white dark:border-white/12 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]"
+                class="inline-flex h-7 items-center rounded-[9px] border border-slate-200/85 bg-white/80 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-sky-400/50 hover:bg-white dark:border-white/12 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]"
                 @click="
                   draft = '请核验以下学术论断的真实文献出处与证据强度：\n';
                   nextTick(() => {
@@ -1407,7 +1407,7 @@ const panelTransition = computed(() => {
               <button
                 type="button"
                 data-test="chat-quick-synthesize"
-                class="inline-flex h-7 items-center rounded-lg border border-slate-200/80 bg-white/70 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-emerald-400/50 hover:bg-white dark:border-white/12 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]"
+                class="inline-flex h-7 items-center rounded-[9px] border border-slate-200/85 bg-white/80 px-2.5 text-[11px] font-medium text-foreground/90 transition-colors hover:border-emerald-400/50 hover:bg-white dark:border-white/12 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]"
                 @click="
                   draft = '请基于当前研究任务与知识库文献，综合提炼核心共识、主要分歧与尚未验证的研究空白：';
                   nextTick(() => {

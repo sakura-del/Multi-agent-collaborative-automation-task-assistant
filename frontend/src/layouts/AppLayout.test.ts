@@ -84,7 +84,7 @@ describe("AppLayout 空间玻璃 80px 窄轨", () => {
     const tasksLink = wrapper.get('[data-test="nav-tasks"]');
     expect(tasksLink.element.tagName).toBe("A");
     expect(tasksLink.text()).toContain("任务大厅");
-    expect(tasksLink.classes().join(" ")).toContain("bg-sky-500/14");
+    expect(tasksLink.classes().join(" ")).toContain("bg-[#DFECFF]/92");
 
     expect(wrapper.get('[data-test="nav-knowledge"]').text()).toContain("知识库");
     expect(wrapper.get('[data-test="nav-manuscript-review"]').text()).toContain("草稿预审");
@@ -659,13 +659,13 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     await flushPromises();
 
     // 子路由 /tasks/t-wave2b 高亮父级任务导航且不渲染橙饼角标
-    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sky-500/14");
+    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-[#DFECFF]/92");
     expect(wrapper.find('[data-test="nav-badge-tasks"]').exists()).toBe(false);
 
     // 切到筛选子路由仍高亮任务，且面包屑包含指向任务详情的真实标题
     await router.push("/tasks/t-wave2b/screening");
     await flushPromises();
-    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sky-500/14");
+    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-[#DFECFF]/92");
     const breadcrumb = wrapper.get('nav[aria-label="面包屑"]');
     expect(breadcrumb.text()).toContain("多智能体 RAG 综述实验");
     expect(breadcrumb.text()).toContain("PRISMA 筛选");
@@ -673,7 +673,7 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     // /workspaces/w1 直接高亮左轨「团队空间」一级入口
     await router.push("/workspaces/w1");
     await flushPromises();
-    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sky-500/14");
+    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-[#DFECFF]/92");
     wrapper.unmount();
   });
 

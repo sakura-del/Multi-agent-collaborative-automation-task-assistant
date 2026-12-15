@@ -122,10 +122,10 @@
 
   --vp-glass-navbar-bg: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.56) 0%,
-    rgba(244, 249, 255, 0.42) 100%
+    rgba(251, 253, 255, 0.78) 0%,
+    rgba(244, 248, 255, 0.68) 100%
   );
-  --vp-glass-navbar-blur: blur(14px) saturate(185%);
+  --vp-glass-navbar-blur: blur(18px) saturate(110%);
   --vp-glass-navbar-border: 1.5px solid rgba(255, 255, 255, 0.92);
   --vp-glass-navbar-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.26),
@@ -236,10 +236,10 @@
 
   --vp-glass-navbar-bg: linear-gradient(
     135deg,
-    rgba(16, 26, 44, 0.52) 0%,
-    rgba(12, 20, 36, 0.38) 100%
+    rgba(19, 27, 41, 0.78) 0%,
+    rgba(14, 20, 33, 0.68) 100%
   );
-  --vp-glass-navbar-blur: blur(14px) saturate(175%);
+  --vp-glass-navbar-blur: blur(18px) saturate(114%);
   --vp-glass-navbar-border: 1px solid rgba(255, 255, 255, 0.15);
   --vp-glass-navbar-shadow:
     0 0 0 1px rgba(148, 163, 184, 0.12),
@@ -902,8 +902,9 @@
   }
 
   .vp-glass-navbar {
-    --vp-blur: 14px;
-    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
+    --vp-blur: 18px;
+    --vp-glass-saturate: 110%;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 110%));
     background: var(--vp-glass-navbar-bg);
     -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
@@ -911,6 +912,10 @@
     border-radius: 18px;
     corner-shape: squircle;
     box-shadow: var(--vp-glass-navbar-shadow);
+  }
+
+  .dark .vp-glass-navbar {
+    --vp-glass-saturate: 114%;
   }
 
   .vp-search-shell {
@@ -923,6 +928,13 @@
     border-radius: 20px;
     corner-shape: squircle;
     box-shadow: var(--vp-search-shell-shadow);
+  }
+
+  /* 禁绝父级 Backdrop Root 内部的嵌套二次 backdrop-filter 黑底预乘变灰 Bug，保留 9-Slice 水晶棱 */
+  :is(.vp-glass-tray, .vp-auth-island-left, .vp-auth-island-right)
+    :is(.vp-glass-card, .vp-search-shell, .vp-glass-navbar, [data-vp-glass]) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   /* 跑道型全圆角胶囊强制恢复纯正半圆弧度（覆盖 squircle 压扁效应） */
@@ -1148,74 +1160,114 @@
     color: var(--vp-state-audited-text);
   }
 
-  /* Stage 3 & 4 科研指挥台：高通透水光玻璃面、Bento 卡片通透面、运行态卡片流光提权 & 奶油琥珀按钮 */
+  /* Stage 3 & 4 科研指挥台：低饱和珍珠冷白 / 烟熏黑曜石光学标定、去嵌套黑底变灰 & 奶油杏黄按钮 */
   .vp-command-hub-surface,
   .vp-command-hub-surface[data-vp-rim] {
+    --vp-blur: 22px;
+    --vp-glass-saturate: 108%;
     background: linear-gradient(
       145deg,
-      rgba(255, 255, 255, 0.54) 0%,
-      rgba(246, 250, 255, 0.40) 54%,
-      rgba(255, 255, 255, 0.48) 100%
+      rgba(250, 252, 255, 0.76) 0%,
+      rgba(243, 248, 255, 0.68) 54%,
+      rgba(248, 251, 255, 0.73) 100%
     );
-    --vp-blur: 16px;
   }
 
   .dark .vp-command-hub-surface,
   .dark .vp-command-hub-surface[data-vp-rim] {
+    --vp-blur: 22px;
+    --vp-glass-saturate: 112%;
     background: linear-gradient(
       145deg,
-      rgba(16, 26, 46, 0.46) 0%,
-      rgba(11, 19, 35, 0.34) 54%,
-      rgba(15, 25, 44, 0.44) 100%
+      rgba(19, 26, 39, 0.76) 0%,
+      rgba(14, 20, 32, 0.68) 54%,
+      rgba(17, 24, 37, 0.74) 100%
     );
-    --vp-blur: 16px;
+  }
+
+  .vp-command-hub-surface .vp-search-shell,
+  .vp-command-hub-surface .vp-search-shell[data-vp-rim] {
+    background: rgba(247, 250, 255, 0.86);
+    box-shadow:
+      inset 0 1px 2px rgba(148, 163, 184, 0.16),
+      0 1px 0 rgba(255, 255, 255, 0.92);
+  }
+
+  .dark .vp-command-hub-surface .vp-search-shell,
+  .dark .vp-command-hub-surface .vp-search-shell[data-vp-rim] {
+    background: rgba(9, 14, 25, 0.64);
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.48),
+      0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .vp-command-hub-surface .vp-glass-card,
+  .vp-command-hub-surface .vp-glass-card[data-vp-rim] {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(249, 252, 255, 0.76) 100%
+    );
+    box-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.06);
+  }
+
+  .dark .vp-command-hub-surface .vp-glass-card,
+  .dark .vp-command-hub-surface .vp-glass-card[data-vp-rim] {
+    background: linear-gradient(
+      180deg,
+      rgba(30, 42, 62, 0.58) 0%,
+      rgba(20, 29, 45, 0.46) 100%
+    );
+    box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.42);
   }
 
   .vp-bento-surface,
   .vp-bento-surface[data-vp-rim] {
+    --vp-blur: 18px;
+    --vp-glass-saturate: 100%;
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.60) 0%,
-      rgba(248, 252, 255, 0.46) 100%
+      rgba(255, 255, 255, 0.86) 0%,
+      rgba(248, 250, 255, 0.80) 100%
     );
-    --vp-blur: 14px;
   }
 
   .dark .vp-bento-surface,
   .dark .vp-bento-surface[data-vp-rim] {
+    --vp-blur: 18px;
+    --vp-glass-saturate: 112%;
     background: linear-gradient(
       165deg,
-      rgba(22, 34, 58, 0.48) 0%,
-      rgba(14, 23, 40, 0.36) 100%
+      rgba(21, 29, 43, 0.78) 0%,
+      rgba(15, 22, 34, 0.70) 100%
     );
-    --vp-blur: 14px;
   }
 
   .vp-glass-card.vp-bento-card--running,
   .vp-glass-card.vp-bento-card--running[data-vp-rim] {
     box-shadow:
-      0 14px 36px -10px rgba(14, 165, 233, 0.28),
-      0 6px 22px -8px rgba(16, 185, 129, 0.22),
-      0 0 0 1.5px rgba(56, 189, 248, 0.42);
+      0 14px 32px -12px rgba(14, 165, 233, 0.22),
+      0 4px 16px -6px rgba(45, 212, 191, 0.16),
+      0 0 0 1px rgba(56, 189, 248, 0.45);
   }
 
   .dark .vp-glass-card.vp-bento-card--running,
   .dark .vp-glass-card.vp-bento-card--running[data-vp-rim] {
     box-shadow:
-      0 18px 42px -10px rgba(14, 165, 233, 0.34),
-      0 8px 24px -8px rgba(16, 185, 129, 0.26),
-      0 0 0 1.5px rgba(56, 189, 248, 0.48);
+      0 18px 38px -12px rgba(14, 165, 233, 0.28),
+      0 6px 20px -8px rgba(45, 212, 191, 0.20),
+      0 0 0 1px rgba(56, 189, 248, 0.48);
   }
 
   .vp-amber-approve-btn {
-    background: linear-gradient(180deg, #fef3c7 0%, #fcd34d 100%);
-    color: #78350f;
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    border-radius: 12px;
+    background: linear-gradient(180deg, #fdecc8 0%, #f8d38a 100%);
+    color: #6b3410;
+    border: 1px solid rgba(217, 119, 6, 0.38);
+    border-radius: 10px;
     font-weight: 600;
     box-shadow:
-      0 6px 16px -6px rgba(245, 158, 11, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      0 4px 12px -4px rgba(217, 119, 6, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.75);
     transition:
       filter 160ms ease,
       transform 160ms ease,
@@ -1225,11 +1277,12 @@
   .dark .vp-amber-approve-btn {
     background: linear-gradient(
       180deg,
-      rgba(245, 158, 11, 0.24) 0%,
-      rgba(217, 119, 6, 0.16) 100%
+      rgba(245, 158, 11, 0.28) 0%,
+      rgba(180, 83, 9, 0.20) 100%
     );
-    color: #fcd34d;
-    border-color: rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    border-color: rgba(245, 158, 11, 0.42);
+    border-radius: 10px;
     box-shadow:
       0 8px 20px -6px rgba(245, 158, 11, 0.22),
       inset 0 1px 0 rgba(253, 230, 138, 0.18);
@@ -1237,12 +1290,13 @@
 
   .vp-chat-floating-cabin,
   .vp-chat-floating-cabin[data-vp-rim] {
+    --vp-blur: 24px;
+    --vp-glass-saturate: 108%;
     background: linear-gradient(
       160deg,
-      rgba(255, 255, 255, 0.64) 0%,
-      rgba(244, 249, 255, 0.50) 100%
+      rgba(253, 254, 255, 0.84) 0%,
+      rgba(245, 249, 255, 0.75) 100%
     );
-    --vp-blur: 18px;
     box-shadow:
       0 24px 60px -16px rgba(15, 23, 42, 0.22),
       0 8px 24px -10px rgba(56, 189, 248, 0.14),
@@ -1251,12 +1305,13 @@
 
   .dark .vp-chat-floating-cabin,
   .dark .vp-chat-floating-cabin[data-vp-rim] {
+    --vp-blur: 24px;
+    --vp-glass-saturate: 112%;
     background: linear-gradient(
       160deg,
-      rgba(14, 23, 40, 0.58) 0%,
-      rgba(10, 17, 32, 0.46) 100%
+      rgba(18, 25, 38, 0.82) 0%,
+      rgba(13, 19, 31, 0.74) 100%
     );
-    --vp-blur: 18px;
     box-shadow:
       0 28px 70px -16px rgba(2, 6, 23, 0.72),
       0 0 0 1px rgba(148, 163, 184, 0.20),

@@ -8,6 +8,7 @@ import {
   edgeOf,
   fitBackdropLens,
   installLiquidGlassAutoObserver,
+  isNestedInsideGlass,
   parseCornerShapeExponent,
   rimMap,
   sampleRimPixel,
@@ -175,5 +176,23 @@ describe("lib/liquid-glass Glisse 框体光学内核", () => {
     expect(parseCornerShapeExponent("superellipse(2)", false)).toBe(4);
     expect(parseCornerShapeExponent("", true)).toBe(4);
     expect(parseCornerShapeExponent("", false)).toBe(2);
+  });
+
+  it("嵌套在父级玻璃容器内的子框体不挂载 --vp-filter（防止 Backdrop Root 黑底变灰）", () => {
+    const parent = document.createElement("section");
+    parent.className = "vp-glass-tray";
+    const child = document.createElement("button");
+    child.className = "vp-glass-card";
+    child.style.setProperty("--vp-filter", 'url("#vp-stale")');
+    parent.appendChild(child);
+    document.body.appendChild(parent);
+
+    expect(isNestedInsideGlass(parent)).toBe(false);
+    expect(isNestedInsideGlass(child)).toBe(true);
+
+    applyLiquidGlassToElement(child);
+    expect(child.style.getPropertyValue("--vp-filter")).toBe("");
+
+    parent.remove();
   });
 });

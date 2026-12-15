@@ -858,6 +858,11 @@ const GLASS_SELECTOR = [
   "[data-vp-glass]",
 ].join(",");
 
+/** 检测元素是否嵌套在父级玻璃 Backdrop Root 内，防止 Chromium 二次滤镜黑底预乘变灰。 */
+export function isNestedInsideGlass(el: HTMLElement): boolean {
+  return Boolean(el.parentElement?.closest(GLASS_SELECTOR));
+}
+
 const ALONG_CLASSES = ["vp-glass-navbar", "vp-search-shell"];
 
 function resolveMode(el: HTMLElement): GlassRimMode {
@@ -953,7 +958,14 @@ export function cleanupLiquidGlassElement(el: HTMLElement): void {
  * 计算并刷新单个玻璃框体的 9-Slice 水晶棱贴图与斯涅尔折射滤镜。
  */
 export function applyLiquidGlassToElement(el: HTMLElement): void {
-  if (!el.isConnected || !hasCanvas2d()) return;
+  if (!el.isConnected) return;
+  if (!hasCanvas2d()) {
+    if (isNestedInsideGlass(el)) {
+      releaseElementLens(el);
+      el.style.removeProperty("--vp-filter");
+    }
+    return;
+  }
   if (isHighContrastActive()) {
     cleanupLiquidGlassElement(el);
     return;
@@ -978,6 +990,11 @@ export function applyLiquidGlassToElement(el: HTMLElement): void {
     el.style.setProperty("--vp-rim-offset", borderWidth > 0 ? `-${borderWidth}px` : "0px");
   }
 
+  if (isNestedInsideGlass(el)) {
+    releaseElementLens(el);
+    el.style.removeProperty("--vp-filter");
+    return;
+  }
   fitBackdropLens(el, rect.width, rect.height, radius, exponent);
 }
 

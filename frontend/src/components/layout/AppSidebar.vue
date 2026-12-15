@@ -266,11 +266,81 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         class="relative flex w-full flex-col items-center justify-center gap-1 rounded-[16px] px-1 py-2 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :class="
           props.current === item.name
-            ? 'bg-sky-500/14 font-semibold text-sky-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:bg-sky-400/18 dark:text-sky-200 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+            ? 'bg-[#DFECFF]/92 font-semibold text-[#1D4ED8] shadow-[0_2px_8px_-2px_rgba(37,99,235,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-sky-500/22 dark:text-sky-200 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
             : 'font-medium text-muted-foreground hover:bg-white/55 hover:text-foreground dark:hover:bg-white/[0.06]'
         "
       >
-        <component :is="item.icon" :size="20" :stroke-width="1.7" aria-hidden="true" />
+        <!-- 任务大厅：圆角四宫格双色调 SVG -->
+        <svg
+          v-if="item.name === 'tasks'"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect
+            x="3.5"
+            y="3.5"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            fill="currentColor"
+            fill-opacity="0.22"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <rect
+            x="13.3"
+            y="3.5"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <rect
+            x="3.5"
+            y="13.3"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <rect
+            x="13.3"
+            y="13.3"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            fill="currentColor"
+            fill-opacity="0.22"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+        </svg>
+        <!-- 知识库：两竖一斜三册并排精装典籍 SVG -->
+        <svg
+          v-else-if="item.name === 'knowledge'"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.65"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="4.5" width="4.2" height="15" rx="1" />
+          <line x1="5.2" y1="8" x2="7" y2="8" stroke-width="1.3" opacity="0.65" />
+          <rect x="9.6" y="3.5" width="4.4" height="16" rx="1" />
+          <line x1="10.8" y1="7.2" x2="12.8" y2="7.2" stroke-width="1.3" opacity="0.65" />
+          <path d="M15.4 5.5L19.1 4.8L21.1 18.8L17.4 19.5Z" />
+          <line x1="16.5" y1="8.6" x2="18.3" y2="8.3" stroke-width="1.3" opacity="0.65" />
+        </svg>
+        <component v-else :is="item.icon" :size="20" :stroke-width="1.7" aria-hidden="true" />
         <span class="max-w-full truncate text-[11px] leading-none tracking-tight">
           {{ LEAF_SHORT_LABELS[item.name] ?? item.label }}
         </span>
@@ -310,13 +380,13 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       </button>
     </div>
 
-    <!-- 账号小气泡（窄轨右下 left-[92px]） -->
+    <!-- 账号小气泡（高净度非嵌套晶浮层，避免二次 Backdrop Root 变灰） -->
     <div
       v-if="accountPopoverOpen"
       data-test="nav-account-popover"
       role="menu"
       aria-label="账号操作"
-      class="vp-glass-tray vp-command-hub-surface absolute bottom-0 left-[92px] z-40 w-56 rounded-[18px] p-2.5 shadow-xl"
+      class="absolute bottom-0 left-[92px] z-40 w-56 rounded-[18px] border border-slate-200/85 bg-white/96 p-2.5 shadow-xl dark:border-white/14 dark:bg-[#141D2E]/96"
     >
       <AccountPopoverMenu
         :username="props.username"

@@ -272,7 +272,7 @@ const crumbs = computed<Crumb[]>(() => {
           :class="
             currentRouteName === tool.name
               ? 'border-slate-300/90 bg-white font-semibold text-slate-900 shadow-xs dark:border-white/25 dark:bg-white/16 dark:text-white'
-              : 'border-white/70 bg-white/42 font-medium text-slate-700 hover:bg-white/70 hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.045] dark:text-slate-200 dark:hover:bg-white/[0.10]'
+              : 'border-slate-200/80 bg-white/68 font-medium text-slate-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/92 hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.055] dark:text-slate-200 dark:shadow-none dark:hover:bg-white/[0.11]'
           "
         >
           <component
@@ -285,6 +285,8 @@ const crumbs = computed<Crumb[]>(() => {
           <span>{{ tool.label }}</span>
         </RouterLink>
       </nav>
+
+      <span class="mx-1 hidden h-4 w-px bg-slate-300/75 lg:inline-block dark:bg-white/14" aria-hidden="true" />
 
       <!-- RECHECK-B2：保留两态快速切换守卫 AppLayout.test.ts -->
       <button
@@ -323,7 +325,7 @@ const crumbs = computed<Crumb[]>(() => {
         </AnimatePresence>
       </button>
 
-      <!-- 银白冰晶双环质感头像徽章 + 右上 7px 在线蓝点 + 共享账户气泡 -->
+      <!-- 双环立体晶石头像徽章 + 右上 7px 在线蓝点 + 共享账户气泡 -->
       <div ref="accountMenuWrapRef" class="relative shrink-0">
         <button
           type="button"
@@ -332,7 +334,7 @@ const crumbs = computed<Crumb[]>(() => {
           aria-haspopup="menu"
           aria-label="账号设置与菜单"
           title="账号设置、套餐与密钥管理"
-          class="relative inline-flex size-8 items-center justify-center rounded-full border border-white/90 bg-gradient-to-br from-slate-100 via-white to-slate-200/90 text-[11.5px] font-bold text-slate-700 shadow-[0_2px_8px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-slate-300/60 transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-white/25 dark:from-slate-700 dark:via-slate-800 dark:to-slate-900 dark:text-slate-100 dark:shadow-[0_2px_10px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] dark:ring-white/15"
+          class="relative inline-flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-[#4F8EF7] via-[#6366F1] to-[#7C5DFA] text-[11.5px] font-bold text-white shadow-xs ring-2 ring-white/90 transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:ring-white/20"
           @click="toggleAccountMenu"
         >
           <span>{{ avatarInitial }}</span>
@@ -347,7 +349,7 @@ const crumbs = computed<Crumb[]>(() => {
           data-test="topbar-account-popover"
           role="menu"
           aria-label="账号操作"
-          class="vp-glass-tray vp-command-hub-surface absolute top-11 right-0 z-40 w-56 rounded-[18px] p-2.5 shadow-xl"
+          class="absolute top-11 right-0 z-40 w-56 rounded-[18px] border border-slate-200/85 bg-white/96 p-2.5 shadow-xl dark:border-white/14 dark:bg-[#141D2E]/96"
         >
           <AccountPopoverMenu
             :username="authStore?.user?.username ?? '未登录'"

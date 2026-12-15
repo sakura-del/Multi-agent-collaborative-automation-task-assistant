@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ArrowRight, CheckCircle2, FileDown, FileText, Play } from "lucide-vue-next";
+import { ArrowRight, Check, Download, Play } from "lucide-vue-next";
 
 import type { Artifact, TaskSnapshot, TaskStatus, TaskSummary } from "@/api/types";
 import PrismaMiniFlowDiagram from "@/components/tasks/PrismaMiniFlowDiagram.vue";
@@ -229,14 +229,14 @@ function subtaskPillLabel(status: string): string {
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
-        <!-- 已完成且存在 .docx 产物时：右上角仅展示唯一一枚 .docx 浅白玻璃按钮（消除双角标） -->
+        <!-- 已完成且存在 .docx 产物时：右上角仅展示唯一一枚 .docx 微方按钮（消除双角标与圆头胶囊） -->
         <button
           v-if="isDone && docxArtifact"
           type="button"
           :data-test="`quick-docx-${task.task_id}`"
           aria-label="导出 Word 文档"
           :disabled="pendingAction === 'docx'"
-          class="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-slate-800 shadow-2xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-slate-100"
+          class="inline-flex items-center gap-1 rounded-[9px] border border-slate-200/95 bg-white/92 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/15 dark:bg-white/[0.08] dark:text-slate-100"
           @click.stop="
             emit('downloadDocx', {
               taskId: task.task_id,
@@ -245,7 +245,7 @@ function subtaskPillLabel(status: string): string {
             })
           "
         >
-          <FileDown class="size-3.5 text-primary" aria-hidden="true" />
+          <Download class="size-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
           <span>.docx</span>
         </button>
 
@@ -264,11 +264,11 @@ function subtaskPillLabel(status: string): string {
           <span>{{ statusText }}</span>
         </span>
 
-        <!-- 其它状态（含无 .docx 的已完成 / 失败 / 取消 / 待处理） -->
+        <!-- 其它状态（待确认规划 / 失败 / 取消 / 无 .docx 的已完成）：精致微方圆角 rounded-[9px] -->
         <span
           v-else
           :class="[
-            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
+            'inline-flex items-center gap-1.5 rounded-[9px] border px-2.5 py-1 text-[11px] font-semibold',
             statusPillClass,
           ]"
         >
@@ -290,7 +290,7 @@ function subtaskPillLabel(status: string): string {
         <span
           v-for="node in agentStagePills"
           :key="node.node_id"
-          class="inline-flex max-w-[165px] items-center gap-1 truncate rounded-lg border border-black/8 bg-white/75 px-2 py-1 text-[11px] text-foreground dark:border-white/10 dark:bg-white/[0.06]"
+          class="inline-flex max-w-[165px] items-center gap-1 truncate rounded-[7px] border border-slate-200/90 bg-slate-100/80 px-2.5 py-1 text-[11px] text-slate-700 dark:border-white/12 dark:bg-white/[0.06] dark:text-slate-200"
         >
           <span class="truncate">{{ node.title }}</span>
           <span class="shrink-0 text-muted-foreground tabular-nums">
@@ -372,31 +372,26 @@ function subtaskPillLabel(status: string): string {
             v-if="verifiedRateLabel"
             class="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:text-emerald-300"
           >
-            <CheckCircle2 class="size-3.5" aria-hidden="true" />
+            <Check class="size-3.5 stroke-[2.4]" aria-hidden="true" />
             {{ verifiedRateLabel }}
           </span>
           <span
             v-if="bibliographyCount !== null"
-            class="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white/75 px-2.5 py-1 text-[11px] font-medium text-foreground tabular-nums dark:border-white/12 dark:bg-white/[0.06]"
+            class="inline-flex items-center rounded-[8px] border border-slate-200/90 bg-slate-100/80 px-2.5 py-1 text-[11px] font-medium text-slate-700 tabular-nums dark:border-white/12 dark:bg-white/[0.06] dark:text-slate-200"
           >
-            <FileText class="size-3 text-primary" aria-hidden="true" />
             PRISMA 纳入 {{ bibliographyCount }} 篇
           </span>
           <span
             v-if="!verifiedRateLabel && bibliographyCount === null"
             class="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
           >
-            <CheckCircle2 class="size-3.5" aria-hidden="true" />
+            <Check class="size-3.5 stroke-[2.4]" aria-hidden="true" />
             综述报告已就绪
           </span>
         </div>
 
-        <p class="text-[11.5px] text-muted-foreground">
-          {{
-            docxArtifact
-              ? '支持查看逐句证据溯源视图或直接导出 Word 排版终稿。'
-              : '点击进入任务详情查看综述正文、引文核验表与 PRISMA 漏斗。'
-          }}
+        <p v-if="!verifiedRateLabel && bibliographyCount === null" class="text-[11.5px] text-muted-foreground">
+          点击进入任务详情查看综述正文、引文核验表与 PRISMA 漏斗。
         </p>
       </div>
 
@@ -462,7 +457,7 @@ function subtaskPillLabel(status: string): string {
           type="button"
           data-test="open-task-btn"
           aria-label="打开"
-          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-white dark:border-white/14 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/16"
+          class="inline-flex shrink-0 items-center gap-1 rounded-[10px] border border-slate-200/95 bg-white/92 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-white dark:border-white/14 dark:bg-white/[0.08] dark:text-slate-100 dark:hover:bg-white/14"
           @click.stop="emit('open', task.task_id)"
         >
           <span>进入实时工作台</span>
@@ -472,7 +467,7 @@ function subtaskPillLabel(status: string): string {
 
       <template v-else>
         <span
-          class="inline-flex items-center rounded-full border border-slate-200/75 bg-slate-900/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-white/[0.06]"
+          class="inline-flex items-center rounded-[8px] border border-slate-200/90 bg-slate-100/80 px-2.5 py-1 text-[11px] font-medium text-slate-600 tabular-nums dark:border-white/10 dark:bg-white/[0.055] dark:text-slate-300"
         >
           {{
             needsAction
@@ -486,7 +481,7 @@ function subtaskPillLabel(status: string): string {
           type="button"
           data-test="open-task-btn"
           aria-label="打开"
-          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/90 bg-white/85 px-3 py-1 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:bg-white hover:text-slate-950 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/14"
+          class="inline-flex shrink-0 items-center gap-1 rounded-[10px] border border-slate-200/95 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-white hover:text-slate-950 dark:border-white/14 dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/14"
           @click.stop="emit('open', task.task_id)"
         >
           <span>查看诊断详情</span>

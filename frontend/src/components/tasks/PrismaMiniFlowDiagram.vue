@@ -12,7 +12,7 @@ defineProps<{
 <template>
   <div
     data-test="prisma-mini-flow"
-    class="hidden shrink-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white/60 px-3 py-2 sm:flex dark:border-white/10 dark:bg-white/[0.03]"
+    class="hidden shrink-0 flex-col items-center justify-center gap-1.5 rounded-[12px] border border-slate-200/90 bg-slate-50/85 px-3 py-2 sm:flex dark:border-white/12 dark:bg-white/[0.045]"
     aria-hidden="true"
   >
     <svg width="104" height="22" viewBox="0 0 104 22" fill="none" class="overflow-visible">
@@ -22,15 +22,15 @@ defineProps<{
         width="24"
         height="18"
         rx="4"
-        class="fill-slate-100/90 stroke-slate-300 dark:fill-white/[0.05] dark:stroke-white/20"
-        stroke-width="1.2"
+        class="fill-white/90 stroke-slate-300/95 dark:fill-white/[0.06] dark:stroke-white/25"
+        stroke-width="1.25"
       />
       <line
         x1="6"
         y1="8"
         x2="20"
         y2="8"
-        class="stroke-slate-300 dark:stroke-white/20"
+        class="stroke-slate-300 dark:stroke-white/25"
         stroke-width="1.2"
         stroke-linecap="round"
       />
@@ -39,13 +39,13 @@ defineProps<{
         y1="13"
         x2="16"
         y2="13"
-        class="stroke-slate-300 dark:stroke-white/15"
+        class="stroke-slate-300 dark:stroke-white/18"
         stroke-width="1.2"
         stroke-linecap="round"
       />
       <path
         d="M28 11H37M37 11L34.2 8.2M37 11L34.2 13.8"
-        class="stroke-slate-400 dark:stroke-slate-500"
+        class="stroke-slate-400 dark:stroke-slate-400"
         stroke-width="1.25"
         stroke-linecap="round"
         stroke-linejoin="round"
@@ -56,8 +56,8 @@ defineProps<{
         width="24"
         height="18"
         rx="4"
-        class="fill-slate-100/90 stroke-slate-300 dark:fill-white/[0.05] dark:stroke-white/20"
-        stroke-width="1.2"
+        class="fill-white/90 stroke-slate-300/95 dark:fill-white/[0.06] dark:stroke-white/25"
+        stroke-width="1.25"
       />
       <line
         x1="45"
