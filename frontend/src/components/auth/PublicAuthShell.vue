@@ -17,6 +17,7 @@ import agentCitationUrl from "@/assets/glass/agents/agent-citation-validator.web
 import agentClaimUrl from "@/assets/glass/agents/agent-claim-extractor.webp";
 import agentSynthesisUrl from "@/assets/glass/agents/agent-synthesis-weaver.webp";
 import constellationMeshUrl from "@/assets/glass/auth-constellation-mesh.webp";
+import AgentProgressBadge, { type AgentBadgeKind } from "@/components/auth/AgentProgressBadge.vue";
 import VeriPaperPrismLogo from "@/components/common/VeriPaperPrismLogo.vue";
 import { useTheme } from "@/composables/useTheme";
 
@@ -43,36 +44,47 @@ const arrowGrad3 = `${uid}-arrow-3`;
 
 const AGENT_PILLS = ["论点抽取器", "引文核验器", "偏倚检测器", "综述编织器"] as const;
 
-const WORKBENCH_AGENTS = [
+const WORKBENCH_AGENTS: ReadonlyArray<{
+  kind: AgentBadgeKind;
+  badgeUrl: string;
+  name: string;
+  percent: number;
+  progressClass: string;
+  subtitle: string;
+}> = [
   {
+    kind: "claim",
     badgeUrl: agentClaimUrl,
     name: "论点抽取器",
-    progress: "84%",
+    percent: 84,
     progressClass: "text-emerald-600 dark:text-emerald-400",
     subtitle: "扫描文献分块 · 已抽取 18 条论点",
   },
   {
+    kind: "citation",
     badgeUrl: agentCitationUrl,
     name: "引文核验器",
-    progress: "62%",
+    percent: 62,
     progressClass: "text-sky-600 dark:text-sky-400",
     subtitle: "交叉核对 PubMed & Crossref",
   },
   {
+    kind: "bias",
     badgeUrl: agentBiasUrl,
     name: "偏倚冲突检测",
-    progress: "45%",
+    percent: 45,
     progressClass: "text-amber-600 dark:text-amber-400",
     subtitle: "评估方法学异质性风险",
   },
   {
+    kind: "synthesis",
     badgeUrl: agentSynthesisUrl,
     name: "综述编织器",
-    progress: "20%",
+    percent: 20,
     progressClass: "text-violet-600 dark:text-violet-400",
     subtitle: "起草结构化文献综述",
   },
-] as const;
+];
 </script>
 
 <template>
@@ -181,19 +193,19 @@ const WORKBENCH_AGENTS = [
         >
           <img
             :src="constellationMeshUrl"
-            width="350"
-            height="292"
+            width="380"
+            height="308"
             alt=""
             aria-hidden="true"
-            class="pointer-events-none absolute top-0 right-0 w-[320px] select-none opacity-85 xl:w-[350px] dark:opacity-55"
+            class="pointer-events-none absolute top-0 right-0 w-[350px] select-none opacity-95 xl:w-[380px] dark:opacity-65"
           />
           <img
             :src="constellationMeshUrl"
-            width="210"
-            height="175"
+            width="230"
+            height="186"
             alt=""
             aria-hidden="true"
-            class="pointer-events-none absolute -bottom-3 -left-3 w-[210px] rotate-180 select-none opacity-35 dark:opacity-20"
+            class="pointer-events-none absolute -bottom-3 -left-3 w-[230px] rotate-180 select-none opacity-60 dark:opacity-35"
           />
 
           <div class="relative">
@@ -393,19 +405,16 @@ const WORKBENCH_AGENTS = [
                   :key="agent.name"
                   class="flex items-center gap-3"
                 >
-                  <img
-                    :src="agent.badgeUrl"
-                    width="42"
-                    height="42"
-                    alt=""
-                    aria-hidden="true"
-                    class="size-[42px] shrink-0 object-contain select-none"
+                  <AgentProgressBadge
+                    :kind="agent.kind"
+                    :percent="agent.percent"
+                    :icon-url="agent.badgeUrl"
                   />
                   <div class="min-w-0">
                     <p class="truncate text-[13px] font-bold text-slate-900 dark:text-slate-100">
                       <span>{{ agent.name }}</span>
                       <span class="mx-1 text-slate-400 dark:text-slate-500">·</span>
-                      <span :class="agent.progressClass" class="tabular-nums">{{ agent.progress }}</span>
+                      <span :class="agent.progressClass" class="tabular-nums">{{ agent.percent }}%</span>
                     </p>
                     <p class="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-400">
                       {{ agent.subtitle }}
@@ -428,16 +437,22 @@ const WORKBENCH_AGENTS = [
                   class="min-w-0 flex-1 rounded-[12px] border border-slate-200/80 bg-white/75 px-2.5 py-2.5 dark:border-white/10 dark:bg-white/[0.04]"
                 >
                   <p class="text-xs font-bold text-slate-900 dark:text-slate-100">检索识别</p>
-                  <p class="mt-1 text-[10.5px] leading-snug text-slate-600 dark:text-slate-400">
+                  <p class="mt-1 text-[10px] leading-snug whitespace-nowrap text-slate-600 xl:text-[10.5px] dark:text-slate-400">
                     数据库初检
                   </p>
-                  <p class="mt-0.5 text-[10.5px] font-medium text-slate-700 tabular-nums dark:text-slate-300">
+                  <p class="mt-0.5 text-[10px] font-medium whitespace-nowrap text-slate-700 tabular-nums xl:text-[10.5px] dark:text-slate-300">
                     (n = 3,420)
                   </p>
                 </div>
 
                 <div class="flex shrink-0 items-center justify-center" aria-hidden="true">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none">
+                  <svg
+                    width="18"
+                    height="14"
+                    viewBox="0 0 18 14"
+                    fill="none"
+                    class="drop-shadow-[0_0_6px_rgba(99,102,241,0.55)]"
+                  >
                     <defs>
                       <linearGradient :id="arrowGrad1" x1="0" y1="7" x2="18" y2="7" gradientUnits="userSpaceOnUse">
                         <stop offset="0%" stop-color="#3B82F6" />
@@ -458,16 +473,22 @@ const WORKBENCH_AGENTS = [
                   class="min-w-0 flex-1 rounded-[12px] border border-slate-200/80 bg-white/75 px-2.5 py-2.5 dark:border-white/10 dark:bg-white/[0.04]"
                 >
                   <p class="text-xs font-bold text-slate-900 dark:text-slate-100">初筛去重</p>
-                  <p class="mt-1 text-[10.5px] leading-snug text-slate-600 tabular-nums dark:text-slate-400">
+                  <p class="mt-1 text-[10px] leading-snug whitespace-nowrap text-slate-600 tabular-nums xl:text-[10.5px] dark:text-slate-400">
                     已筛 (n = 1,840)
                   </p>
-                  <p class="mt-0.5 text-[10.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                  <p class="mt-0.5 text-[10px] whitespace-nowrap text-slate-500 tabular-nums xl:text-[10.5px] dark:text-slate-400">
                     · 排除 (n = 1,420)
                   </p>
                 </div>
 
                 <div class="flex shrink-0 items-center justify-center" aria-hidden="true">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none">
+                  <svg
+                    width="18"
+                    height="14"
+                    viewBox="0 0 18 14"
+                    fill="none"
+                    class="drop-shadow-[0_0_6px_rgba(6,182,212,0.55)]"
+                  >
                     <defs>
                       <linearGradient :id="arrowGrad2" x1="0" y1="7" x2="18" y2="7" gradientUnits="userSpaceOnUse">
                         <stop offset="0%" stop-color="#6366F1" />
@@ -488,16 +509,22 @@ const WORKBENCH_AGENTS = [
                   class="min-w-0 flex-1 rounded-[12px] border border-slate-200/80 bg-white/75 px-2.5 py-2.5 dark:border-white/10 dark:bg-white/[0.04]"
                 >
                   <p class="text-xs font-bold text-slate-900 dark:text-slate-100">全文评估</p>
-                  <p class="mt-1 text-[10.5px] leading-snug text-slate-600 tabular-nums dark:text-slate-400">
+                  <p class="mt-1 text-[10px] leading-snug whitespace-nowrap text-slate-600 tabular-nums xl:text-[10.5px] dark:text-slate-400">
                     评估 (n = 420)
                   </p>
-                  <p class="mt-0.5 text-[10.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                  <p class="mt-0.5 text-[10px] whitespace-nowrap text-slate-500 tabular-nums xl:text-[10.5px] dark:text-slate-400">
                     · 排除 (n = 368)
                   </p>
                 </div>
 
                 <div class="flex shrink-0 items-center justify-center" aria-hidden="true">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none">
+                  <svg
+                    width="18"
+                    height="14"
+                    viewBox="0 0 18 14"
+                    fill="none"
+                    class="drop-shadow-[0_0_6px_rgba(16,185,129,0.65)]"
+                  >
                     <defs>
                       <linearGradient :id="arrowGrad3" x1="0" y1="7" x2="18" y2="7" gradientUnits="userSpaceOnUse">
                         <stop offset="0%" stop-color="#06B6D4" />
@@ -518,10 +545,10 @@ const WORKBENCH_AGENTS = [
                   class="min-w-0 flex-1 rounded-[12px] border border-emerald-400/70 bg-emerald-500/12 px-2.5 py-2.5 shadow-[0_0_20px_rgba(16,185,129,0.22),inset_0_0_12px_rgba(16,185,129,0.12)]"
                 >
                   <p class="text-xs font-bold text-emerald-700 dark:text-emerald-300">最终纳入</p>
-                  <p class="mt-1 text-[10.5px] leading-snug text-emerald-700/90 dark:text-emerald-200/90">
+                  <p class="mt-1 text-[10px] leading-snug whitespace-nowrap text-emerald-700/90 xl:text-[10.5px] dark:text-emerald-200/90">
                     纳入综述合成
                   </p>
-                  <p class="mt-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-200">
+                  <p class="mt-0.5 text-[10px] font-semibold whitespace-nowrap text-emerald-700 tabular-nums xl:text-[10.5px] dark:text-emerald-200">
                     (n = 52)
                   </p>
                 </div>

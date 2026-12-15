@@ -364,9 +364,9 @@ onBeforeUnmount(() => {
       >
         <!-- Step 2：一体式工作台总窗舱内的 6 格验证码核验流（1:1 对齐图 2） -->
         <div
-          v-if="statusMessage"
+          v-if="statusMessage || otpEmail"
           data-test="otp-sent-notice"
-          class="flex max-w-full items-center gap-2 overflow-hidden rounded-[10px] border border-emerald-400/45 bg-emerald-500/12 px-3 py-2.5 text-xs text-emerald-800 sm:px-3.5 dark:text-emerald-200"
+          class="flex items-center gap-2 rounded-[10px] border border-emerald-400/45 bg-emerald-500/12 px-3 py-2.5 text-xs text-emerald-800 sm:px-3.5 dark:text-emerald-200"
         >
           <span
             class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"
@@ -374,10 +374,9 @@ onBeforeUnmount(() => {
           >
             <Check :size="11" :stroke-width="3" />
           </span>
-          <p class="min-w-0 flex-1 truncate">
-            6 位验证码已发送至
-            <strong class="font-bold text-slate-900 dark:text-white">{{ otpEmail }}</strong>
-            （含一键登录链接）
+          <p class="min-w-0 flex-1 leading-snug">
+            6 位验证码与一键登录链接已发至
+            <strong class="font-bold break-all text-slate-900 dark:text-white">{{ otpEmail }}</strong>
           </p>
         </div>
 

@@ -125,7 +125,11 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
 
     expect(mocks.requestEmailOtp).toHaveBeenCalledWith("alice@example.com");
     expect(wrapper.get('[data-test="auth-title"]').text()).toBe("输入邮箱验证码");
-    expect(wrapper.get('[data-test="otp-sent-notice"]').text()).toContain("验证码已发送");
+    const sentNotice = wrapper.get('[data-test="otp-sent-notice"]');
+    expect(sentNotice.text()).toContain("6 位验证码与一键登录链接已发至");
+    expect(sentNotice.text()).toContain("alice@example.com");
+    expect(sentNotice.find(".truncate").exists()).toBe(false);
+    expect(sentNotice.find(".break-all").exists()).toBe(true);
     // #169：等待页必须给出垃圾箱与 OAuth 兜底引导，避免新用户卡在收信环节
     const spamHint = wrapper.get('[data-test="otp-spam-hint"]');
     expect(spamHint.text()).toContain("垃圾邮件");
@@ -284,6 +288,18 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
     expect(wrapper.find('[data-test="auth-workbench-preview"]').exists()).toBe(true);
     expect(wrapper.find("header.sticky").exists()).toBe(false);
     expect(wrapper.find('[data-test="toggle-password-login"]').exists()).toBe(false);
+
+    // 4 枚智能体开口进度弧圆章 + 3 枚弧端圆珠 + 1 枚琥珀警示三角
+    const arcs = wrapper.findAll('[data-test="agent-progress-arc"]');
+    expect(arcs).toHaveLength(4);
+    for (const arc of arcs) {
+      const dash = arc.attributes("stroke-dasharray") ?? "";
+      const [lenStr, circStr] = dash.split(/\s+/);
+      expect(Number(lenStr)).toBeGreaterThan(0);
+      expect(Number(lenStr)).toBeLessThan(Number(circStr));
+    }
+    expect(wrapper.findAll('[data-test="agent-arc-dot"]')).toHaveLength(3);
+    expect(wrapper.findAll('[data-test="agent-warning-triangle"]')).toHaveLength(1);
 
     await wrapper.get('[data-test="otp-change-email"]').trigger("click");
     await flushPromises();

@@ -49,4 +49,22 @@ describe("assets/main.css 全局 Token 与 GPU 动画规则", () => {
     expect(reduceIdx).toBeGreaterThan(-1);
     expect(mainCss).toMatch(/\.funnel-particles\s*\{\s*display:\s*none;/);
   });
+
+  it("在 @layer components 中包含 GPU 流动极光 ::before/::after 且具备无障碍降级", () => {
+    expect(mainCss).toContain(".vp-aurora-canvas::before");
+    expect(mainCss).toContain(".vp-aurora-canvas::after");
+    expect(mainCss).toContain("will-change: transform;");
+
+    const auroraKeyframes =
+      mainCss.match(/@keyframes\s+vp-aurora-drift-[ab][\s\S]*?\r?\n\}/g) ?? [];
+    expect(auroraKeyframes).toHaveLength(2);
+    for (const block of auroraKeyframes) {
+      expect(block).toContain("translate3d(");
+      expect(block).not.toMatch(/\b(top|left|right|bottom|width|height|background):/);
+    }
+
+    expect(mainCss).toMatch(
+      /\.vp-aurora-canvas::before,\s*\.vp-aurora-canvas::after\s*\{\s*animation:\s*none\s*!important;/,
+    );
+  });
 });
