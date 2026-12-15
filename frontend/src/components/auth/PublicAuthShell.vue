@@ -189,24 +189,24 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
       <div class="grid w-full gap-6 lg:grid-cols-2 lg:items-stretch lg:gap-7">
         <section
           data-test="auth-glass-showcase"
-          class="vp-glass-tray vp-auth-island-left relative hidden overflow-hidden p-7 sm:p-9 lg:flex lg:flex-col lg:justify-between lg:p-10"
+          class="vp-glass-tray vp-auth-island-left relative hidden p-7 sm:p-9 lg:flex lg:flex-col lg:justify-between lg:p-10"
         >
-          <img
-            :src="constellationMeshUrl"
-            width="380"
-            height="308"
-            alt=""
-            aria-hidden="true"
-            class="pointer-events-none absolute top-0 right-0 w-[350px] select-none opacity-95 xl:w-[380px] dark:opacity-65"
-          />
-          <img
-            :src="constellationMeshUrl"
-            width="230"
-            height="186"
-            alt=""
-            aria-hidden="true"
-            class="pointer-events-none absolute -bottom-3 -left-3 w-[230px] rotate-180 select-none opacity-60 dark:opacity-35"
-          />
+          <div class="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]" aria-hidden="true">
+            <img
+              :src="constellationMeshUrl"
+              width="380"
+              height="308"
+              alt=""
+              class="pointer-events-none absolute top-0 right-0 w-[350px] select-none opacity-95 xl:w-[380px] dark:opacity-65"
+            />
+            <img
+              :src="constellationMeshUrl"
+              width="230"
+              height="186"
+              alt=""
+              class="pointer-events-none absolute -bottom-3 -left-3 w-[230px] rotate-180 select-none opacity-60 dark:opacity-35"
+            />
+          </div>
 
           <div class="relative">
             <div class="flex items-center gap-3">
@@ -340,7 +340,7 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
       class="mx-auto flex min-h-dvh max-w-[1188px] items-center justify-center px-4 py-6 sm:px-6 sm:py-8"
     >
       <!-- 布局变体 B：图 2 Step 2 专属一体式工作台毛玻璃总窗舱 -->
-      <section data-test="auth-workbench-window" class="vp-workbench-window w-full max-w-[1140px] overflow-hidden">
+      <section data-test="auth-workbench-window" class="vp-workbench-window w-full max-w-[1140px]">
         <!-- 窗舱顶栏三圆点细节 -->
         <div class="flex h-10 items-center border-b border-slate-200/65 px-5 dark:border-white/10">
           <div class="flex items-center gap-2" aria-hidden="true">

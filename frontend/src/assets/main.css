@@ -81,29 +81,56 @@
   /* 登录页品牌面板底色 */
   --surface-brand: oklch(0.974 0.002 90);
 
-  /* VeriPaper 流体毛玻璃设计系统基座 v1.0（日间晨曦态） */
-  --vp-canvas-bg: #F4F8FC;
+  /* VeriPaper 流体毛玻璃设计系统基座 v2.1（日间晨曦光学折射态） */
+  --vp-canvas-bg: #EEF4FB;
   --vp-canvas-aurora:
-    radial-gradient(circle at 8% 36%, rgba(147, 197, 253, 0.50) 0%, rgba(147, 197, 253, 0) 46%),
-    radial-gradient(circle at 92% 30%, rgba(110, 231, 183, 0.44) 0%, rgba(110, 231, 183, 0) 48%),
-    radial-gradient(circle at 85% 84%, rgba(153, 246, 228, 0.36) 0%, rgba(153, 246, 228, 0) 46%),
-    linear-gradient(180deg, #EFF5FC 0%, #F5F9FE 48%, #ECF4FB 100%);
+    radial-gradient(circle at 14% 34%, rgba(147, 197, 253, 0.52) 0%, rgba(147, 197, 253, 0) 48%),
+    radial-gradient(circle at 86% 28%, rgba(110, 231, 183, 0.44) 0%, rgba(110, 231, 183, 0) 50%),
+    radial-gradient(circle at 48% 52%, rgba(186, 230, 253, 0.34) 0%, rgba(186, 230, 253, 0) 46%),
+    linear-gradient(180deg, #EAF1FA 0%, #F3F7FC 50%, #E9F2F9 100%);
   --vp-cta-gradient: linear-gradient(92deg, #5B9CF6 0%, #4DC4C0 52%, #5CE0AA 100%);
   --vp-cta-shadow: 0 8px 20px -5px rgba(59, 130, 246, 0.38), 0 4px 12px -3px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 
-  --vp-glass-tray-bg: rgba(255, 255, 255, 0.56);
-  --vp-glass-tray-blur: blur(24px) saturate(175%);
-  --vp-glass-tray-border: 1.5px solid rgba(255, 255, 255, 0.94);
-  --vp-glass-tray-shadow: 0 18px 42px -14px rgba(30, 64, 175, 0.10), 0 2px 10px rgba(15, 23, 42, 0.04), inset 0 1px 0 #FFFFFF;
+  /* 外层磨砂大托盘：降白提透（0.28–0.48 斜向折射）+ 外圈 1px 冷灰蓝切线 + 内圈 1.5px 亮白高光棱 */
+  --vp-glass-tray-bg: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(236, 244, 255, 0.28) 52%,
+    rgba(240, 252, 248, 0.40) 100%
+  );
+  --vp-glass-tray-blur: blur(16px) saturate(185%);
+  --vp-glass-saturate: 185%;
+  --vp-glass-tray-border: 1.5px solid rgba(255, 255, 255, 0.90);
+  --vp-glass-tray-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.30),
+    0 20px 44px -16px rgba(30, 64, 175, 0.13),
+    0 4px 12px rgba(15, 23, 42, 0.04),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 2px 0 rgba(148, 163, 184, 0.16);
 
-  --vp-glass-card-bg: rgba(255, 255, 255, 0.92);
-  --vp-glass-card-border: 1px solid rgba(203, 213, 225, 0.72);
-  --vp-glass-card-shadow: 0 3px 10px -3px rgba(15, 23, 42, 0.06);
+  /* 内层晶体子卡：高净度微透白，既保证 10px/11px 小字 WCAG AA 对比度，又与外托盘拉开通透层次 */
+  --vp-glass-card-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(255, 255, 255, 0.76) 100%
+  );
+  --vp-glass-card-border: 1px solid rgba(255, 255, 255, 0.94);
+  --vp-glass-card-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.24),
+    0 6px 16px -6px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
 
-  --vp-glass-navbar-bg: rgba(255, 255, 255, 0.78);
-  --vp-glass-navbar-blur: blur(24px);
-  --vp-glass-navbar-border: 1.5px solid rgba(255, 255, 255, 0.96);
-  --vp-glass-navbar-shadow: 0 14px 34px -14px rgba(30, 64, 175, 0.12), 0 2px 10px rgba(15, 23, 42, 0.04), inset 0 1px 0 #FFFFFF;
+  --vp-glass-navbar-bg: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.66) 0%,
+    rgba(244, 249, 255, 0.52) 100%
+  );
+  --vp-glass-navbar-blur: blur(8px) saturate(185%);
+  --vp-glass-navbar-border: 1.5px solid rgba(255, 255, 255, 0.92);
+  --vp-glass-navbar-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.26),
+    0 16px 36px -14px rgba(30, 64, 175, 0.12),
+    inset 0 1.5px 0 #FFFFFF;
 
   --vp-search-shell-bg: rgba(241, 245, 251, 0.68);
   --vp-search-shell-border: 1.5px solid rgba(255, 255, 255, 0.95);
@@ -182,19 +209,42 @@
   --vp-cta-gradient: linear-gradient(92deg, #4F8FF7 0%, #38BDF8 48%, #34D399 100%);
   --vp-cta-shadow: 0 10px 26px -5px rgba(56, 189, 248, 0.36), 0 4px 14px -3px rgba(52, 211, 153, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 
-  --vp-glass-tray-bg: rgba(17, 25, 40, 0.66);
-  --vp-glass-tray-blur: blur(28px) saturate(180%);
+  --vp-glass-tray-bg: linear-gradient(
+    135deg,
+    rgba(20, 31, 52, 0.60) 0%,
+    rgba(13, 21, 37, 0.44) 54%,
+    rgba(14, 29, 43, 0.56) 100%
+  );
+  --vp-glass-tray-blur: blur(16px) saturate(175%);
+  --vp-glass-saturate: 175%;
   --vp-glass-tray-border: 1px solid rgba(255, 255, 255, 0.14);
-  --vp-glass-tray-shadow: 0 24px 52px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --vp-glass-tray-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.12),
+    0 24px 52px -14px rgba(0, 0, 0, 0.74),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 
-  --vp-glass-card-bg: rgba(22, 32, 50, 0.84);
-  --vp-glass-card-border: 1px solid rgba(255, 255, 255, 0.09);
-  --vp-glass-card-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --vp-glass-card-bg: linear-gradient(
+    180deg,
+    rgba(24, 36, 58, 0.84) 0%,
+    rgba(18, 28, 46, 0.76) 100%
+  );
+  --vp-glass-card-border: 1px solid rgba(255, 255, 255, 0.11);
+  --vp-glass-card-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.10),
+    0 6px 18px -6px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  --vp-glass-navbar-bg: rgba(15, 23, 38, 0.78);
-  --vp-glass-navbar-blur: blur(28px);
+  --vp-glass-navbar-bg: linear-gradient(
+    135deg,
+    rgba(16, 26, 44, 0.72) 0%,
+    rgba(12, 20, 36, 0.58) 100%
+  );
+  --vp-glass-navbar-blur: blur(8px) saturate(175%);
   --vp-glass-navbar-border: 1px solid rgba(255, 255, 255, 0.15);
-  --vp-glass-navbar-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.70), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --vp-glass-navbar-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.12),
+    0 18px 42px -14px rgba(0, 0, 0, 0.70),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
   --vp-search-shell-bg: rgba(13, 20, 34, 0.75);
   --vp-search-shell-border: 1px solid rgba(255, 255, 255, 0.12);
@@ -620,9 +670,17 @@
     }
 
     .vp-aurora-canvas::before,
-    .vp-aurora-canvas::after {
+    .vp-aurora-canvas::after,
+    .vp-fiber-pulse,
+    .vp-fiber-doc-float,
+    .vp-prisma-pulse,
+    .vp-prisma-stage-glow {
       animation: none !important;
       transform: none !important;
+    }
+
+    [data-vp-interactive]::before {
+      display: none !important;
     }
   }
 
@@ -682,6 +740,7 @@
   .vp-aurora-canvas::before {
     background:
       radial-gradient(circle at 18% 28%, rgba(96, 165, 250, 0.26) 0%, rgba(96, 165, 250, 0) 42%),
+      radial-gradient(circle at 46% 48%, rgba(147, 197, 253, 0.24) 0%, rgba(147, 197, 253, 0) 44%),
       radial-gradient(circle at 78% 68%, rgba(52, 211, 153, 0.22) 0%, rgba(52, 211, 153, 0) 44%);
     animation: vp-aurora-drift-a 20s ease-in-out infinite alternate;
   }
@@ -696,6 +755,7 @@
   .dark .vp-aurora-canvas::before {
     background:
       radial-gradient(circle at 20% 30%, rgba(37, 99, 235, 0.24) 0%, rgba(37, 99, 235, 0) 44%),
+      radial-gradient(circle at 46% 48%, rgba(56, 189, 248, 0.16) 0%, rgba(56, 189, 248, 0) 44%),
       radial-gradient(circle at 84% 72%, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0) 44%);
   }
 
@@ -706,26 +766,32 @@
   }
 
   .vp-glass-tray {
+    --vp-blur: 16px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-tray-bg);
-    -webkit-backdrop-filter: var(--vp-glass-tray-blur);
-    backdrop-filter: var(--vp-glass-tray-blur);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-tray-border);
     border-radius: 22px;
+    corner-shape: squircle;
     box-shadow: var(--vp-glass-tray-shadow);
   }
 
   /* Stage 2 鉴权双岛对角高通透磨砂折射材质 */
   .vp-auth-island-left {
+    --vp-blur: 16px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       145deg,
       rgba(255, 255, 255, 0.68) 0%,
       rgba(240, 247, 255, 0.48) 55%,
       rgba(246, 251, 255, 0.62) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.92);
     border-radius: 22px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.28),
       0 22px 48px -16px rgba(30, 64, 175, 0.12),
@@ -747,16 +813,19 @@
   }
 
   .vp-auth-island-right {
+    --vp-blur: 16px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       215deg,
       rgba(226, 252, 245, 0.58) 0%,
       rgba(255, 255, 255, 0.66) 46%,
       rgba(235, 244, 255, 0.56) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.92);
     border-radius: 22px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.28),
       0 22px 48px -16px rgba(30, 64, 175, 0.12),
@@ -779,16 +848,19 @@
 
   /* Step 2 一体式工作台毛玻璃总窗舱 */
   .vp-workbench-window {
+    --vp-blur: 16px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.56) 0%,
       rgba(241, 247, 255, 0.48) 52%,
       rgba(232, 252, 246, 0.54) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1.5px solid rgba(255, 255, 255, 0.90);
     border-radius: 20px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.30),
       0 28px 64px -16px rgba(30, 64, 175, 0.14),
@@ -810,15 +882,18 @@
 
   /* Step 2 右侧内嵌独立磨砂验证码卡 */
   .vp-workbench-otp-card {
+    --vp-blur: 10px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: linear-gradient(
       160deg,
       rgba(255, 255, 255, 0.78) 0%,
       rgba(246, 251, 255, 0.72) 100%
     );
-    -webkit-backdrop-filter: blur(22px) saturate(185%);
-    backdrop-filter: blur(22px) saturate(185%);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: 1px solid rgba(255, 255, 255, 0.92);
     border-radius: 18px;
+    corner-shape: squircle;
     box-shadow:
       0 0 0 1px rgba(148, 163, 184, 0.22),
       0 16px 40px -12px rgba(30, 64, 175, 0.12),
@@ -882,28 +957,211 @@
   }
 
   .vp-glass-card {
+    --vp-blur: 10px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-card-bg);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-card-border);
     border-radius: 14px;
+    corner-shape: squircle;
     box-shadow: var(--vp-glass-card-shadow);
   }
 
   .vp-glass-navbar {
+    --vp-blur: 8px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-glass-navbar-bg);
-    -webkit-backdrop-filter: var(--vp-glass-navbar-blur);
-    backdrop-filter: var(--vp-glass-navbar-blur);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-glass-navbar-border);
     border-radius: 18px;
+    corner-shape: squircle;
     box-shadow: var(--vp-glass-navbar-shadow);
   }
 
   .vp-search-shell {
+    --vp-blur: 8px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
     background: var(--vp-search-shell-bg);
-    -webkit-backdrop-filter: var(--vp-glass-tray-blur);
-    backdrop-filter: var(--vp-glass-tray-blur);
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
     border: var(--vp-search-shell-border);
     border-radius: 20px;
+    corner-shape: squircle;
     box-shadow: var(--vp-search-shell-shadow);
+  }
+
+  [data-vp-glass="along"] {
+    --vp-blur: 8px;
+    --vp-finish: brightness(1.02) saturate(var(--vp-glass-saturate, 185%));
+    -webkit-backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));
+    corner-shape: squircle;
+  }
+
+  /* Glisse v2.2 9-Slice 水晶棱接管：消除均等粗白塑料描边，叠合 4 层对角消隐水晶侧壁 */
+  :where([data-vp-rim], [data-vp-interactive]):not(.sticky):not(.fixed):not(.absolute) {
+    position: relative;
+  }
+
+  [data-vp-rim] {
+    border-color: transparent;
+  }
+
+  [data-vp-rim].overflow-hidden {
+    overflow: clip;
+    overflow-clip-margin: border-box;
+  }
+
+  .vp-glass-tray[data-vp-rim],
+  .vp-auth-island-left[data-vp-rim],
+  .vp-auth-island-right[data-vp-rim],
+  .vp-workbench-window[data-vp-rim] {
+    box-shadow: 0 22px 48px -16px rgba(30, 64, 175, 0.12), 0 4px 12px rgba(15, 23, 42, 0.04);
+  }
+
+  .dark .vp-glass-tray[data-vp-rim],
+  .dark .vp-auth-island-left[data-vp-rim],
+  .dark .vp-auth-island-right[data-vp-rim],
+  .dark .vp-workbench-window[data-vp-rim] {
+    box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.76);
+  }
+
+  .vp-glass-navbar[data-vp-rim],
+  .vp-search-shell[data-vp-rim] {
+    box-shadow: 0 16px 36px -14px rgba(30, 64, 175, 0.11), 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+
+  .dark .vp-glass-navbar[data-vp-rim],
+  .dark .vp-search-shell[data-vp-rim] {
+    box-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.72);
+  }
+
+  .vp-glass-card[data-vp-rim],
+  .vp-workbench-otp-card[data-vp-rim] {
+    box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.08);
+  }
+
+  .dark .vp-glass-card[data-vp-rim],
+  .dark .vp-workbench-otp-card[data-vp-rim] {
+    box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.50);
+  }
+
+  [data-vp-rim]::after {
+    content: "";
+    position: absolute;
+    inset: var(--vp-rim-offset, 0px);
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    z-index: 2;
+    background: var(--vp-rim) no-repeat center / 100% 100%;
+  }
+
+  [data-vp-interactive]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0;
+    transition: opacity 200ms ease;
+    background: radial-gradient(
+      180px circle at var(--vp-gx, -999px) var(--vp-gy, -999px),
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(186, 230, 253, 0.10) 42%,
+      rgba(255, 255, 255, 0) 72%
+    );
+  }
+
+  .dark [data-vp-interactive]::before {
+    background: radial-gradient(
+      180px circle at var(--vp-gx, -999px) var(--vp-gy, -999px),
+      rgba(186, 230, 253, 0.16) 0%,
+      rgba(56, 189, 248, 0.06) 44%,
+      rgba(56, 189, 248, 0) 72%
+    );
+  }
+
+  [data-vp-interactive]:hover::before {
+    opacity: 1;
+  }
+
+  /* Step 2 OTP 已填晶格立体球面水晶键帽（顶部弧面高光 + 底部凹陷内倒角 + 背后折射） */
+  .vp-otp-keycap > input {
+    corner-shape: squircle;
+  }
+
+  .vp-otp-keycap {
+    background: radial-gradient(
+      120% 95% at 50% 12%,
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(241, 247, 255, 0.78) 65%,
+      rgba(226, 236, 248, 0.84) 100%
+    );
+    box-shadow:
+      inset 0 2px 3px rgba(255, 255, 255, 0.55),
+      inset 0 -2px 4px rgba(15, 23, 42, 0.08),
+      0 6px 14px -4px rgba(15, 23, 42, 0.08);
+  }
+
+  .dark .vp-otp-keycap {
+    background: radial-gradient(
+      120% 95% at 50% 12%,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(30, 43, 66, 0.74) 56%,
+      rgba(15, 23, 42, 0.86) 100%
+    );
+    box-shadow:
+      inset 0 2px 3px rgba(255, 255, 255, 0.18),
+      inset 0 -3px 5px rgba(0, 0, 0, 0.45),
+      0 6px 16px -4px rgba(0, 0, 0, 0.52);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .vp-glass-tray,
+    .vp-glass-card,
+    .vp-glass-navbar,
+    .vp-search-shell,
+    .vp-auth-island-left,
+    .vp-auth-island-right,
+    .vp-workbench-window,
+    .vp-workbench-otp-card,
+    [data-vp-glass] {
+      /* 减弱透明下关闭 SVG 斯涅尔置换折射并提升底色可辨识度，保留 9-Slice 外切线轮廓 */
+      --vp-filter: var(--vp-finish);
+    }
+
+    .vp-glass-tray,
+    .vp-auth-island-left,
+    .vp-auth-island-right,
+    .vp-workbench-window {
+      background: rgba(248, 251, 255, 0.88);
+    }
+
+    .dark .vp-glass-tray,
+    .dark .vp-auth-island-left,
+    .dark .vp-auth-island-right,
+    .dark .vp-workbench-window {
+      background: rgba(15, 24, 40, 0.90);
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    [data-vp-rim]::after {
+      display: none !important;
+    }
+
+    [data-vp-rim] {
+      border-color: rgba(30, 41, 59, 0.55);
+    }
+
+    .dark [data-vp-rim] {
+      border-color: rgba(226, 232, 240, 0.45);
+    }
   }
 
   .vp-cta-btn {
@@ -1063,5 +1321,68 @@
   }
   100% {
     transform: translate3d(-2.5%, -2%, 0) scale(1) rotate(-3deg);
+  }
+}
+
+/* 首页 v2.1 双核流光动效（严禁以 funnel- 命名，避开专用粒子探针） */
+.vp-fiber-pulse {
+  animation: vp-fiber-flow 2.1s linear infinite;
+  animation-delay: var(--pulse-delay, 0s);
+}
+
+.vp-fiber-doc-float {
+  will-change: transform;
+  animation: vp-doc-breathe 3.6s ease-in-out infinite alternate;
+  animation-delay: var(--doc-delay, 0s);
+}
+
+.vp-prisma-pulse {
+  animation: vp-prisma-flow 1.8s linear infinite;
+  animation-delay: var(--prisma-delay, 0s);
+}
+
+.vp-prisma-stage-glow {
+  will-change: opacity;
+  animation: vp-prisma-stage-breathe 4.8s ease-in-out infinite;
+  animation-delay: var(--stage-delay, 0s);
+}
+
+@keyframes vp-fiber-flow {
+  from {
+    stroke-dashoffset: 58;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes vp-doc-breathe {
+  0% {
+    transform: translate3d(0, 0.8px, 0);
+  }
+  100% {
+    transform: translate3d(0, -1.5px, 0);
+  }
+}
+
+@keyframes vp-prisma-flow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes vp-prisma-stage-breathe {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  22% {
+    opacity: 0.88;
+  }
+  44% {
+    opacity: 0.12;
   }
 }

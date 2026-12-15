@@ -64,7 +64,43 @@ describe("assets/main.css 全局 Token 与 GPU 动画规则", () => {
     }
 
     expect(mainCss).toMatch(
-      /\.vp-aurora-canvas::before,\s*\.vp-aurora-canvas::after\s*\{\s*animation:\s*none\s*!important;/,
+      /\.vp-aurora-canvas::before,\s*\.vp-aurora-canvas::after[\s\S]*animation:\s*none\s*!important;/,
     );
+  });
+
+  it("包含首页 v2.1 双核 vp-* 流光关键帧（禁用 funnel- 命名）并在减动效下静默", () => {
+    for (const kfName of [
+      "vp-fiber-flow",
+      "vp-doc-breathe",
+      "vp-prisma-flow",
+      "vp-prisma-stage-breathe",
+    ]) {
+      expect(mainCss).toContain(`@keyframes ${kfName}`);
+    }
+
+    const reduceIdx = mainCss.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    const reduceBlock = mainCss.slice(reduceIdx);
+    for (const cls of [
+      ".vp-fiber-pulse",
+      ".vp-fiber-doc-float",
+      ".vp-prisma-pulse",
+      ".vp-prisma-stage-glow",
+    ]) {
+      expect(reduceBlock).toContain(cls);
+    }
+  });
+
+  it("包含 Glisse v2.2 9-Slice 水晶框体接管规则、squircle 与完整无障碍降级兜底", () => {
+    expect(mainCss).toContain("[data-vp-rim]::after");
+    expect(mainCss).toContain("[data-vp-rim].overflow-hidden");
+    expect(mainCss).toContain("overflow-clip-margin: border-box;");
+    expect(mainCss).toContain("corner-shape: squircle;");
+    expect(mainCss).toContain("brightness(1.02)");
+    expect(mainCss).toContain("backdrop-filter: blur(var(--vp-blur)) var(--vp-filter, var(--vp-finish));");
+    expect(mainCss).toContain("@media (prefers-reduced-transparency: reduce)");
+    expect(mainCss).toContain("@media (prefers-contrast: more)");
+
+    const reduceIdx = mainCss.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    expect(mainCss.slice(reduceIdx)).toContain("[data-vp-interactive]::before");
   });
 });

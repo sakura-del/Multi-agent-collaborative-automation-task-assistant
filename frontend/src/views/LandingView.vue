@@ -215,6 +215,7 @@ function jumpToShowcase(tab: ShowcaseTab) {
 
         <!-- 4. 凹陷双层搜索/快启体验舱（外 20px - 内距 7px = 内 13px 同心圆角） -->
         <form
+          data-vp-interactive
           class="vp-search-shell mx-auto mt-4 flex max-w-[740px] flex-col items-stretch gap-2 p-[7px] sm:flex-row sm:items-center"
           @submit.prevent="handleTopicSubmit"
         >

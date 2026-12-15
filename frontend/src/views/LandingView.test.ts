@@ -122,6 +122,31 @@ describe("LandingView（v2.0 流体毛玻璃与 1:1 纯净首页）", () => {
     // 3 枚光纤连接器 + 1 枚花瓣防伪印章均以 img 渲染（不再手搓复杂几何 SVG）
     const imgs = bento.findAll("img");
     expect(imgs.length).toBe(4);
+
+    // 左上 4 阶段光纤连接器：3 条交叉/平行/汇聚 + 1 条尾端 = 12 条底层常驻线 + 12 条流光脉冲
+    expect(bento.findAll('[data-test="fiber-strand"]')).toHaveLength(12);
+    expect(bento.findAll('[data-test="fiber-pulse"]')).toHaveLength(12);
+
+    // 右上 PRISMA 宽进严出流光桥：3 段桥内脉冲条数依次收敛为 3 -> 2 -> 1
+    const bridges = bento.findAll('[data-test="prisma-flow-bridge"]');
+    expect(bridges).toHaveLength(3);
+    expect(bridges.map((b) => b.findAll('[data-test="prisma-bridge-pulse"]').length)).toEqual([3, 2, 1]);
+
+    // 右上 PRISMA 悬停/聚焦实时留存率切换
+    const summary = bento.get('[data-test="prisma-funnel-summary"]');
+    expect(summary.text()).toBe("3,420 → 52 篇纳入");
+    const stageCards = bento.findAll('[data-test="prisma-stage-card"]');
+    expect(stageCards).toHaveLength(4);
+    await stageCards[0]!.trigger("mouseenter");
+    expect(summary.text()).toContain("100%");
+    await stageCards[1]!.trigger("focusin");
+    expect(summary.text()).toContain("53.8%");
+    await stageCards[2]!.trigger("mouseenter");
+    expect(summary.text()).toContain("12.3%");
+    await stageCards[3]!.trigger("focusin");
+    expect(summary.text()).toContain("精选 1.5%");
+    await stageCards[3]!.trigger("mouseleave");
+    expect(summary.text()).toBe("3,420 → 52 篇纳入");
     wrapper.unmount();
   });
 
