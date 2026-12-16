@@ -89,29 +89,24 @@ test("我的模型：接入 / 脱敏 / 测试失败不伪装 / 二次确认删�
   }
 });
 
-test("侧栏：折叠成图标轨，图标可切页", async ({ page, request }) => {
-  // 移动端侧栏是抽屉（nav-mobile-trigger 打开），没有「折叠成图标轨」这个形态
-  test.skip(test.info().project.name === "mobile-chrome", "移动端侧栏为抽屉，无折叠轨");
+test("侧栏与顶栏：固定 80px 水晶窄轨直达核心区，顶栏工具胶囊直达模型配置", async ({ page, request }) => {
+  test.skip(test.info().project.name === "mobile-chrome", "移动端侧栏为抽屉，无桌面窄轨");
   await login(page, request);
 
   const sidebar = page.locator('[data-test="app-sidebar"]');
   await expect(sidebar).toBeVisible();
-  const expanded = await sidebar.boundingBox();
+  const box = await sidebar.boundingBox();
+  expect(box?.width ?? 0).toBeLessThanOrEqual(96);
 
-  await page.locator('[data-test="nav-collapse"]').click();
-  await expect(page.locator('[data-test="nav-expand"]')).toBeVisible();
-  await page.waitForTimeout(700);
-  const collapsed = await sidebar.boundingBox();
-  expect(collapsed?.width ?? 0).toBeLessThan(expanded?.width ?? 0);
-
-  // 折叠态图标仍是链接：直接点就能切页（快速导航已移除）
-  await expect(page.locator('[data-test="nav-picker-trigger"]')).toHaveCount(0);
+  // 窄轨直达链接切页（含第 6 项团队空间）
   await page.locator('[data-test="nav-knowledge"]').click();
   await page.waitForURL("**/knowledge", { timeout: 10_000 });
+  await page.locator('[data-test="nav-workspaces"]').click();
+  await page.waitForURL("**/workspaces", { timeout: 10_000 });
 
-  // Ctrl/Cmd+B 展开
-  await page.keyboard.press("Control+b");
-  await expect(page.locator('[data-test="nav-collapse"]')).toBeVisible({ timeout: 5_000 });
+  // 顶栏随手工具胶囊直达模型配置
+  await page.locator('[data-test="topbar-nav-models"]').click();
+  await page.waitForURL("**/settings/models", { timeout: 10_000 });
 });
 
 // 万方中文文献源 BYOK（Issue #79 补盲）。

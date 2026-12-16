@@ -107,7 +107,7 @@ describe("ChatShell 会话内核", () => {
     vi.restoreAllMocks();
   });
 
-  it("floating 与 dock 具备 393px 防溢出类且不包含 relative（守卫 position: fixed）", async () => {
+  it("floating 空会话紧凑高度 max-h-[340px] 与无黑框透明输入舱，切换 dock 具备 393px 防溢出类且不包含 relative", async () => {
     localStorage.setItem("vp:chat:open", "1");
 
     const wrapper = mount(ChatShell, {
@@ -118,12 +118,23 @@ describe("ChatShell 会话内核", () => {
 
     const floatingShell = document.body.querySelector('[data-test="chat-shell"]') as HTMLElement;
     expect(floatingShell).not.toBeNull();
-    expect(floatingShell.className).toContain("w-[min(380px,calc(100vw-2rem))]");
-    expect(floatingShell.className).toContain("max-h-[min(580px,calc(100svh-2rem))]");
+    expect(floatingShell.className).toContain("w-[min(640px,calc(100vw-1.5rem))]");
+    expect(floatingShell.className).toContain("vp-chat-floating-cabin");
+    expect(floatingShell.className).toContain("max-h-[340px]");
     expect(floatingShell.className.split(/\s+/)).toContain("z-40");
     expect(floatingShell.className).not.toContain("z-[200]");
     expect(floatingShell.className.split(/\s+/)).not.toContain("relative");
     expect(floatingShell.className.split(/\s+/)).not.toContain("w-[380px]");
+    expect(floatingShell.querySelector('[data-test="chat-floating-seeds"]')).not.toBeNull();
+    expect(floatingShell.querySelector('[data-test="chat-floating-input-cabin"]')).not.toBeNull();
+    const floatingTextarea = floatingShell.querySelector('[data-test="chat-input"]') as HTMLElement | null;
+    expect(floatingTextarea?.tagName).toBe("TEXTAREA");
+    expect(floatingTextarea?.className).toContain("bg-transparent");
+    expect(floatingShell.querySelector('[data-test="chat-voice"]')).toBeNull();
+    const floatingSendBtn = floatingShell.querySelector('[data-test="chat-send"]') as HTMLButtonElement | null;
+    expect(floatingSendBtn).not.toBeNull();
+    expect(floatingSendBtn?.disabled).toBe(false);
+    expect(floatingSendBtn?.className).toContain("opacity-90");
 
     const toggleBtn = document.body.querySelector('[data-test="chat-variant-toggle"]') as HTMLButtonElement;
     toggleBtn.click();

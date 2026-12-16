@@ -193,7 +193,6 @@ const COMMON_CONTRAST_TARGETS: ContrastTarget[] = [
   { label: "text-success", selector: ".text-success" },
   { label: "text-warning", selector: ".text-warning" },
   { label: "text-destructive", selector: ".text-destructive" },
-  { label: "topbar-kbd", selector: '[data-test="open-command-palette"] kbd' },
   { label: "sidebar-kbd", selector: "aside kbd" },
 ];
 
@@ -224,7 +223,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     ];
 
     const workspaceRoutes = [
-      { path: "/tasks", label: "tasks", ready: '[data-test="new-task"]' },
+      { path: "/tasks", label: "tasks", ready: '[data-test="research-command-hub"]' },
       { path: "/chat", label: "chat", ready: '[data-test="chat-input"]' },
       {
         path: `/tasks/${refs.completedTaskId}?tab=plan`,
@@ -389,12 +388,6 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
             } else {
               await assertElementVisibleAndUnoccluded(
                 page,
-                '[data-test="open-command-palette"]',
-                `${vp.name}/${theme} open-command-palette`,
-                24,
-              );
-              await assertElementVisibleAndUnoccluded(
-                page,
                 '[data-test="theme-toggle"]',
                 `${vp.name}/${theme} theme-toggle`,
                 24,
@@ -402,14 +395,19 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
             }
 
             // 展开新建任务表单不溢出
-            await page.locator('[data-test="new-task"]').click();
+            await page.locator('[data-test="hub-tile-literature_review"]').click();
             await expect(page.locator('[data-test="topic"]')).toBeVisible();
             await assertNoHorizontalOverflow(page, `${vp.name}/${theme}/tasks-create-form`);
-            await page.locator('[data-test="new-task"]').click();
+            await page.locator('[data-test="close-create-form"]').click();
 
-            // 仅在 1440/393 检查一次 CommandPalette 边界与真实 theme-toggle 切换
+            // 仅在 1440/393 检查一次 CommandPalette 边界
             if (vp.name !== "tablet" && theme === "light") {
-              await page.locator('[data-test="open-command-palette"]').click();
+              if (vp.width < 768) {
+                await page.locator('[data-test="nav-mobile-trigger"]').click();
+                await page.locator('[data-test="mobile-open-command"]').click();
+              } else {
+                await page.keyboard.press("Control+k");
+              }
               const palette = page.locator('[data-test="command-palette"]');
               await expect(palette).toBeVisible();
               const pBox = await palette.boundingBox();
@@ -597,7 +595,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           };
         });
         expect(floatGeom.position).toBe("fixed");
-        expect(floatGeom.width).toBeLessThanOrEqual(Math.min(380, vp.width - 24) + 1);
+        expect(floatGeom.width).toBeLessThanOrEqual(Math.min(640, vp.width - 24) + 1);
         expect(floatGeom.x).toBeGreaterThanOrEqual(-1);
         expect(floatGeom.x + floatGeom.width).toBeLessThanOrEqual(vp.width + 1);
         expect(floatGeom.y).toBeGreaterThanOrEqual(-1);

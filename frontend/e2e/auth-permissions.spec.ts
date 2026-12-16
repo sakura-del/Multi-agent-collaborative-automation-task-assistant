@@ -81,6 +81,6 @@ test("权限：API Key 作用域、免费版配额拦截与管理路由回退（
   for (const path of ["/admin", "/admin/byok", "/design/timeline"]) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await page.waitForURL(/\/tasks$/, { timeout: 30_000 });
-    await expect(page.locator('[data-test="new-task"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-test="research-command-hub"]')).toBeVisible({ timeout: 30_000 });
   }
 });

@@ -1,19 +1,22 @@
 <script setup lang="ts">
 /**
- * Animated Sidebar（beUI 移植，https://beui.dev/components/motion/animated-sidebar）。
- *
- * 结构：品牌头 + 快速搜索 + 全局 AI 入口 + 菜单 + 用户尾；桌面 14.5rem ↔ 3.75rem 图标轨，
- * 移动端变成带遮罩的抽屉，顶部补齐快速搜索与全局 AI 入口且分组可折叠展开。
+ * 空间玻璃窄轨导航（Stage 3 & 4 终极零重复收口）：
+ * - 桌面端固定唯一 `w-[80px]` 悬浮圆角水晶窄轨，顶部 `justify-start pt-1 gap-2` 对齐主舞台；
+ * - 上半区直达 6 大核心工作区（任务大厅 / 知识库 / 草稿预审 / 引用库 / 抽取矩阵 / 团队空间）；
+ * - 底部贴底无分割线展示 `? 帮助` 与 `账号`（弹出含套餐 / API Key / 账号设置 / 意见反馈 / 退出登录的气泡）；
+ * - 移动端保持完整滑出抽屉（`md:hidden`）。
  */
+import AccountPopoverMenu from "@/components/layout/AccountPopoverMenu.vue";
 import GlobalPromptEntry from "@/components/layout/GlobalPromptEntry.vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import VeriPaperPrismLogo from "@/components/common/VeriPaperPrismLogo.vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   ChevronRight,
+  CircleUserRound,
+  HelpCircle,
   LogOut,
   MessageSquarePlus,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   X,
 } from "lucide-vue-next";
@@ -23,8 +26,6 @@ import {
   EASE_DRAWER,
   EASE_IN,
   EASE_OUT,
-  OFFSET,
-  SPRING_MORPH,
 } from "@/lib/ease";
 import {
   acquireScrollLock,
@@ -44,51 +45,66 @@ const props = defineProps<{
   leaves: SidebarNavItem[];
   groups: SidebarNavGroup[];
   current: string;
-  collapsed: boolean;
   mobileOpen: boolean;
   username: string;
   email: string;
+  isAdmin?: boolean;
 }>();
 
 const emit = defineEmits<{
-  (event: "update:collapsed", value: boolean): void;
   (event: "update:mobileOpen", value: boolean): void;
   (event: "openCommand"): void;
+  (event: "openShortcuts"): void;
   (event: "openFeedback"): void;
   (event: "logout"): void;
 }>();
 
 const reduced = useReducedMotion();
 
-const openGroup = ref<string | null>(null);
+const asideRef = ref<HTMLElement | null>(null);
+const accountPopoverOpen = ref(false);
 const mobileOpenGroup = ref<string | null>(null);
 
 function groupOfCurrent(): string | null {
   return props.groups.find((group) => group.items.some((item) => item.name === props.current))?.label ?? null;
 }
 
+const currentInGroup = (group: SidebarNavGroup) =>
+  group.items.some((item) => item.name === props.current);
+
 watch(
   () => props.current,
   () => {
+    accountPopoverOpen.value = false;
     const label = groupOfCurrent();
     if (label) {
-      openGroup.value = label;
       mobileOpenGroup.value = label;
     }
   },
   { immediate: true },
 );
 
-const currentInGroup = (group: SidebarNavGroup) =>
-  group.items.some((item) => item.name === props.current);
+function toggleAccountPopover() {
+  accountPopoverOpen.value = !accountPopoverOpen.value;
+}
 
-function toggleGroup(group: SidebarNavGroup) {
-  if (props.collapsed) {
-    emit("update:collapsed", false);
-    openGroup.value = group.label;
-    return;
+function closeDesktopPopovers() {
+  accountPopoverOpen.value = false;
+}
+
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!accountPopoverOpen.value) return;
+  const target = event.target as Node | null;
+  if (asideRef.value && target && !asideRef.value.contains(target)) {
+    closeDesktopPopovers();
   }
-  openGroup.value = openGroup.value === group.label ? null : group.label;
+}
+
+function onDesktopKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && accountPopoverOpen.value) {
+    event.stopPropagation();
+    closeDesktopPopovers();
+  }
 }
 
 function toggleMobileGroup(group: SidebarNavGroup) {
@@ -165,6 +181,10 @@ function deactivateDrawerOverlay() {
 }
 
 onMounted(() => {
+  if (typeof document !== "undefined") {
+    document.addEventListener("pointerdown", onDocumentPointerDown);
+    document.addEventListener("keydown", onDesktopKeydown);
+  }
   if (props.mobileOpen) {
     void activateDrawerOverlay();
   }
@@ -182,6 +202,10 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  if (typeof document !== "undefined") {
+    document.removeEventListener("pointerdown", onDocumentPointerDown);
+    document.removeEventListener("keydown", onDesktopKeydown);
+  }
   deactivateDrawerOverlay();
 });
 
@@ -209,298 +233,174 @@ function onSheetKeydown(event: KeyboardEvent) {
   }
 }
 
-const width = computed(() => (props.collapsed ? "3.75rem" : "14.5rem"));
+const LEAF_SHORT_LABELS: Record<string, string> = {
+  tasks: "任务大厅",
+  knowledge: "知识库",
+  "manuscript-review": "草稿预审",
+  "reference-library": "引用库",
+  extractions: "抽取矩阵",
+  workspaces: "团队空间",
+};
 
-// 版本标识（Issue #139）：构建期注入，hover 展示完整信息。放在 setup 中
-// 暴露给模板，避免直接引用全局标识符被 Vue 当成未定义的 _ctx 属性。
-// 加 typeof 兜底：极少数未经过 vite define 的运行环境（如单文件挂载）回退 "dev"。
 const appVersion = typeof __APP_VERSION__ === "undefined" ? "dev" : __APP_VERSION__;
 const appCommitSha = typeof __APP_COMMIT_SHA__ === "undefined" ? "dev" : __APP_COMMIT_SHA__;
 const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
 </script>
 
 <template>
-  <!-- 桌面侧栏（Linear / Notion 极简侧栏） -->
-  <Motion
-    as="aside"
-    :initial="false"
-    :animate="{ width: reduced ? (props.collapsed ? '3.75rem' : '14.5rem') : width }"
-    :transition="reduced ? { duration: 0 } : SPRING_MORPH"
-    class="sticky top-0 hidden h-svh shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex"
-    :data-state="props.collapsed ? 'collapsed' : 'expanded'"
+  <!-- 桌面端：唯一固定 80px 悬浮圆角水晶窄轨（Glisse 铁律：外框禁 overflow-hidden，保留 z-30） -->
+  <aside
+    ref="asideRef"
     data-test="app-sidebar"
+    aria-label="主导航"
+    class="vp-glass-tray vp-command-hub-surface sticky top-[4.25rem] z-30 mt-3.5 hidden h-[calc(100dvh-5.25rem)] w-[80px] shrink-0 flex-col justify-between rounded-[26px] px-1.5 py-3 select-none md:flex"
   >
-    <!-- 品牌头：h-11 与 TopBar 等高对齐 -->
-    <div data-test="nav-brand" class="flex h-11 shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
-      <button
-        v-if="props.collapsed"
-        type="button"
-        data-test="nav-expand"
-        aria-label="展开侧栏"
-        title="展开侧栏"
-        class="group/brand relative mx-auto size-8 shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        @click="emit('update:collapsed', false)"
-      >
-        <img
-          src="/logo.svg"
-          alt=""
-          aria-hidden="true"
-          class="mx-auto size-7 transition-opacity duration-150 group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0"
-        />
-        <span
-          class="absolute inset-0 grid place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/brand:bg-sidebar-accent group-hover/brand:opacity-100 group-focus-visible/brand:bg-sidebar-accent group-focus-visible/brand:opacity-100"
-        >
-          <PanelLeftOpen :size="15" aria-hidden="true" />
-        </span>
-      </button>
-      <img v-else src="/logo.svg" alt="" aria-hidden="true" class="size-6 shrink-0" />
-      <div
-        v-if="!props.collapsed"
-        class="min-w-0 flex-1 overflow-hidden"
-      >
-        <p class="truncate text-[13px] font-semibold tracking-tight text-foreground">VeriPaper</p>
-      </div>
-      <button
-        v-if="!props.collapsed"
-        type="button"
-        data-test="nav-collapse"
-        aria-label="收起侧栏"
-        :title="`收起侧栏 (${formatShortcut('B')})`"
-        class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-        @click="emit('update:collapsed', true)"
-      >
-        <PanelLeftClose :size="14" aria-hidden="true" />
-      </button>
-    </div>
-
-    <!-- 快速搜索触发条 -->
-    <div class="px-2 pt-2.5 pb-1">
-      <button
-        type="button"
-        aria-label="快速跳转或搜索命令"
-        :title="props.collapsed ? `命令面板 (${formatShortcut('K')})` : undefined"
-        class="flex h-7 w-full items-center gap-2 rounded-md border border-sidebar-border bg-background/70 px-2 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-        :class="props.collapsed ? 'justify-center px-0' : 'justify-between'"
-        @click="emit('openCommand')"
-      >
-        <span class="flex min-w-0 items-center gap-1.5">
-          <Search :size="12" aria-hidden="true" class="shrink-0" />
-          <span v-if="!props.collapsed" class="truncate">快速跳转…</span>
-        </span>
-        <kbd
-          v-if="!props.collapsed"
-          class="shrink-0 font-mono text-[10px] text-muted-foreground"
-        >
-          {{ formatShortcut("K") }}
-        </kbd>
-      </button>
-    </div>
-
-    <!-- 全局 AI 入口（Issue #8 P0）：一句话开始一篇综述 -->
-    <GlobalPromptEntry :collapsed="props.collapsed" @expand="emit('update:collapsed', false)" />
-
-    <!-- 菜单 -->
-    <nav class="app-nav__links flex min-w-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-2 py-2" aria-label="主导航">
+    <!-- 上半区：6 大核心工作区严格顶对齐 -->
+    <nav class="app-nav__links flex flex-1 flex-col justify-start gap-2.5 pt-1.5" aria-label="主工作区导航">
       <RouterLink
         v-for="item in props.leaves"
         :key="item.name"
         :to="{ name: item.name }"
         :data-test="`nav-${item.name}`"
-        :aria-label="
-          props.collapsed
-            ? item.badge && item.badge > 0
-              ? `${item.label}（${item.badge} 项待处理）`
-              : item.label
-            : undefined
-        "
-        :title="
-          props.collapsed
-            ? item.badge && item.badge > 0
-              ? `${item.label}（${item.badge} 项待处理）`
-              : item.label
-            : undefined
-        "
-        class="relative flex min-h-8 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-        :class="[
-          props.collapsed ? 'justify-center px-0' : '',
+        :title="item.label"
+        class="relative flex w-full flex-col items-center justify-center gap-1 rounded-[16px] px-1 py-2 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        :class="
           props.current === item.name
-            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-            : 'text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
-        ]"
-        @click="closeMobileIfOpen"
+            ? 'bg-[#DFECFF]/92 font-semibold text-[#1D4ED8] shadow-[0_2px_8px_-2px_rgba(37,99,235,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-sky-500/22 dark:text-sky-200 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+            : 'font-medium text-muted-foreground hover:bg-white/55 hover:text-foreground dark:hover:bg-white/[0.06]'
+        "
       >
-        <component :is="item.icon" :size="15" aria-hidden="true" class="shrink-0" />
-        <span
-          v-if="props.collapsed && item.badge && item.badge > 0"
+        <!-- 任务大厅：圆角四宫格双色调 SVG -->
+        <svg
+          v-if="item.name === 'tasks'"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
           aria-hidden="true"
-          class="absolute top-1.5 right-2 size-1.5 rounded-full bg-warning"
-        />
-        <span
-          v-if="!props.collapsed"
-          class="truncate whitespace-nowrap transition-opacity duration-150"
-        >{{ item.label }}</span>
-        <span
-          v-if="!props.collapsed && item.badge && item.badge > 0"
-          :data-test="`nav-badge-${item.name}`"
-          class="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning tabular-nums"
         >
-          {{ item.badge > 99 ? "99+" : item.badge }}
+          <rect
+            x="3.5"
+            y="3.5"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            fill="currentColor"
+            fill-opacity="0.22"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <rect
+            x="13.3"
+            y="3.5"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <rect
+            x="3.5"
+            y="13.3"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <rect
+            x="13.3"
+            y="13.3"
+            width="7.2"
+            height="7.2"
+            rx="2.1"
+            fill="currentColor"
+            fill-opacity="0.22"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+        </svg>
+        <!-- 知识库：两竖一斜三册并排精装典籍 SVG -->
+        <svg
+          v-else-if="item.name === 'knowledge'"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.65"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="4.5" width="4.2" height="15" rx="1" />
+          <line x1="5.2" y1="8" x2="7" y2="8" stroke-width="1.3" opacity="0.65" />
+          <rect x="9.6" y="3.5" width="4.4" height="16" rx="1" />
+          <line x1="10.8" y1="7.2" x2="12.8" y2="7.2" stroke-width="1.3" opacity="0.65" />
+          <path d="M15.4 5.5L19.1 4.8L21.1 18.8L17.4 19.5Z" />
+          <line x1="16.5" y1="8.6" x2="18.3" y2="8.3" stroke-width="1.3" opacity="0.65" />
+        </svg>
+        <component v-else :is="item.icon" :size="20" :stroke-width="1.7" aria-hidden="true" />
+        <span class="max-w-full truncate text-[11px] leading-none tracking-tight">
+          {{ LEAF_SHORT_LABELS[item.name] ?? item.label }}
         </span>
       </RouterLink>
-
-      <div
-        v-for="group in props.groups"
-        :key="group.label"
-        class="mt-1 min-w-0"
-        :data-test="`nav-group-${group.label}`"
-      >
-        <button
-          type="button"
-          :aria-expanded="!props.collapsed && openGroup === group.label"
-          :aria-label="props.collapsed ? group.label : undefined"
-          :title="props.collapsed ? group.label : undefined"
-          class="relative flex min-h-8 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          :class="[
-            props.collapsed ? 'justify-center px-0' : '',
-            currentInGroup(group)
-              ? 'text-foreground'
-              : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
-          ]"
-          @click="toggleGroup(group)"
-        >
-          <component :is="group.icon" :size="15" aria-hidden="true" class="shrink-0" />
-          <span
-            v-if="!props.collapsed"
-            class="flex-1 truncate whitespace-nowrap transition-opacity duration-150"
-          >{{ group.label }}</span>
-          <Motion
-            v-if="!props.collapsed"
-            as="span"
-            :animate="{ rotate: openGroup === group.label ? 90 : 0 }"
-            :transition="reduced ? { duration: 0 } : { duration: DURATION.fast, ease: EASE_OUT }"
-            class="shrink-0 text-muted-foreground"
-          >
-            <ChevronRight :size="12" aria-hidden="true" />
-          </Motion>
-        </button>
-
-        <AnimatePresence :initial="false">
-          <Motion
-            v-if="!props.collapsed && openGroup === group.label"
-            as="ul"
-            :initial="{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 6px)' }"
-            :animate="{ opacity: 1, clipPath: 'inset(0 0 0% 0 round 6px)' }"
-            :exit="{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 6px)' }"
-            :transition="{ duration: reduced ? DURATION.micro : DURATION.fast, ease: EASE_OUT }"
-            class="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5"
-          >
-            <Motion
-              v-for="(item, index) in group.items"
-              :key="item.name"
-              as="li"
-              :initial="{ opacity: 0, y: reduced ? 0 : -OFFSET.microY }"
-              :animate="{ opacity: 1, y: 0 }"
-              :exit="{ opacity: 0, y: reduced ? 0 : -OFFSET.microY }"
-              :transition="{
-                duration: reduced ? DURATION.micro : DURATION.fast,
-                delay: reduced ? 0 : index * 0.025,
-                ease: EASE_OUT,
-              }"
-            >
-              <RouterLink
-                :to="{ name: item.name }"
-                :data-test="`nav-${item.name}`"
-                class="flex min-h-7 w-full items-center gap-2 overflow-hidden rounded-md px-2 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-                :class="
-                  props.current === item.name
-                    ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-                    : 'text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground'
-                "
-                @click="closeMobileIfOpen"
-              >
-                <component :is="item.icon" :size="13" aria-hidden="true" class="shrink-0" />
-                <span class="truncate">{{ item.label }}</span>
-              </RouterLink>
-            </Motion>
-          </Motion>
-        </AnimatePresence>
-      </div>
     </nav>
 
-    <!-- 意见反馈快捷入口 -->
-    <div class="px-2 pb-1.5">
+    <!-- 底部贴底：仅 ? 帮助 与 账号（无生硬分割横线） -->
+    <div class="mt-2 flex shrink-0 flex-col gap-1.5 pt-1">
       <button
         type="button"
-        data-test="nav-feedback"
-        :aria-label="props.collapsed ? '意见反馈' : undefined"
-        :title="props.collapsed ? '意见反馈' : undefined"
-        class="flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-md px-2 text-left text-xs text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
-        :class="props.collapsed ? 'justify-center' : ''"
-        @click="emit('openFeedback')"
+        data-test="nav-help"
+        aria-label="快捷键与帮助"
+        title="快捷键与帮助 (Shift + ?)"
+        class="flex w-full flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-muted-foreground transition-colors hover:bg-white/55 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-white/[0.06]"
+        @click="
+          closeDesktopPopovers();
+          emit('openShortcuts');
+        "
       >
-        <MessageSquarePlus :size="14" aria-hidden="true" class="shrink-0" />
-        <span v-if="!props.collapsed" class="truncate">意见反馈</span>
+        <HelpCircle :size="18" aria-hidden="true" />
+        <span class="text-[11px] leading-none font-medium tracking-tight">帮助</span>
+      </button>
+
+      <button
+        type="button"
+        data-test="nav-account-trigger"
+        :aria-expanded="accountPopoverOpen"
+        aria-haspopup="menu"
+        aria-label="账号与退出"
+        title="账号、套餐与密钥管理"
+        class="flex w-full flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-muted-foreground transition-colors hover:bg-white/55 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-white/[0.06]"
+        :class="accountPopoverOpen ? 'bg-white/60 text-foreground dark:bg-white/10' : ''"
+        @click="toggleAccountPopover"
+      >
+        <CircleUserRound :size="18" aria-hidden="true" />
+        <span class="text-[11px] leading-none font-medium tracking-tight">账号</span>
       </button>
     </div>
 
-    <!-- 用户尾 -->
+    <!-- 账号小气泡（高净度非嵌套晶浮层，避免二次 Backdrop Root 变灰） -->
     <div
-      class="flex items-center gap-2 border-t border-sidebar-border py-2.5"
-      :class="props.collapsed ? 'justify-center px-2' : 'px-2.5'"
+      v-if="accountPopoverOpen"
+      data-test="nav-account-popover"
+      role="menu"
+      aria-label="账号操作"
+      class="absolute bottom-0 left-[92px] z-40 w-56 rounded-[18px] border border-slate-200/85 bg-white/96 p-2.5 shadow-xl dark:border-white/14 dark:bg-[#141D2E]/96"
     >
-      <button
-        v-if="props.collapsed"
-        type="button"
-        data-test="nav-avatar"
-        :aria-label="`${props.username} · 展开侧栏`"
-        :title="`${props.username} · 展开侧栏`"
-        class="grid size-8 shrink-0 place-items-center rounded-md bg-primary/15 text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        @click="emit('update:collapsed', false)"
-      >
-        {{ props.username.slice(0, 1) || "V" }}
-      </button>
-      <span
-        v-else
-        class="grid size-7 shrink-0 place-items-center rounded-md bg-primary/15 text-xs font-medium text-primary"
-        aria-hidden="true"
-      >
-        {{ props.username.slice(0, 1) || "V" }}
-      </span>
-      <div
-        v-if="!props.collapsed"
-        class="min-w-0 flex-1 overflow-hidden"
-      >
-        <p class="truncate text-xs font-medium text-foreground" :title="props.email">{{ props.username }}</p>
-        <p class="truncate text-[10px] text-muted-foreground" :title="props.email">{{ props.email }}</p>
-      </div>
-      <button
-        v-if="!props.collapsed"
-        type="button"
-        aria-label="退出登录"
-        title="退出登录"
-        class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-        @click="emit('logout')"
-      >
-        <LogOut :size="14" aria-hidden="true" />
-      </button>
+      <AccountPopoverMenu
+        :username="props.username"
+        :email="props.email"
+        :is-admin="Boolean(props.isAdmin)"
+        test-prefix="nav"
+        @close="closeDesktopPopovers"
+        @open-feedback="emit('openFeedback')"
+        @logout="emit('logout')"
+      />
     </div>
+  </aside>
 
-    <!-- 版本标识（Issue #139）：低调展示，hover 查看完整版本与提交信息 -->
-    <div
-      v-if="!props.collapsed"
-      data-test="app-version"
-      class="shrink-0 border-t border-sidebar-border px-2.5 py-1.5"
-    >
-      <p
-        class="truncate text-center font-mono text-[10px] leading-4 text-muted-foreground/70"
-        :title="versionTitle"
-      >
-        v{{ appVersion }} · {{ appCommitSha }}
-      </p>
-    </div>
-  </Motion>
-
-  <!-- 移动端 sheet -->
+  <!-- 移动端 sheet（md:hidden 完整保留快速搜索、GlobalPromptEntry 与可折叠分组） -->
   <Teleport to="body">
     <AnimatePresence :initial="false">
       <div v-if="props.mobileOpen" class="fixed inset-0 z-50 md:hidden">
@@ -531,158 +431,159 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             duration: reduced ? DURATION.micro : DURATION.panel,
             ease: reduced ? EASE_OUT : EASE_DRAWER,
           }"
-          class="absolute inset-y-0 left-0 flex w-[18rem] max-w-[88vw] flex-col border-r border-border bg-card shadow-raised"
+          class="vp-glass-tray absolute inset-y-0 left-0 flex w-[18rem] max-w-[88vw] flex-col rounded-r-[24px] shadow-2xl"
           @keydown="onSheetKeydown"
         >
-          <div class="flex min-h-14 shrink-0 items-center gap-2.5 border-b border-border px-4">
-            <img src="/logo.svg" alt="" aria-hidden="true" class="size-8" />
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold tracking-tight">VeriPaper</p>
-              <p class="text-[10px] tracking-wide text-muted-foreground">证据驱动的学术综述</p>
-            </div>
-            <button
-              type="button"
-              aria-label="关闭导航"
-              class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              @click="emit('update:mobileOpen', false)"
-            >
-              <X :size="16" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div class="shrink-0 space-y-1.5 border-b border-border/60 px-3 py-2">
-            <button
-              type="button"
-              data-test="mobile-open-command"
-              :aria-label="`快速搜索 (${formatShortcut('K')})`"
-              class="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="openMobileCommand"
-            >
-              <span class="flex items-center gap-1.5">
-                <Search :size="13" aria-hidden="true" />
-                <span>快速搜索…</span>
-              </span>
-              <kbd class="font-mono text-[10px] text-muted-foreground">{{ formatShortcut("K") }}</kbd>
-            </button>
-            <GlobalPromptEntry :collapsed="false" @navigate="closeMobileIfOpen" />
-          </div>
-
-          <nav class="app-nav__links flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2" aria-label="移动端导航">
-            <RouterLink
-              v-for="item in props.leaves"
-              :key="item.name"
-              :to="{ name: item.name }"
-              class="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium transition-colors"
-              :class="
-                props.current === item.name
-                  ? 'bg-accent text-accent-foreground'
-                  : 'text-muted-foreground hover:bg-muted/60'
-              "
-              @click="closeMobileIfOpen"
-            >
-              <component :is="item.icon" :size="16" aria-hidden="true" />
-              <span class="truncate">{{ item.label }}</span>
-              <span
-                v-if="item.badge && item.badge > 0"
-                class="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning tabular-nums"
-              >
-                {{ item.badge > 99 ? "99+" : item.badge }}
-              </span>
-            </RouterLink>
-            <div v-for="group in props.groups" :key="group.label" class="mt-1">
+          <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
+            <div class="flex min-h-14 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
+              <VeriPaperPrismLogo :size="28" />
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-semibold tracking-tight">VeriPaper</p>
+                <p class="text-[10px] tracking-wide text-muted-foreground">证据驱动的学术综述</p>
+              </div>
               <button
                 type="button"
-                :aria-expanded="mobileOpenGroup === group.label"
-                class="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-xs font-medium transition-colors"
-                :class="
-                  currentInGroup(group)
-                    ? 'text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                "
-                @click="toggleMobileGroup(group)"
+                aria-label="关闭导航"
+                class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                @click="emit('update:mobileOpen', false)"
               >
-                <span class="flex items-center gap-2">
-                  <component :is="group.icon" :size="14" aria-hidden="true" />
-                  <span>{{ group.label }}</span>
-                </span>
-                <Motion
-                  as="span"
-                  :animate="{ rotate: mobileOpenGroup === group.label ? 90 : 0 }"
-                  :transition="reduced ? { duration: 0 } : { duration: DURATION.fast, ease: EASE_OUT }"
-                  class="shrink-0 text-muted-foreground"
-                >
-                  <ChevronRight :size="12" aria-hidden="true" />
-                </Motion>
+                <X :size="16" aria-hidden="true" />
               </button>
-              <AnimatePresence :initial="false">
-                <Motion
-                  v-if="mobileOpenGroup === group.label"
-                  as="ul"
-                  :initial="{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 6px)' }"
-                  :animate="{ opacity: 1, clipPath: 'inset(0 0 0% 0 round 6px)' }"
-                  :exit="{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 6px)' }"
-                  :transition="{ duration: reduced ? DURATION.micro : DURATION.fast, ease: EASE_OUT }"
-                  class="mt-0.5 ml-3 flex flex-col gap-0.5 border-l border-border pl-2"
+            </div>
+
+            <div class="shrink-0 space-y-1.5 border-b border-border/60 px-3 py-2">
+              <button
+                type="button"
+                data-test="mobile-open-command"
+                :aria-label="`快速搜索 (${formatShortcut('K')})`"
+                class="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                @click="openMobileCommand"
+              >
+                <span class="flex items-center gap-1.5">
+                  <Search :size="13" aria-hidden="true" />
+                  <span>快速搜索…</span>
+                </span>
+                <kbd class="font-mono text-[10px] text-muted-foreground">{{ formatShortcut("K") }}</kbd>
+              </button>
+              <GlobalPromptEntry :collapsed="false" @navigate="closeMobileIfOpen" />
+            </div>
+
+            <nav class="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2" aria-label="移动端导航">
+              <RouterLink
+                v-for="item in props.leaves"
+                :key="item.name"
+                :to="{ name: item.name }"
+                class="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium transition-colors"
+                :class="
+                  props.current === item.name
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:bg-muted/60'
+                "
+                @click="closeMobileIfOpen"
+              >
+                <component :is="item.icon" :size="16" aria-hidden="true" />
+                <span class="truncate">{{ item.label }}</span>
+                <span
+                  v-if="item.badge && item.badge > 0"
+                  class="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning tabular-nums"
                 >
-                  <li v-for="item in group.items" :key="item.name">
-                    <RouterLink
-                      :to="{ name: item.name }"
-                      class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs transition-colors"
-                      :class="
-                        props.current === item.name
-                          ? 'bg-muted/70 font-medium text-foreground'
-                          : 'text-muted-foreground hover:bg-muted/60'
-                      "
-                      @click="closeMobileIfOpen"
-                    >
-                      <component :is="item.icon" :size="13" aria-hidden="true" />
-                      {{ item.label }}
-                    </RouterLink>
-                  </li>
-                </Motion>
-              </AnimatePresence>
-            </div>
-          </nav>
+                  {{ item.badge > 99 ? "99+" : item.badge }}
+                </span>
+              </RouterLink>
+              <div v-for="group in props.groups" :key="group.label" class="mt-1">
+                <button
+                  type="button"
+                  :aria-expanded="mobileOpenGroup === group.label"
+                  class="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-xs font-medium transition-colors"
+                  :class="
+                    currentInGroup(group)
+                      ? 'text-foreground'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  "
+                  @click="toggleMobileGroup(group)"
+                >
+                  <span class="flex items-center gap-2">
+                    <component :is="group.icon" :size="14" aria-hidden="true" />
+                    <span>{{ group.label }}</span>
+                  </span>
+                  <Motion
+                    as="span"
+                    :animate="{ rotate: mobileOpenGroup === group.label ? 90 : 0 }"
+                    :transition="reduced ? { duration: 0 } : { duration: DURATION.fast, ease: EASE_OUT }"
+                    class="shrink-0 text-muted-foreground"
+                  >
+                    <ChevronRight :size="12" aria-hidden="true" />
+                  </Motion>
+                </button>
+                <AnimatePresence :initial="false">
+                  <Motion
+                    v-if="mobileOpenGroup === group.label"
+                    as="ul"
+                    :initial="{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 6px)' }"
+                    :animate="{ opacity: 1, clipPath: 'inset(0 0 0% 0 round 6px)' }"
+                    :exit="{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 6px)' }"
+                    :transition="{ duration: reduced ? DURATION.micro : DURATION.fast, ease: EASE_OUT }"
+                    class="mt-0.5 ml-3 flex flex-col gap-0.5 border-l border-border pl-2"
+                  >
+                    <li v-for="item in group.items" :key="item.name">
+                      <RouterLink
+                        :to="{ name: item.name }"
+                        class="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs transition-colors"
+                        :class="
+                          props.current === item.name
+                            ? 'bg-muted/70 font-medium text-foreground'
+                            : 'text-muted-foreground hover:bg-muted/60'
+                        "
+                        @click="closeMobileIfOpen"
+                      >
+                        <component :is="item.icon" :size="13" aria-hidden="true" />
+                        {{ item.label }}
+                      </RouterLink>
+                    </li>
+                  </Motion>
+                </AnimatePresence>
+              </div>
+            </nav>
 
-          <div class="flex items-center gap-2 border-t border-border px-4 py-3">
-            <span class="grid size-8 place-items-center rounded-full bg-primary/15 text-xs text-primary">
-              {{ props.username.slice(0, 1) || "V" }}
-            </span>
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-xs font-medium">{{ props.username }}</p>
-              <p class="truncate text-[10px] text-muted-foreground">{{ props.email }}</p>
+            <div class="flex items-center gap-2 border-t border-border px-4 py-3">
+              <span class="grid size-8 place-items-center rounded-full bg-primary/15 text-xs text-primary">
+                {{ props.username.slice(0, 1) || "V" }}
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-xs font-medium">{{ props.username }}</p>
+                <p class="truncate text-[10px] text-muted-foreground">{{ props.email }}</p>
+              </div>
+              <button
+                type="button"
+                data-test="nav-feedback-mobile"
+                aria-label="意见反馈"
+                title="意见反馈"
+                class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+                @click="
+                  closeMobileIfOpen();
+                  emit('openFeedback');
+                "
+              >
+                <MessageSquarePlus :size="14" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="退出登录"
+                class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+                @click="emit('logout')"
+              >
+                <LogOut :size="14" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              data-test="nav-feedback-mobile"
-              aria-label="意见反馈"
-              title="意见反馈"
-              class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-              @click="
-                closeMobileIfOpen();
-                emit('openFeedback');
-              "
+
+            <p
+              data-test="app-version-mobile"
+              class="shrink-0 border-t border-border/60 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center font-mono text-[10px] text-muted-foreground/70"
+              :title="versionTitle"
             >
-              <MessageSquarePlus :size="14" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="退出登录"
-              class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-              @click="emit('logout')"
-            >
-              <LogOut :size="14" aria-hidden="true" />
-            </button>
+              v{{ appVersion }} · {{ appCommitSha }}
+            </p>
           </div>
-
-          <!-- 版本标识（Issue #139） -->
-          <p
-            data-test="app-version-mobile"
-            class="shrink-0 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center font-mono text-[10px] text-muted-foreground/70"
-            :title="versionTitle"
-          >
-            v{{ appVersion }} · {{ appCommitSha }}
-          </p>
         </Motion>
       </div>
     </AnimatePresence>

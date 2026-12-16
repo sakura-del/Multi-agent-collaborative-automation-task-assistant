@@ -19,9 +19,9 @@ const PRESET_IDS = [
 test("工作流预设：5 类预设切换与开题报告创建链路（Issue #79）", async ({ page, request }) => {
   const demo = demoCreds();
   await seedAuthByApi(page, request, demo.account, demo.password, "/tasks");
-  await expect(page.locator('[data-test="new-task"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-test="hub-tile-literature_review"]')).toBeVisible({ timeout: 30_000 });
 
-  await page.locator('[data-test="new-task"]').click();
+  await page.locator('[data-test="hub-tile-literature_review"]').click();
   await expect(page.locator('[data-test="topic"]')).toBeVisible({ timeout: 15_000 });
 
   // ===== ① 5 个预设卡片：单选语义 + 专属输入区显隐 =====

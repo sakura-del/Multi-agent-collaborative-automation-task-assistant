@@ -23,7 +23,7 @@ import { useTheme } from "@/composables/useTheme";
 
 withDefaults(
   defineProps<{
-    mode?: "islands" | "workbench-window" | "compact";
+    mode?: "islands" | "otp-islands" | "compact";
   }>(),
   {
     mode: "islands",
@@ -102,9 +102,8 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
       <Moon v-else :size="15" aria-hidden="true" />
     </button>
 
-    <!-- 顶部悬浮胶囊导航栏（仅 Step 1 双岛 / compact 态显示；Step 2 一体式工作台总窗舱隐藏） -->
+    <!-- 顶部悬浮胶囊导航栏（全鉴权流稳定常驻，不随 Step 1/Step 2 切换闪跳） -->
     <header
-      v-if="mode !== 'workbench-window'"
       key="auth-navbar"
       class="sticky top-0 z-30 hidden px-4 pt-4 sm:block sm:px-6"
     >
@@ -335,47 +334,32 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
     </main>
 
     <main
-      v-else-if="mode === 'workbench-window'"
-      key="mode-workbench-window"
-      class="mx-auto flex min-h-dvh max-w-[1188px] items-center justify-center px-4 py-6 sm:px-6 sm:py-8"
+      v-else-if="mode === 'otp-islands'"
+      key="mode-otp-islands"
+      class="mx-auto flex min-h-dvh max-w-[1140px] items-center px-4 py-6 sm:min-h-[calc(100dvh-4.75rem)] sm:px-6 sm:py-8"
     >
-      <!-- 布局变体 B：图 2 Step 2 专属一体式工作台毛玻璃总窗舱 -->
-      <section data-test="auth-workbench-window" class="vp-workbench-window w-full max-w-[1140px]">
-        <!-- 窗舱顶栏三圆点细节 -->
-        <div class="flex h-10 items-center border-b border-slate-200/65 px-5 dark:border-white/10">
-          <div class="flex items-center gap-2" aria-hidden="true">
-            <span class="size-2.5 rounded-full bg-[#FF5F56]" />
-            <span class="size-2.5 rounded-full bg-[#FFBD2E]" />
-            <span class="size-2.5 rounded-full bg-[#27C93F]" />
-          </div>
-        </div>
-
-        <div
-          class="grid items-center gap-7 p-4 sm:p-8 lg:grid-cols-[1.08fr_0.92fr] lg:gap-10 lg:px-10 lg:py-9"
+      <!-- 布局变体 B：Step 2 无假窗口外框，采用与 Step 1 一致的全屏悬浮水晶双岛 -->
+      <div class="grid w-full gap-6 lg:grid-cols-[1.08fr_0.92fr] lg:items-stretch lg:gap-7">
+        <!-- 左悬浮水晶岛：四态引文实时审计 + PRISMA 2020 合成漏斗 -->
+        <section
+          data-test="auth-workbench-preview"
+          class="vp-glass-tray vp-auth-island-left relative hidden min-w-0 p-7 sm:p-8 lg:flex lg:flex-col lg:justify-between lg:p-9"
         >
-          <!-- 左半区：1:1 复刻图 2 工作台实时合成动态预览 -->
-          <div data-test="auth-workbench-preview" class="hidden min-w-0 lg:block">
-            <RouterLink
-              to="/"
-              data-test="brand-home"
-              aria-label="VeriPaper 首页"
-              class="inline-flex items-center gap-3.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            >
+          <div>
+            <div class="flex items-center gap-3.5">
               <VeriPaperPrismLogo
                 :size="48"
                 class="drop-shadow-[0_0_18px_rgba(96,165,250,0.45)]"
               />
-              <span>
-                <span
-                  class="block text-2xl leading-tight font-extrabold tracking-tight text-slate-900 dark:text-slate-50"
-                >
+              <div>
+                <p class="text-2xl leading-tight font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
                   VeriPaper
-                </span>
-                <span class="block text-xs text-slate-600 dark:text-slate-400">
+                </p>
+                <p class="text-xs text-slate-600 dark:text-slate-400">
                   可信多智能体文献综述工作台
-                </span>
-              </span>
-            </RouterLink>
+                </p>
+              </div>
+            </div>
 
             <div class="my-5 h-px bg-slate-200/70 dark:bg-white/10" />
 
@@ -390,11 +374,11 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
                 <span>实时工作台预览</span>
               </span>
             </div>
+          </div>
 
-            <!-- 上看板：四态引文实时审计（4 枚 3D 发光圆形智能体徽章 2×2 排布） -->
-            <div
-              class="mt-5 rounded-[16px] border border-slate-200/80 bg-white/65 p-5 shadow-xs dark:border-white/10 dark:bg-[#131D31]/78"
-            >
+          <div class="mt-5 space-y-4">
+            <!-- 上看板：四态引文实时审计（4 枚 3D 发光开口进度弧圆章 2×2 排布） -->
+            <div class="vp-glass-card rounded-[16px] p-5">
               <p class="text-sm font-bold text-slate-900 dark:text-slate-100">
                 四态引文实时审计
               </p>
@@ -425,9 +409,7 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
             </div>
 
             <!-- 下看板：PRISMA 2020 标准流程与合成漏斗 -->
-            <div
-              class="mt-4 rounded-[16px] border border-slate-200/80 bg-white/65 p-5 shadow-xs dark:border-white/10 dark:bg-[#131D31]/78"
-            >
+            <div class="vp-glass-card rounded-[16px] p-5">
               <p class="text-sm font-bold text-slate-900 dark:text-slate-100">
                 PRISMA 2020 标准流程与合成漏斗
               </p>
@@ -555,26 +537,30 @@ const WORKBENCH_AGENTS: ReadonlyArray<{
               </div>
             </div>
           </div>
+        </section>
 
-          <!-- 右半区：内嵌独立高立体度 6 格验证码毛玻璃卡 -->
-          <div class="vp-workbench-otp-card min-w-0 w-full p-5 sm:p-8 lg:px-9 lg:py-9">
-            <div class="mb-5 flex flex-col items-center text-center lg:hidden">
-              <RouterLink
-                to="/"
-                aria-label="VeriPaper 首页"
-                class="inline-flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-              >
-                <VeriPaperPrismLogo :size="28" />
-                <span class="text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
-                  VeriPaper
-                </span>
-              </RouterLink>
-            </div>
+        <!-- 右悬浮水晶岛：6 格立体水晶键帽验证码表单 -->
+        <section
+          class="vp-glass-tray vp-auth-island-right relative flex min-w-0 flex-col justify-center p-7 sm:p-9 lg:p-10"
+        >
+          <div class="mb-5 flex flex-col items-center text-center lg:hidden">
+            <RouterLink
+              to="/"
+              aria-label="VeriPaper 首页"
+              class="inline-flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            >
+              <VeriPaperPrismLogo :size="28" />
+              <span class="text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
+                VeriPaper
+              </span>
+            </RouterLink>
+          </div>
 
+          <div class="mx-auto w-full max-w-[440px]">
             <slot />
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
 
     <main
