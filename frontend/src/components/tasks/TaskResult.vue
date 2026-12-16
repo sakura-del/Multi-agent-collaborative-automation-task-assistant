@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
-import { BookOpen, Download, FileCode2, FileSearch, FileText } from "lucide-vue-next";
+import { AlertTriangle, BookOpen, Check, Download, FileCode2, FileSearch, FileText, Sparkles } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 import { routerKey } from "vue-router";
 
@@ -13,6 +13,7 @@ import EvidenceMatrixView from "@/components/tasks/EvidenceMatrixView.vue";
 import IdeaCardsPanel from "@/components/tasks/IdeaCardsPanel.vue";
 import ReferenceVerificationPanel from "@/components/tasks/ReferenceVerificationPanel.vue";
 import SurveyDiagramsPanel from "@/components/tasks/SurveyDiagramsPanel.vue";
+import TaskShareButton from "@/components/tasks/TaskShareButton.vue";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MotionDialog } from "@/components/ui/dialog";
@@ -23,6 +24,7 @@ import { toastError, toastSuccess } from "@/lib/toast";
 import type {
   Artifact,
   BibliographyEntry,
+  ClaimCheckResult,
   EvidenceMatrixCell,
   QualityFlag,
   ReferenceVerificationSummary,
@@ -66,9 +68,26 @@ const props = defineProps<{
    * 不传 = 结果页不展示全文证据占比（不臆造 0 值）。
    */
   subtasks?: SubtaskSnapshot[] | null;
+  /** 桌面宽屏（xl）下嵌入右侧通高原文证据阅读器时禁用弹出抽屉 */
+  inlineEvidence?: boolean;
+  /** 是否在结果舱右上顶栏渲染「公开分享」按钮（由 TaskDetailView 协调保持全页唯一） */
+  showShareButton?: boolean;
 }>();
 
-const emit = defineEmits<{ refresh: [] }>();
+export interface InlineEvidencePayload {
+  index: number | null;
+  entry: BibliographyEntry | null;
+  claims: ClaimCheckResult[];
+  title: string | null;
+  subtitle: string | null;
+  availableIndices: number[];
+  locateIndex: number | null;
+}
+
+const emit = defineEmits<{
+  refresh: [];
+  evidenceChange: [payload: InlineEvidencePayload];
+}>();
 
 const optionalRouter = inject(routerKey, null);
 
@@ -554,6 +573,103 @@ function openCitationByRefId(refId: string) {
   }
 }
 
+const claimVerdictSummary = computed(() => {
+  const list = claimChecks.value;
+  let supported = 0;
+  let conflicting = 0;
+  let pending = 0;
+  let fulltext = 0;
+  for (const item of list) {
+    if (item.verdict === "supported") supported += 1;
+    else if (item.verdict === "weakly_supported" || item.verdict === "overstated") conflicting += 1;
+    else pending += 1;
+    if (item.evidence_scope === "full_text") fulltext += 1;
+  }
+  const coverage = list.length ? Math.round((fulltext / list.length) * 100) : 0;
+  return {
+    total: list.length,
+    supported,
+    conflicting,
+    pending,
+    coverage,
+  };
+});
+
+function claimFourStateBadge(claim: ClaimCheckResult): {
+  label: string;
+  pillClass: string;
+  kind: "verified" | "conflicting" | "validated" | "alert";
+} {
+  if (claim.verdict === "supported") {
+    return {
+      label: "原文已证实",
+      pillClass: "vp-state-verified",
+      kind: "verified",
+    };
+  }
+  if (claim.verdict === "weakly_supported" || claim.verdict === "overstated") {
+    return {
+      label: "存在分歧",
+      pillClass: "vp-state-conflicting",
+      kind: "conflicting",
+    };
+  }
+  if (claim.verdict === "contradicted" || claim.verdict === "misrepresented") {
+    return {
+      label: "风险警示",
+      pillClass: "border-rose-500/35 bg-rose-500/12 text-rose-700 dark:border-rose-400/40 dark:text-rose-300",
+      kind: "alert",
+    };
+  }
+  return {
+    label: "交叉核验",
+    pillClass: "vp-state-validated",
+    kind: "validated",
+  };
+}
+
+watch(
+  () => [props.inlineEvidence, bibliography.value.length, claimChecks.value.length] as const,
+  ([inline]) => {
+    if (!inline || activeCitation.value !== null || activeMatrixCell.value !== null) return;
+    const firstCheckRef = claimChecks.value[0]?.cited_ref_ids?.[0];
+    if (firstCheckRef) {
+      const m = firstCheckRef.match(/\d+/);
+      if (m) {
+        activeCitation.value = Number(m[0]);
+        return;
+      }
+    }
+    if (bibliography.value[0]) {
+      activeCitation.value = bibliography.value[0].index;
+    }
+  },
+  { immediate: true },
+);
+
+const inlineEvidencePayload = computed<InlineEvidencePayload>(() => ({
+  index: activeCitation.value,
+  entry: activeEntry.value,
+  claims: activeClaims.value,
+  title: drawerTitle.value,
+  subtitle: drawerSubtitle.value,
+  availableIndices: availableCitationIndices.value,
+  locateIndex: drawerLocateIndex.value,
+}));
+
+watch(
+  inlineEvidencePayload,
+  (payload) => {
+    emit("evidenceChange", payload);
+  },
+  { immediate: true },
+);
+
+defineExpose({
+  selectCitation: openCitationByIndex,
+  locateInPaper: locateCitationInPaper,
+});
+
 let locatePulseTimer: ReturnType<typeof setTimeout> | null = null;
 let locateHighlightEl: HTMLElement | null = null;
 
@@ -1018,20 +1134,34 @@ async function confirmThesisTemplateExport() {
 </script>
 
 <template>
-  <section class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]" data-test="task-result">
-    <!-- 正文是核心交付物：纸页式排版，不再把长文关进 70vh 的内滚动卡片。 -->
-    <article class="min-w-0" data-test="result-paper">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
+  <section
+    :class="
+      props.inlineEvidence
+        ? 'flex flex-col gap-4'
+        : 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]'
+    "
+    data-test="task-result"
+  >
+    <!-- 正文主舱：界面 5-2 左列第二舱（学术综述正文与句级核验） -->
+    <article
+      class="vp-glass-tray vp-command-hub-surface min-w-0 space-y-3.5 rounded-[22px] p-5"
+      data-test="result-paper"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2.5">
           <div>
-            <p class="text-[9px] font-semibold tracking-[0.16em] text-primary">终稿复盘</p>
-            <h2 class="mt-1 text-base font-semibold tracking-tight">最终综述</h2>
+            <p class="text-[11px] font-medium text-muted-foreground">
+              学术综述正文与句级核验 · 终稿复盘 · {{ isProposalTask ? "开题报告" : "系统综述" }}
+            </p>
+            <h2 class="mt-0.5 text-[16px] font-semibold tracking-tight text-foreground">
+              {{ props.taskTitle || defaultThesisTitle }}
+            </h2>
           </div>
           <div
             v-if="hasMatrix"
             role="tablist"
             aria-label="结果展示切换"
-            class="inline-flex gap-1 rounded-lg bg-muted p-0.5 text-xs"
+            class="inline-flex gap-1 rounded-full border border-slate-200/85 bg-white/86 p-0.5 text-xs dark:border-white/12 dark:bg-white/[0.045]"
           >
             <button
               type="button"
@@ -1039,9 +1169,9 @@ async function confirmThesisTemplateExport() {
               data-test="result-tab-paper"
               :aria-selected="resultView === 'paper'"
               :class="[
-                'relative rounded-md px-2.5 py-1 font-medium transition-colors',
+                'relative rounded-full px-2.5 py-1 font-medium transition-colors',
                 resultView === 'paper'
-                  ? 'bg-background text-foreground shadow-xs'
+                  ? 'bg-white text-foreground shadow-xs dark:bg-white/15'
                   : 'text-muted-foreground hover:text-foreground',
               ]"
               @click="resultView = 'paper'"
@@ -1060,14 +1190,14 @@ async function confirmThesisTemplateExport() {
               data-test="result-tab-matrix"
               :aria-selected="resultView === 'matrix'"
               :class="[
-                'relative rounded-md px-2.5 py-1 font-medium transition-colors',
+                'relative rounded-full px-2.5 py-1 font-medium transition-colors',
                 resultView === 'matrix'
-                  ? 'bg-background text-foreground shadow-xs'
+                  ? 'bg-white text-foreground shadow-xs dark:bg-white/15'
                   : 'text-muted-foreground hover:text-foreground',
               ]"
               @click="resultView = 'matrix'"
             >
-              证据矩阵
+              研究空白矩阵
               <Motion
                 v-if="resultView === 'matrix'"
                 :layout-id="reduced ? undefined : `result-tab-pill-${tabGroupId}`"
@@ -1077,22 +1207,40 @@ async function confirmThesisTemplateExport() {
             </button>
           </div>
         </div>
-        <!-- 源码/预览切换仍保留，核对引用标记与复制时可查看原始 Markdown。 -->
-        <button
-          v-if="resultView === 'paper'"
-          type="button"
-          data-test="toggle-md-source"
-          class="rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          @click="showSource = !showSource"
-        >
-          {{ showSource ? "渲染视图" : "源码" }}
-        </button>
+
+        <!-- 顶栏右侧动作区：源码切换 + 公开分享 + 导出 .docx（唯一 download-docx 契约） -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="resultView === 'paper'"
+            type="button"
+            data-test="toggle-md-source"
+            class="rounded-[9px] border border-slate-200/85 bg-white/88 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.06]"
+            @click="showSource = !showSource"
+          >
+            {{ showSource ? "渲染视图" : "源码" }}
+          </button>
+
+          <TaskShareButton v-if="props.showShareButton" :task-id="props.taskId" />
+
+          <Button
+            variant="outline"
+            size="sm"
+            data-test="download-docx"
+            type="button"
+            class="h-8 rounded-[9px] border-slate-200/90 bg-white/92 text-xs font-semibold shadow-2xs hover:bg-white dark:border-white/14 dark:bg-white/[0.06]"
+            :disabled="!findArtifact('docx') || downloading !== null"
+            :title="!findArtifact('docx') ? '当前任务未生成 DOCX 产物' : '导出 Word (.docx) 文稿'"
+            @click="download('docx')"
+          >
+            <Download :size="14" aria-hidden="true" />
+            <span>导出 .docx</span>
+          </Button>
+        </div>
       </div>
 
       <Alert
         v-if="gapNotice"
         variant="info"
-        class="mb-4"
         data-test="matrix-gap-notice"
         :description="gapNotice"
       >
@@ -1115,7 +1263,6 @@ async function confirmThesisTemplateExport() {
         v-if="retractedEntries.length"
         variant="destructive"
         :dismissible="false"
-        class="mb-4"
         data-test="retracted-banner"
         :title="`本文引用了 ${retractedEntries.length} 篇已撤稿文献`"
         :description="retractedBannerText"
@@ -1145,12 +1292,12 @@ async function confirmThesisTemplateExport() {
         @fill-gap="handleFillGap"
       />
 
-      <!-- renderMarkdown 继续负责 marked + DOMPurify 两段式安全链；v-show 保活避免切换 Tab 丢失滚动与 DOM 状态。 -->
+      <!-- renderMarkdown 继续负责 marked + DOMPurify 两段式安全链；白玉纸页高净度叠层（无嵌套 backdrop-blur） -->
       <div
         ref="markdownContainerRef"
         v-show="resultView === 'paper' && !showSource"
         data-test="result-markdown"
-        class="md-body max-h-none overflow-visible rounded-lg border border-border bg-card px-5 py-6 font-display sm:px-8 sm:py-8 lg:px-10"
+        class="md-body max-h-none overflow-visible rounded-[16px] border border-slate-200/85 bg-white/92 px-5 py-6 font-display sm:px-7 sm:py-7 dark:border-white/10 dark:bg-white/[0.04]"
         v-html="renderedMarkdown"
         @click="onPaperClick"
       />
@@ -1158,13 +1305,71 @@ async function confirmThesisTemplateExport() {
       <pre
         v-show="resultView === 'paper' && showSource"
         data-test="result-markdown-source"
-        class="max-h-[70vh] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+        class="max-h-[70vh] overflow-auto rounded-[16px] border border-slate-200/85 bg-white/94 p-3.5 font-mono text-xs leading-relaxed whitespace-pre-wrap dark:border-white/10 dark:bg-[#0D1525]/80"
         >{{ props.report.final_markdown }}</pre
       >
+
+      <!-- 句级四态核验摘录卡片与汇总胶囊条 -->
+      <div v-if="claimChecks.length && resultView === 'paper'" class="space-y-2.5 pt-1">
+        <ul class="grid gap-2">
+          <li
+            v-for="(claim, cIdx) in claimChecks.slice(0, 6)"
+            :key="claim.claim_id"
+            class="rounded-[12px] border border-slate-200/85 bg-white/88 px-3.5 py-2.5 text-xs transition-colors hover:border-sky-400/50 hover:bg-white dark:border-white/10 dark:bg-white/[0.045] dark:hover:bg-white/[0.08]"
+          >
+            <button
+              type="button"
+              class="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+              @click="claim.cited_ref_ids?.[0] ? openCitationByRefId(claim.cited_ref_ids[0]) : undefined"
+            >
+              <span class="min-w-0 flex-1 leading-relaxed text-foreground">
+                <span class="mr-1.5 font-semibold text-muted-foreground">[论断 {{ cIdx + 1 }}]</span>
+                {{ claim.sentence_text }}
+              </span>
+              <span class="inline-flex shrink-0 items-center gap-1.5">
+                <span
+                  :class="[
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                    claimFourStateBadge(claim).pillClass,
+                  ]"
+                >
+                  <Check v-if="claimFourStateBadge(claim).kind === 'verified'" class="size-3" aria-hidden="true" />
+                  <AlertTriangle v-else-if="claimFourStateBadge(claim).kind === 'conflicting' || claimFourStateBadge(claim).kind === 'alert'" class="size-3" aria-hidden="true" />
+                  <Sparkles v-else class="size-3" aria-hidden="true" />
+                  <span>{{ claimFourStateBadge(claim).label }}</span>
+                </span>
+                <span v-if="claim.cited_ref_ids?.length" class="text-[11px] text-muted-foreground tabular-nums">
+                  [{{ claim.cited_ref_ids[0] }}]
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+
+        <div
+          data-test="claim-summary-strip"
+          class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[11px] border border-slate-200/85 bg-white/88 px-3 py-2 text-[11.5px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-white/[0.04]"
+        >
+          <span>已核验 {{ claimVerdictSummary.total }} 条论断</span>
+          <span aria-hidden="true">·</span>
+          <span class="text-emerald-700 dark:text-emerald-300">{{ claimVerdictSummary.supported }} 条证实</span>
+          <span aria-hidden="true">·</span>
+          <span class="text-amber-700 dark:text-amber-300">{{ claimVerdictSummary.conflicting }} 条分歧</span>
+          <span aria-hidden="true">·</span>
+          <span>{{ claimVerdictSummary.pending }} 条待审</span>
+          <span aria-hidden="true">·</span>
+          <span>全文覆盖率 {{ claimVerdictSummary.coverage }}%</span>
+        </div>
+      </div>
     </article>
 
-    <!-- 证据栏始终在正文之后：桌面并列，移动端正文优先。仅承载适合窄栏的轻量元信息与动作。 -->
-    <aside class="flex min-w-0 flex-col gap-5" data-test="evidence-rail">
+    <slot name="after-paper" />
+
+    <!-- 证据与导出分组栏：桌面置于左列下方水晶仓内，保留 min-w-0 与全部导出/文献动作契约 -->
+    <aside
+      class="vp-glass-tray vp-command-hub-surface flex min-w-0 flex-col gap-5 rounded-[22px] p-5"
+      data-test="evidence-rail"
+    >
       <!-- 全文证据占比（全文获取 Phase B）：没有 fulltext_summary 时整块不显示 -->
       <section
         v-if="fulltextSummary"
@@ -1407,17 +1612,6 @@ async function confirmThesisTemplateExport() {
           >
             <Download :size="15" aria-hidden="true" /> Markdown
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            data-test="download-docx"
-            type="button"
-            :disabled="!findArtifact('docx') || downloading !== null"
-            :title="!findArtifact('docx') ? '当前任务未生成 DOCX 产物' : '下载 Word (.docx) 文稿'"
-            @click="download('docx')"
-          >
-            <Download :size="15" aria-hidden="true" /> DOCX
-          </Button>
           <!-- Issue #74：可审计溯源包导出（导师抽查 / 投稿 Supplementary Material） -->
           <Button
             variant="outline"
@@ -1645,9 +1839,9 @@ async function confirmThesisTemplateExport() {
       </div>
     </MotionDialog>
 
-    <!-- 论断核验抽屉：点正文角标、参考文献、选题卡片或证据矩阵非空格子打开，支持上下切换与跳回正文。 -->
+    <!-- 论断核验抽屉：仅在非内联阅读器（窄屏或独立组件模式）打开，避免与右侧 TaskEvidenceViewer 重复挂载 -->
     <ClaimEvidenceDrawer
-      :open="drawerOpen"
+      :open="drawerOpen && !props.inlineEvidence"
       :index="activeCitation"
       :entry="activeEntry"
       :claims="activeClaims"

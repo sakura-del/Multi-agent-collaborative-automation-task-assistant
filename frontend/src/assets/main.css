@@ -1164,12 +1164,12 @@
   .vp-command-hub-surface,
   .vp-command-hub-surface[data-vp-rim] {
     --vp-blur: 22px;
-    --vp-glass-saturate: 108%;
+    --vp-glass-saturate: 96%;
     background: linear-gradient(
       145deg,
-      rgba(250, 252, 255, 0.76) 0%,
-      rgba(243, 248, 255, 0.68) 54%,
-      rgba(248, 251, 255, 0.73) 100%
+      rgba(254, 254, 255, 0.88) 0%,
+      rgba(250, 252, 255, 0.84) 54%,
+      rgba(253, 254, 255, 0.87) 100%
     );
   }
 
@@ -1329,6 +1329,89 @@
 
   .vp-amber-approve-btn:active {
     transform: translateY(0);
+  }
+
+  /* Stage 5A：深度配置工坊、任务详情与原文溯源专属光学 Token */
+  .vp-studio-cta-btn {
+    position: relative;
+    background: linear-gradient(92deg, #3b82f6 0%, #26b7d4 50%, #34d399 100%);
+    color: #ffffff;
+    border-radius: 12px;
+    font-weight: 600;
+    box-shadow:
+      0 10px 24px -6px rgba(38, 183, 212, 0.45),
+      0 4px 12px -2px rgba(52, 211, 153, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    transition:
+      filter 160ms ease,
+      transform 160ms ease;
+  }
+
+  .vp-studio-cta-btn:hover:not(:disabled) {
+    filter: brightness(1.04);
+    transform: translateY(-1px);
+  }
+
+  .vp-studio-cta-btn:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .vp-studio-preset-active {
+    border-color: rgba(52, 211, 153, 0.72);
+    background: linear-gradient(
+      135deg,
+      rgba(240, 249, 255, 0.94) 0%,
+      rgba(255, 255, 255, 0.96) 52%,
+      rgba(236, 253, 245, 0.88) 100%
+    );
+    box-shadow:
+      0 0 0 1px rgba(45, 212, 191, 0.42),
+      0 8px 20px -8px rgba(20, 184, 166, 0.28);
+  }
+
+  .dark .vp-studio-preset-active {
+    border-color: rgba(45, 212, 191, 0.62);
+    background: linear-gradient(
+      135deg,
+      rgba(14, 165, 233, 0.14) 0%,
+      rgba(19, 30, 48, 0.86) 52%,
+      rgba(16, 185, 129, 0.14) 100%
+    );
+    box-shadow:
+      0 0 0 1px rgba(45, 212, 191, 0.35),
+      0 10px 24px -8px rgba(16, 185, 129, 0.28);
+  }
+
+  .vp-prisma-final-card {
+    border-color: rgba(16, 185, 129, 0.65);
+    background: linear-gradient(
+      160deg,
+      rgba(236, 253, 245, 0.92) 0%,
+      rgba(240, 253, 250, 0.88) 100%
+    );
+    box-shadow: 0 0 20px -6px rgba(16, 185, 129, 0.32);
+  }
+
+  .dark .vp-prisma-final-card {
+    border-color: rgba(52, 211, 153, 0.55);
+    background: linear-gradient(
+      160deg,
+      rgba(16, 185, 129, 0.16) 0%,
+      rgba(13, 38, 42, 0.82) 100%
+    );
+    box-shadow: 0 0 22px -6px rgba(16, 185, 129, 0.36);
+  }
+
+  .vp-evidence-highlight {
+    background: rgba(110, 231, 183, 0.35);
+    border-left: 2px solid #10b981;
+    padding: 0 3px;
+    border-radius: 3px;
+  }
+
+  .dark .vp-evidence-highlight {
+    background: rgba(16, 185, 129, 0.28);
+    border-left-color: #34d399;
   }
 }
 

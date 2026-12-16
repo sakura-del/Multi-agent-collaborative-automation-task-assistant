@@ -9,9 +9,11 @@ const props = withDefaults(
     percent: number;
     iconUrl: string;
     size?: number;
+    disableInnerBlur?: boolean;
   }>(),
   {
     size: 46,
+    disableInnerBlur: false,
   },
 );
 
@@ -156,10 +158,13 @@ const endCoord = computed(() => {
       />
     </svg>
 
-    <!-- 通透柔光玻璃内芯（无黑盘、深浅主题均通透自然） -->
+    <!-- 通透柔光玻璃内芯（无黑盘、深浅主题均通透自然；主舱嵌套场景禁用 backdrop-blur 防变灰） -->
     <span
-      class="pointer-events-none absolute inset-0 m-auto flex size-[32px] items-center justify-center rounded-full border backdrop-blur-xs"
-      :class="preset.innerRingClass"
+      class="pointer-events-none absolute inset-0 m-auto flex size-[32px] items-center justify-center rounded-full border"
+      :class="[
+        disableInnerBlur ? 'bg-white/88 dark:bg-[#131E30]/92' : 'backdrop-blur-xs',
+        preset.innerRingClass,
+      ]"
     >
       <img
         :src="iconUrl"

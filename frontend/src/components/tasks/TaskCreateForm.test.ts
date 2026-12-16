@@ -2144,4 +2144,26 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
         expect(wrapper.find('[data-test="doc-doc-2"]').exists()).toBe(true);
         wrapper.unmount();
     });
+
+    it("Stage 5A：渲染左右双岛深度配置工坊、支持返回指挥台与显式保存草稿反馈", async () => {
+        const wrapper = mountForm({ showCloseButton: true });
+        await flushPromises();
+
+        expect(wrapper.find('[data-test="studio-left-island"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="studio-right-island"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="studio-dropzone"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="source-option-arxiv"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="source-option-pubmed"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="source-option-openalex"]').exists()).toBe(true);
+        expect(wrapper.find('[data-test="source-option-semantic_scholar"]').exists()).toBe(true);
+
+        await wrapper.get('[data-test="topic"]').setValue("双岛工坊草稿保存校验课题");
+        await wrapper.get('[data-test="save-draft-btn"]').trigger("click");
+        expect(wrapper.get('[data-test="save-draft-btn"]').text()).toContain("✓ 草稿已保存");
+        expect(localStorage.getItem(taskDraftStorageKey())).toContain("双岛工坊草稿保存校验课题");
+
+        await wrapper.get('[data-test="close-create-form"]').trigger("click");
+        expect(wrapper.emitted("close")).toHaveLength(1);
+        wrapper.unmount();
+    });
 });
