@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Check, CircleDot, Clock, Loader2, TriangleAlert, X } from "lucide-vue-next";
+import { Check, CircleDot, Clock, Loader2, X } from "lucide-vue-next";
 
 import type { TaskStatus } from "@/api/types";
+import { isTerminal, needsUserAction } from "@/utils/task-status";
 
 /**
  * 任务状态图标（任务列表重设计 2026-10-23）。
@@ -84,12 +85,6 @@ const spinning = computed(() => props.status === "running" || props.status === "
     >
       <span class="h-px w-3 bg-current" />
     </span>
-    <TriangleAlert
-      v-else-if="status === 'waiting_approval' || status === 'waiting_human'"
-      :size="13.5"
-      :stroke-width="2.2"
-      aria-hidden="true"
-    />
     <Clock v-else-if="kind === 'action'" :size="15" :stroke-width="2.2" aria-hidden="true" />
     <Loader2
       v-else-if="spinning"

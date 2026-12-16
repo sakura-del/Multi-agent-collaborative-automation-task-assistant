@@ -4,19 +4,20 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Clock,
-  Download,
+  CheckCircle2,
+  Database,
   Eye,
-  Moon,
-  Sun,
-  TrendingUp,
-  XCircle,
+  FileText,
+  Quote,
+  ShieldCheck,
+  Sparkles,
+  Table2,
 } from "lucide-vue-next";
 
-import auroraSparkleUrl from "@/assets/glass/aurora-sparkle-crystal.webp";
-import VeriPaperPrismLogo from "@/components/common/VeriPaperPrismLogo.vue";
-import ScholarSourceEmblems from "@/components/landing/ScholarSourceEmblems.vue";
-import VerifiedRosetteSeal from "@/components/landing/VerifiedRosetteSeal.vue";
+import { trackEvent } from "@/api/growth";
+import { APP_VERSION_LABEL } from "@/lib/app-version";
+import { decorateCitationMarkers } from "@/utils/citation-quality";
+
 import {
   DEMO_CITATIONS,
   DEMO_CSL_OPTIONS,
@@ -24,43 +25,13 @@ import {
   DEMO_MATRIX_ROWS,
   DEMO_SCREENING_PAPERS,
   type DemoCslStyle,
-  type DemoMatrixRow,
 } from "@/components/landing/landing-demo-data";
-import { trackEvent } from "@/api/growth";
-import { useTheme } from "@/composables/useTheme";
-import { APP_VERSION_LABEL } from "@/lib/app-version";
-import { toastInfo } from "@/lib/toast";
-import { useAuthStore } from "@/stores/auth";
 
 type DemoSectionTab = "report" | "prisma" | "matrix";
-type MatrixColKey = "method" | "sample" | "finding" | "limitation";
-
-interface ReportTextToken {
-  type: "text";
-  text: string;
-}
-
-interface ReportCiteToken {
-  type: "cite";
-  index: number;
-  testId?: string;
-}
-
-type ReportToken = ReportTextToken | ReportCiteToken;
 
 const activeSection = ref<DemoSectionTab>("report");
 const selectedCsl = ref<DemoCslStyle>("gbt7714");
 const activeCitationIndex = ref<number>(1);
-const exportNotice = ref(false);
-
-const { isDark, toggleTheme } = useTheme();
-const auth = useAuthStore();
-const isAuthenticated = computed(() => auth.authenticated);
-
-const ctaTarget = computed(() => (isAuthenticated.value ? { name: "tasks" } : { name: "register" }));
-const toggleTitle = computed(() =>
-  isDark.value ? "深色模式 · 切换到浅色模式" : "浅色模式 · 切换到深色模式",
-);
 
 const activeCitation = computed(
   () => DEMO_CITATIONS.find((item) => item.index === activeCitationIndex.value) ?? DEMO_CITATIONS[0],
@@ -76,96 +47,34 @@ const verificationTitle = computed(() => {
   return `四态核验（共 ${verificationTotal.value} 条）：核验通过 ${v.verified}、部分匹配 ${v.partial}、存疑拦截 ${v.dubious}、未核验 ${v.unverified}`;
 });
 
-const DEMO_TABS: { id: DemoSectionTab; label: string }[] = [
-  { id: "report", label: "综述正文与引文溯源" },
-  { id: "prisma", label: "PRISMA 初筛记录" },
-  { id: "matrix", label: "结构化提取矩阵" },
-];
-
-const PRISMA_FUNNEL_STEPS = [
-  { label: "多库检索", count: "1,248 篇", highlighted: false },
-  { label: "自动去重", count: "892 篇", highlighted: false },
-  { label: "标题/摘要初筛", count: "64 篇", highlighted: false },
-  { label: "最终纳入", count: `${DEMO_FULL_REPORT.includedCount} 篇`, highlighted: true },
-] as const;
-
-const MATRIX_COLUMNS: { key: MatrixColKey; label: string }[] = [
-  { key: "method", label: "核心方法" },
-  { key: "sample", label: "样本 / 数据集" },
-  { key: "finding", label: "主要结论" },
-  { key: "limitation", label: "局限性" },
-];
-
 const VERDICT_LABEL: Record<string, string> = {
   include: "已纳入",
   maybe: "待定复核",
   exclude: "已排除",
 };
 
-// 将示范正文按句内引文编号 [1]/[2] 拆分为响应式文本与胶囊按钮，避免 v-html 与重复试听框
-const parsedSections = (() => {
-  const seen = new Set<number>();
-  const markerRe = /\s*(?<!E)\[(\d+)\]/g;
+// Issue #78 #8：正文段落里的 [1]/[2] 之前只是纯文本，和下方可点击的试听角标不一致。
+// 这里先给数字角标挂上 data-cite（演示数据用的是成稿编号 [1]，不是内部 [E1]），
+// 再交给统一装饰器处理撤稿样式；点击走事件委托联动右侧引用信息。
+const REPORT_CITATION_RE = /(?<!E)\[(\d+)\]/g;
 
-  return DEMO_FULL_REPORT.sections.map((section) => ({
-    heading: section.heading === "摘要" ? "【摘要】" : section.heading,
-    paragraphs: section.paragraphs.map((paragraph) => {
-      const tokens: ReportToken[] = [];
-      let lastIndex = 0;
-      for (const match of paragraph.matchAll(markerRe)) {
-        const matchIndex = match.index ?? 0;
-        if (matchIndex > lastIndex) {
-          tokens.push({ type: "text", text: paragraph.slice(lastIndex, matchIndex) });
-        }
-        const citeIndex = Number(match[1]);
-        const isFirst = !seen.has(citeIndex);
-        if (isFirst) {
-          seen.add(citeIndex);
-        }
-        tokens.push({
-          type: "cite",
-          index: citeIndex,
-          testId: isFirst ? `demo-page-marker-${citeIndex}` : undefined,
-        });
-        lastIndex = matchIndex + match[0].length;
-      }
-      if (lastIndex < paragraph.length) {
-        tokens.push({ type: "text", text: paragraph.slice(lastIndex) });
-      }
-      return tokens;
-    }),
-  }));
-})();
-
-// 结构化提取矩阵：默认预选中首行「主要结论」，切入矩阵视角即刻展示原文定位条
-const selectedMatrixKey = ref<{ rowId: string; colKey: MatrixColKey }>({
-  rowId: DEMO_MATRIX_ROWS[0].id,
-  colKey: "finding",
-});
-
-const selectedMatrixCell = computed(() => {
-  const row =
-    DEMO_MATRIX_ROWS.find((item) => item.id === selectedMatrixKey.value.rowId) ??
-    DEMO_MATRIX_ROWS[0];
-  const col =
-    MATRIX_COLUMNS.find((item) => item.key === selectedMatrixKey.value.colKey) ??
-    MATRIX_COLUMNS[2];
-  const cell = row[col.key];
-  return {
-    paperTitle: row.title,
-    columnLabel: col.label,
-    section: cell.section,
-    quote: cell.quote,
-  };
-});
-
-function selectMatrixCell(row: DemoMatrixRow, colKey: MatrixColKey): void {
-  selectedMatrixKey.value = { rowId: row.id, colKey };
+function renderReportParagraph(paragraph: string): string {
+  const withMarkers = paragraph.replace(
+    REPORT_CITATION_RE,
+    (match, rawIndex) =>
+      `<button type="button" class="citation-marker inline cursor-pointer rounded-[2px] px-0.5 font-semibold text-primary transition-colors hover:bg-primary/10" data-cite="${rawIndex}">${match}</button>`,
+  );
+  return decorateCitationMarkers(withMarkers);
 }
 
-function handleExportDocx(): void {
-  exportNotice.value = true;
-  toastInfo("示范模式仅只读预览，免费注册后可上传任意高校/期刊 .docx 模板并一键导出");
+function onReportParagraphClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  const marker = target?.closest<HTMLElement>("[data-cite]");
+  if (!marker) return;
+  const index = Number(marker.dataset.cite);
+  if (Number.isFinite(index) && index > 0) {
+    activeCitationIndex.value = index;
+  }
 }
 
 onMounted(() => {
@@ -174,707 +83,422 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="vp-aurora-canvas min-h-dvh text-slate-900 dark:text-slate-50">
-    <!-- 区块 1：悬浮毛玻璃胶囊顶栏 -->
-    <header class="sticky top-0 z-30 px-4 pt-3 sm:px-6">
-      <div
-        class="vp-glass-navbar mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-5"
-      >
-        <div class="flex min-w-0 items-center gap-1 sm:gap-3">
+  <div class="min-h-dvh bg-[#FAF9F6] text-[#111827] dark:bg-background dark:text-foreground">
+    <!-- 顶部极简导航 -->
+    <header
+      class="sticky top-0 z-30 border-b border-[#E5E7EB]/90 bg-[#FAF9F6]/90 backdrop-blur-sm dark:border-border dark:bg-background/90"
+    >
+      <div class="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-2 px-4 sm:px-6">
+        <div class="flex min-w-0 items-center gap-3">
           <RouterLink
             to="/"
             data-test="demo-back-home"
-            aria-label="返回首页"
-            class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:px-2 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[#4B5563] transition-colors hover:bg-black/5 hover:text-[#111827] dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground"
           >
             <ArrowLeft :size="14" aria-hidden="true" />
             <span class="hidden sm:inline">返回首页</span>
           </RouterLink>
-
-          <span
-            class="hidden h-4 w-px bg-slate-200/90 sm:inline-block dark:bg-white/12"
-            aria-hidden="true"
-          />
-
-          <RouterLink
-            to="/"
-            data-test="demo-brand"
-            class="flex shrink-0 items-center gap-1.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sky-500 sm:gap-2"
-          >
-            <VeriPaperPrismLogo :size="26" />
-            <span class="text-sm font-bold tracking-tight text-slate-900 sm:text-[15px] dark:text-slate-50">
-              VeriPaper
-            </span>
+          <span class="h-4 w-px bg-[#E5E7EB] dark:bg-border" aria-hidden="true" />
+          <RouterLink to="/" class="flex shrink-0 items-center gap-2">
+            <img src="/logo.svg" alt="" aria-hidden="true" class="size-6" />
+            <span class="text-sm font-semibold tracking-tight">VeriPaper</span>
           </RouterLink>
-
           <span
             data-test="demo-readonly-badge"
-            class="vp-state-verified hidden shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex"
+            class="hidden items-center gap-1 rounded-full border border-[#0F4C3A]/20 bg-[#0F4C3A]/10 px-2 py-0.5 text-[11px] font-medium text-[#0F4C3A] sm:inline-flex dark:border-primary/30 dark:bg-primary/15 dark:text-primary"
           >
             <Eye :size="11" aria-hidden="true" />
             免登录只读示例
           </span>
         </div>
 
-        <div data-test="demo-nav-actions" class="flex shrink-0 items-center gap-1 sm:gap-2">
-          <button
-            type="button"
-            data-test="demo-theme-toggle"
-            :aria-label="toggleTitle"
-            :title="toggleTitle"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:size-8 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            @click="toggleTheme"
-          >
-            <Sun v-if="isDark" :size="15" aria-hidden="true" />
-            <Moon v-else :size="15" aria-hidden="true" />
-          </button>
-
-          <span
-            class="hidden h-4 w-px bg-slate-200/90 sm:inline-block dark:bg-white/12"
-            aria-hidden="true"
-          />
-
+        <div class="flex shrink-0 items-center gap-2">
           <RouterLink
-            v-if="!isAuthenticated"
             :to="{ name: 'login' }"
-            data-test="demo-login"
-            class="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-[10px] px-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-900/5 hover:text-slate-950 sm:h-9 sm:rounded-[11px] sm:px-2.5 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white"
+            class="inline-flex h-8 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-[#374151] hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground"
           >
             登录
           </RouterLink>
-
           <RouterLink
-            :to="ctaTarget"
+            :to="{ name: 'register' }"
             data-test="demo-top-cta"
-            class="vp-cta-btn inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] px-2.5 text-xs font-semibold sm:h-9 sm:rounded-[11px] sm:px-3.5"
+            class="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md bg-[#0F4C3A] px-3 text-xs font-medium text-white hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
           >
-            <span class="sm:hidden">{{ isAuthenticated ? "工作台" : "免费生成" }}</span>
-            <span class="hidden sm:inline">{{ isAuthenticated ? "进入工作台" : "用我的课题生成" }}</span>
-            <ArrowRight :size="13" aria-hidden="true" />
+            <span>开始免费综述</span>
+            <ArrowRight :size="12" aria-hidden="true" />
           </RouterLink>
         </div>
       </div>
     </header>
 
-    <main class="mx-auto max-w-[1160px] space-y-5 px-4 pt-5 pb-10 sm:px-6 sm:pt-6 sm:pb-12">
-      <!-- 区块 2：任务概览双层磨砂主舱 -->
-      <section class="vp-glass-tray p-5 sm:p-6">
-        <div class="flex items-start justify-between gap-4">
-          <div class="min-w-0 flex-1">
-            <div
-              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600 dark:text-slate-300"
-            >
-              <span
-                class="vp-state-validated inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-              >
-                已完成综述示范
-              </span>
-              <span class="break-all">任务 ID：{{ DEMO_FULL_REPORT.taskId }}</span>
-              <span>模型：{{ DEMO_FULL_REPORT.model }}</span>
-              <span class="tabular-nums">耗时 {{ DEMO_FULL_REPORT.durationText }}</span>
-            </div>
+    <main class="mx-auto max-w-[1160px] space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+      <!-- 示范说明横幅 -->
+      <section
+        data-test="demo-banner"
+        class="flex flex-col justify-between gap-3 rounded-xl border border-[#0F4C3A]/20 bg-[#0F4C3A]/[0.05] px-4 py-3.5 sm:flex-row sm:items-center dark:border-primary/30 dark:bg-primary/10"
+      >
+        <div class="min-w-0 text-xs leading-relaxed">
+          <p class="font-semibold text-[#0F4C3A] dark:text-primary">
+            完整成品示例（只读预览 · 免注册查看）
+          </p>
+          <p class="mt-0.5 text-[#4B5563] dark:text-muted-foreground">
+            以下展示了 VeriPaper 从多库检索、PRISMA 初筛、矩阵提取到句级引文核验的真实成品结构，注册后新号每月免费获得 3 篇额度。
+          </p>
+        </div>
+        <RouterLink
+          :to="{ name: 'register' }"
+          data-test="demo-banner-cta"
+          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0F4C3A] px-4 text-xs font-medium text-white transition-colors hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
+        >
+          <span>用我的课题生成</span>
+          <ArrowRight :size="13" aria-hidden="true" />
+        </RouterLink>
+      </section>
 
-            <h1
-              data-test="demo-report-title"
-              class="mt-2.5 text-xl leading-snug font-extrabold tracking-tight text-slate-900 sm:text-[22px] dark:text-slate-50"
-            >
-              {{ DEMO_FULL_REPORT.title }}
-            </h1>
-          </div>
-
-          <VerifiedRosetteSeal
-            :size="64"
-            class="hidden dark:brightness-90 dark:contrast-105 sm:block"
-          />
+      <!-- 任务概览卡 -->
+      <section class="rounded-xl border border-[#E5E7EB] bg-white p-5 dark:border-border dark:bg-card">
+        <div class="flex flex-wrap items-center gap-2 text-xs text-[#6B7280] dark:text-muted-foreground">
+          <span class="inline-flex items-center gap-1 rounded bg-[#0F4C3A]/10 px-2 py-0.5 font-medium text-[#0F4C3A] dark:bg-primary/15 dark:text-primary">
+            <FileText :size="12" aria-hidden="true" />
+            已完成综述示范
+          </span>
+          <span>任务 ID：{{ DEMO_FULL_REPORT.taskId }}</span>
+          <span>·</span>
+          <span>模型：{{ DEMO_FULL_REPORT.model }}</span>
+          <span>·</span>
+          <span class="tabular-nums">耗时 {{ DEMO_FULL_REPORT.durationText }}</span>
         </div>
 
-        <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div class="vp-glass-card flex items-end justify-between gap-2 px-4 py-3">
-            <div class="min-w-0">
-              <p class="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                多库检索 / 去重
-              </p>
-              <p class="mt-1 text-lg font-extrabold tracking-tight text-slate-900 tabular-nums dark:text-slate-50">
-                {{ DEMO_FULL_REPORT.searchedCount.toLocaleString() }} → 892 篇
-              </p>
-            </div>
-            <TrendingUp
-              :size="17"
-              class="mb-0.5 shrink-0 text-slate-500 dark:text-slate-400"
-              aria-hidden="true"
-            />
-          </div>
+        <h1
+          data-test="demo-report-title"
+          class="mt-2 font-display text-xl leading-snug font-semibold text-[#111827] sm:text-2xl dark:text-foreground"
+        >
+          {{ DEMO_FULL_REPORT.title }}
+        </h1>
 
-          <div class="vp-glass-card flex items-end justify-between gap-2 px-4 py-3">
-            <div class="min-w-0">
-              <p class="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                PRISMA 最终纳入
-              </p>
-              <p class="mt-1 text-lg font-extrabold tracking-tight text-slate-900 tabular-nums dark:text-slate-50">
-                {{ DEMO_FULL_REPORT.includedCount }} 篇
-              </p>
-            </div>
-            <span
-              class="vp-state-verified shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-            >
-              PRISMA 2020 流程
-            </span>
+        <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30">
+            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">多库检索 / 去重</p>
+            <p class="mt-0.5 text-sm font-semibold tabular-nums">
+              {{ DEMO_FULL_REPORT.searchedCount }} → 892 篇
+            </p>
           </div>
-
+          <div class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30">
+            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">PRISMA 最终纳入</p>
+            <p class="mt-0.5 text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-success">
+              {{ DEMO_FULL_REPORT.includedCount }} 篇
+            </p>
+          </div>
           <div
-            class="vp-glass-card flex items-end justify-between gap-2 px-4 py-3"
+            class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30"
             :title="verificationTitle"
           >
-            <div class="min-w-0">
-              <p class="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                严格核验通过
-              </p>
-              <p class="mt-1 text-lg font-extrabold tracking-tight text-slate-900 tabular-nums dark:text-slate-50">
-                {{ verificationCounts.verified }} / {{ verificationTotal }} 条
-              </p>
-            </div>
-            <span
-              class="vp-state-verified shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-            >
-              100% 句子级可追溯
-            </span>
+            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">严格核验通过</p>
+            <p class="mt-0.5 text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-success">
+              {{ verificationCounts.verified }} / {{ verificationTotal }} 条
+            </p>
           </div>
-
           <div
-            class="vp-glass-card flex items-end justify-between gap-2 px-4 py-3"
+            class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-3 py-2 dark:border-border dark:bg-muted/30"
             :title="verificationTitle"
           >
-            <div class="min-w-0">
-              <p class="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                部分匹配 / 存疑拦截
-              </p>
-              <p class="mt-1 text-lg font-extrabold tracking-tight text-slate-900 tabular-nums dark:text-slate-50">
-                <span class="text-amber-700 dark:text-amber-400">{{ verificationCounts.partial }}</span>
-                /
-                <span class="text-emerald-700 dark:text-emerald-400">{{ verificationCounts.dubious }}</span>
-                条
-              </p>
-            </div>
-            <span
-              class="shrink-0 rounded-full border border-slate-300/80 bg-slate-100/80 px-2 py-0.5 text-[10.5px] font-medium text-slate-700 tabular-nums dark:border-white/12 dark:bg-slate-800/80 dark:text-slate-300"
-            >
-              {{ verificationCounts.partial }} 条补充 · {{ verificationCounts.dubious }} 条虚假
-            </span>
+            <p class="text-[11px] text-[#6B7280] dark:text-muted-foreground">部分匹配 / 存疑拦截</p>
+            <p class="mt-0.5 text-sm font-semibold tabular-nums">
+              {{ verificationCounts.partial }} / {{ verificationCounts.dubious }} 条
+            </p>
           </div>
         </div>
       </section>
 
-      <!-- 区块 3：居中凹陷三胶囊视角切换槽 -->
-      <div class="flex justify-center">
-        <div
-          role="tablist"
-          aria-label="示范任务视角切换"
-          class="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-white/80 bg-slate-200/60 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] sm:rounded-full dark:border-white/10 dark:bg-slate-900/75"
+      <!-- 三视角切换栏 -->
+      <div
+        role="tablist"
+        aria-label="示范任务视角切换"
+        class="inline-flex flex-wrap gap-1 rounded-lg border border-[#E5E7EB] bg-white p-1 dark:border-border dark:bg-card"
+      >
+        <button
+          type="button"
+          role="tab"
+          data-test="demo-tab-report"
+          :aria-selected="activeSection === 'report'"
+          class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+          :class="
+            activeSection === 'report'
+              ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-muted-foreground dark:hover:text-foreground'
+          "
+          @click="activeSection = 'report'"
         >
-          <button
-            v-for="tab in DEMO_TABS"
-            :key="tab.id"
-            type="button"
-            role="tab"
-            :data-test="`demo-tab-${tab.id}`"
-            :aria-selected="activeSection === tab.id"
-            class="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all"
-            :class="
-              activeSection === tab.id
-                ? 'bg-white font-semibold text-slate-900 shadow-xs ring-1 ring-emerald-400/50 dark:bg-slate-800 dark:text-slate-50 dark:ring-emerald-400/45'
-                : 'text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white'
-            "
-            @click="activeSection = tab.id"
-          >
-            <span
-              v-if="activeSection === tab.id"
-              class="size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
-              aria-hidden="true"
-            />
-            <span>{{ tab.label }}</span>
-          </button>
-        </div>
+          <FileText :size="13" aria-hidden="true" />
+          综述正文与引文溯源
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-test="demo-tab-prisma"
+          :aria-selected="activeSection === 'prisma'"
+          class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+          :class="
+            activeSection === 'prisma'
+              ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-muted-foreground dark:hover:text-foreground'
+          "
+          @click="activeSection = 'prisma'"
+        >
+          <Sparkles :size="13" aria-hidden="true" />
+          PRISMA 初筛记录
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-test="demo-tab-matrix"
+          :aria-selected="activeSection === 'matrix'"
+          class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+          :class="
+            activeSection === 'matrix'
+              ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-muted-foreground dark:hover:text-foreground'
+          "
+          @click="activeSection = 'matrix'"
+        >
+          <Table2 :size="13" aria-hidden="true" />
+          结构化提取矩阵
+        </button>
       </div>
 
-      <!-- 区块 4A：综述正文与引文溯源 -->
+      <!-- 视角 1：综述正文 + 右侧句级引文溯源 -->
       <section
         v-if="activeSection === 'report'"
         data-test="demo-panel-report"
-        class="grid gap-5 lg:grid-cols-[1.58fr_1fr] lg:items-start"
+        class="grid gap-5 lg:grid-cols-[1.8fr_1fr] lg:items-start"
       >
-        <!-- 左栏：综述正文与参考文献毛玻璃主舱 -->
-        <article class="vp-glass-tray min-w-0 p-5 sm:p-6">
-          <h2 class="text-sm font-bold text-slate-900 dark:text-slate-50">
-            综述正文（阅读模式）
-          </h2>
-
-          <div class="vp-glass-card mt-3 space-y-4 p-4 sm:p-6">
-            <section v-for="section in parsedSections" :key="section.heading" class="space-y-1.5">
-              <h3 class="text-[13.5px] font-bold text-slate-900 dark:text-slate-50">
-                {{ section.heading }}
-              </h3>
+        <article class="rounded-xl border border-[#E5E7EB] bg-white p-5 sm:p-7 dark:border-border dark:bg-card">
+          <div class="md-body font-display">
+            <template v-for="section in DEMO_FULL_REPORT.sections" :key="section.heading">
+              <h2>{{ section.heading }}</h2>
               <p
-                v-for="(para, pIdx) in section.paragraphs"
-                :key="pIdx"
-                class="text-[13.5px] leading-7 text-slate-800 dark:text-slate-200"
-              >
-                <template v-for="(token, tIdx) in para" :key="tIdx">
-                  <template v-if="token.type === 'text'">{{ token.text }}</template>
-                  <button
-                    v-else
-                    type="button"
-                    :data-cite="token.index"
-                    :data-test="token.testId"
-                    :aria-pressed="activeCitationIndex === token.index"
-                    :aria-label="`查看第 ${token.index} 条引文原文证据`"
-                    class="mx-0.5 inline-flex cursor-pointer items-center rounded-md border px-1.5 py-0.2 align-baseline font-sans text-[11px] font-bold transition-all focus-visible:outline-2 focus-visible:outline-emerald-500"
-                    :class="
-                      activeCitationIndex === token.index
-                        ? 'border-emerald-500/75 bg-emerald-500/18 text-emerald-800 shadow-[0_0_10px_rgba(16,185,129,0.28)] dark:border-emerald-400/65 dark:bg-emerald-500/22 dark:text-emerald-300'
-                        : 'border-emerald-300/70 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/18 dark:border-emerald-400/35 dark:text-emerald-300 dark:hover:bg-emerald-500/20'
-                    "
-                    @click="activeCitationIndex = token.index"
-                  >[{{ token.index }}]⁺</button>
-                </template>
-              </p>
-            </section>
+                v-for="(para, idx) in section.paragraphs"
+                :key="idx"
+                @click="onReportParagraphClick"
+                v-html="renderReportParagraph(para)"
+              />
+            </template>
           </div>
 
-          <!-- 底部内嵌参考文献子卡（无原生下拉框） -->
-          <div class="vp-glass-card mt-4 p-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-xs font-bold text-slate-900 dark:text-slate-50">参考文献</h3>
+          <!-- 交互式引文锚点试听段 -->
+          <div class="mt-5 rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] p-4 dark:border-border dark:bg-muted/30">
+            <p class="text-xs font-medium text-[#4B5563] dark:text-muted-foreground">
+              点击角标验证句级出处锚定：
+            </p>
+            <p class="mt-2 font-display text-sm leading-7 text-[#1F2937] dark:text-foreground">
+              引入后置 Crossref 跨库核验与句级证据绑定后，不可追溯引用率从 18.6% 下降至 1.2%
+              <button
+                type="button"
+                data-test="demo-page-marker-1"
+                :aria-pressed="activeCitationIndex === 1"
+                class="mx-0.5 inline-flex items-center rounded px-1.5 py-0.2 font-sans text-xs font-semibold transition-colors"
+                :class="
+                  activeCitationIndex === 1
+                    ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
+                    : 'bg-[#0F4C3A]/10 text-[#0F4C3A] hover:bg-[#0F4C3A]/20 dark:bg-primary/15 dark:text-primary'
+                "
+                @click="activeCitationIndex = 1"
+              >[1]</button>；
+              多智能体辩论筛选在保持 97.4% 召回率下降低 68.2% 人工审阅量
+              <button
+                type="button"
+                data-test="demo-page-marker-2"
+                :aria-pressed="activeCitationIndex === 2"
+                class="mx-0.5 inline-flex items-center rounded px-1.5 py-0.2 font-sans text-xs font-semibold transition-colors"
+                :class="
+                  activeCitationIndex === 2
+                    ? 'bg-[#0F4C3A] text-white dark:bg-primary dark:text-primary-foreground'
+                    : 'bg-[#0F4C3A]/10 text-[#0F4C3A] hover:bg-[#0F4C3A]/20 dark:bg-primary/15 dark:text-primary'
+                "
+                @click="activeCitationIndex = 2"
+              >[2]</button>。
+            </p>
+          </div>
 
-              <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
-                <span class="font-medium text-slate-600 dark:text-slate-300">CSL 样式：</span>
-                <div
-                  class="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5"
-                  role="group"
-                  aria-label="CSL 引用格式切换"
+          <!-- 参考文献区块 -->
+          <div class="mt-6 border-t border-[#E5E7EB] pt-5 dark:border-border">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-[#111827] dark:text-foreground">
+                参考文献（支持一键切换 CSL 1.0 格式）
+              </h2>
+              <div class="flex items-center gap-1.5 text-xs">
+                <label for="demo-page-csl" class="text-[#6B7280] dark:text-muted-foreground">样式：</label>
+                <select
+                  id="demo-page-csl"
+                  v-model="selectedCsl"
+                  data-test="demo-page-csl-select"
+                  class="h-8 rounded-md border border-[#E5E7EB] bg-[#FAF9F6] px-2 text-xs font-medium text-[#111827] outline-none focus-visible:border-[#0F4C3A] dark:border-border dark:bg-background dark:text-foreground dark:focus-visible:border-ring"
                 >
-                  <template v-for="(opt, idx) in DEMO_CSL_OPTIONS" :key="opt.value">
-                    <button
-                      type="button"
-                      :data-test="`demo-csl-btn-${opt.value}`"
-                      :aria-pressed="selectedCsl === opt.value"
-                      class="rounded-md px-1.5 py-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-sky-500"
-                      :class="
-                        selectedCsl === opt.value
-                          ? 'bg-sky-100/90 font-bold text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
-                          : 'font-medium text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white'
-                      "
-                      @click="selectedCsl = opt.value"
-                    >
-                      {{ opt.label }}
-                    </button>
-                    <span
-                      v-if="idx < DEMO_CSL_OPTIONS.length - 1"
-                      aria-hidden="true"
-                      class="text-slate-300 dark:text-slate-600"
-                    >
-                      |
-                    </span>
-                  </template>
-                </div>
+                  <option v-for="opt in DEMO_CSL_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
               </div>
             </div>
 
-            <ol class="mt-3 space-y-2.5 text-xs">
+            <ol class="space-y-2.5 text-xs">
               <li
                 v-for="item in DEMO_CITATIONS"
                 :key="item.index"
-                class="flex flex-col justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors sm:flex-row sm:items-start"
-                :class="
-                  activeCitationIndex === item.index
-                    ? 'border-emerald-300/80 bg-emerald-50/45 dark:border-emerald-400/35 dark:bg-emerald-950/25'
-                    : 'border-slate-200/80 bg-slate-50/70 hover:border-slate-300 dark:border-white/8 dark:bg-slate-900/45 dark:hover:border-white/20'
-                "
+                class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] p-3 dark:border-border dark:bg-muted/30"
               >
-                <button
-                  type="button"
-                  class="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-sky-500"
-                  @click="activeCitationIndex = item.index"
-                >
-                  <p
-                    data-test="demo-page-citation-text"
-                    class="font-mono text-[11px] leading-relaxed break-words text-slate-700 dark:text-slate-200"
-                  >
-                    {{ item.formatted[selectedCsl] }}
-                  </p>
-                </button>
-                <span
-                  class="vp-state-verified inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                >
-                  <Check :size="11" :stroke-width="2.4" aria-hidden="true" />
-                  已核验
-                </span>
+                <p data-test="demo-page-citation-text" class="font-mono text-[11px] leading-relaxed break-words">
+                  {{ item.formatted[selectedCsl] }}
+                </p>
+                <p class="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#0F4C3A] dark:text-success">
+                  <CheckCircle2 :size="12" aria-hidden="true" />
+                  {{ item.source }} · DOI {{ item.doi }}
+                </p>
               </li>
             </ol>
           </div>
         </article>
 
-        <!-- 右栏：粘性分体双舱 -->
-        <aside class="min-w-0 space-y-4 lg:sticky lg:top-20">
-          <!-- 右上舱：原文证据与核验详情 -->
-          <div data-test="demo-page-verifier" class="vp-glass-tray p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="text-sm font-bold text-slate-900 dark:text-slate-50">
-                原文证据与核验详情
-              </h2>
-              <div class="flex items-center gap-1.5">
-                <span
-                  class="vp-state-verified inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                >
-                  <Check :size="11" :stroke-width="2.5" aria-hidden="true" />
-                  DOI / Crossref 已核验
-                </span>
-                <span
-                  class="inline-flex items-center rounded-md border border-slate-200/90 bg-white/85 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 tabular-nums dark:border-white/15 dark:bg-slate-800/80 dark:text-slate-200"
-                >
-                  [{{ activeCitation.index }}]
-                </span>
-              </div>
-            </div>
-
-            <div class="mt-3.5 space-y-3 text-xs">
-              <div>
-                <p class="text-[13px] font-bold leading-snug text-slate-900 dark:text-slate-50">
-                  {{ activeCitation.title }}
-                </p>
-                <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                  {{ activeCitation.authors }} · {{ activeCitation.venue }} ({{ activeCitation.year }})
-                </p>
-                <p class="mt-1 font-mono text-[10.5px] break-all text-sky-700 dark:text-sky-300">
-                  DOI: {{ activeCitation.doi }}
-                </p>
-              </div>
-
-              <div
-                class="rounded-[14px] border border-cyan-300/75 bg-cyan-50/75 p-3.5 dark:border-cyan-400/35 dark:bg-cyan-950/35"
-              >
-                <p class="text-[11px] font-bold text-cyan-900 dark:text-cyan-200">
-                  原文支撑片段（{{ activeCitation.locator }}）
-                </p>
-                <p class="mt-1.5 leading-relaxed text-slate-800 dark:text-slate-100">
-                  “{{ activeCitation.quote }}”
-                </p>
-              </div>
-
-              <div class="space-y-1.5 pt-0.5">
-                <div class="flex items-center justify-between gap-2 text-[11px]">
-                  <span class="font-medium text-slate-600 dark:text-slate-300">
-                    {{ activeCitation.source }}
-                  </span>
-                  <span class="font-bold text-emerald-700 dark:text-emerald-400">
-                    句级证据强支撑
-                  </span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
-                  <div
-                    class="h-full w-[96%] rounded-full bg-gradient-to-r from-sky-500 via-teal-400 to-emerald-400"
-                  />
-                </div>
-              </div>
-            </div>
+        <!-- 右侧固定溯源面板 -->
+        <aside
+          data-test="demo-page-verifier"
+          class="rounded-xl border border-[#E5E7EB] bg-white p-5 lg:sticky lg:top-20 dark:border-border dark:bg-card"
+        >
+          <div class="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3 dark:border-border">
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F4C3A] dark:text-success">
+              <ShieldCheck :size="14" aria-hidden="true" />
+              原文证据与核验详情
+            </span>
+            <span class="rounded-full bg-[#0F4C3A]/10 px-2 py-0.5 text-[11px] font-semibold text-[#0F4C3A] tabular-nums dark:bg-primary/15 dark:text-primary">
+              [{{ activeCitation.index }}]
+            </span>
           </div>
 
-          <!-- 右下舱：.docx 模板导出独立转化卡 -->
-          <div class="vp-glass-tray p-4 sm:p-5">
-            <h3 class="text-sm font-bold text-slate-900 dark:text-slate-50">.docx 模板导出</h3>
-            <p class="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              注册后每月免费获得 3 篇额度，支持高校/期刊 Word 模板一键导出
-            </p>
-            <button
-              type="button"
-              data-test="demo-export-docx"
-              class="vp-glass-card mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-white dark:text-slate-100 dark:hover:bg-slate-800"
-              @click="handleExportDocx"
-            >
-              <Download :size="14" aria-hidden="true" />
-              <span>导出为 Word (.docx) 报告</span>
-            </button>
+          <div class="mt-3.5 space-y-3 text-xs">
+            <div>
+              <p class="font-semibold leading-snug text-[#111827] dark:text-foreground">
+                {{ activeCitation.title }}
+              </p>
+              <p class="mt-1 text-[11px] text-[#6B7280] dark:text-muted-foreground">
+                {{ activeCitation.authors }} · {{ activeCitation.venue }} ({{ activeCitation.year }})
+              </p>
+              <p class="mt-1 font-mono text-[10.5px] text-[#0F4C3A] dark:text-primary">
+                DOI: {{ activeCitation.doi }}
+              </p>
+            </div>
 
-            <div
-              v-if="exportNotice"
-              data-test="demo-export-feedback"
-              class="vp-state-verified mt-2.5 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11px]"
-            >
-              <span>当前为只读示例模式，注册即可上传模板导出。</span>
-              <RouterLink
-                :to="ctaTarget"
-                class="shrink-0 font-bold underline underline-offset-2"
-              >
-                {{ isAuthenticated ? "去工作台 →" : "去注册 →" }}
-              </RouterLink>
+            <div class="rounded-lg border border-[#FDE68A] bg-[#FEF9C3]/75 p-3 dark:border-warning/30 dark:bg-warning/15">
+              <p class="flex items-center gap-1 text-[11px] font-semibold text-[#92400E] dark:text-warning">
+                <Quote :size="11" aria-hidden="true" />
+                原文支撑片段（{{ activeCitation.locator }}）
+              </p>
+              <p class="mt-1.5 leading-relaxed text-[#1F2937] dark:text-foreground">
+                {{ activeCitation.quote }}
+              </p>
+            </div>
+
+            <div class="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] p-3 text-[11px] text-[#4B5563] dark:border-border dark:bg-muted/30 dark:text-muted-foreground">
+              <p class="flex items-center gap-1.5 font-medium text-[#111827] dark:text-foreground">
+                <Database :size="12" aria-hidden="true" />
+                可导出格式
+              </p>
+              <p class="mt-1">
+                注册后支持导出完整 Markdown 与高校 / 期刊自定义 Word（.docx）模板。
+              </p>
             </div>
           </div>
         </aside>
       </section>
 
-      <!-- 区块 4B：PRISMA 初筛记录 -->
+      <!-- 视角 2：PRISMA 初筛记录 -->
       <section
         v-else-if="activeSection === 'prisma'"
         data-test="demo-panel-prisma"
-        class="vp-glass-tray p-5 sm:p-6"
+        class="rounded-xl border border-[#E5E7EB] bg-white p-5 dark:border-border dark:bg-card"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2">
-            <span
-              class="size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
-              aria-hidden="true"
-            />
-            <h2 class="text-sm font-bold text-slate-900 dark:text-slate-50">
-              PRISMA 2020 候选文献初筛记录（节选）
-            </h2>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <template v-for="(step, idx) in PRISMA_FUNNEL_STEPS" :key="step.label">
-              <span
-                class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold tabular-nums"
-                :class="
-                  step.highlighted
-                    ? 'vp-state-verified'
-                    : 'border border-slate-200/85 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-slate-800/80 dark:text-slate-200'
-                "
-              >
-                <span>{{ step.label }}</span>
-                <span>{{ step.count }}</span>
-              </span>
-              <ArrowRight
-                v-if="idx < PRISMA_FUNNEL_STEPS.length - 1"
-                :size="11"
-                class="text-slate-400 dark:text-slate-500"
-                aria-hidden="true"
-              />
-            </template>
-          </div>
-        </div>
-
-        <ul class="mt-4 space-y-2.5">
+        <h2 class="text-sm font-semibold">PRISMA 2020 候选文献初筛记录（节选）</h2>
+        <ul class="mt-3 divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB] dark:divide-border dark:border-border">
           <li
             v-for="paper in DEMO_SCREENING_PAPERS"
             :key="paper.id"
-            class="vp-glass-card flex flex-col justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+            class="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
           >
-            <div class="min-w-0 flex-1">
+            <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <span
-                  class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums"
-                  :class="
-                    paper.score >= 90
-                      ? 'vp-state-verified'
-                      : paper.score >= 80
-                        ? 'vp-state-conflicting'
-                        : 'border border-rose-300/80 bg-rose-50/90 text-rose-800 dark:border-rose-400/40 dark:bg-rose-500/18 dark:text-rose-200'
-                  "
-                >
-                  优先级 {{ paper.score }}%
+                <span class="rounded bg-[#0F4C3A]/10 px-1.5 py-0.5 text-[11px] font-semibold text-[#0F4C3A] tabular-nums dark:bg-primary/15 dark:text-primary">
+                  {{ paper.score }}%
                 </span>
-                <span class="text-sm font-bold text-slate-900 dark:text-slate-50">
-                  {{ paper.title }}
-                </span>
+                <span class="text-sm font-medium">{{ paper.title }}</span>
               </div>
-
-              <div
-                class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300"
-              >
-                <span
-                  class="inline-flex items-center gap-1 rounded-md border border-slate-200/90 bg-white/90 px-1.5 py-0.2 text-[11px] font-medium text-slate-700 dark:border-white/12 dark:bg-slate-800/85 dark:text-slate-200"
-                >
-                  <ScholarSourceEmblems :source="paper.source" />
-                  <span>{{ paper.source }}</span>
-                </span>
-                <span class="tabular-nums">{{ paper.year }}</span>
-                <span>·</span>
-                <span>{{ paper.venue }}</span>
-              </div>
-
-              <p class="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                <span class="font-semibold text-sky-700 dark:text-sky-300">AI 初筛理由：</span
-                >{{ paper.reason }}
+              <p class="mt-1 text-xs text-[#6B7280] dark:text-muted-foreground">
+                {{ paper.year }} · {{ paper.venue }} · {{ paper.source }}
+              </p>
+              <p class="mt-1 text-xs text-[#4B5563] dark:text-muted-foreground">
+                {{ paper.reason }}
               </p>
             </div>
-
             <span
-              class="inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold"
+              class="inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
               :class="
                 paper.initialVerdict === 'include'
-                  ? 'vp-state-verified'
+                  ? 'bg-[#0F4C3A]/10 text-[#0F4C3A] dark:bg-success/15 dark:text-success'
                   : paper.initialVerdict === 'maybe'
-                    ? 'vp-state-conflicting'
-                    : 'border border-rose-300/80 bg-rose-50/90 text-rose-800 dark:border-rose-400/40 dark:bg-rose-500/18 dark:text-rose-200'
+                    ? 'bg-[#FEF3C7] text-[#92400E] dark:bg-warning/20 dark:text-warning'
+                    : 'bg-[#FFF1F2] text-[#BE123C] dark:bg-destructive/15 dark:text-rose-300'
               "
             >
               <Check v-if="paper.initialVerdict === 'include'" :size="12" aria-hidden="true" />
-              <Clock v-else-if="paper.initialVerdict === 'maybe'" :size="12" aria-hidden="true" />
-              <XCircle v-else :size="12" aria-hidden="true" />
               {{ VERDICT_LABEL[paper.initialVerdict] }}
             </span>
           </li>
         </ul>
       </section>
 
-      <!-- 区块 4C：结构化提取矩阵 -->
+      <!-- 视角 3：结构化提取矩阵 -->
       <section
         v-else
         data-test="demo-panel-matrix"
-        class="vp-glass-tray p-5 sm:p-6"
+        class="rounded-xl border border-[#E5E7EB] bg-white p-5 dark:border-border dark:bg-card"
       >
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div class="flex items-center gap-2">
-              <span
-                class="size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
-                aria-hidden="true"
-              />
-              <h2 class="text-sm font-bold text-slate-900 dark:text-slate-50">
-                结构化文献对比矩阵
-              </h2>
-            </div>
-            <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">
-              点击任意提取单元格，下方实时回溯原文锚点片段
-            </p>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
-            <span class="vp-state-audited rounded-full px-2.5 py-0.5">68.2% 审阅工时降幅</span>
-            <span class="vp-state-validated rounded-full px-2.5 py-0.5">
-              18.6% → 1.2% 幻觉压降
-            </span>
-            <span class="vp-state-verified rounded-full px-2.5 py-0.5">99.1% 跨库去重 F1</span>
-          </div>
-        </div>
-
-        <div class="vp-glass-card mt-4 overflow-x-auto">
+        <h2 class="text-sm font-semibold">结构化文献对比矩阵（节选）</h2>
+        <div class="mt-3 overflow-x-auto rounded-lg border border-[#E5E7EB] dark:border-border">
           <table class="w-full min-w-[760px] border-collapse text-left text-xs">
             <thead>
-              <tr
-                class="border-b border-slate-200/80 bg-slate-50/75 text-slate-700 dark:border-white/10 dark:bg-slate-800/50 dark:text-slate-200"
-              >
-                <th class="w-60 px-3.5 py-2.5 font-semibold">文献标题 &amp; 来源库</th>
-                <th
-                  v-for="col in MATRIX_COLUMNS"
-                  :key="col.key"
-                  class="px-3.5 py-2.5 font-semibold"
-                >
-                  {{ col.label }}
-                </th>
+              <tr class="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[#4B5563] dark:border-border dark:bg-muted/40 dark:text-muted-foreground">
+                <th class="w-56 px-3.5 py-2.5 font-semibold">文献</th>
+                <th class="px-3.5 py-2.5 font-semibold">核心方法</th>
+                <th class="px-3.5 py-2.5 font-semibold">样本 / 数据集</th>
+                <th class="px-3.5 py-2.5 font-semibold">主要结论</th>
+                <th class="px-3.5 py-2.5 font-semibold">局限性</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200/75 dark:divide-white/8">
+            <tbody class="divide-y divide-[#E5E7EB] dark:divide-border">
               <tr v-for="row in DEMO_MATRIX_ROWS" :key="row.id">
                 <td class="px-3.5 py-3 align-top">
-                  <p class="font-semibold text-slate-900 dark:text-slate-100">{{ row.title }}</p>
-                  <div
-                    class="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300"
-                  >
-                    <span
-                      class="inline-flex items-center gap-1 rounded border border-slate-200/90 bg-white px-1.5 py-0.2 font-medium text-slate-700 dark:border-white/12 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <ScholarSourceEmblems :source="row.source" />
-                      <span>{{ row.source }}</span>
-                    </span>
-                    <span class="tabular-nums">{{ row.year }}</span>
-                  </div>
+                  <p class="font-semibold">{{ row.title }}</p>
+                  <p class="mt-1 text-[11px] text-[#6B7280] dark:text-muted-foreground">
+                    {{ row.source }} · {{ row.year }}
+                  </p>
                 </td>
-
-                <td v-for="col in MATRIX_COLUMNS" :key="col.key" class="px-2.5 py-2.5 align-top">
-                  <button
-                    type="button"
-                    :data-test="`demo-matrix-cell-${row.id}-${col.key}`"
-                    :aria-pressed="
-                      selectedMatrixKey.rowId === row.id && selectedMatrixKey.colKey === col.key
-                    "
-                    class="block w-full cursor-pointer rounded-lg p-1.5 text-left leading-relaxed text-slate-700 transition-colors focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-slate-200"
-                    :class="
-                      selectedMatrixKey.rowId === row.id && selectedMatrixKey.colKey === col.key
-                        ? 'bg-cyan-50/90 ring-1 ring-cyan-400/70 dark:bg-cyan-950/50 dark:ring-cyan-400/50'
-                        : 'hover:bg-sky-500/8 dark:hover:bg-sky-400/10'
-                    "
-                    @click="selectMatrixCell(row, col.key)"
-                  >
-                    {{ row[col.key].text }}
-                  </button>
-                </td>
+                <td class="px-3.5 py-3 align-top">{{ row.method.text }}</td>
+                <td class="px-3.5 py-3 align-top">{{ row.sample.text }}</td>
+                <td class="px-3.5 py-3 align-top">{{ row.finding.text }}</td>
+                <td class="px-3.5 py-3 align-top">{{ row.limitation.text }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-
-        <!-- 底部停靠式原文定位青蓝玻璃条 -->
-        <div data-test="demo-matrix-provenance" class="vp-state-audited mt-4 rounded-[14px] p-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <p class="font-bold">
-              原文定位 · {{ selectedMatrixCell.paperTitle }}（{{ selectedMatrixCell.columnLabel }} ·
-              {{ selectedMatrixCell.section }}）
-            </p>
-            <span
-              class="vp-state-verified inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-            >
-              <Check :size="11" :stroke-width="2.5" aria-hidden="true" />
-              溯源锚点已锁定
-            </span>
-          </div>
-          <p
-            class="mt-2 font-mono text-[11.5px] leading-relaxed break-words text-slate-900 dark:text-slate-100"
-          >
-            “{{ selectedMatrixCell.quote }}”
-          </p>
-        </div>
-      </section>
-
-      <!-- 区块 5A：底部转化毛玻璃窄岛 -->
-      <section
-        aria-label="立即创建综述"
-        class="vp-glass-tray flex flex-col items-center justify-between gap-3 px-5 py-3.5 sm:flex-row"
-      >
-        <div class="flex items-center gap-2.5 text-xs sm:text-[13px]">
-          <img
-            :src="auroraSparkleUrl"
-            width="24"
-            height="24"
-            alt=""
-            aria-hidden="true"
-            class="size-6 shrink-0 object-contain select-none dark:brightness-95"
-          />
-          <p class="font-medium text-slate-800 dark:text-slate-100">
-            准备好用你自己的研究课题生成句级可溯源综述了吗？新账号每月免费获得 3 篇完整额度。
-          </p>
-        </div>
-
-        <RouterLink
-          :to="ctaTarget"
-          data-test="demo-bottom-cta"
-          class="vp-cta-btn inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[11px] px-4 text-xs font-semibold"
-        >
-          <span>{{ isAuthenticated ? "进入工作台" : "免费创建我的综述" }}</span>
-          <ArrowRight :size="13" aria-hidden="true" />
-        </RouterLink>
       </section>
     </main>
 
-    <!-- 区块 5B：极简透明页脚 -->
-    <footer class="border-t border-slate-200/60 py-5 dark:border-white/10">
-      <div
-        class="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3 px-4 text-xs text-slate-600 sm:px-6 dark:text-slate-300"
-      >
-        <div class="flex items-center gap-2">
-          <VeriPaperPrismLogo :size="20" />
-          <span class="font-semibold text-slate-800 dark:text-slate-100">VeriPaper</span>
-          <span aria-hidden="true">·</span>
-          <span>证据驱动的文献综述工作台</span>
-        </div>
-
+    <footer class="border-t border-[#E5E7EB]/80 py-6 dark:border-border">
+      <div class="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3 px-4 text-xs text-[#6B7280] sm:px-6 dark:text-muted-foreground">
+        <span>VeriPaper · 证据驱动的文献综述工作台</span>
         <div class="flex flex-wrap items-center gap-4">
-          <RouterLink to="/" class="hover:text-slate-950 dark:hover:text-white">首页</RouterLink>
-          <RouterLink :to="{ name: 'privacy' }" class="hover:text-slate-950 dark:hover:text-white">
-            隐私政策
-          </RouterLink>
-          <RouterLink :to="{ name: 'terms' }" class="hover:text-slate-950 dark:hover:text-white">
-            用户协议
-          </RouterLink>
-          <span data-test="demo-footer-version" class="tabular-nums" title="构建版本 · 提交 SHA">
+          <RouterLink to="/" class="hover:text-[#111827] dark:hover:text-foreground">首页</RouterLink>
+          <RouterLink :to="{ name: 'privacy' }" class="hover:text-[#111827] dark:hover:text-foreground">隐私政策</RouterLink>
+          <RouterLink :to="{ name: 'terms' }" class="hover:text-[#111827] dark:hover:text-foreground">用户协议</RouterLink>
+          <span data-test="demo-footer-version" class="tabular-nums opacity-70" title="构建版本 · 提交 SHA">
             {{ APP_VERSION_LABEL }}
           </span>
         </div>

@@ -19,9 +19,9 @@ const PRESET_IDS = [
 test("工作流预设：5 类预设切换与开题报告创建链路（Issue #79）", async ({ page, request }) => {
   const demo = demoCreds();
   await seedAuthByApi(page, request, demo.account, demo.password, "/tasks");
-  await expect(page.locator('[data-test="hub-tile-literature_review"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-test="new-task"]')).toBeVisible({ timeout: 30_000 });
 
-  await page.locator('[data-test="hub-tile-literature_review"]').click();
+  await page.locator('[data-test="new-task"]').click();
   await expect(page.locator('[data-test="topic"]')).toBeVisible({ timeout: 15_000 });
 
   // ===== ① 5 个预设卡片：单选语义 + 专属输入区显隐 =====
@@ -49,8 +49,12 @@ test("工作流预设：5 类预设切换与开题报告创建链路（Issue #79
   // 开题报告的选题占位提示（用户能感知到预设已切换）
   await expect(page.locator('[data-test="topic"]')).toHaveAttribute("placeholder", /STM32/);
 
-  // ===== ② 开题报告：真实创建并跳转任务详情 =====
+  // ===== ② 开题报告 + 离线语料：真实创建并跳转任务详情 =====
   await page.locator('[data-test="topic"]').fill("基于 STM32 的低功耗运动手环心率监测系统设计");
+  await page.locator('[data-test="keyword-input"]').fill("STM32");
+  await page.locator('[data-test="keyword-add-btn"]').click();
+  await expect(page.locator('[data-test="offline"]')).toBeEnabled();
+  await page.locator('[data-test="offline"]').check();
 
   await page.locator('[data-test="submit"]').click();
   await page.waitForURL(/\/tasks\/[0-9a-f-]{36}$/, { timeout: 90_000 });

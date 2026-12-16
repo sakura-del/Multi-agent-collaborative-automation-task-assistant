@@ -1,26 +1,24 @@
 <script setup lang="ts">
 import {
   Activity,
+  BookMarked,
+  Cpu,
   CreditCard,
-  FileCheck2,
   FileInput,
   FileText,
   Folder,
   Gauge,
   KeyRound,
   LayoutDashboard,
-  LayoutGrid,
   Library,
+  ListChecks,
   Loader2,
+  MessageSquare,
   Palette,
   RotateCcw,
   Settings2,
-  Share2,
-  SlidersHorizontal,
-  Table2,
   UserRound,
   Users,
-  Wrench,
   X,
 } from "lucide-vue-next";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
@@ -35,9 +33,9 @@ import {
   watch,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { getActivePinia } from "pinia";
 
 import AppSidebar from "@/components/layout/AppSidebar.vue";
-import AiPromptIsland from "@/components/chat/AiPromptIsland.vue";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
 import FeedbackDialog from "@/components/common/FeedbackDialog.vue";
 import ShortcutsHelpDialog from "@/components/layout/ShortcutsHelpDialog.vue";
@@ -48,9 +46,11 @@ import { DURATION, EASE_IN, EASE_OUT, OFFSET } from "@/lib/ease";
 import { hasActiveOverlays } from "@/lib/overlay";
 import { useAuthStore } from "@/stores/auth";
 import { useChatStore } from "@/stores/chat";
+import { useTaskStore } from "@/stores/tasks";
 
 const auth = useAuthStore();
 const chat = useChatStore();
+const taskStore = getActivePinia() ? useTaskStore() : null;
 const router = useRouter();
 const route = useRoute();
 const reduced = useReducedMotion();
@@ -59,8 +59,8 @@ const chatShellRetryKey = ref(0);
 
 function chatPanelCls(): string {
   return chat.shellVariant === "dock"
-    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background/92 backdrop-blur-xl shadow-raised"
-    : "vp-glass-tray vp-chat-floating-cabin fixed bottom-[calc(0.8rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:left-[calc(50%+48px)] z-40 flex h-[min(500px,calc(100svh-5.5rem))] max-h-[min(500px,calc(100svh-5.5rem))] w-[min(640px,calc(100vw-1.5rem))] flex-col rounded-[24px] shadow-2xl";
+    ? "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised"
+    : "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
 }
 
 function retryChatShell() {
@@ -212,19 +212,52 @@ const ChatShell = defineAsyncComponent({
   timeout: 15_000,
 });
 
-// ===== 侧栏与全局浮层 =====
+// ===== 侧栏折叠 =====
 
+const COLLAPSE_KEY = "vp:nav-collapsed";
+const COMPACT_DESKTOP_QUERY = "(min-width: 768px) and (max-width: 1279px)";
+const navCollapsed = ref(localStorage.getItem(COLLAPSE_KEY) === "1");
 const mobileOpen = ref(false);
 const commandOpen = ref(false);
 const shortcutsOpen = ref(false);
 const feedbackOpen = ref(false);
+const isCompactDesktop = ref(false);
+const userExpandedWithDock = ref(false);
+let compactMedia: MediaQueryList | null = null;
+
+function onCompactMediaChange(event: MediaQueryListEvent | MediaQueryList) {
+  isCompactDesktop.value = event.matches;
+}
 
 const isChatPage = computed(() => route.name === "chat");
 const isDockActive = computed(
   () => !isChatPage.value && chat.shellOpen && chat.shellVariant === "dock",
 );
+const autoCollapseForDock = computed(
+  () => isDockActive.value && isCompactDesktop.value && !userExpandedWithDock.value,
+);
+const effectiveNavCollapsed = computed(
+  () => navCollapsed.value || autoCollapseForDock.value,
+);
 
-// 任意途径跳转路由后自动收起移动端抽屉并释放滚动锁
+watch([isDockActive, isCompactDesktop], ([dock, compact]) => {
+  if (!dock || !compact) {
+    userExpandedWithDock.value = false;
+  }
+});
+
+function handleSidebarCollapsedUpdate(nextCollapsed: boolean) {
+  if (isDockActive.value && isCompactDesktop.value) {
+    userExpandedWithDock.value = !nextCollapsed;
+  }
+  navCollapsed.value = nextCollapsed;
+}
+
+watch(navCollapsed, (value) => {
+  localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
+});
+
+// 任意途径跳转路由（含 GlobalPromptEntry 与程序化导航）后自动收起移动端抽屉并释放滚动锁
 watch(
   () => route.fullPath,
   () => {
@@ -232,13 +265,19 @@ watch(
   },
 );
 
-const GROUP_ICONS: Record<string, typeof LayoutGrid> = {
-  工具: Wrench,
+const GROUP_ICONS: Record<string, typeof ListChecks> = {
+  素材: Palette,
+  协作: Users,
   设置: Settings2,
 };
 
 const leafItems = computed(() =>
-  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []),
+  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []).map((item) => {
+    if (item.name === "tasks" && (taskStore?.counts.needs_me ?? 0) > 0) {
+      return { ...item, badge: taskStore?.counts.needs_me };
+    }
+    return item;
+  }),
 );
 const sidebarGroups = computed(() =>
   NAV_GROUPS.filter((group) => group.label).map((group) => ({
@@ -250,6 +289,7 @@ const sidebarGroups = computed(() =>
 const NAV_PARENT_MAP: Record<string, string> = {
   "task-detail": "tasks",
   "task-screening": "tasks",
+  extractions: "knowledge",
   "workspace-detail": "workspaces",
 };
 const currentNav = computed(() => {
@@ -292,6 +332,16 @@ function onGlobalKeydown(event: KeyboardEvent) {
     }
     return;
   }
+  // Ctrl/Cmd+B：桌面折叠侧栏，移动端开关 sheet
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+    event.preventDefault();
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      mobileOpen.value = !mobileOpen.value;
+    } else {
+      handleSidebarCollapsedUpdate(!effectiveNavCollapsed.value);
+    }
+    return;
+  }
   // Shift + ?：非编辑态弹出快捷键速查
   if (
     event.key === "?" &&
@@ -307,46 +357,67 @@ function onGlobalKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener("keydown", onGlobalKeydown);
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    compactMedia = window.matchMedia(COMPACT_DESKTOP_QUERY);
+    isCompactDesktop.value = compactMedia.matches;
+    if (typeof compactMedia.addEventListener === "function") {
+      compactMedia.addEventListener("change", onCompactMediaChange);
+    } else if (typeof compactMedia.addListener === "function") {
+      compactMedia.addListener(onCompactMediaChange);
+    }
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
+  if (compactMedia) {
+    if (typeof compactMedia.removeEventListener === "function") {
+      compactMedia.removeEventListener("change", onCompactMediaChange);
+    } else if (typeof compactMedia.removeListener === "function") {
+      compactMedia.removeListener(onCompactMediaChange);
+    }
+    compactMedia = null;
+  }
 });
 
 type NavItem = {
   name: string;
   label: string;
-  icon: typeof LayoutGrid;
+  icon: typeof ListChecks;
   /** 仅管理员可见（服务端仍会鉴权，这里只是不展示入口） */
   adminOnly?: boolean;
 };
 
-/** 导航分组：`label` 为空对应桌面 80px 窄轨 6 大核心工作区，其余分组供移动端抽屉使用（与顶栏 0 重复）。 */
+/** 导航分组：`label` 为空表示不显示分组标题（第一组省掉，避免视觉噪音）。 */
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "",
     items: [
-      { name: "tasks", label: "任务大厅", icon: LayoutGrid },
+      { name: "tasks", label: "任务", icon: ListChecks },
       { name: "knowledge", label: "知识库", icon: Library },
-      { name: "manuscript-review", label: "草稿预审", icon: FileCheck2 },
-      { name: "reference-library", label: "引用库", icon: Share2 },
-      { name: "extractions", label: "抽取矩阵", icon: Table2 },
-      { name: "workspaces", label: "团队空间", icon: Users },
+      { name: "manuscript-review", label: "草稿预审", icon: FileText },
     ],
   },
   {
-    label: "工具",
+    label: "素材",
     items: [
-      { name: "reference-import", label: "导入文献", icon: FileInput },
       { name: "styles", label: "引用样式", icon: Palette },
       { name: "templates", label: "Word 模板", icon: FileText },
-      { name: "observability", label: "用量监控", icon: Activity },
+      { name: "reference-import", label: "导入文献", icon: FileInput },
+      { name: "reference-library", label: "引用库", icon: BookMarked },
+    ],
+  },
+  {
+    label: "协作",
+    items: [
+      { name: "workspaces", label: "团队", icon: Users },
+      { name: "observability", label: "用量", icon: Activity },
     ],
   },
   {
     label: "设置",
     items: [
-      { name: "models", label: "模型配置", icon: SlidersHorizontal },
+      { name: "models", label: "我的模型", icon: Cpu },
       { name: "api-keys", label: "API Key", icon: KeyRound },
       { name: "plan", label: "我的套餐", icon: CreditCard },
       // 账号设置（Issue #170）：账号信息查看 + 自助注销
@@ -360,6 +431,10 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 /** 导航过滤：adminOnly 项只对管理员展示。 */
 function visibleItems(items: NavItem[]): NavItem[] {
   return items.filter((item) => !item.adminOnly || auth.user?.role === "admin");
+}
+
+function openChatShell() {
+  chat.openShell();
 }
 
 const logoutConfirmOpen = ref(false);
@@ -391,72 +466,69 @@ function handleLogout() {
 
 <template>
   <div
-    class="vp-aurora-canvas flex w-full flex-col text-foreground"
+    class="flex bg-background text-foreground"
     :class="isChatPage ? 'h-dvh overflow-hidden' : 'min-h-dvh'"
   >
-    <!-- 顶部全宽悬浮水晶栏（左沿与左轨平齐，右沿与主内容区平齐） -->
-    <TopBar
-      @open-mobile="mobileOpen = true"
+    <AppSidebar
+      :leaves="leafItems"
+      :groups="sidebarGroups"
+      :current="currentNav"
+      :collapsed="effectiveNavCollapsed"
+      :mobile-open="mobileOpen"
+      :username="auth.user?.username ?? '未登录'"
+      :email="auth.user?.email ?? ''"
+      @update:collapsed="handleSidebarCollapsedUpdate"
+      @update:mobile-open="mobileOpen = $event"
+      @open-command="commandOpen = true"
       @open-feedback="feedbackOpen = true"
       @logout="handleLogout"
     />
 
-    <div class="flex min-h-0 flex-1 gap-4 px-4 pb-3">
-      <AppSidebar
-        :leaves="leafItems"
-        :groups="sidebarGroups"
-        :current="currentNav"
-        :mobile-open="mobileOpen"
-        :username="auth.user?.username ?? '未登录'"
-        :email="auth.user?.email ?? ''"
-        :is-admin="auth.user?.role === 'admin'"
-        @update:mobile-open="mobileOpen = $event"
+    <div
+      class="flex min-w-0 flex-1 flex-col bg-background transition-[padding] duration-200 motion-reduce:transition-none"
+      :class="isDockActive ? 'md:pr-[360px] xl:pr-[440px]' : ''"
+    >
+      <TopBar
+        @open-mobile="mobileOpen = true"
         @open-command="commandOpen = true"
-        @open-shortcuts="shortcutsOpen = true"
-        @open-feedback="feedbackOpen = true"
-        @logout="handleLogout"
       />
-
-      <div
-        class="flex min-w-0 flex-1 flex-col transition-[padding] duration-200 motion-reduce:transition-none"
-        :class="isDockActive ? 'md:pr-[360px] xl:pr-[440px]' : ''"
+      <main
+        class="min-w-0 flex-1"
+        :class="
+          isChatPage
+            ? 'flex min-h-0 flex-col px-4 py-0 md:px-8'
+            : isDockActive
+              ? 'px-4 pt-5 pb-24 xl:px-8 md:pt-6 md:pb-24'
+              : 'px-4 pt-5 pb-24 md:px-8 md:pt-6 md:pb-24'
+        "
       >
-        <main
-          class="min-w-0 flex-1"
-          :class="
-            isChatPage
-              ? 'flex min-h-0 flex-col py-0'
-              : 'pt-3.5 pb-20 md:pt-3.5 md:pb-20'
-          "
+        <div
+          class="mx-auto w-full max-w-[1440px]"
+          :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
         >
-          <div
-            class="mx-auto w-full max-w-[1440px]"
-            :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
-          >
-            <RouterView v-slot="{ Component, route: childRoute }">
-              <AnimatePresence mode="wait" :initial="false">
-                <Motion
-                  v-if="Component"
-                  :key="childRoute.path"
-                  :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
-                  :initial="{ opacity: 0, y: reduced ? 0 : OFFSET.microY }"
-                  :animate="{
-                    opacity: 1,
-                    y: 0,
-                    transition: { duration: reduced ? DURATION.micro : 0.18, ease: EASE_OUT },
-                  }"
-                  :exit="{
-                    opacity: 0,
-                    transition: { duration: reduced ? DURATION.micro : 0.1, ease: EASE_IN },
-                  }"
-                >
-                  <component :is="Component" />
-                </Motion>
-              </AnimatePresence>
-            </RouterView>
-          </div>
-        </main>
-      </div>
+          <RouterView v-slot="{ Component, route: childRoute }">
+            <AnimatePresence mode="wait" :initial="false">
+              <Motion
+                v-if="Component"
+                :key="childRoute.path"
+                :class="isChatPage ? 'flex min-h-0 flex-1 flex-col' : ''"
+                :initial="{ opacity: 0, y: reduced ? 0 : OFFSET.microY }"
+                :animate="{
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: reduced ? DURATION.micro : 0.18, ease: EASE_OUT },
+                }"
+                :exit="{
+                  opacity: 0,
+                  transition: { duration: reduced ? DURATION.micro : 0.1, ease: EASE_IN },
+                }"
+              >
+                <component :is="Component" />
+              </Motion>
+            </AnimatePresence>
+          </RouterView>
+        </div>
+      </main>
     </div>
 
     <CommandPalette
@@ -501,10 +573,21 @@ function handleLogout() {
       </div>
     </MotionDialog>
 
-    <!-- 方案 A 底部 38px 袖珍 AI 灵动胶囊 & 原位水晶会话舱 -->
+    <!-- 全局会话小窗（Issue #8 P0）：默认收起时仅渲染轻量 FAB，避免首屏加载 292KB ChatShell 并抢占并发带宽 -->
     <template v-if="!isChatPage">
-      <ChatShell v-if="chat.shellHydrated" :key="chatShellRetryKey" :hide-trigger="true" />
-      <AiPromptIsland v-if="!chat.shellOpen" />
+      <ChatShell v-if="chat.shellHydrated" :key="chatShellRetryKey" />
+      <Teleport v-else to="body">
+        <button
+          type="button"
+          data-test="chat-fab"
+          class="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-30 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-raised transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
+          aria-label="打开会话"
+          title="打开会话"
+          @click="openChatShell"
+        >
+          <MessageSquare class="size-5" />
+        </button>
+      </Teleport>
     </template>
   </div>
 </template>

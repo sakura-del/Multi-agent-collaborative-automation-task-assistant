@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { CircleCheck, Loader2, Mail, MailCheck } from "lucide-vue-next";
+import { useRouter } from "vue-router";
+import { CircleCheck, Loader2, MailCheck } from "lucide-vue-next";
 
-import PublicAuthShell from "@/components/auth/PublicAuthShell.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -13,10 +12,17 @@ import { confirmEmailVerification, requestEmailVerification } from "@/api/accoun
 import { useAuthStore } from "@/stores/auth";
 import { formatDateTime } from "@/utils/task-status";
 
+// 邮箱验证页（Phase 1 P1-C）：
+//   - 带 token（从邮件链接进入）→ 自动确认
+//   - 无 token → 展示「重发验证邮件」：填邮箱即可，**不需要登录态**
+//     （2026-11-13 契约：未验证用户没有 token，旧版要求登录是死锁）
+// 样式走 shadcn-vue / Nova 规范（AGENTS.md §6.5）。
+//
+// ⚠️ 测试契约（不要改）：data-test="verify-error" / "verify-success" /
+// "verify-message" / "verify-request"。
 const props = withDefaults(defineProps<{ token?: string }>(), { token: "" });
 
 const auth = useAuthStore();
-const route = useRoute();
 const router = useRouter();
 const confirming = ref(false);
 const requesting = ref(false);
@@ -25,12 +31,11 @@ const showRequestForm = ref(false);
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
 const confirmed = ref(false);
+// 登录态下预填当前账号邮箱；未登录时（邮件链接过期场景）留空由用户填写
 const email = ref(auth.user?.email ?? "");
+/** 已登录且后端返回 email_verified_at 时，直接呈现已验证态，不再误导用户重复发邮件（Issue #56）。 */
 const isAlreadyVerified = computed(
   () => !props.token && Boolean(auth.user?.email_verified_at),
-);
-const isWorkspaceEmbedded = computed(
-  () => route?.name === "account-verify" || route?.path === "/account/verify",
 );
 
 onMounted(() => {
@@ -62,6 +67,7 @@ async function handleRequest() {
   error.value = null;
   message.value = null;
   try {
+    // 响应恒定（防邮箱枚举）：无论该邮箱是否注册，展示同样的成功文案
     const result = await requestEmailVerification(email.value.trim());
     message.value = result.message;
   } catch (err) {
@@ -71,6 +77,7 @@ async function handleRequest() {
   }
 }
 
+/** 失效链接 → 切回「重发验证邮件」表单，并清掉旧的确认失败提示。 */
 function openResendForm() {
   error.value = null;
   message.value = null;
@@ -79,40 +86,29 @@ function openResendForm() {
 </script>
 
 <template>
-  <component
-    :is="isWorkspaceEmbedded ? 'div' : PublicAuthShell"
-    v-bind="isWorkspaceEmbedded ? { class: 'mx-auto w-full max-w-lg px-4 py-8' } : { mode: 'compact' }"
-  >
-    <section
-      :class="isWorkspaceEmbedded ? 'vp-glass-tray p-6 text-slate-900 sm:p-7 dark:text-slate-50' : ''"
-    >
+  <!-- 公共页不在 AppLayout 内，必须自己铺背景并显式声明前景色：
+       否则深色主题下标题会继承浅色主题的 --foreground（近黑），对比度掉到 1.06（issue #76）。 -->
+  <div class="flex min-h-dvh items-start justify-center bg-background px-4 py-10 text-foreground">
+    <section class="w-full max-w-md rounded-lg border border-border bg-card p-5 text-card-foreground sm:p-6">
       <header class="mb-4">
-        <p class="text-[11px] font-bold tracking-widest text-cyan-700 uppercase dark:text-cyan-300">
-          EMAIL VERIFICATION · 邮箱安全确认
-        </p>
-        <h1 class="mt-1.5 text-xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
-          邮箱验证
-        </h1>
-        <p class="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <h1 class="text-lg font-semibold tracking-tight text-foreground">邮箱验证</h1>
+        <p class="mt-0.5 text-sm text-muted-foreground">
           验证邮箱后即可完整使用账号功能。邮件里的链接有效期 24 小时，过期可重新发送。
         </p>
       </header>
 
       <ErrorBanner :message="error" testid="verify-error" @dismiss="error = null" />
 
+      <!-- 失效链接的出口（issue #76）：重发验证邮件 / 返回登录，不能只留一条错误提示。
+           重发点击后切回下方邮箱表单，复用既有 verify-email-input + verify-request 契约。 -->
       <div
         v-if="props.token && error && !confirmed && !confirming && !showRequestForm"
         class="mb-3 flex flex-wrap items-center gap-2"
       >
-        <button
-          type="button"
-          data-test="verify-resend"
-          class="vp-cta-btn inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
-          @click="openResendForm"
-        >
+        <Button type="button" size="sm" data-test="verify-resend" @click="openResendForm">
           <MailCheck :size="15" aria-hidden="true" />
           <span>重新发送验证邮件</span>
-        </button>
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -124,93 +120,80 @@ function openResendForm() {
         </Button>
       </div>
 
-      <Alert
-        v-if="message && confirmed"
-        variant="success"
-        class="mb-3"
-        data-test="verify-success"
-      >
+    <Alert
+      v-if="message && confirmed"
+      variant="success"
+      class="mb-3"
+      data-test="verify-success"
+    >
+      <CircleCheck />
+      <span>{{ message }}</span>
+    </Alert>
+    <Alert v-else-if="message" variant="success" class="mb-3" data-test="verify-message">
+      <CircleCheck />
+      <span>{{ message }}</span>
+    </Alert>
+
+    <Button
+      v-if="confirmed"
+      type="button"
+      size="sm"
+      class="mb-3"
+      data-test="verify-next-cta"
+      @click="router.push({ name: auth.user ? 'tasks' : 'login' })"
+    >
+      {{ auth.user ? "进入工作台" : "前往登录" }}
+    </Button>
+
+    <p v-if="confirming" class="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      <span>正在验证…</span>
+    </p>
+
+    <template v-if="isAlreadyVerified">
+      <Alert variant="success" class="mb-4" data-test="verify-already-verified">
         <CircleCheck />
-        <span>{{ message }}</span>
-      </Alert>
-      <Alert v-else-if="message" variant="success" class="mb-3" data-test="verify-message">
-        <CircleCheck />
-        <span>{{ message }}</span>
-      </Alert>
-
-      <button
-        v-if="confirmed"
-        type="button"
-        data-test="verify-next-cta"
-        class="vp-cta-btn mb-3 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
-        @click="router.push({ name: auth.user ? 'tasks' : 'login' })"
-      >
-        {{ auth.user ? "进入工作台" : "前往登录" }}
-      </button>
-
-      <p
-        v-if="confirming"
-        class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
-      >
-        <Loader2 class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        <span>正在验证…</span>
-      </p>
-
-      <template v-if="isAlreadyVerified">
-        <Alert variant="success" class="mb-4" data-test="verify-already-verified">
-          <CircleCheck />
-          <div class="space-y-0.5">
-            <p class="font-medium">当前邮箱已通过验证</p>
-            <p class="text-xs">
-              {{ auth.user?.email }} · 验证于 {{ formatDateTime(auth.user?.email_verified_at) }}
-            </p>
-          </div>
-        </Alert>
-        <Button
-          type="button"
-          variant="secondary"
-          data-test="verify-back-tasks"
-          @click="router.push({ name: 'tasks' })"
-        >
-          返回工作台
-        </Button>
-      </template>
-
-      <template v-else-if="!props.token || showRequestForm">
-        <div class="mb-3.5 space-y-1.5">
-          <Label for="verify-email" class="text-xs font-semibold text-slate-700 dark:text-slate-200">
-            注册邮箱
-          </Label>
-          <div class="relative">
-            <Mail
-              :size="15"
-              class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-500 dark:text-slate-400"
-              aria-hidden="true"
-            />
-            <Input
-              id="verify-email"
-              v-model="email"
-              type="email"
-              placeholder="researcher@university.edu"
-              autocomplete="email"
-              data-test="verify-email-input"
-              class="h-11 rounded-xl border-slate-200/90 bg-white/95 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400/25 focus-visible:outline-none dark:border-white/12 dark:bg-slate-900/70 dark:text-slate-50 dark:placeholder:text-slate-400"
-            />
-          </div>
+        <div class="space-y-0.5">
+          <p class="font-medium">当前邮箱已通过验证</p>
+          <p class="text-xs opacity-90">
+            {{ auth.user?.email }} · 验证于 {{ formatDateTime(auth.user?.email_verified_at) }}
+          </p>
         </div>
+      </Alert>
+      <Button
+        type="button"
+        variant="secondary"
+        data-test="verify-back-tasks"
+        @click="router.push({ name: 'tasks' })"
+      >
+        返回工作台
+      </Button>
+    </template>
 
-        <button
-          type="button"
-          data-test="verify-request"
-          :disabled="requesting"
-          class="vp-cta-btn inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold disabled:opacity-60"
-          @click="handleRequest"
-        >
-          <Loader2 v-if="requesting" :size="15" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          <MailCheck v-else :size="15" aria-hidden="true" />
-          <span>{{ requesting ? "发送中…" : "重发验证邮件" }}</span>
-        </button>
-      </template>
+    <template v-else-if="!props.token || showRequestForm">
+      <div class="mb-3 space-y-1.5">
+        <Label for="verify-email">注册邮箱</Label>
+        <Input
+          id="verify-email"
+          v-model="email"
+          type="email"
+          placeholder="you@example.com"
+          autocomplete="email"
+          data-test="verify-email-input"
+        />
+      </div>
+
+      <Button
+        type="button"
+        data-test="verify-request"
+        :disabled="requesting"
+        @click="handleRequest"
+      >
+        <Loader2 v-if="requesting" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <MailCheck v-else :size="15" aria-hidden="true" />
+        <span>{{ requesting ? "发送中…" : "重发验证邮件" }}</span>
+      </Button>
+    </template>
     </section>
-  </component>
+  </div>
 </template>
