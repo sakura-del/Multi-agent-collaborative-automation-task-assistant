@@ -85,6 +85,7 @@ test("任务详情页展示导师批注面板", async ({ page, request }) => {
   // （旧版挂在四个 tab 下面，含大块空态，把结果/日志挤得很长）。
   // 所以先断言抽屉默认关闭，点开后再断言面板内容。
   await expect(page.locator('[data-test="annotation-drawer"]')).toHaveCount(0);
+  await page.locator('[data-test="result-more-menu-trigger"]').click();
   await page.locator('[data-test="toggle-annotation"]').click();
 
   await expect(page.getByRole("heading", { name: "导师批注" })).toBeVisible({

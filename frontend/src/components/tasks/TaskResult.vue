@@ -1,7 +1,19 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
-import { AlertTriangle, BookOpen, Check, Download, FileCode2, FileSearch, FileText, Sparkles } from "lucide-vue-next";
-import { Motion, useReducedMotion } from "motion-v";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Download,
+  FileCode2,
+  FileSearch,
+  FileText,
+  MessageSquare,
+  PanelBottomOpen,
+  Sparkles,
+} from "lucide-vue-next";
+import { useReducedMotion } from "motion-v";
 import { routerKey } from "vue-router";
 
 import { knowledgeApi } from "@/api/knowledge";
@@ -19,7 +31,6 @@ import { Button } from "@/components/ui/button";
 import { MotionDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SPRING_LAYOUT } from "@/lib/ease";
 import { toastError, toastSuccess } from "@/lib/toast";
 import type {
   Artifact,
@@ -87,14 +98,35 @@ export interface InlineEvidencePayload {
 const emit = defineEmits<{
   refresh: [];
   evidenceChange: [payload: InlineEvidencePayload];
+  toggleAnnotation: [];
 }>();
+
+const moreMenuOpen = ref(false);
+const moreMenuRef = ref<HTMLElement | null>(null);
+const showFullArticle = ref(false);
+const showExtendedRail = ref(false);
+
+function handleDocumentPointerDown(event: MouseEvent): void {
+  if (!moreMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (moreMenuRef.value && target && !moreMenuRef.value.contains(target)) {
+    moreMenuOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener("mousedown", handleDocumentPointerDown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("mousedown", handleDocumentPointerDown);
+});
 
 const optionalRouter = inject(routerKey, null);
 
 const downloading = ref<"markdown" | "docx" | null>(null);
 const exportingProvenance = ref<"markdown" | "json" | null>(null);
 const errorMessage = ref<string | null>(null);
-const tabGroupId = useId();
 const reduced = useReducedMotion();
 const markdownContainerRef = ref<HTMLElement | null>(null);
 /** 源码视图开关（默认渲染视图）。 */
@@ -593,6 +625,60 @@ const claimVerdictSummary = computed(() => {
     pending,
     coverage,
   };
+});
+
+type RichBibliographyEntry = BibliographyEntry & {
+  authors?: string[];
+  venue?: string | null;
+  year?: number | string | null;
+  source_url?: string | null;
+  evidence_scope?: string | null;
+};
+
+function claimRefAnchor(claim: ClaimCheckResult): string {
+  const firstId = claim.cited_ref_ids?.[0];
+  if (!firstId) return "文献核验";
+  const match = firstId.match(/\d+/);
+  const idx = match ? Number(match[0]) : null;
+  const entry = idx
+    ? (bibliography.value.find((item) => item.index === idx) as RichBibliographyEntry | undefined)
+    : undefined;
+  if (entry) {
+    const leadAuthor = entry.authors?.[0]?.split(/[\s,]+/)[0] || entry.venue || "Ref";
+    const year = entry.year ? `, ${entry.year}` : "";
+    return `${leadAuthor}${year} #${entry.index}`;
+  }
+  return firstId;
+}
+
+const paperMetaSummary = computed(() => {
+  const richList = bibliography.value as RichBibliographyEntry[];
+  const firstVenue = richList.find((item) => item.venue)?.venue;
+  const firstDoi = richList.find((item) => item.doi)?.doi;
+  const parts: string[] = [];
+  if (firstVenue) parts.push(firstVenue);
+  if (firstDoi) parts.push(`DOI: ${firstDoi}`);
+  if (richList.length > 0) parts.push(`${richList.length} 篇引用`);
+  return parts.length ? parts.join(" · ") : "多智能体可追溯综述 · 句级核验";
+});
+
+const paperLeadAuthors = computed(() => {
+  const richList = bibliography.value as RichBibliographyEntry[];
+  const authors = richList
+    .slice(0, 2)
+    .map((item) => item.authors?.[0])
+    .filter((a): a is string => Boolean(a));
+  if (authors.length) return `${authors.join(" · ")} 等文献证据合成`;
+  return `多智能体证据合成 · 共纳入 ${richList.length} 篇核心文献`;
+});
+
+const markdownExcerpt = computed(() => {
+  const plain = (props.report.final_markdown ?? "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/[*_`>#]/g, "")
+    .trim();
+  if (!plain) return "暂无正文摘要。";
+  return plain.length > 180 ? `${plain.slice(0, 180)}…` : plain;
 });
 
 function claimFourStateBadge(claim: ClaimCheckResult): {
@@ -1137,105 +1223,242 @@ async function confirmThesisTemplateExport() {
   <section
     :class="
       props.inlineEvidence
-        ? 'flex flex-col gap-4'
-        : 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]'
+        ? 'flex flex-col gap-3'
+        : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]'
     "
     data-test="task-result"
   >
-    <!-- 正文主舱：界面 5-2 左列第二舱（学术综述正文与句级核验） -->
+    <!-- 正文主舱：界面 5-2 左列第二舱（默认展示 3~4 条精炼句级彩色果冻核验流，点「全文与更多」按需展开） -->
     <article
-      class="vp-glass-tray vp-command-hub-surface min-w-0 space-y-3.5 rounded-[22px] p-5"
+      class="vp-glass-tray vp-command-hub-surface min-w-0 space-y-2.5 rounded-[20px] p-4 sm:px-5 sm:py-4"
       data-test="result-paper"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <div>
-            <p class="text-[11px] font-medium text-muted-foreground">
-              学术综述正文与句级核验 · 终稿复盘 · {{ isProposalTask ? "开题报告" : "系统综述" }}
-            </p>
-            <h2 class="mt-0.5 text-[16px] font-semibold tracking-tight text-foreground">
-              {{ props.taskTitle || defaultThesisTitle }}
-            </h2>
-          </div>
-          <div
-            v-if="hasMatrix"
-            role="tablist"
-            aria-label="结果展示切换"
-            class="inline-flex gap-1 rounded-full border border-slate-200/85 bg-white/86 p-0.5 text-xs dark:border-white/12 dark:bg-white/[0.045]"
-          >
-            <button
-              type="button"
-              role="tab"
-              data-test="result-tab-paper"
-              :aria-selected="resultView === 'paper'"
-              :class="[
-                'relative rounded-full px-2.5 py-1 font-medium transition-colors',
-                resultView === 'paper'
-                  ? 'bg-white text-foreground shadow-xs dark:bg-white/15'
-                  : 'text-muted-foreground hover:text-foreground',
-              ]"
-              @click="resultView = 'paper'"
-            >
-              综述正文
-              <Motion
-                v-if="resultView === 'paper'"
-                :layout-id="reduced ? undefined : `result-tab-pill-${tabGroupId}`"
-                :transition="SPRING_LAYOUT"
-                class="pointer-events-none absolute inset-x-1 bottom-0.5 h-0.5 rounded-full bg-primary"
-              />
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-test="result-tab-matrix"
-              :aria-selected="resultView === 'matrix'"
-              :class="[
-                'relative rounded-full px-2.5 py-1 font-medium transition-colors',
-                resultView === 'matrix'
-                  ? 'bg-white text-foreground shadow-xs dark:bg-white/15'
-                  : 'text-muted-foreground hover:text-foreground',
-              ]"
-              @click="resultView = 'matrix'"
-            >
-              研究空白矩阵
-              <Motion
-                v-if="resultView === 'matrix'"
-                :layout-id="reduced ? undefined : `result-tab-pill-${tabGroupId}`"
-                :transition="SPRING_LAYOUT"
-                class="pointer-events-none absolute inset-x-1 bottom-0.5 h-0.5 rounded-full bg-primary"
-              />
-            </button>
-          </div>
-        </div>
+      <!-- 顶行：左眉题；右并排清透微晶钮「公开分享」「导出 .docx」「全文与更多 ▾」 -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-[11px] font-medium text-muted-foreground">
+          学术综述正文与句级核验 · {{ isProposalTask ? "开题报告" : "系统综述" }}
+        </p>
 
-        <!-- 顶栏右侧动作区：源码切换 + 公开分享 + 导出 .docx（唯一 download-docx 契约） -->
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            v-if="resultView === 'paper'"
-            type="button"
-            data-test="toggle-md-source"
-            class="rounded-[9px] border border-slate-200/85 bg-white/88 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.06]"
-            @click="showSource = !showSource"
-          >
-            {{ showSource ? "渲染视图" : "源码" }}
-          </button>
-
+        <div class="flex flex-wrap items-center gap-1.5">
           <TaskShareButton v-if="props.showShareButton" :task-id="props.taskId" />
 
-          <Button
-            variant="outline"
-            size="sm"
-            data-test="download-docx"
+          <button
             type="button"
-            class="h-8 rounded-[9px] border-slate-200/90 bg-white/92 text-xs font-semibold shadow-2xs hover:bg-white dark:border-white/14 dark:bg-white/[0.06]"
+            data-test="download-docx"
+            class="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-slate-200/85 bg-white/85 px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/14 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/12"
             :disabled="!findArtifact('docx') || downloading !== null"
             :title="!findArtifact('docx') ? '当前任务未生成 DOCX 产物' : '导出 Word (.docx) 文稿'"
             @click="download('docx')"
           >
-            <Download :size="14" aria-hidden="true" />
+            <Download :size="13.5" aria-hidden="true" />
             <span>导出 .docx</span>
-          </Button>
+          </button>
+
+          <div ref="moreMenuRef" class="relative">
+            <button
+              type="button"
+              data-test="result-more-menu-trigger"
+              aria-haspopup="menu"
+              :aria-expanded="moreMenuOpen"
+              class="inline-flex h-8 items-center gap-1 rounded-[9px] border border-slate-200/85 bg-white/85 px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:bg-white dark:border-white/14 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/12"
+              @click="moreMenuOpen = !moreMenuOpen"
+            >
+              <span>全文与更多</span>
+              <ChevronDown class="size-3.5 transition-transform" :class="moreMenuOpen ? 'rotate-180' : ''" aria-hidden="true" />
+            </button>
+
+            <div
+              v-if="moreMenuOpen"
+              role="menu"
+              data-test="result-more-menu"
+              class="absolute top-full right-0 z-30 mt-1.5 grid w-52 gap-0.5 rounded-[14px] border border-slate-200/90 bg-white/95 p-1.5 text-xs shadow-lg dark:border-white/16 dark:bg-[#152236]/95"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-test="toggle-full-article"
+                class="flex w-full items-center justify-between rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 dark:hover:bg-white/10"
+                @click="
+                  showFullArticle = !showFullArticle;
+                  resultView = 'paper';
+                  showSource = false;
+                  moreMenuOpen = false;
+                "
+              >
+                <span>{{ showFullArticle ? "切回精炼核验流" : "展开完整章节正文" }}</span>
+              </button>
+              <button
+                v-if="hasMatrix"
+                type="button"
+                role="menuitem"
+                data-test="result-tab-matrix"
+                class="flex w-full items-center justify-between rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 dark:hover:bg-white/10"
+                @click="
+                  resultView = resultView === 'matrix' ? 'paper' : 'matrix';
+                  moreMenuOpen = false;
+                "
+              >
+                <span>{{ resultView === "matrix" ? "返回综述核验" : "研究空白矩阵" }}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="toggle-md-source"
+                class="flex w-full items-center justify-between rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 dark:hover:bg-white/10"
+                @click="
+                  resultView = 'paper';
+                  showSource = !showSource;
+                  moreMenuOpen = false;
+                "
+              >
+                <span>{{ showSource ? "退出源码视图" : "查看 Markdown 源码" }}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="toggle-annotation"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 dark:hover:bg-white/10"
+                @click="
+                  emit('toggleAnnotation');
+                  moreMenuOpen = false;
+                "
+              >
+                <MessageSquare class="size-3.5" aria-hidden="true" />
+                <span>导师批注</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="toggle-evidence-rail"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 dark:hover:bg-white/10"
+                @click="
+                  showExtendedRail = !showExtendedRail;
+                  moreMenuOpen = false;
+                "
+              >
+                <PanelBottomOpen class="size-3.5" aria-hidden="true" />
+                <span>{{ showExtendedRail ? "收起证据与参考文献" : "展开证据详情与参考文献" }}</span>
+              </button>
+
+              <div class="my-1 border-t border-slate-200/80 dark:border-white/10" />
+
+              <button
+                type="button"
+                role="menuitem"
+                data-test="download-markdown"
+                :disabled="!findArtifact('markdown') || downloading !== null"
+                :title="!findArtifact('markdown') ? '当前任务未生成 Markdown 产物' : '下载 Markdown 原文'"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  download('markdown');
+                  moreMenuOpen = false;
+                "
+              >
+                <Download class="size-3.5" aria-hidden="true" />
+                <span>下载 Markdown (.md)</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="export-thesis-template-btn"
+                :disabled="downloading !== null || exportingThesis"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  openThesisTemplateDialog();
+                  moreMenuOpen = false;
+                "
+              >
+                <BookOpen class="size-3.5" aria-hidden="true" />
+                <span>{{ isProposalTask ? "开题报告母版 (.docx)" : "高校标准母版 (.docx)" }}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="export-latex-btn"
+                :disabled="downloading !== null || exportingThesis || exportingLatex"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  openLatexDialog();
+                  moreMenuOpen = false;
+                "
+              >
+                <FileCode2 class="size-3.5" aria-hidden="true" />
+                <span>导出 LaTeX 工程包</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="export-provenance-md"
+                :disabled="downloading !== null || exportingProvenance !== null"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  downloadProvenance('markdown');
+                  moreMenuOpen = false;
+                "
+              >
+                <Download class="size-3.5" aria-hidden="true" />
+                <span>导出溯源附录 (MD)</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-test="export-provenance-json"
+                :disabled="downloading !== null || exportingProvenance !== null"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  downloadProvenance('json');
+                  moreMenuOpen = false;
+                "
+              >
+                <Download class="size-3.5" aria-hidden="true" />
+                <span>导出溯源附录 (JSON)</span>
+              </button>
+              <button
+                v-if="!isProposalTask"
+                type="button"
+                role="menuitem"
+                data-test="create-proposal-btn"
+                :disabled="downloading !== null"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  createProposalTask();
+                  moreMenuOpen = false;
+                "
+              >
+                <FileText class="size-3.5" aria-hidden="true" />
+                <span>生成开题报告</span>
+              </button>
+              <button
+                v-if="props.report.final_markdown?.trim()"
+                type="button"
+                role="menuitem"
+                data-test="send-to-manuscript-review"
+                :disabled="downloading !== null"
+                class="flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground hover:bg-slate-100/90 disabled:opacity-45 dark:hover:bg-white/10"
+                @click="
+                  sendToManuscriptReview();
+                  moreMenuOpen = false;
+                "
+              >
+                <FileSearch class="size-3.5" aria-hidden="true" />
+                <span>送草稿预审</span>
+              </button>
+            </div>
+          </div>
         </div>
+      </div>
+
+      <!-- 学术题头：直接排在玻璃底面上（不套内层大白框） -->
+      <div class="space-y-0.5">
+        <p class="text-[10.5px] text-muted-foreground tabular-nums">
+          {{ paperMetaSummary }}
+        </p>
+        <h2 class="text-[17px] font-bold leading-snug tracking-tight text-foreground">
+          {{ props.taskTitle || defaultThesisTitle }}
+        </h2>
+        <p class="text-[11px] text-muted-foreground">
+          {{ paperLeadAuthors }}
+        </p>
       </div>
 
       <Alert
@@ -1258,7 +1481,7 @@ async function confirmThesisTemplateExport() {
         </template>
       </Alert>
 
-      <!-- 撤稿警示：只要正文引用了已撤稿文献，就必须在正文顶部明确提示移除。 -->
+      <!-- 撤稿警示：引用已撤稿文献时在顶部显式提示 -->
       <Alert
         v-if="retractedEntries.length"
         variant="destructive"
@@ -1284,71 +1507,76 @@ async function confirmThesisTemplateExport() {
       </Alert>
 
       <EvidenceMatrixView
-        v-if="props.report.evidence_matrix"
-        v-show="resultView === 'matrix'"
+        v-if="props.report.evidence_matrix && resultView === 'matrix'"
         :matrix="props.report.evidence_matrix"
         :filling-index="fillingQuestionIndex"
         @select-cell="openMatrixCell"
         @fill-gap="handleFillGap"
       />
 
-      <!-- renderMarkdown 继续负责 marked + DOMPurify 两段式安全链；白玉纸页高净度叠层（无嵌套 backdrop-blur） -->
-      <div
-        ref="markdownContainerRef"
-        v-show="resultView === 'paper' && !showSource"
-        data-test="result-markdown"
-        class="md-body max-h-none overflow-visible rounded-[16px] border border-slate-200/85 bg-white/92 px-5 py-6 font-display sm:px-7 sm:py-7 dark:border-white/10 dark:bg-white/[0.04]"
-        v-html="renderedMarkdown"
-        @click="onPaperClick"
-      />
-
       <pre
-        v-show="resultView === 'paper' && showSource"
+        v-else-if="showSource"
         data-test="result-markdown-source"
-        class="max-h-[70vh] overflow-auto rounded-[16px] border border-slate-200/85 bg-white/94 p-3.5 font-mono text-xs leading-relaxed whitespace-pre-wrap dark:border-white/10 dark:bg-[#0D1525]/80"
+        class="max-h-[55vh] overflow-auto rounded-[14px] border border-slate-200/85 bg-white/94 p-3.5 font-mono text-xs leading-relaxed whitespace-pre-wrap dark:border-white/10 dark:bg-[#0D1525]/80"
         >{{ props.report.final_markdown }}</pre
       >
 
-      <!-- 句级四态核验摘录卡片与汇总胶囊条 -->
-      <div v-if="claimChecks.length && resultView === 'paper'" class="space-y-2.5 pt-1">
-        <ul class="grid gap-2">
-          <li
-            v-for="(claim, cIdx) in claimChecks.slice(0, 6)"
-            :key="claim.claim_id"
-            class="rounded-[12px] border border-slate-200/85 bg-white/88 px-3.5 py-2.5 text-xs transition-colors hover:border-sky-400/50 hover:bg-white dark:border-white/10 dark:bg-white/[0.045] dark:hover:bg-white/[0.08]"
-          >
-            <button
-              type="button"
-              class="flex w-full flex-wrap items-center justify-between gap-2 text-left"
-              @click="claim.cited_ref_ids?.[0] ? openCitationByRefId(claim.cited_ref_ids[0]) : undefined"
-            >
-              <span class="min-w-0 flex-1 leading-relaxed text-foreground">
-                <span class="mr-1.5 font-semibold text-muted-foreground">[论断 {{ cIdx + 1 }}]</span>
-                {{ claim.sentence_text }}
-              </span>
-              <span class="inline-flex shrink-0 items-center gap-1.5">
-                <span
-                  :class="[
-                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
-                    claimFourStateBadge(claim).pillClass,
-                  ]"
-                >
-                  <Check v-if="claimFourStateBadge(claim).kind === 'verified'" class="size-3" aria-hidden="true" />
-                  <AlertTriangle v-else-if="claimFourStateBadge(claim).kind === 'conflicting' || claimFourStateBadge(claim).kind === 'alert'" class="size-3" aria-hidden="true" />
-                  <Sparkles v-else class="size-3" aria-hidden="true" />
-                  <span>{{ claimFourStateBadge(claim).label }}</span>
-                </span>
-                <span v-if="claim.cited_ref_ids?.length" class="text-[11px] text-muted-foreground tabular-nums">
-                  [{{ claim.cited_ref_ids[0] }}]
-                </span>
-              </span>
-            </button>
-          </li>
-        </ul>
+      <!-- 按需展开完整章节正文（从「全文与更多」或底部「展开全文」开启） -->
+      <div
+        v-else-if="showFullArticle"
+        class="space-y-2.5"
+      >
+        <div
+          ref="markdownContainerRef"
+          data-test="result-markdown"
+          class="md-body max-h-none overflow-visible rounded-[14px] border border-slate-200/80 bg-white/88 px-5 py-5 font-display dark:border-white/10 dark:bg-white/[0.04]"
+          v-html="renderedMarkdown"
+          @click="onPaperClick"
+        />
+      </div>
 
+      <!-- 默认首屏主视图：1:1 复刻定稿图 2 & 3 的 3~4 条精炼 [论断 N] 句级彩色果冻核验流 -->
+      <div v-else class="space-y-1.5 pt-0.5">
+        <div v-if="claimChecks.length" class="space-y-1.5" data-test="claim-stream-list">
+          <button
+            v-for="(claim, cIdx) in claimChecks.slice(0, 3)"
+            :key="claim.claim_id"
+            type="button"
+            :data-test="`claim-stream-${cIdx}`"
+            class="flex w-full flex-wrap items-center gap-1.5 rounded-[10px] px-1.5 py-1 text-left text-[12.5px] leading-relaxed transition-colors hover:bg-white/65 dark:hover:bg-white/[0.05]"
+            @click="claim.cited_ref_ids?.[0] ? openCitationByRefId(claim.cited_ref_ids[0]) : undefined"
+          >
+            <span class="min-w-0 flex-1 text-foreground">
+              <span class="mr-1 font-semibold text-muted-foreground">[论断 {{ cIdx + 1 }}]</span>
+              <span class="line-clamp-1 inline align-baseline">{{ claim.sentence_text }}</span>
+            </span>
+            <span
+              :class="[
+                'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                claimFourStateBadge(claim).pillClass,
+              ]"
+            >
+              <Check v-if="claimFourStateBadge(claim).kind === 'verified'" class="size-3" aria-hidden="true" />
+              <AlertTriangle v-else-if="claimFourStateBadge(claim).kind === 'conflicting' || claimFourStateBadge(claim).kind === 'alert'" class="size-3" aria-hidden="true" />
+              <Sparkles v-else class="size-3" aria-hidden="true" />
+              <span>{{ claimFourStateBadge(claim).label }}</span>
+            </span>
+            <span class="shrink-0 text-[11px] font-medium text-sky-700/80 dark:text-sky-300/80 tabular-nums">
+              [{{ claimRefAnchor(claim) }}]
+            </span>
+          </button>
+        </div>
+
+        <p v-else class="rounded-[10px] px-1 py-1 text-[12.5px] leading-relaxed text-foreground/90">
+          {{ markdownExcerpt }}
+        </p>
+      </div>
+
+      <!-- 底部单行汇总微晶胶囊条 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
         <div
           data-test="claim-summary-strip"
-          class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[11px] border border-slate-200/85 bg-white/88 px-3 py-2 text-[11.5px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-white/[0.04]"
+          class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-[9px] border border-slate-200/80 bg-white/75 px-3 py-1 text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-white/[0.05]"
         >
           <span>已核验 {{ claimVerdictSummary.total }} 条论断</span>
           <span aria-hidden="true">·</span>
@@ -1360,13 +1588,23 @@ async function confirmThesisTemplateExport() {
           <span aria-hidden="true">·</span>
           <span>全文覆盖率 {{ claimVerdictSummary.coverage }}%</span>
         </div>
+
+        <button
+          type="button"
+          data-test="expand-article-inline"
+          class="text-[11px] font-medium text-primary underline-offset-4 hover:underline"
+          @click="showFullArticle = !showFullArticle; resultView = 'paper'; showSource = false"
+        >
+          {{ showFullArticle ? "收起全文" : "展开全文 →" }}
+        </button>
       </div>
     </article>
 
     <slot name="after-paper" />
 
-    <!-- 证据与导出分组栏：桌面置于左列下方水晶仓内，保留 min-w-0 与全部导出/文献动作契约 -->
+    <!-- 证据与导出分组栏：默认从首屏收起以保三舱同屏对齐，点「全文与更多 → 展开证据详情」按需展开 -->
     <aside
+      v-if="showExtendedRail"
       class="vp-glass-tray vp-command-hub-surface flex min-w-0 flex-col gap-5 rounded-[22px] p-5"
       data-test="evidence-rail"
     >
@@ -1694,8 +1932,8 @@ async function confirmThesisTemplateExport() {
       />
     </aside>
 
-    <!-- 宽幅扩展产出（综述配图 + 选题构思卡片）：占据全宽通栏，避免挤进 17rem 窄证据栏导致溢出与左侧留白 -->
-    <div class="min-w-0 space-y-5 lg:col-span-2" data-test="result-wide-panels">
+    <!-- 宽幅扩展产出（综述配图 + 选题构思卡片）：仅展开证据详情时显示 -->
+    <div v-if="showExtendedRail" class="min-w-0 space-y-5 lg:col-span-2" data-test="result-wide-panels">
       <!-- Phase 2（#106）：零代码沙箱的声明式综述配图（timeline / heatmap / taxonomy） -->
       <SurveyDiagramsPanel :task-id="taskId" />
 

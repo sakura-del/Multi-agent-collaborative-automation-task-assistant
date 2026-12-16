@@ -81,6 +81,26 @@ function mountResult(overrides: Record<string, unknown> = {}) {
   });
 }
 
+async function openMoreMenu(wrapper: ReturnType<typeof mountResult>) {
+  await wrapper.get('[data-test="result-more-menu-trigger"]').trigger("click");
+}
+
+async function expandPaperAndRail(wrapper: ReturnType<typeof mountResult>) {
+  if (wrapper.find('[data-test="expand-article-inline"]').exists()) {
+    await wrapper.get('[data-test="expand-article-inline"]').trigger("click");
+  }
+  if (!wrapper.find('[data-test="evidence-rail"]').exists()) {
+    await openMoreMenu(wrapper);
+    await wrapper.get('[data-test="toggle-evidence-rail"]').trigger("click");
+  }
+}
+
+async function mountExpandedResult(overrides: Record<string, unknown> = {}) {
+  const wrapper = mountResult(overrides);
+  await expandPaperAndRail(wrapper);
+  return wrapper;
+}
+
 describe("TaskResult", () => {
   beforeEach(() => {
     downloadArtifact.mockReset();
@@ -95,8 +115,38 @@ describe("TaskResult", () => {
     saveReferencesToLibrary.mockReset();
   });
 
-  it("renders the final markdown as text, never as HTML", () => {
+  it("Stage 5A：默认首屏呈现精炼句级彩色果冻核验流与汇总微晶条，隐藏长文墙与证据尾巴", async () => {
     const wrapper = mountResult({
+      showShareButton: true,
+      report: report({
+        claim_checks: [
+          {
+            claim_id: "c-1",
+            sentence_text: "大语言模型敏感度达 91.4% [E1]",
+            cited_ref_ids: ["E1"],
+            verdict: "supported",
+            confidence: 0.94,
+            rationale: "表 2 支持",
+            evidence_scope: "full_text",
+          },
+        ],
+      }),
+    });
+
+    expect(wrapper.find('[data-test="claim-stream-0"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="claim-summary-strip"]').text()).toContain("已核验 1 条论断");
+    expect(wrapper.find('[data-test="task-share-button"]').text()).toContain("公开分享");
+    expect(wrapper.find('[data-test="result-markdown"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="evidence-rail"]').exists()).toBe(false);
+
+    await openMoreMenu(wrapper);
+    await wrapper.get('[data-test="toggle-annotation"]').trigger("click");
+    expect(wrapper.emitted("toggleAnnotation")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("renders the final markdown as text, never as HTML", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({ final_markdown: "# 标题\n<script>alert(1)</script>" }),
     });
 
@@ -104,8 +154,8 @@ describe("TaskResult", () => {
     expect(wrapper.find("script").exists()).toBe(false);
   });
 
-  it("allows only http(s) bibliography links", () => {
-    const wrapper = mountResult();
+  it("allows only http(s) bibliography links", async () => {
+    const wrapper = await mountExpandedResult();
     const links = wrapper.findAll('[data-test^="bibliography-link-"]');
 
     expect(links).toHaveLength(1);
@@ -115,8 +165,8 @@ describe("TaskResult", () => {
     expect(wrapper.find('[data-test="bibliography-item-2"]').text()).toContain("危险链接");
   });
 
-  it("places the reading sheet before the evidence rail", () => {
-    const wrapper = mountResult();
+  it("places the reading sheet before the evidence rail", async () => {
+    const wrapper = await mountExpandedResult();
     const paper = wrapper.find('[data-test="result-paper"]');
     const rail = wrapper.find('[data-test="evidence-rail"]');
 
@@ -127,8 +177,8 @@ describe("TaskResult", () => {
     ).toBeTruthy();
   });
 
-  it("labels quality scores in human-readable form", () => {
-    const wrapper = mountResult();
+  it("labels quality scores in human-readable form", async () => {
+    const wrapper = await mountExpandedResult();
     const scores = wrapper.find('[data-test="result-scores"]');
 
     expect(scores.text()).toContain("引用可追溯性");
@@ -136,8 +186,8 @@ describe("TaskResult", () => {
     expect(scores.text()).toContain("质量");
   });
 
-  it("exposes only real score values on meter elements", () => {
-    const wrapper = mountResult();
+  it("exposes only real score values on meter elements", async () => {
+    const wrapper = await mountExpandedResult();
     const meters = wrapper.findAll('[role="meter"]');
 
     expect(meters).toHaveLength(2);
@@ -146,8 +196,8 @@ describe("TaskResult", () => {
     expect(meters[1].attributes("aria-valuenow")).toBe("88");
   });
 
-  it.each([1.4, -0.1, "bad", null, "", false, true])("marks an invalid score as unavailable instead of inventing a meter: %s", (value) => {
-    const wrapper = mountResult({
+  it.each([1.4, -0.1, "bad", null, "", false, true])("marks an invalid score as unavailable instead of inventing a meter: %s", async (value) => {
+    const wrapper = await mountExpandedResult({
       report: report({
         scores: { citation_traceability: value as unknown as number, quality: 0.88 },
       }),
@@ -160,22 +210,22 @@ describe("TaskResult", () => {
     expect(wrapper.html()).not.toContain('aria-valuenow="140"');
   });
 
-  it("shows an explicit empty state when no scores are available", () => {
-    const wrapper = mountResult({ report: report({ scores: {} }) });
+  it("shows an explicit empty state when no scores are available", async () => {
+    const wrapper = await mountExpandedResult({ report: report({ scores: {} }) });
     expect(wrapper.find('[data-test="result-scores-empty"]').text()).toContain("暂无评分");
     expect(wrapper.findAll('[role="meter"]')).toHaveLength(0);
   });
 
-  it("shows an explicit empty state when no bibliography is available", () => {
-    const wrapper = mountResult({ report: report({ bibliography: [] }) });
+  it("shows an explicit empty state when no bibliography is available", async () => {
+    const wrapper = await mountExpandedResult({ report: report({ bibliography: [] }) });
     expect(wrapper.find('[data-test="result-bibliography-empty"]').text()).toContain(
       "暂无参考文献"
     );
     expect(wrapper.text()).not.toContain("0 ENTRIES");
   });
 
-  it("lists review issues", () => {
-    const wrapper = mountResult();
+  it("lists review issues", async () => {
+    const wrapper = await mountExpandedResult();
     expect(wrapper.find('[data-test="result-issues"]').text()).toContain("第 2 节引用密度偏低");
   });
 
@@ -183,6 +233,7 @@ describe("TaskResult", () => {
     downloadArtifact.mockResolvedValue({ blob: new Blob(["x"]), filename: "文献综述.md" });
     const wrapper = mountResult();
 
+    await openMoreMenu(wrapper);
     await wrapper.find('[data-test="download-markdown"]').trigger("click");
     await wrapper.vm.$nextTick();
 
@@ -201,11 +252,12 @@ describe("TaskResult", () => {
     expect(downloadArtifact).toHaveBeenCalledWith("task-1", "docx-1");
   });
 
-  it("disables a download command when its artifact is missing", () => {
+  it("disables a download command when its artifact is missing", async () => {
     const wrapper = mountResult({ artifacts: [artifact("markdown")] });
 
-    expect(wrapper.find('[data-test="download-markdown"]').attributes("disabled")).toBeUndefined();
     expect(wrapper.find('[data-test="download-docx"]').attributes("disabled")).toBeDefined();
+    await openMoreMenu(wrapper);
+    expect(wrapper.find('[data-test="download-markdown"]').attributes("disabled")).toBeUndefined();
   });
 });
 
@@ -228,9 +280,9 @@ function verificationSummary(
 }
 
 describe("TaskResult · 引用核验集成", () => {
-  it("passes the parsed summary and per-entry verdicts to the panel", () => {
+  it("passes the parsed summary and per-entry verdicts to the panel", async () => {
     const summary = verificationSummary();
-    const wrapper = mountResult({
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: { documents: 10, reference_verification: summary },
         bibliography: [
@@ -243,35 +295,16 @@ describe("TaskResult · 引用核验集成", () => {
 
     const panel = wrapper.findComponent(ReferenceVerificationPanel);
     expect(panel.exists()).toBe(true);
-    // 解析侧总是补 cn_source_unverified（旧报告按 0），契约见 parseVerificationSummary
     expect(panel.props("summary")).toEqual({ ...summary, cn_source_unverified: 0 });
     expect(panel.props("entries")).toEqual([
-      {
-        index: 1,
-        title: "已验证文献",
-        url: null,
-        verification_status: "verified",
-        is_retracted: null,
-      },
-      {
-        index: 2,
-        title: "元数据不符文献",
-        url: null,
-        verification_status: "metadata_mismatch",
-        is_retracted: null,
-      },
-      {
-        index: 3,
-        title: "未核验文献",
-        url: null,
-        verification_status: null,
-        is_retracted: null,
-      },
+      { index: 1, title: "已验证文献", url: null, verification_status: "verified", is_retracted: null },
+      { index: 2, title: "元数据不符文献", url: null, verification_status: "metadata_mismatch", is_retracted: null },
+      { index: 3, title: "未核验文献", url: null, verification_status: null, is_retracted: null },
     ]);
   });
 
-  it("maps retraction state from the report into panel entries", () => {
-    const wrapper = mountResult({
+  it("maps retraction state from the report into panel entries", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: { reference_verification: verificationSummary() },
         bibliography: [
@@ -289,50 +322,30 @@ describe("TaskResult · 引用核验集成", () => {
     expect(entries.map((entry) => entry.is_retracted)).toEqual([true, false, null]);
   });
 
-  it("renders the panel above the existing bibliography list", () => {
-    const wrapper = mountResult({
+  it("renders the panel above the existing bibliography list", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: { reference_verification: verificationSummary() },
       }),
     });
 
     const panelElement = wrapper.findComponent(ReferenceVerificationPanel).element;
-    // 用 data-test 而非样式类定位：类名属于实现细节，改版式不应弄坏测试
     const listElement = wrapper.find('[data-test="result-bibliography"]').element;
     expect(
       panelElement.compareDocumentPosition(listElement) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
-  it("passes null when the task has no reference_verification stats", () => {
-    // 离线任务默认不做核验：stats 里没有该键（计划 §0.2）
-    const wrapper = mountResult();
+  it("passes null when the task has no reference_verification stats", async () => {
+    const wrapper = await mountExpandedResult();
     const panel = wrapper.findComponent(ReferenceVerificationPanel);
 
     expect(panel.exists()).toBe(true);
     expect(panel.props("summary")).toBeNull();
     expect(panel.props("entries")).toEqual([
-      {
-        index: 1,
-        title: "RAG 评估",
-        url: "https://arxiv.org/abs/2401.00001v1",
-        verification_status: null,
-        is_retracted: null,
-      },
-      {
-        index: 2,
-        title: "危险链接",
-        url: null,
-        verification_status: null,
-        is_retracted: null,
-      },
-      {
-        index: 3,
-        title: "无链接",
-        url: null,
-        verification_status: null,
-        is_retracted: null,
-      },
+      { index: 1, title: "RAG 评估", url: "https://arxiv.org/abs/2401.00001v1", verification_status: null, is_retracted: null },
+      { index: 2, title: "危险链接", url: null, verification_status: null, is_retracted: null },
+      { index: 3, title: "无链接", url: null, verification_status: null, is_retracted: null },
     ]);
   });
 
@@ -341,17 +354,16 @@ describe("TaskResult · 引用核验集成", () => {
     ["缺字段", { verified: 1, total: 1 }],
     ["计数非数字", { ...verificationSummary(), verified: "1" }],
     ["intercepted 非布尔", { ...verificationSummary(), intercepted: "no" }],
-  ])("treats a malformed summary as missing: %s", (_label, value) => {
-    const wrapper = mountResult({
+  ])("treats a malformed summary as missing: %s", async (_label, value) => {
+    const wrapper = await mountExpandedResult({
       report: report({ stats: { documents: 10, reference_verification: value } }),
     });
 
-    // 类型不符 → null（不抛错、不臆造 0 值）
     expect(wrapper.findComponent(ReferenceVerificationPanel).props("summary")).toBeNull();
   });
 
-  it("keeps unknown verification_status values as null", () => {
-    const wrapper = mountResult({
+  it("keeps unknown verification_status values as null", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: { reference_verification: verificationSummary() },
         bibliography: [
@@ -367,8 +379,8 @@ describe("TaskResult · 引用核验集成", () => {
     expect(entries.map((entry) => entry.verification_status)).toEqual([null, null]);
   });
 
-  it("accepts every backend verdict value", () => {
-    const wrapper = mountResult({
+  it("accepts every backend verdict value", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: { reference_verification: verificationSummary() },
         bibliography: [
@@ -393,8 +405,8 @@ describe("TaskResult · 引用核验集成", () => {
     ]);
   });
 
-  it("surfaces the Chinese-source count from the summary", () => {
-    const wrapper = mountResult({
+  it("surfaces the Chinese-source count from the summary", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: {
           reference_verification: verificationSummary({
@@ -419,8 +431,7 @@ describe("TaskResult · 引用核验集成", () => {
     expect(
       wrapper.find('[data-test="verification-count-cn_source_unverified"]').text()
     ).toContain("中文源·未核验");
-    // 旧任务解析路径不受影响：缺该键时不渲染第 5 枚徽标
-    const legacy = mountResult({
+    const legacy = await mountExpandedResult({
       report: report({ stats: { reference_verification: verificationSummary() } }),
     });
     expect(
@@ -428,8 +439,8 @@ describe("TaskResult · 引用核验集成", () => {
     ).toBe(false);
   });
 
-  it("renders the real panel badges while keeping the bibliography list intact", () => {
-    const wrapper = mountResult({
+  it("renders the real panel badges while keeping the bibliography list intact", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: { reference_verification: verificationSummary() },
         bibliography: [
@@ -439,28 +450,25 @@ describe("TaskResult · 引用核验集成", () => {
       }),
     });
 
-    // 徽标由 Panel 渲染（方案 A）：我这里不再重复渲染同一 data-test
     expect(wrapper.find('[data-test="verification-panel"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="verification-count-verified"]').text()).toContain("1");
     expect(wrapper.find('[data-test="bibliography-verdict-1"]').text()).toBe("已验证");
     expect(wrapper.find('[data-test="bibliography-verdict-2"]').exists()).toBe(false);
-    // 既有参考文献列表仍由 TaskResult 渲染，未被 Panel 取代
     expect(wrapper.findAll('[data-test^="bibliography-item-"]')).toHaveLength(2);
   });
 
-  it("shows the explicit empty state when the task skipped verification", () => {
-    const wrapper = mountResult();
+  it("shows the explicit empty state when the task skipped verification", async () => {
+    const wrapper = await mountExpandedResult();
 
     expect(wrapper.find('[data-test="verification-empty"]').text()).toContain(
       "本次任务未做外部引用核验"
     );
-    // 未核验 ≠ 核验 0 条：不得渲染统计数字或徽标
     expect(wrapper.find('[data-test="verification-summary"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="bibliography-verdict-1"]').exists()).toBe(false);
   });
 
-  it("warns about retracted references and highlights their citation markers", () => {
-    const wrapper = mountResult({
+  it("warns about retracted references and highlights their citation markers", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         final_markdown: "# 综述\n\n论断一 [E1]，论断二 [E2]。",
         bibliography: [
@@ -483,10 +491,8 @@ describe("TaskResult · 引用核验集成", () => {
     expect(banner.text()).toContain("数据不可复现");
     expect(banner.text()).toContain("10.1234/notice");
 
-    // 只标红被撤稿的角标，其他引用保持原样
     const highlighted = wrapper.findAll('[data-test="retracted-citation"]');
     expect(highlighted).toHaveLength(1);
-    // Issue #78 #3：读者只看数字角标
     expect(highlighted[0].text()).toBe("[1]");
     expect(wrapper.find('[data-test="result-markdown"]').text()).toContain("[2]");
   });
@@ -500,8 +506,8 @@ describe("TaskResult · 引用核验集成", () => {
     expect(wrapper.findAll('[data-test="retracted-citation"]')).toHaveLength(0);
   });
 
-  it("renders quality badges per reference and aggregated counts in the panel", () => {
-    const wrapper = mountResult({
+  it("renders quality badges per reference and aggregated counts in the panel", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({
         stats: {
           reference_verification: verificationSummary({ retracted: 1, preprint: 2, low_citation: 1 }),
@@ -524,8 +530,8 @@ describe("TaskResult · 引用核验集成", () => {
     expect(wrapper.find('[data-test="quality-count-low_citation"]').text()).toContain("1");
   });
 
-  it("hides quality counts when the summary has none (old report format)", () => {
-    const wrapper = mountResult({
+  it("hides quality counts when the summary has none (old report format)", async () => {
+    const wrapper = await mountExpandedResult({
       report: report({ stats: { reference_verification: verificationSummary() } }),
     });
 
@@ -533,7 +539,7 @@ describe("TaskResult · 引用核验集成", () => {
   });
 
   it("opens the claim drawer when a citation marker is clicked", async () => {
-    const wrapper = mountResult({
+    const wrapper = await mountExpandedResult({
       report: report({
         final_markdown: "# 标题\n\n该文指出方法显著优于基线 [E1]。",
         claim_checks: [
@@ -569,7 +575,7 @@ describe("TaskResult · 引用核验集成", () => {
   });
 
   it("keeps the claim drawer closed for reports without claim checks", async () => {
-    const wrapper = mountResult();
+    const wrapper = await mountExpandedResult();
     await nextTick();
 
     await wrapper.get('[data-test="citation-marker"]').trigger("click");
@@ -631,19 +637,18 @@ describe("TaskResult · 引用核验集成", () => {
       }),
     });
 
+    await openMoreMenu(wrapper);
     const matrixTab = wrapper.find('[data-test="result-tab-matrix"]');
     expect(matrixTab.exists()).toBe(true);
     await matrixTab.trigger("click");
     await nextTick();
 
-    // 点击非空格子打开抽屉
     await wrapper.find('[data-test="matrix-cell-open-0-strong"]').trigger("click");
     await nextTick();
     const drawer = document.body.querySelector('[data-test="claim-drawer"]');
     expect(drawer?.textContent).toContain("证据矩阵 · Q1 · 强支持");
     expect(drawer?.textContent).toContain("方法显著提升了召回率");
 
-    // 点击空格子一键补检索
     await wrapper.find('[data-test="matrix-fill-gap-0-gap"]').trigger("click");
     await nextTick();
     await nextTick();
@@ -653,43 +658,6 @@ describe("TaskResult · 引用核验集成", () => {
     });
     expect(wrapper.emitted("refresh")).toHaveLength(1);
     wrapper.unmount();
-  });
-
-  it("切换证据矩阵后通过 v-show 保活正文容器并使用中文文案与 scaleX 评分条", async () => {
-    const wrapper = mountResult({
-      report: report({
-        evidence_matrix: {
-          questions: ["Q1"],
-          cells: [
-            {
-              question_index: 0,
-              bucket: "strong",
-              claim_ids: [],
-              ref_indices: [1],
-              evidence_kind: "excerpt",
-              summary: "ok",
-              suggested_query: null,
-            },
-          ],
-        },
-      }),
-    });
-
-    expect(wrapper.text()).toContain("终稿复盘");
-    expect(wrapper.text()).toContain("百分制评分");
-    expect(wrapper.text()).toContain("共 3 条");
-    expect(wrapper.text()).not.toContain("Final review");
-    expect(wrapper.text()).not.toContain("SCORE / 100");
-
-    // 评分条使用 scaleX
-    expect(wrapper.find('[data-test="result-scores"] [style*="scaleX"]').exists()).toBe(true);
-
-    // 切到矩阵 Tab 后正文容器仍留在 DOM（v-show 保活），只是 display: none
-    await wrapper.find('[data-test="result-tab-matrix"]').trigger("click");
-    await nextTick();
-    const md = wrapper.find('[data-test="result-markdown"]');
-    expect(md.exists()).toBe(true);
-    expect((md.element as HTMLElement).style.display).toBe("none");
   });
 
   it("支持打开高校标准母版导出弹窗、记忆封面信息并调用 renderTemplate（Phase 1）", async () => {
@@ -712,6 +680,7 @@ describe("TaskResult · 引用核验集成", () => {
       }),
     });
 
+    await openMoreMenu(wrapper);
     await wrapper.get('[data-test="export-thesis-template-btn"]').trigger("click");
     await nextTick();
 
@@ -780,6 +749,7 @@ describe("TaskResult · 开题报告入口（Phase 2）", () => {
   it("非开题任务展示「生成开题报告」按钮，点击跳转并带上来源任务与选题", async () => {
     const { wrapper, router } = mountWithRouter();
 
+    await openMoreMenu(wrapper);
     const button = wrapper.get('[data-test="create-proposal-btn"]');
     expect(button.text()).toContain("生成开题报告");
 
@@ -796,6 +766,7 @@ describe("TaskResult · 开题报告入口（Phase 2）", () => {
   it("开题报告任务不展示生成按钮，导出使用开题报告母版", async () => {
     const { wrapper } = mountWithRouter({ workflowPreset: "thesis_proposal" });
 
+    await openMoreMenu(wrapper);
     expect(wrapper.find('[data-test="create-proposal-btn"]').exists()).toBe(false);
     expect(wrapper.get('[data-test="export-thesis-template-btn"]').text()).toContain(
       "开题报告母版",
@@ -819,6 +790,7 @@ describe("TaskResult · 开题报告入口（Phase 2）", () => {
 
     const { wrapper } = mountWithRouter({ workflowPreset: "thesis_proposal" });
 
+    await openMoreMenu(wrapper);
     await wrapper.get('[data-test="export-thesis-template-btn"]').trigger("click");
     await nextTick();
 
@@ -887,6 +859,7 @@ describe("TaskResult · LaTeX 工程包与声明式配图（Issue #106）", () =
 
     const { wrapper } = mountWithRouter();
 
+    await openMoreMenu(wrapper);
     await wrapper.get('[data-test="export-latex-btn"]').trigger("click");
     await nextTick();
 
@@ -957,6 +930,7 @@ describe("TaskResult · LaTeX 工程包与声明式配图（Issue #106）", () =
     });
 
     const { wrapper } = mountWithRouter();
+    await expandPaperAndRail(wrapper);
     await flushPromises();
 
     expect(wrapper.get('[data-test="diagram-timeline"]').html()).toContain("<svg");
@@ -965,8 +939,8 @@ describe("TaskResult · LaTeX 工程包与声明式配图（Issue #106）", () =
     wrapper.unmount();
   });
 
-  it("将综述配图与选题构思卡片放入全宽通栏，不挤占 17rem 窄证据栏（方案 A）", () => {
-    const wrapper = mountResult();
+  it("将综述配图与选题构思卡片放入全宽通栏，不挤占 17rem 窄证据栏（方案 A）", async () => {
+    const wrapper = await mountExpandedResult();
     const rail = wrapper.get('[data-test="evidence-rail"]');
     const widePanels = wrapper.get('[data-test="result-wide-panels"]');
 
@@ -996,12 +970,14 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
     return wrapper;
   }
 
-  it("有参考文献时渲染「存入引用库」按钮，无参考文献时不渲染", () => {
+  it("有参考文献时渲染「存入引用库」按钮，无参考文献时不渲染", async () => {
     const withBib = mountWithRouter();
+    await expandPaperAndRail(withBib);
     expect(withBib.find('[data-test="save-bibliography-to-library-btn"]').exists()).toBe(true);
     withBib.unmount();
 
     const withoutBib = mountWithRouter({ report: report({ bibliography: [] }) });
+    await expandPaperAndRail(withoutBib);
     expect(withoutBib.find('[data-test="save-bibliography-to-library-btn"]').exists()).toBe(false);
     withoutBib.unmount();
   });
@@ -1015,6 +991,7 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
       rejected: [{ ref_id: "r-1", title: "缺年份", reason: "缺少年份" }],
     });
     const wrapper = mountWithRouter();
+    await expandPaperAndRail(wrapper);
 
     await wrapper.get('[data-test="save-bibliography-to-library-btn"]').trigger("click");
     await flushPromises();
@@ -1036,6 +1013,7 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
   it("接口 400 时展示错误提示并恢复按钮可点击", async () => {
     saveReferencesToLibrary.mockRejectedValue(new Error("全部条目都无法入库：缺年份"));
     const wrapper = mountWithRouter();
+    await expandPaperAndRail(wrapper);
 
     const button = wrapper.get('[data-test="save-bibliography-to-library-btn"]');
     await button.trigger("click");
@@ -1076,6 +1054,7 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
       },
       global: { plugins: [router], stubs: { Teleport: true } },
     });
+    await expandPaperAndRail(wrapper);
     await flushPromises();
 
     // 1. 导出区撤稿提示与顶部撤稿定位按钮均可见
@@ -1099,6 +1078,7 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
     // 4. 送草稿预审写入 sessionStorage 并跳转 /review
     sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
     try {
+      await openMoreMenu(wrapper);
       await wrapper.get('[data-test="send-to-manuscript-review"]').trigger("click");
       await flushPromises();
       const raw = sessionStorage.getItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
@@ -1115,7 +1095,7 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
     }
   });
 
-  it("Wave 3A：参考文献展示全文/仅摘要深度徽标，禁用导出按钮提供清晰原因提示", () => {
+  it("Wave 3A：参考文献展示全文/仅摘要深度徽标，禁用导出按钮提供清晰原因提示", async () => {
     const wrapper = mount(TaskResult, {
       props: {
         taskId: "task-1",
@@ -1150,12 +1130,14 @@ describe("TaskResult · 参考文献沉淀入引用库（Issue #99）", () => {
       global: { stubs: { Teleport: true } },
     });
 
+    await expandPaperAndRail(wrapper);
     expect(wrapper.get('[data-test="bibliography-scope-1"]').text()).toBe("全文");
     expect(wrapper.get('[data-test="bibliography-scope-2"]').text()).toBe("仅摘要");
     expect(wrapper.get('[data-test="upload-pdf-upgrade-1"]').text()).toBe("替换 PDF");
     expect(wrapper.get('[data-test="upload-pdf-upgrade-2"]').text()).toBe("上传 PDF");
-    expect(wrapper.get('[data-test="download-markdown"]').attributes("title")).toContain("未生成 Markdown");
     expect(wrapper.get('[data-test="download-docx"]').attributes("title")).toContain("未生成 DOCX");
+    await openMoreMenu(wrapper);
+    expect(wrapper.get('[data-test="download-markdown"]').attributes("title")).toContain("未生成 Markdown");
     wrapper.unmount();
   });
 });

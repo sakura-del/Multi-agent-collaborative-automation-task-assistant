@@ -82,9 +82,9 @@ const stages = computed(() => [
 <template>
   <section
     data-test="task-prisma-funnel"
-    class="vp-glass-tray vp-command-hub-surface rounded-[22px] p-4"
+    class="vp-glass-tray vp-command-hub-surface rounded-[20px] p-3.5 sm:px-4"
   >
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="text-[14px] font-semibold tracking-tight text-foreground">
           交互式 PRISMA 2020 筛选流向

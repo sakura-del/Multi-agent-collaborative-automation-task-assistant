@@ -31,9 +31,9 @@ test("任务结果页可导出可审计溯源包（MD/JSON）", async ({ page, r
   await page.locator('[data-test="tab-result"]').click({ timeout: 30_000 });
   await expect(page.locator('[data-test="task-result"]')).toBeVisible({ timeout: 20_000 });
 
+  await page.locator('[data-test="result-more-menu-trigger"]').click();
   const mdButton = page.locator('[data-test="export-provenance-md"]');
   const jsonButton = page.locator('[data-test="export-provenance-json"]');
-  await mdButton.scrollIntoViewIfNeeded();
   await expect(mdButton).toBeVisible();
   await expect(jsonButton).toBeVisible();
 
@@ -51,8 +51,9 @@ test("任务结果页可导出可审计溯源包（MD/JSON）", async ({ page, r
   expect(mdDownload.suggestedFilename()).toMatch(/\.md$/);
   expect(await mdDownload.path()).toBeTruthy();
 
-  // JSON 下载（含等待按钮解除禁用）
-  await expect(mdButton).toBeEnabled({ timeout: 15_000 });
+  // JSON 下载
+  await page.locator('[data-test="result-more-menu-trigger"]').click();
+  await expect(jsonButton).toBeEnabled({ timeout: 15_000 });
   const [jsonDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
     jsonButton.click(),

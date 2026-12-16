@@ -190,26 +190,17 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     });
     await flushPromises();
 
-    // 正常 connected 时静默不渲染
+    // Stage 5A §2：隐藏常态重连噪音胶囊，保持进度条简洁无干扰
     expect(wrapper.find('[data-test="ws-connection-indicator"]').exists()).toBe(false);
 
     const { useTaskStore } = await import("@/stores/tasks");
     const store = useTaskStore();
     store.connectionState = "reconnecting";
     await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').text()).toContain("重连中");
-
-    store.connectionState = "polling";
-    await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').text()).toContain("定时同步");
+    expect(wrapper.find('[data-test="ws-connection-indicator"]').exists()).toBe(false);
 
     store.connectionState = "connected";
     await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').text()).toContain("已恢复");
-
-    await vi.advanceTimersByTimeAsync(1600);
-    await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').exists()).toBe(false);
     vi.useRealTimers();
   });
 
@@ -731,8 +722,7 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     });
     await flushPromises();
 
-    // 1) 右侧检查器轻计数与主阶段 CTA
-    expect(wrapper.get('[data-test="inspector-annotation-count"]').text()).toContain("1 待处理");
+    // 1) PRISMA 检查器轻计数与主阶段 CTA（批注入口已收敛至第二舱更多菜单）
     expect(wrapper.get('[data-test="inspector-screening-count"]').text()).toContain("1/1");
     expect(wrapper.get('[data-test="inspector-stage-cta"]').text()).toContain("确认规划");
 
@@ -847,8 +837,12 @@ describe("TaskDetailView · Stage 5A 三舱布局与组件契约", () => {
 
     const paperEl = wrapper.get('[data-test="result-paper"]').element;
     const prismaEl = prismaCard.element;
-    const railEl = wrapper.get('[data-test="evidence-rail"]').element;
     expect(paperEl.compareDocumentPosition(prismaEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 默认首屏精简隐藏 evidence-rail，通过「全文与更多 → 展开证据详情与参考文献」按需展开
+    expect(wrapper.find('[data-test="evidence-rail"]').exists()).toBe(false);
+    await wrapper.get('[data-test="result-more-menu-trigger"]').trigger("click");
+    await wrapper.get('[data-test="toggle-evidence-rail"]').trigger("click");
+    const railEl = wrapper.get('[data-test="evidence-rail"]').element;
     expect(prismaEl.compareDocumentPosition(railEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

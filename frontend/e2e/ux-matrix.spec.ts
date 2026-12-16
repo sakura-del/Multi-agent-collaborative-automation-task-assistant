@@ -243,7 +243,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
       {
         path: `/tasks/${refs.completedTaskId}?tab=result`,
         label: "task-detail-result",
-        ready: '[data-test="result-markdown"]',
+        ready: '[data-test="result-paper"]',
       },
       {
         path: `/tasks/${refs.completedTaskId}/screening`,
@@ -421,6 +421,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
 
           if (r.label === "task-detail-result") {
             // 打开批注抽屉检查不超出视口并可 Esc 关闭
+            await page.locator('[data-test="result-more-menu-trigger"]').click();
             await page.locator('[data-test="toggle-annotation"]').click();
             const drawer = page.locator('[data-test="annotation-drawer"]');
             await expect(drawer).toBeVisible({ timeout: 15_000 });

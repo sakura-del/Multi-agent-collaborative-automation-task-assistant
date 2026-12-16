@@ -1,14 +1,11 @@
 <script setup lang="ts">
 /**
- * 界面 5-2 左列第一舱：多智能体实时进度 + 4 选项卡分段胶囊 + 控制工具条。
+ * 界面 5-2 左列第一舱：多智能体实时进度（~116px 紧凑通透条）。
  *
- * 复用 AgentProgressBadge（disableInnerBlur=true 禁用嵌套 backdrop-filter），
- * 并严格守护 tab-plan / tab-execution / tab-logs / tab-result、toolbar-loading、
- * inspector-stage-cta、ws-connection-indicator、task-model、toggle-annotation、
- * inspector-annotation-count 与 task-platform-fallback 等全部测试契约。
+ * 彻底删除底部旧版「修订/时间/模型/批注」尾栏与 4 智能体外层白框，
+ * 将 4 枚开口进度弧圆环直接通透排布于玻璃底面上，隐藏常态重连噪音。
  */
 import { computed } from "vue";
-import { MessageSquare } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 
 import agentBiasUrl from "@/assets/glass/agents/agent-bias-detector.webp";
@@ -20,7 +17,6 @@ import TaskShareButton from "@/components/tasks/TaskShareButton.vue";
 import TaskToolbar from "@/components/tasks/TaskToolbar.vue";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import type { SubtaskStatus, TaskControl, TaskSnapshot, TaskStatus } from "@/api/types";
-import { formatDateTime } from "@/utils/task-status";
 
 export type DetailTabKey = "plan" | "execution" | "logs" | "result";
 
@@ -77,7 +73,7 @@ function statusPillMeta(status: TaskStatus | undefined): {
       label: "加载中…",
       dotClass: "bg-slate-400",
       capsuleClass:
-        "border-slate-200/85 bg-white/90 text-muted-foreground dark:border-white/12 dark:bg-white/[0.06]",
+        "border-slate-200/85 bg-white/85 text-muted-foreground dark:border-white/12 dark:bg-white/[0.06]",
     };
   }
   switch (status) {
@@ -139,7 +135,6 @@ function statusPillMeta(status: TaskStatus | undefined): {
 
 const statusMeta = computed(() => statusPillMeta(props.snapshot?.status));
 
-/** 根据真实子任务或任务总体状态派生 4 智能体进度数值与描述（不造假随机数）。 */
 const agentCards = computed<AgentVisualItem[]>(() => {
   const snap = props.snapshot;
   const subtasks = snap?.subtasks ?? [];
@@ -150,7 +145,7 @@ const agentCards = computed<AgentVisualItem[]>(() => {
     if (taskStatus === "completed") {
       return {
         percent: 100,
-        summary: matched?.title ? `${matched.title} · 已完成` : "已完成当前阶段合成",
+        summary: matched?.title ? `${matched.title} · 已完成` : "已完成阶段合成",
       };
     }
     if (matched) {
@@ -169,7 +164,7 @@ const agentCards = computed<AgentVisualItem[]>(() => {
       return { percent: defaultPct, summary: runningDesc };
     }
     if (taskStatus === "waiting_approval") {
-      return { percent: 0, summary: "等待确认规划后启动" };
+      return { percent: 0, summary: "等待确认规划" };
     }
     return { percent: 0, summary: idleDesc };
   }
@@ -214,17 +209,25 @@ const agentCards = computed<AgentVisualItem[]>(() => {
     },
   ];
 });
+
+const needsToolbarRow = computed(
+  () =>
+    !props.snapshot ||
+    props.snapshot.status !== "completed" ||
+    Boolean(props.inspectorPrimaryCta) ||
+    Boolean(props.showInlineShareButton),
+);
 </script>
 
 <template>
   <section
     data-test="agent-progress-strip"
-    class="vp-glass-tray vp-command-hub-surface space-y-3.5 rounded-[22px] p-4"
+    class="vp-glass-tray vp-command-hub-surface space-y-2.5 rounded-[20px] px-4 py-3"
   >
-    <!-- 顶栏：左侧进度标题 + 实时状态胶囊；右侧 4 页签胶囊组 -->
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
+    <!-- 顶行：左进度标题 + 实时状态胶囊；右 4 页签轻胶囊 -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-[14.5px] font-semibold tracking-tight text-foreground">
+        <h2 class="text-[14px] font-semibold tracking-tight text-foreground">
           多智能体实时进度
         </h2>
         <span
@@ -237,31 +240,10 @@ const agentCards = computed<AgentVisualItem[]>(() => {
           <span :class="['size-1.5 shrink-0 rounded-full', statusMeta.dotClass]" aria-hidden="true" />
           <span>{{ statusMeta.label }}</span>
         </span>
-        <span
-          v-if="connectionState !== 'connected' || showRecovered"
-          data-test="ws-connection-indicator"
-          class="inline-flex items-center gap-1.5 rounded-full border border-slate-200/85 bg-white/90 px-2.5 py-0.5 text-[11px] text-muted-foreground dark:border-white/12 dark:bg-white/[0.06]"
-        >
-          <span
-            class="size-1.5 rounded-full"
-            :class="
-              connectionState === 'reconnecting'
-                ? 'animate-pulse bg-warning motion-reduce:animate-none'
-                : connectionState === 'polling'
-                  ? 'bg-muted-foreground'
-                  : 'bg-success'
-            "
-            aria-hidden="true"
-          />
-          <span v-if="connectionState === 'reconnecting'">实时连接重连中…</span>
-          <span v-else-if="connectionState === 'polling'">已切换为定时同步</span>
-          <span v-else>实时连接已恢复</span>
-        </span>
       </div>
 
-      <!-- 4 个核心视图选项卡：保持 role=tablist + overflow-y-hidden + 禁用 -mb-px -->
       <nav
-        class="inline-flex max-w-full gap-1 overflow-x-auto overflow-y-hidden rounded-full border border-slate-200/85 bg-white/86 p-1 dark:border-white/12 dark:bg-white/[0.045]"
+        class="inline-flex max-w-full gap-0.5 overflow-x-auto overflow-y-hidden rounded-full border border-slate-200/80 bg-white/75 p-0.5 dark:border-white/12 dark:bg-white/[0.045]"
         role="tablist"
         aria-label="任务视图切换"
         @keydown="emit('tablistKeydown', $event)"
@@ -269,7 +251,7 @@ const agentCards = computed<AgentVisualItem[]>(() => {
         <button
           v-for="tab in TABS"
           :key="tab.key"
-          class="relative shrink-0 rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors"
+          class="relative shrink-0 rounded-full px-2.5 py-1 text-[11.5px] whitespace-nowrap transition-colors"
           :class="
             activeTab === tab.key
               ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
@@ -294,36 +276,40 @@ const agentCards = computed<AgentVisualItem[]>(() => {
       </nav>
     </div>
 
-    <!-- 中部：4 枚专属双色调开口进度弧圆环智能体块 -->
-    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+    <!-- 中部：4 枚通透排布的开口进度弧圆环智能体（无外层边框子白盒，1:1 复刻定稿图 2 & 3） -->
+    <div class="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
       <div
         v-for="agent in agentCards"
         :key="agent.kind"
-        class="flex items-start gap-2 rounded-[14px] border border-slate-200/85 bg-white/88 px-2.5 py-2.5 dark:border-white/10 dark:bg-white/[0.045]"
+        data-test="agent-progress-node"
+        class="flex items-center gap-2 border-0 bg-transparent px-0.5 py-0.5"
       >
         <AgentProgressBadge
           :kind="agent.kind"
           :percent="agent.percent"
           :icon-url="agent.iconUrl"
-          :size="36"
+          :size="38"
           :disable-inner-blur="true"
         />
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-baseline justify-between gap-x-1 text-[11.5px] leading-tight font-semibold text-foreground">
-            <span>{{ agent.name }}</span>
+          <div class="flex flex-wrap items-baseline gap-x-1 text-[11.5px] leading-tight font-semibold text-foreground">
+            <span class="whitespace-nowrap">{{ agent.name }}</span>
             <span :class="['shrink-0 tabular-nums', agent.accentClass]">
               {{ agent.percent }}%
             </span>
           </div>
-          <p class="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted-foreground">
+          <p class="mt-0.5 truncate text-[10.5px] leading-snug text-muted-foreground">
             {{ agent.summary }}
           </p>
         </div>
       </div>
     </div>
 
-    <!-- 底行：任务工具栏、主阶段 CTA、模型元信息与批注入口 -->
-    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/75 pt-2.5 dark:border-white/10">
+    <!-- 运行/待审批/加载兜底动作行（已完成结果页不展示任何多余尾栏，保持 ~116px 紧凑高） -->
+    <div
+      v-if="needsToolbarRow"
+      class="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+    >
       <div class="flex flex-wrap items-center gap-2">
         <TaskToolbar
           v-if="snapshot"
@@ -336,7 +322,7 @@ const agentCards = computed<AgentVisualItem[]>(() => {
         />
         <span
           v-else
-          class="inline-flex h-8 items-center text-xs text-muted-foreground"
+          class="inline-flex h-7 items-center text-xs text-muted-foreground"
           data-test="toolbar-loading"
         >
           加载任务状态…
@@ -347,7 +333,7 @@ const agentCards = computed<AgentVisualItem[]>(() => {
           type="button"
           data-test="inspector-stage-cta"
           :disabled="pending"
-          class="vp-studio-cta-btn inline-flex h-8 items-center px-3 text-xs disabled:opacity-55"
+          class="vp-studio-cta-btn inline-flex h-7 items-center px-3 text-xs disabled:opacity-55"
           @click="inspectorPrimaryCta.run"
         >
           {{ inspectorPrimaryCta.label }}
@@ -359,49 +345,13 @@ const agentCards = computed<AgentVisualItem[]>(() => {
         />
       </div>
 
-      <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <span class="tabular-nums">修订 v{{ snapshot?.revision ?? "—" }}</span>
-        <span aria-hidden="true">·</span>
-        <span class="tabular-nums">{{ formatDateTime(snapshot?.updated_at) }}</span>
-        <span aria-hidden="true">·</span>
-        <span data-test="task-model" class="font-medium text-foreground">
-          <template v-if="!snapshot">加载中…</template>
-          <template v-else>
-            {{
-              snapshot.model
-                ? `${snapshot.model.name}（${snapshot.model.model}）`
-                : "平台默认"
-            }}
-          </template>
-        </span>
-
-        <span
-          v-if="snapshot?.actual_provider"
-          data-test="task-platform-fallback"
-          class="rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-300"
-        >
-          已回退平台模型（{{ snapshot.actual_model ?? "平台" }}）
-        </span>
-
-        <button
-          type="button"
-          data-test="toggle-annotation"
-          :aria-expanded="annotationOpen"
-          class="inline-flex h-7 items-center gap-1.5 rounded-[9px] border border-slate-200/90 bg-white/92 px-2.5 text-[11.5px] font-medium text-foreground shadow-2xs transition-colors hover:bg-white tabular-nums dark:border-white/14 dark:bg-white/[0.06] dark:hover:bg-white/12"
-          @click="emit('toggleAnnotation')"
-        >
-          <MessageSquare :size="12.5" aria-hidden="true" />
-          <span>批注</span>
-          <span
-            v-if="annotationStats && annotationStats.total > 0"
-            data-test="inspector-annotation-count"
-            class="rounded-full px-1.5 py-0.2 text-[10px] font-semibold tabular-nums"
-            :class="annotationStats.unresolved > 0 ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : 'bg-slate-100 text-muted-foreground dark:bg-white/10'"
-          >
-            {{ annotationStats.unresolved > 0 ? `${annotationStats.unresolved} 待处理` : annotationStats.total }}
-          </span>
-        </button>
-      </div>
+      <span
+        v-if="snapshot?.actual_provider"
+        data-test="task-platform-fallback"
+        class="rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-300"
+      >
+        已回退平台模型（{{ snapshot.actual_model ?? "平台" }}）
+      </span>
     </div>
   </section>
 </template>

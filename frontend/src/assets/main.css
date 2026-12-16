@@ -1413,6 +1413,21 @@
     background: rgba(16, 185, 129, 0.28);
     border-left-color: #34d399;
   }
+
+  /* 右上悬浮 AI 核验上下文局部放大镜浮窗：仅悬浮于实底学术白纸之上，安全虚化印刷文字 */
+  .vp-evidence-float-card {
+    -webkit-backdrop-filter: blur(14px) saturate(145%);
+    backdrop-filter: blur(14px) saturate(145%);
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.94);
+    box-shadow: 0 14px 34px -8px rgba(15, 23, 42, 0.18);
+  }
+
+  .dark .vp-evidence-float-card {
+    background: rgba(27, 39, 58, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 18px 40px -8px rgba(2, 6, 23, 0.65);
+  }
 }
 
 @keyframes funnel-drop {

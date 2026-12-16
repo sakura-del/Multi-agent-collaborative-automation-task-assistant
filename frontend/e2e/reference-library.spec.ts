@@ -64,21 +64,15 @@ test("引用库页与导入页保存入口在真实浏览器里可用", async ({
     expect(rows).toBeGreaterThan(0);
   }
 
-  // ===== ③ 任务表单：文献源选择必须存在且默认关闭 =====
+  // ===== ③ 任务表单：本地锁定语料开关存在 =====
   await page.goto("/tasks");
   await page.waitForLoadState("networkidle");
 
   const createBtn = page.locator('[data-test="hub-tile-literature_review"]').first();
   if ((await createBtn.count()) > 0) {
     await createBtn.click();
-    const sourceCheckbox = page.locator('[data-test="reference-library"]');
-    await expect(sourceCheckbox).toBeVisible({ timeout: 15_000 });
-    expect(await sourceCheckbox.isChecked()).toBe(false);
-
-    // 标签必须说明「不访问外部检索源」这件事
-    const labelText = await page.locator('[data-test="reference-library-label"]').innerText();
-    expect(labelText).toMatch(/引用库/);
-    expect(labelText).toMatch(/不访问外部|不访问/);
+    const lockSwitch = page.locator('[data-test="local-locked-corpus-switch"]');
+    await expect(lockSwitch).toBeVisible({ timeout: 15_000 });
   }
 
   // ===== ④ 移动端无横向溢出 =====

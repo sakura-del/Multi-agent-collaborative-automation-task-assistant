@@ -753,9 +753,9 @@ const resultShowsInlineShare = computed(
 </script>
 
 <template>
-  <section class="grid gap-4 xl:grid-cols-[minmax(0,1.28fr)_minmax(380px,0.92fr)] xl:items-start">
-    <!-- 左列：多智能体进度舱 + 活动页签内容（综述正文/规划/DAG/日志）+ 交互式 PRISMA + 持续更新 -->
-    <div class="min-w-0 space-y-4">
+  <section class="grid gap-4 xl:grid-cols-[minmax(0,1.28fr)_minmax(420px,0.92fr)] xl:items-stretch">
+    <!-- 左列：多智能体进度舱 + 活动页签内容（综述正文/规划/DAG/日志）+ 交互式 PRISMA -->
+    <div class="min-w-0 space-y-3">
       <!-- 排队进度（Issue #172） -->
       <div
         v-if="queueNotice"
@@ -1122,6 +1122,7 @@ const resultShowsInlineShare = computed(
             :show-share-button="store.snapshot?.status === 'completed'"
             @refresh="refresh"
             @evidence-change="handleEvidenceChange"
+            @toggle-annotation="annotationOpen = !annotationOpen"
           >
             <template #after-paper>
               <TaskPrismaFunnelCard
@@ -1157,8 +1158,9 @@ const resultShowsInlineShare = computed(
           :screening-stats="screeningStats"
         />
 
-        <!-- 持续更新（Issue #27） -->
+        <!-- 持续更新（仅在非综述结果首屏视图显示，保障 5-2 左三舱与右阅读器底边齐平） -->
         <TaskRefreshPanel
+          v-if="activeTab !== 'result'"
           :task-id="props.taskId"
           :status="store.snapshot?.status ?? 'created'"
         />
@@ -1171,6 +1173,8 @@ const resultShowsInlineShare = computed(
       :index="inlineEvidence.index"
       :entry="inlineEvidence.entry"
       :claims="inlineEvidence.claims"
+      :all-claims="store.snapshot?.review_report?.claim_checks ?? []"
+      :all-bibliography="store.snapshot?.review_report?.bibliography ?? []"
       :title="inlineEvidence.title"
       :subtitle="inlineEvidence.subtitle"
       :available-indices="inlineEvidence.availableIndices"

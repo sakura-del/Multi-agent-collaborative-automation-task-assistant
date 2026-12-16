@@ -34,7 +34,14 @@ const loading = ref(true);
 const notFound = ref(false);
 const error = ref<string | null>(null);
 
-const bodyHtml = computed(() => renderMarkdown(data.value?.final_output ?? ""));
+const bodyHtml = computed(() => {
+  const safeHtml = renderMarkdown(data.value?.final_output ?? "");
+  return safeHtml.replace(
+    /(>[^<]*?)(\[\d{1,3}\])/g,
+    (_, prefix: string, cite: string) =>
+      `${prefix}<span class="font-semibold text-emerald-600 dark:text-emerald-400">${cite}</span>`,
+  );
+});
 
 const CLAIM_STAT_LABELS: Record<string, string> = {
   total: "核验论断",
@@ -142,9 +149,9 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="vp-aurora-canvas min-h-screen px-4 pt-3 pb-10 text-foreground">
-    <!-- 顶部全宽悬浮分享水晶栏 -->
-    <header class="vp-glass-navbar mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-2.5 print:hidden">
+  <div class="vp-aurora-canvas min-h-screen pt-3 pb-10 text-foreground">
+    <!-- 顶部全宽悬浮分享水晶栏（与工作台顶栏一致 mx-4 全宽拉满） -->
+    <header class="vp-glass-navbar mx-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-2.5 print:hidden">
       <div class="flex flex-wrap items-center gap-2.5">
         <router-link to="/" class="inline-flex items-center gap-2 font-semibold tracking-tight text-foreground">
           <VeriPaperPrismLogo :size="24" />
@@ -182,7 +189,7 @@ onMounted(load);
       </div>
     </header>
 
-    <main class="mx-auto max-w-[980px]">
+    <main class="mx-auto max-w-[980px] px-4">
       <!-- 加载态骨架（非转圈） -->
       <div
         v-if="loading"
@@ -263,14 +270,14 @@ onMounted(load);
           </dl>
         </section>
 
-        <!-- 综述正文：高净度白玉学术纸页内舱（禁 backdrop-blur） -->
+        <!-- 综述正文：去多余外框，融入主水晶舱学术排版 -->
         <section class="grid gap-2.5">
           <h2 class="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <Bookmark :size="14" class="text-slate-500 dark:text-slate-300" aria-hidden="true" />
             <span>综述正文</span>
           </h2>
           <div
-            class="md-body rounded-[18px] border border-slate-200/85 bg-white/94 px-6 py-6 font-display sm:px-8 dark:border-white/10 dark:bg-white/[0.04]"
+            class="md-body font-display"
             data-test="shared-task-markdown"
             v-html="bodyHtml"
           />
@@ -297,23 +304,20 @@ onMounted(load);
               class="flex flex-col gap-2.5 rounded-[16px] border border-slate-200/85 bg-white/90 px-4 py-3.5 dark:border-white/10 dark:bg-white/[0.045]"
               data-test="shared-claim-item"
             >
-              <div class="flex flex-wrap items-center gap-2">
+              <div>
                 <span
-                  class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                  data-test="shared-claim-pill"
+                  class="inline-flex flex-wrap items-center gap-1.5 rounded-full border px-3 py-0.5 text-[11px] font-semibold tabular-nums"
                   :class="claimBadgeMeta(claim.verdict).pillClass"
                 >
                   <Check v-if="claimBadgeMeta(claim.verdict).kind === 'verified'" :size="11.5" aria-hidden="true" />
                   <AlertTriangle v-else-if="claimBadgeMeta(claim.verdict).kind === 'partial' || claimBadgeMeta(claim.verdict).kind === 'unsupported'" :size="11.5" aria-hidden="true" />
                   <span>{{ claimBadgeMeta(claim.verdict).visualLabel }}</span>
+                  <span v-if="typeof claim.confidence === 'number'">· 置信度 {{ Math.round(claim.confidence * 100) }}%</span>
+                  <span v-if="refIds(claim).length">· 出处 [{{ refIds(claim).join("、") }}]</span>
                   <span v-if="claimBadgeMeta(claim.verdict).srLegacyLabel" class="sr-only">
                     {{ claimBadgeMeta(claim.verdict).srLegacyLabel }}
                   </span>
-                </span>
-                <span v-if="typeof claim.confidence === 'number'" class="text-[11px] font-medium text-muted-foreground tabular-nums">
-                  置信度 {{ Math.round(claim.confidence * 100) }}%
-                </span>
-                <span v-if="refIds(claim).length" class="text-[11px] text-muted-foreground tabular-nums">
-                  出处 {{ refIds(claim).join("、") }}
                 </span>
               </div>
 
