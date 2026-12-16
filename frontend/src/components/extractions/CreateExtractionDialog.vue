@@ -244,11 +244,11 @@ async function handleSubmit() {
   <MotionDialog
     :open="props.open"
     aria-label="新建论文抽取表"
-    class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden p-0"
+    class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/60 bg-white/94 p-0 shadow-2xl dark:border-white/[0.12] dark:bg-[#111B2B]/96"
     data-test="create-extraction-dialog"
     @update:open="(v) => { if (!v) emit('close'); }"
   >
-    <header class="flex items-center justify-between border-b border-border px-5 py-3.5">
+    <header class="flex items-center justify-between border-b border-slate-200/80 px-5 py-3.5 dark:border-white/[0.08]">
       <div>
         <h2 class="text-sm font-semibold text-foreground">新建论文抽取表</h2>
         <p class="mt-0.5 text-xs text-muted-foreground">
@@ -259,6 +259,7 @@ async function handleSubmit() {
         type="button"
         variant="ghost"
         size="icon-sm"
+        class="rounded-full"
         aria-label="关闭弹窗"
         @click="emit('close')"
       >
@@ -280,13 +281,14 @@ async function handleSubmit() {
       </Alert>
 
       <div class="grid gap-1.5">
-        <Label for="extraction-title-input" class="text-xs">表名</Label>
+        <Label for="extraction-title-input" class="text-xs font-medium">表名</Label>
         <Input
           id="extraction-title-input"
           v-model="title"
           data-test="extraction-title-input"
           :aria-invalid="titleInvalid ? 'true' : undefined"
           placeholder="例如：多智能体 RAG 评测对比"
+          class="rounded-xl border-slate-200/90 bg-white/95 dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-100"
           @input="titleInvalid = false"
         />
       </div>
@@ -295,17 +297,22 @@ async function handleSubmit() {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-medium text-foreground">快速套用预设列模板</span>
           <div class="flex flex-wrap gap-1.5">
-            <Button
+            <button
               v-for="tpl in EXTRACTION_TEMPLATES"
               :key="tpl.id"
               type="button"
-              size="sm"
-              :variant="selectedTemplateId === tpl.id ? 'default' : 'outline'"
               :data-test="`extraction-template-${tpl.id}`"
+              :aria-pressed="selectedTemplateId === tpl.id"
+              class="rounded-full border px-3 py-1 text-xs font-medium transition-colors"
+              :class="
+                selectedTemplateId === tpl.id
+                  ? 'border-sky-400/60 bg-sky-500/14 font-semibold text-sky-700 dark:border-sky-400/45 dark:bg-sky-400/16 dark:text-sky-200'
+                  : 'border-slate-200/85 bg-white/85 text-slate-600 hover:bg-white dark:border-white/[0.1] dark:bg-[#152238] dark:text-slate-300'
+              "
               @click="applyTemplate(tpl.id)"
             >
               {{ tpl.label }}
-            </Button>
+            </button>
           </div>
         </div>
 
@@ -328,14 +335,14 @@ async function handleSubmit() {
           <div
             v-for="(col, idx) in columns"
             :key="idx"
-            class="space-y-2 rounded-lg border border-border bg-muted/20 p-2.5"
+            class="space-y-2 rounded-xl border border-slate-200/80 bg-slate-900/[0.03] p-2.5 dark:border-white/[0.08] dark:bg-[#142033]/85"
           >
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
               <Input
                 :model-value="col.label"
                 :aria-invalid="columnErrors[idx]?.label ? 'true' : undefined"
                 placeholder="列名（如样本量）"
-                class="h-8 text-xs"
+                class="h-8 rounded-lg border-slate-200/90 bg-white/95 text-xs dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-100"
                 :aria-label="`第 ${idx + 1} 列名称`"
                 @update:model-value="(val) => onColLabelInput(idx, val)"
               />
@@ -343,7 +350,7 @@ async function handleSubmit() {
                 :model-value="col.prompt"
                 :aria-invalid="columnErrors[idx]?.prompt ? 'true' : undefined"
                 placeholder="抽取指令（要求模型提取什么）"
-                class="h-8 text-xs"
+                class="h-8 rounded-lg border-slate-200/90 bg-white/95 text-xs dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-100"
                 :aria-label="`第 ${idx + 1} 列抽取指令`"
                 @update:model-value="(val) => onColPromptInput(idx, val)"
               />
@@ -366,7 +373,7 @@ async function handleSubmit() {
                   :model-value="col.key"
                   :aria-invalid="columnErrors[idx]?.key ? 'true' : undefined"
                   placeholder="key（如 sample_size）"
-                  class="h-8 font-mono text-xs"
+                  class="h-8 rounded-lg border-slate-200/90 bg-white/95 font-mono text-xs dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-100"
                   :aria-label="`第 ${idx + 1} 列标识`"
                   @update:model-value="(val) => onColKeyInput(idx, val)"
                 />
@@ -381,6 +388,7 @@ async function handleSubmit() {
           size="sm"
           :disabled="columns.length >= 12"
           data-test="extraction-add-draft-col"
+          class="rounded-full dark:border-white/[0.14] dark:bg-white/[0.06]"
           @click="addBlankColumn"
         >
           <Plus :size="13" aria-hidden="true" />
@@ -389,17 +397,25 @@ async function handleSubmit() {
       </div>
     </div>
 
-    <footer class="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-      <Button type="button" variant="outline" size="sm" @click="emit('close')">取消</Button>
+    <footer class="flex items-center justify-end gap-2 border-t border-slate-200/80 px-5 py-3 dark:border-white/[0.08]">
       <Button
         type="button"
+        variant="outline"
         size="sm"
+        class="rounded-full dark:border-white/[0.14] dark:bg-white/[0.06]"
+        @click="emit('close')"
+      >
+        取消
+      </Button>
+      <button
+        type="button"
         :disabled="submitting"
         data-test="extraction-create-submit"
+        class="vp-studio-cta-btn !rounded-full px-4 py-1.5 text-xs disabled:opacity-50"
         @click="handleSubmit"
       >
         {{ submitting ? "创建中…" : "创建并开始抽取" }}
-      </Button>
+      </button>
     </footer>
   </MotionDialog>
 </template>

@@ -1,21 +1,27 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { routerKey } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import DOMPurify from "dompurify";
-import { ArrowLeft, Check, CircleX, Code2, Copy, MinusCircle, Sparkles, Table2 } from "lucide-vue-next";
+import {
+  ArrowLeft,
+  Check,
+  CircleX,
+  Code2,
+  Copy,
+  Filter,
+  MinusCircle,
+  Sparkles,
+  Table2,
+} from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
-import ErrorBanner from "@/components/common/ErrorBanner.vue";
-import FunnelChart from "@/components/charts/FunnelChart.vue";
-import type { FunnelStageInput } from "@/components/charts/build-funnel";
 import EmptyState from "@/components/common/EmptyState.vue";
-import PageHeader from "@/components/common/PageHeader.vue";
+import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import CreateExtractionDialog, {
   type ExtractionCandidateSource,
 } from "@/components/extractions/CreateExtractionDialog.vue";
 import { Alert } from "@/components/ui/alert";
-import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,21 +42,16 @@ import type { PrismaCounts, ScreeningPriority, ScreeningRecord } from "@/api/typ
 import { cleanAbstractLatex } from "@/utils/latex-text";
 
 /**
- * PRISMA 筛选工作台（Phase 2）：候选列表 + 逐条决策 + PRISMA 计数。
+ * 界面 5-3：PRISMA 2020 文献初筛工作台（Glisse v2.2 空间双岛构图）。
  *
- * 样式走 shadcn-vue / Nova 规范（AGENTS.md §6.5）。
- *
- * ⚠️ 测试契约（不要改）：`data-test="screening-row-<id>"` / `screening-include-<id>` /
- * `screening-exclude-<id>` / `screening-maybe-<id>` / `screening-exclude-form-<id>` /
- * `screening-exclude-reason-<id>` / `screening-exclude-submit-<id>` /
- * `screening-prisma` / `screening-mermaid` / `screening-error` / `screening-empty` /
- * `screening-stage-filter` / `screening-priority-toggle` / `screening-priority-status` /
- * `screening-priority-rank-<id>`。
+ * 1440×900 首屏锁定顶部指挥横岛 + 左右等高独立滚动双岛（无嵌套 backdrop-filter），
+ * 完整保留 Pin-in-Place 乐观更新、5s 撤回、键盘流（J/K/I/M/E/Space/Z）与 Mermaid 渲染契约。
  */
 const props = defineProps<{ taskId: string }>();
 const router = inject(routerKey, null);
 const reducedMotion = useReducedMotion();
 const { isDark } = useTheme();
+const prismaArrowGradId = `${useId()}-prisma-funnel-arrow`;
 
 const sectionRef = ref<HTMLElement | null>(null);
 const records = ref<ScreeningRecord[]>([]);
@@ -76,6 +77,7 @@ function setRecordBusy(recordId: string, busy: boolean) {
   }
   busyIds.value = next;
 }
+
 const excludeFormId = ref<string | null>(null);
 const instantCloseExcludeId = ref<string | null>(null);
 const excludeReason = ref("");
@@ -102,6 +104,7 @@ function toggleAbstract(recordId: string) {
 function isLongAbstract(text: string): boolean {
   return text.trim().length > 140;
 }
+
 const extractionDialogOpen = ref(false);
 const extractionSources = ref<ExtractionCandidateSource[]>([]);
 const loadingIncluded = ref(false);
@@ -177,7 +180,41 @@ const includedCount = computed(() => {
   return Math.max(fromPrisma, fromLoaded);
 });
 
+const pendingQueueCount = computed(
+  () =>
+    records.value.filter(
+      (item) => item.current_stage !== "included" && item.current_verdict !== "exclude",
+    ).length,
+);
+
+const STAGE_TABS = computed(() => {
+  const counts = prisma.value;
+  return [
+    {
+      value: "",
+      label: "全部阶段",
+      count: counts?.records_screened ?? (records.value.length || null),
+    },
+    {
+      value: "title_abstract",
+      label: "标题与摘要",
+      count: counts?.title_abstract.screened ?? null,
+    },
+    {
+      value: "fulltext",
+      label: "全文评估",
+      count: counts?.fulltext.assessed ?? null,
+    },
+    {
+      value: "included",
+      label: "已纳入",
+      count: includedCount.value > 0 ? includedCount.value : (counts?.included ?? null),
+    },
+  ];
+});
+
 async function openExtractionFromIncluded() {
+  if (includedCount.value <= 0 || loadingIncluded.value) return;
   error.value = null;
   loadingIncluded.value = true;
   try {
@@ -214,25 +251,81 @@ const hasPrismaData = computed(
   () => (prisma.value?.identified_total ?? 0) > 0 || (prisma.value?.included ?? 0) > 0,
 );
 
-/**
- * PRISMA 阶段（顺序即流程顺序）。
- *
- * 每一段都是**进入该阶段的记录数**，不是排除数：排除数单独放在 `excluded`，
- * 由阶段行右侧的转化率体现。混用会出现「越排越多人」的错误观感。
- */
-const funnelStages = computed<FunnelStageInput[]>(() => {
+interface FunnelStepItem {
+  id: string;
+  label: string;
+  value: number;
+  lossLabel: string | null;
+  isFinal: boolean;
+}
+
+const funnelSteps = computed<FunnelStepItem[]>(() => {
   const counts = prisma.value;
   if (!counts) return [];
+  const dedupedRemoved = Math.max(0, counts.duplicates_removed ?? counts.identified_total - counts.records_screened);
   return [
-    { id: "identified", label: "识别", value: counts.identified_total },
-    { id: "deduped", label: "去重后", value: counts.records_screened },
-    { id: "title_abstract", label: "标题/摘要", value: counts.title_abstract.screened },
-    { id: "fulltext", label: "全文评估", value: counts.fulltext.assessed },
-    { id: "included", label: "纳入", value: counts.included },
+    {
+      id: "identified",
+      label: "1. 多库检索识别",
+      value: counts.identified_total,
+      lossLabel: dedupedRemoved > 0 ? `去重 −${dedupedRemoved}` : null,
+      isFinal: false,
+    },
+    {
+      id: "screened",
+      label: "2. 去重后初筛",
+      value: counts.records_screened,
+      lossLabel:
+        counts.title_abstract.excluded > 0 ? `初筛排除 −${counts.title_abstract.excluded}` : null,
+      isFinal: false,
+    },
+    {
+      id: "fulltext",
+      label: "3. 全文资格评估",
+      value: counts.fulltext.assessed || counts.title_abstract.screened,
+      lossLabel: counts.fulltext.excluded > 0 ? `全文排除 −${counts.fulltext.excluded}` : null,
+      isFinal: false,
+    },
+    {
+      id: "included",
+      label: "4. 最终纳入综述",
+      value: counts.included,
+      lossLabel: null,
+      isFinal: true,
+    },
   ];
 });
 
-// 主动排序（默认关闭）：关闭时零额外请求，列表行为与旧版完全一致。
+const overallRate = computed(() => {
+  const counts = prisma.value;
+  if (!counts || counts.identified_total <= 0) return "0.0";
+  return ((counts.included / counts.identified_total) * 100).toFixed(1);
+});
+
+const EXCLUSION_BAR_TONES = [
+  "bg-sky-500/80 dark:bg-sky-400/80",
+  "bg-amber-500/80 dark:bg-amber-400/80",
+  "bg-violet-500/80 dark:bg-violet-400/80",
+  "bg-slate-400/80 dark:bg-slate-500/80",
+] as const;
+
+const exclusionReasonRows = computed(() => {
+  const raw = prisma.value?.exclusion_reasons ?? {};
+  const entries = Object.entries(raw)
+    .filter(([, count]) => typeof count === "number" && count > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4);
+  const total = entries.reduce((sum, [, c]) => sum + c, 0);
+  if (total <= 0) return [];
+  return entries.map(([reason, count], idx) => ({
+    reason,
+    count,
+    percent: Math.round((count / total) * 100),
+    barClass: EXCLUSION_BAR_TONES[idx % EXCLUSION_BAR_TONES.length],
+  }));
+});
+
+// 主动排序（默认关闭）：关闭时零额外请求
 const priorityEnabled = ref(false);
 const priority = ref<ScreeningPriority | null>(null);
 const priorityLoading = ref(false);
@@ -244,37 +337,25 @@ const STAGE_LABELS: Record<string, string> = {
   included: "已纳入",
 };
 
-/** 业务阶段 → Badge 语义变体（与 StatusBadge 的口径一致）。 */
-const STAGE_TONE: Record<string, NonNullable<BadgeVariants["variant"]>> = {
-  title_abstract: "muted",
-  fulltext: "default",
-  included: "success",
+const STAGE_PILL_CLASSES: Record<string, string> = {
+  title_abstract:
+    "border-slate-200/80 bg-slate-900/[0.045] text-slate-600 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-300",
+  fulltext:
+    "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300",
+  included:
+    "border-emerald-500/35 bg-emerald-500/14 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
 };
-
-const hint = computed(() => {
-  if (!records.value.length) {
-    return "还没有候选记录。先在任务里执行检索，结果会自动进入筛选队列。";
-  }
-  return `${records.value.length} 条候选记录 · 已纳入 ${prisma.value?.included ?? 0} 条`;
-});
 
 /** 推荐名次表：record_id → rank。只用于展示「推荐优先 #n」，不参与纳入/排除。 */
 const priorityRanks = computed(
-  () => new Map((priority.value?.items ?? []).map((item) => [item.record_id, item.rank]))
+  () => new Map((priority.value?.items ?? []).map((item) => [item.record_id, item.rank])),
 );
 
-// 主动排序只在「标题/摘要」阶段有意义：全文/已纳入阶段后端语义不同，且全量已排序会掩盖阶段过滤。
+// 主动排序只在「标题/摘要」阶段有意义
 const priorityDisabled = computed(
-  () => priorityLoading.value || ["fulltext", "included"].includes(stageFilter.value)
+  () => priorityLoading.value || ["fulltext", "included"].includes(stageFilter.value),
 );
 
-/**
- * 列表展示顺序。
- *
- * 关闭排序、或后端给不出排序（标签不足/无候选/出错）时**保持原顺序**；
- * 只有 `ready` 才把有 rank 的记录按名次前置，其余记录原样追加在后面
- * （已筛记录不会因为排序被隐藏）。
- */
 const displayRecords = computed(() => {
   if (!priorityEnabled.value || priority.value?.status !== "ready") {
     return records.value;
@@ -284,7 +365,7 @@ const displayRecords = computed(() => {
     .sort(
       (left, right) =>
         (priorityRanks.value.get(left.record_id) ?? 0) -
-        (priorityRanks.value.get(right.record_id) ?? 0)
+        (priorityRanks.value.get(right.record_id) ?? 0),
     );
   const rest = records.value.filter((record) => !priorityRanks.value.has(record.record_id));
   return [...ranked, ...rest];
@@ -297,19 +378,10 @@ const priorityTone = computed<"success" | "warning" | "muted" | "destructive">((
   return "muted";
 });
 
-/** 决策应提交到的阶段：已纳入的不再可决策（模板里按钮也不渲染）。 */
 function stageFor(record: ScreeningRecord): "title_abstract" | "fulltext" {
   return record.current_stage === "fulltext" ? "fulltext" : "title_abstract";
 }
 
-/**
- * 是否还能对该记录决策。
- *
- * 两种情况不能：
- * - 已纳入（`included` 是终态）；
- * - **本阶段已被我排除**（排除是终态，后端会返回 400，不如不显示按钮）。
- *   双人筛选时另一位筛选者不受影响——后端按「当前筛选者」返回结论。
- */
 function canDecide(record: ScreeningRecord): boolean {
   if (record.current_stage === "included") {
     return false;
@@ -542,12 +614,6 @@ async function copyMermaidSource() {
   }
 }
 
-/**
- * 拉取主动排序结果。
- *
- * 失败不写 `error`（那是列表/决策的错误条）：排序只是锦上添花，
- * 出错时列表按原顺序照常可用，错误在排序状态提示里说明。
- */
 async function loadPriority() {
   if (!priorityEnabled.value) return;
   priorityLoading.value = true;
@@ -575,12 +641,6 @@ async function togglePriority() {
   await loadPriority();
 }
 
-/**
- * 切换阶段过滤。
- *
- * 全文/已纳入阶段禁用主动排序：进入这两个阶段时**关闭**开关（而不是留着开关
- * 却悄悄不生效），避免用户以为排序还在起作用。
- */
 async function handleStageChange() {
   if (priorityEnabled.value && ["fulltext", "included"].includes(stageFilter.value)) {
     priorityEnabled.value = false;
@@ -589,6 +649,12 @@ async function handleStageChange() {
     priorityStale.value = false;
   }
   await refresh();
+}
+
+function selectStageTab(val: string) {
+  if (stageFilter.value === val) return;
+  stageFilter.value = val;
+  void handleStageChange();
 }
 
 async function refresh() {
@@ -655,7 +721,6 @@ function onExcludeInputKeydown(record: ScreeningRecord, event: KeyboardEvent) {
 }
 
 async function submitExclude(record: ScreeningRecord) {
-  // 排除必须给理由（PRISMA 2020 要求报告排除理由分类）：前端先拦，避免无意义往返
   if (!excludeReason.value.trim()) {
     error.value = "排除必须填写理由";
     excludeReasonErrorId.value = record.record_id;
@@ -672,7 +737,6 @@ async function submitExclude(record: ScreeningRecord) {
   }
   const reason = excludeReason.value.trim();
   excludeReasonErrorId.value = null;
-  // 提交后同步销毁表单（守卫提交瞬间收起，不因退场延迟挂起）
   instantCloseExcludeId.value = record.record_id;
   excludeFormId.value = null;
   excludeReason.value = "";
@@ -689,7 +753,11 @@ async function submitExclude(record: ScreeningRecord) {
 
 async function submitDecision(
   record: ScreeningRecord,
-  payload: { stage: "title_abstract" | "fulltext"; verdict: "include" | "exclude" | "maybe"; exclusion_reason?: string },
+  payload: {
+    stage: "title_abstract" | "fulltext";
+    verdict: "include" | "exclude" | "maybe";
+    exclusion_reason?: string;
+  },
   okMessage: string,
 ) {
   if (isRecordBusy(record.record_id)) return;
@@ -703,7 +771,6 @@ async function submitDecision(
     current_exclusion_reason: record.current_exclusion_reason,
   };
 
-  // B4 Pin-in-Place：原地乐观更新状态，绝不整表 refresh 造成滚动跳位
   if (payload.verdict === "include") {
     record.current_stage = record.current_stage === "title_abstract" ? "fulltext" : "included";
     record.current_verdict = "include";
@@ -719,7 +786,6 @@ async function submitDecision(
   try {
     const updated = await createDecision(record.record_id, payload);
     record.current_stage = updated.current_stage;
-    // 筛选决策已有底部非阻塞 screening-success 提示条（5 秒可撤回），不再额外弹顶部 Toaster
     setSuccessBanner(
       okMessage,
       { recordId: record.record_id, title: record.title, snapshot },
@@ -767,7 +833,6 @@ async function handleUndo() {
       }
     : null;
 
-  // 0ms 原地乐观还原该条记录，在筛选态下避免整表 refresh 引起滚动跳位
   if (localRecord) {
     localRecord.current_stage = target.snapshot.current_stage;
     localRecord.current_verdict = target.snapshot.current_verdict;
@@ -816,108 +881,140 @@ async function handleUndo() {
 </script>
 
 <template>
-  <section ref="sectionRef">
-    <PageHeader eyebrow="PRISMA 筛选" title="PRISMA 筛选" :description="hint">
-      <Button
-        variant="ghost"
-        size="sm"
-        type="button"
-        data-test="screening-back-task"
-        @click="goBackToTask"
-      >
-        <ArrowLeft :size="14" aria-hidden="true" />
-        <span>返回任务详情</span>
-      </Button>
-    </PageHeader>
-
-    <ErrorBanner :message="error" testid="screening-error" @dismiss="error = null" />
-
-    <!-- 严禁 Teleport：保留在组件树内，脱离垂直文档流实现零 CLS 且避开右上角 Toaster 与右下角悬浮球 -->
-    <div
-      v-if="success"
-      data-test="screening-success"
-      role="status"
-      aria-live="polite"
-      class="pointer-events-auto fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-4 right-20 z-30 flex items-center gap-2 rounded-lg border border-success/40 bg-card px-3 py-2 text-xs font-medium text-foreground shadow-raised sm:left-auto sm:right-20 sm:max-w-md"
+  <section
+    ref="sectionRef"
+    class="flex flex-col gap-3 xl:h-[calc(100vh-164px)] xl:min-h-[640px] xl:max-h-[736px]"
+  >
+    <!-- 舱体 1：顶部通栏初筛指挥横岛（单层毛玻璃） -->
+    <header
+      data-test="screening-command-bar"
+      class="vp-glass-tray vp-command-hub-surface shrink-0 rounded-[20px] px-4 py-2.5"
     >
-      <Check :size="14" class="shrink-0 text-success" aria-hidden="true" />
-      <span class="min-w-0 flex-1 truncate tabular-nums">{{ success }}</span>
-      <Button
-        v-if="undoTarget"
-        variant="outline"
-        size="sm"
-        type="button"
-        class="h-6 shrink-0 px-2 text-xs"
-        data-test="screening-undo"
-        :disabled="undoing"
-        @click="handleUndo"
-      >
-        {{ undoing ? "撤回中…" : "撤回" }}
-      </Button>
-    </div>
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-test="screening-back-task"
+            class="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200/85 bg-white/85 px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11]"
+            @click="goBackToTask"
+          >
+            <ArrowLeft :size="13.5" aria-hidden="true" />
+            <span>返回任务详情</span>
+          </button>
 
-    <!-- 筛选工具栏：阶段过滤 + 智能排序同一行紧凑收纳 -->
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <Label class="sr-only" for="screening-stage-filter">按阶段过滤</Label>
-        <select
-          id="screening-stage-filter"
-          v-model="stageFilter"
-          data-test="screening-stage-filter"
-          class="flex h-8 rounded-md border border-input bg-background px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          @change="handleStageChange()"
-        >
-          <option value="">全部阶段</option>
-          <option value="title_abstract">标题/摘要</option>
-          <option value="fulltext">全文</option>
-          <option value="included">已纳入</option>
-        </select>
+          <h1 class="text-[16px] font-bold tracking-tight text-foreground">
+            PRISMA 2020 文献初筛工作台
+          </h1>
 
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          data-test="screening-priority-toggle"
-          :aria-pressed="priorityEnabled"
-          :disabled="priorityDisabled"
-          @click="togglePriority"
-        >
-          <Sparkles :size="13" aria-hidden="true" />
-          智能排序：{{ priorityEnabled ? "开" : "关" }}
-        </Button>
+          <span
+            class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/28 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:text-emerald-300"
+          >
+            <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span>待筛 {{ pendingQueueCount }} 篇 · 已纳入 {{ includedCount }} 篇</span>
+          </span>
+        </div>
 
-        <Button
-          v-if="includedCount > 0"
-          size="sm"
-          type="button"
-          class="tabular-nums"
-          data-test="screening-create-extraction"
-          :disabled="loadingIncluded"
-          @click="openExtractionFromIncluded"
-        >
-          <Table2 :size="13" aria-hidden="true" />
-          {{ loadingIncluded ? "加载中…" : `生成数据抽取表（已纳入 ${includedCount} 篇）` }}
-        </Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- 四段式阶段胶囊切换槽 + sr-only select 兼容 -->
+          <div
+            class="inline-flex items-center gap-0.5 rounded-full border border-slate-200/75 bg-slate-900/[0.045] p-0.5 dark:border-white/[0.08] dark:bg-white/[0.055]"
+            role="group"
+            aria-label="筛选阶段切换"
+          >
+            <button
+              v-for="tab in STAGE_TABS"
+              :key="tab.value || 'all'"
+              type="button"
+              :data-test="`screening-stage-tab-${tab.value || 'all'}`"
+              :aria-pressed="stageFilter === tab.value"
+              class="rounded-full px-2.5 py-1 text-[11.5px] whitespace-nowrap transition-colors tabular-nums"
+              :class="
+                stageFilter === tab.value
+                  ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-[#1E2E47] dark:text-white'
+                  : 'font-medium text-slate-600 hover:text-foreground dark:text-slate-300'
+              "
+              @click="selectStageTab(tab.value)"
+            >
+              <span>{{ tab.label }}</span>
+              <span v-if="tab.count !== null" class="ml-1 opacity-75">{{ tab.count }}</span>
+            </button>
+          </div>
+
+          <Label class="sr-only" for="screening-stage-filter">按阶段过滤</Label>
+          <select
+            id="screening-stage-filter"
+            v-model="stageFilter"
+            data-test="screening-stage-filter"
+            class="sr-only"
+            @change="handleStageChange()"
+          >
+            <option value="">全部阶段</option>
+            <option value="title_abstract">标题/摘要</option>
+            <option value="fulltext">全文</option>
+            <option value="included">已纳入</option>
+          </select>
+
+          <button
+            type="button"
+            data-test="screening-priority-toggle"
+            :aria-pressed="priorityEnabled"
+            :disabled="priorityDisabled"
+            class="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+            :class="
+              priorityEnabled
+                ? 'border-sky-400/55 bg-sky-500/14 text-sky-700 shadow-[0_0_12px_-3px_rgba(14,165,233,0.35)] dark:border-sky-400/45 dark:bg-sky-400/15 dark:text-sky-200'
+                : 'border-slate-200/85 bg-white/85 text-slate-700 hover:bg-white dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11]'
+            "
+            @click="togglePriority"
+          >
+            <Sparkles :size="13" aria-hidden="true" />
+            <span>智能排序：{{ priorityEnabled ? "开" : "关" }}</span>
+          </button>
+
+          <button
+            type="button"
+            data-test="screening-create-extraction"
+            :disabled="includedCount === 0 || loadingIncluded"
+            class="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-semibold transition-all tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
+            :class="
+              includedCount > 0
+                ? 'vp-studio-cta-btn !rounded-full'
+                : 'border border-slate-200/85 bg-white/75 text-slate-500 dark:border-white/[0.12] dark:bg-white/[0.05] dark:text-slate-400'
+            "
+            @click="openExtractionFromIncluded"
+          >
+            <Table2 :size="13" aria-hidden="true" />
+            <span>
+              {{ loadingIncluded ? "加载中…" : `生成数据抽取表（已纳入 ${includedCount} 篇） →` }}
+            </span>
+          </button>
+
+          <span
+            data-test="screening-shortcut-hint"
+            class="hidden rounded-full border border-slate-200/80 bg-white/70 px-2.5 py-1 font-mono text-[10.5px] text-slate-500 2xl:inline-flex dark:border-white/[0.10] dark:bg-white/[0.05] dark:text-slate-400"
+            title="快捷键：J/K 切换 · I 纳入 · M 待定 · E 排除 · Space 摘要 · Z 撤回"
+          >
+            J/K · I/M/E · Space · Z
+          </span>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        <span>按标题/摘要排序，不自动纳入或排除</span>
-        <span
-          data-test="screening-shortcut-hint"
-          class="hidden rounded border border-border bg-background/70 px-2 py-0.5 font-mono text-[11px] sm:inline-block"
-          title="快捷键：J/K 切换 · I 纳入 · M 待定 · E 排除 · Space 摘要 · Z 撤回"
-        >
-          J/K · I/M/E · Space · Z
-        </span>
-      </div>
-    </div>
+    </header>
+
+    <ErrorBanner
+      v-if="error"
+      :message="error"
+      testid="screening-error"
+      class="shrink-0"
+      @dismiss="error = null"
+    />
 
     <Alert
       v-if="priorityEnabled"
       :variant="priorityTone"
-      class="mb-3"
+      class="shrink-0 py-2"
       data-test="screening-priority-status"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span v-if="priorityLoading">正在计算优先级…</span>
         <span v-else-if="priorityError">{{ priorityError }}</span>
         <span v-else-if="priority">{{ priority.message }}</span>
@@ -926,6 +1023,7 @@ async function handleUndo() {
           size="sm"
           variant="outline"
           type="button"
+          class="h-7 text-xs"
           data-test="screening-priority-reorder"
           :disabled="priorityLoading"
           @click="loadPriority"
@@ -935,293 +1033,499 @@ async function handleUndo() {
       </div>
     </Alert>
 
-    <div class="grid gap-5" :class="prisma && (hasPrismaData || prisma.mermaid) ? 'xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start' : ''">
-      <!-- 左侧：候选筛选队列（首屏焦点） -->
-      <div class="min-w-0">
-        <div v-if="showSkeleton && !records.length" class="space-y-2" data-test="screening-skeleton">
-          <div
-            v-for="i in 3"
-            :key="i"
-            class="h-40 rounded-lg border border-border bg-card p-3.5"
-          >
-            <div class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-            <div class="mt-2 h-3 w-1/3 animate-pulse rounded bg-muted/80 motion-reduce:animate-none" />
-            <div class="mt-3 h-12 w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+    <!-- 严禁 Teleport：保留在组件树内，避开右上 Toaster 与右下胶囊 -->
+    <div
+      v-if="success"
+      data-test="screening-success"
+      role="status"
+      aria-live="polite"
+      class="pointer-events-auto fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-4 right-20 z-30 flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-white/95 px-3.5 py-2 text-xs font-medium text-slate-900 shadow-lg sm:left-auto sm:right-20 sm:max-w-md dark:border-emerald-400/35 dark:bg-[#152238] dark:text-slate-100"
+    >
+      <Check :size="14" class="shrink-0 text-emerald-500" aria-hidden="true" />
+      <span class="min-w-0 flex-1 truncate tabular-nums">{{ success }}</span>
+      <Button
+        v-if="undoTarget"
+        variant="outline"
+        size="sm"
+        type="button"
+        class="h-6 shrink-0 rounded-full px-2.5 text-xs"
+        data-test="screening-undo"
+        :disabled="undoing"
+        @click="handleUndo"
+      >
+        {{ undoing ? "撤回中…" : "撤回" }}
+      </Button>
+    </div>
+
+    <!-- 下方左右等高独立滚动双岛 -->
+    <div class="grid min-h-0 flex-1 gap-3.5 xl:grid-cols-[minmax(0,1fr)_23.5rem] xl:items-stretch">
+      <!-- 舱体 2（左大岛）：候选文献流式筛选队列 -->
+      <div
+        data-test="screening-queue-island"
+        class="vp-glass-tray vp-command-hub-surface flex min-h-0 flex-col rounded-[22px] p-3.5"
+      >
+        <div class="flex shrink-0 items-center justify-between gap-2 pb-2.5">
+          <div class="flex items-center gap-2">
+            <h2 class="text-[13.5px] font-semibold tracking-tight text-foreground">
+              候选文献队列
+            </h2>
+            <span
+              class="rounded-full bg-slate-900/[0.06] px-2 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums dark:bg-white/[0.08] dark:text-slate-300"
+            >
+              {{ displayRecords.length }} 篇
+            </span>
           </div>
+          <span class="hidden text-[11px] text-muted-foreground sm:inline">
+            按标题与摘要辅助排序 · 决策不自动覆盖人工结论
+          </span>
         </div>
 
-        <EmptyState
-          v-else-if="loaded && !loading && !records.length"
-          testid="screening-empty"
-          :title="stageFilter ? '当前阶段暂无候选记录' : '还没有候选记录'"
-          :description="
-            stageFilter
-              ? '切换阶段筛选条件即可查看其他候选文献。'
-              : '先在任务里执行检索，检索结果会作为快照进入筛选队列；跨源重复已在落库时去除。'
-          "
-        >
-          <Button
-            v-if="stageFilter"
-            type="button"
-            variant="outline"
-            size="sm"
-            data-test="screening-reset-stage"
-            @click="stageFilter = ''; void handleStageChange()"
-          >
-            查看全部阶段
-          </Button>
-        </EmptyState>
-
-        <ul v-else-if="records.length" class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-          <li
-            v-for="record in displayRecords"
-            :key="record.record_id"
-            :data-focused="focusedRecordId === record.record_id ? 'true' : undefined"
-            :class="[
-              'border-l-2 px-3.5 py-3 transition-colors duration-150 [contain:layout_style]',
-              rollbackFlashId === record.record_id
-                ? 'border-l-destructive bg-destructive/5 ring-1 ring-inset ring-destructive/60'
-                : focusedRecordId === record.record_id
-                  ? 'border-l-primary bg-primary/5 ring-1 ring-inset ring-primary/30'
-                  : 'border-l-transparent hover:bg-muted/25',
-            ]"
-            :data-test="`screening-row-${record.record_id}`"
-            @click="focusedRecordId = record.record_id"
-          >
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-sm font-medium text-foreground">{{ cleanAbstractLatex(record.title) }}</span>
-                  <Badge :variant="STAGE_TONE[record.current_stage] ?? 'muted'">
-                    {{ STAGE_LABELS[record.current_stage] ?? record.current_stage }}
-                  </Badge>
-                  <Badge
-                    v-if="priorityRanks.get(record.record_id)"
-                    variant="success"
-                    :data-test="`screening-priority-rank-${record.record_id}`"
-                  >
-                    推荐优先 #{{ priorityRanks.get(record.record_id) }}
-                  </Badge>
-                  <Badge
-                    v-if="record.current_verdict === 'exclude'"
-                    variant="destructive"
-                    :data-test="`screening-excluded-badge-${record.record_id}`"
-                  >
-                    已排除{{ record.current_exclusion_reason ? `：${record.current_exclusion_reason}` : "" }}
-                  </Badge>
-                  <Badge
-                    v-else-if="record.current_verdict === 'maybe'"
-                    variant="warning"
-                    :data-test="`screening-maybe-badge-${record.record_id}`"
-                  >
-                    待定
-                  </Badge>
-                </div>
-                <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>{{ record.authors.join("；") || "（无作者）" }}</span>
-                  <code class="rounded bg-muted px-1 py-0.5 text-[11px]">
-                    {{ record.source_id.includes(":") ? record.source_id : `${record.source}:${record.source_id}` }}
-                  </code>
-                  <code v-if="record.doi" class="rounded bg-muted px-1 py-0.5 text-[11px]">
-                    doi:{{ record.doi }}
-                  </code>
-                </div>
-              </div>
-
-              <div
-                v-if="canDecide(record)"
-                class="flex shrink-0 flex-wrap items-center gap-1.5"
-              >
-                <Button
-                  size="sm"
-                  :data-test="`screening-include-${record.record_id}`"
-                  type="button"
-                  :disabled="isRecordBusy(record.record_id)"
-                  @click="handleInclude(record)"
-                >
-                  <Check :size="14" aria-hidden="true" />
-                  <span>纳入</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  :data-test="`screening-maybe-${record.record_id}`"
-                  type="button"
-                  :disabled="isRecordBusy(record.record_id)"
-                  @click="handleMaybe(record)"
-                >
-                  <MinusCircle :size="14" aria-hidden="true" />
-                  <span>待定</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  :data-test="`screening-exclude-${record.record_id}`"
-                  type="button"
-                  :disabled="isRecordBusy(record.record_id)"
-                  @click="openExclude(record)"
-                >
-                  <CircleX :size="14" aria-hidden="true" />
-                  <span>排除</span>
-                </Button>
-              </div>
-            </div>
-
-            <div v-if="record.abstract" class="mt-2">
-              <p
-                data-test="screening-abstract"
-                :class="[
-                  'text-xs leading-relaxed text-muted-foreground',
-                  isAbstractExpanded(record.record_id) ? '' : 'line-clamp-3',
-                ]"
-              >
-                {{ cleanAbstractLatex(record.abstract) }}
-              </p>
-              <button
-                v-if="isLongAbstract(record.abstract)"
-                type="button"
-                :data-test="`screening-abstract-toggle-${record.record_id}`"
-                :aria-expanded="isAbstractExpanded(record.record_id)"
-                class="mt-1 text-[11px] font-medium text-primary underline underline-offset-2 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                @click="toggleAbstract(record.record_id)"
-              >
-                {{ isAbstractExpanded(record.record_id) ? "收起摘要" : "展开全文" }}
-              </button>
-            </div>
-
-            <AnimatedCollapse
-              v-if="instantCloseExcludeId !== record.record_id"
-              :open="excludeFormId === record.record_id"
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+          <div v-if="showSkeleton && !records.length" class="space-y-2.5" data-test="screening-skeleton">
+            <div
+              v-for="i in 3"
+              :key="i"
+              class="h-36 rounded-2xl border border-slate-200/75 bg-white/80 p-4 dark:border-white/[0.07] dark:bg-[#142033]/85"
             >
-              <div
-                class="mt-2.5 flex flex-wrap items-end gap-2 rounded-md border border-border bg-muted/40 p-2.5"
-                :data-test="`screening-exclude-form-${record.record_id}`"
-              >
-                <div class="grid min-w-56 flex-1 gap-1.5">
-                  <Label :for="`screening-exclude-reason-${record.record_id}`" class="text-xs">排除理由（必填）</Label>
-                  <Input
-                    :id="`screening-exclude-reason-${record.record_id}`"
-                    v-model="excludeReason"
-                    :data-test="`screening-exclude-reason-${record.record_id}`"
-                    :aria-invalid="excludeReasonErrorId === record.record_id ? 'true' : undefined"
-                    type="text"
-                    placeholder="如：不相关 / 无全文 / 人群不符"
-                    @input="excludeReasonErrorId === record.record_id && (excludeReasonErrorId = null)"
-                    @keydown="onExcludeInputKeydown(record, $event)"
-                  />
-                  <div
-                    class="flex flex-wrap items-center gap-1.5 pt-0.5"
-                    data-test="screening-exclude-chips"
-                  >
-                    <button
-                      v-for="chip in excludeReasonChips"
-                      :key="chip"
-                      type="button"
-                      data-test="screening-reason-chip"
-                      class="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      :class="excludeReason === chip ? 'border-primary bg-primary/10 text-primary' : ''"
-                      @click="applyExcludeChip(record.record_id, chip)"
+              <div class="h-4 w-2/3 animate-pulse rounded bg-slate-200/80 motion-reduce:animate-none dark:bg-white/[0.08]" />
+              <div class="mt-2 h-3 w-1/3 animate-pulse rounded bg-slate-200/60 motion-reduce:animate-none dark:bg-white/[0.06]" />
+              <div class="mt-3 h-12 w-full animate-pulse rounded bg-slate-200/50 motion-reduce:animate-none dark:bg-white/[0.05]" />
+            </div>
+          </div>
+
+          <EmptyState
+            v-else-if="loaded && !loading && !records.length"
+            testid="screening-empty"
+            :title="stageFilter ? '当前阶段暂无候选记录' : '还没有候选记录'"
+            :description="
+              stageFilter
+                ? '切换阶段筛选条件即可查看其他候选文献。'
+                : '先在任务里执行检索，检索结果会作为快照进入筛选队列；跨源重复已在落库时去除。'
+            "
+          >
+            <Button
+              v-if="stageFilter"
+              type="button"
+              variant="outline"
+              size="sm"
+              data-test="screening-reset-stage"
+              @click="selectStageTab('')"
+            >
+              查看全部阶段
+            </Button>
+          </EmptyState>
+
+          <ul v-else-if="records.length" class="space-y-2.5">
+            <li
+              v-for="record in displayRecords"
+              :key="record.record_id"
+              :data-focused="focusedRecordId === record.record_id ? 'true' : undefined"
+              :class="[
+                'rounded-2xl border px-4 py-3 transition-all duration-150 [contain:layout_style]',
+                rollbackFlashId === record.record_id
+                  ? 'border-destructive/60 bg-rose-50/90 ring-1 ring-inset ring-destructive/60 dark:bg-rose-950/35'
+                  : focusedRecordId === record.record_id
+                    ? 'border-sky-400/65 bg-white/95 ring-2 ring-sky-400/25 shadow-[0_6px_20px_-6px_rgba(14,165,233,0.22)] dark:border-sky-400/50 dark:bg-[#192840]/95'
+                    : 'border-slate-200/75 bg-white/84 hover:bg-white/94 dark:border-white/[0.07] dark:bg-[#142033]/85 dark:hover:bg-[#18263D]/90',
+              ]"
+              :data-test="`screening-row-${record.record_id}`"
+              @click="focusedRecordId = record.record_id"
+            >
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div class="min-w-0 flex-1">
+                  <!-- 微标带 -->
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      :class="[
+                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                        STAGE_PILL_CLASSES[record.current_stage] ?? STAGE_PILL_CLASSES.title_abstract,
+                      ]"
                     >
-                      {{ chip }}
+                      {{ STAGE_LABELS[record.current_stage] ?? record.current_stage }}
+                    </span>
+                    <span
+                      v-if="priorityRanks.get(record.record_id)"
+                      :data-test="`screening-priority-rank-${record.record_id}`"
+                      class="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300"
+                    >
+                      推荐优先 #{{ priorityRanks.get(record.record_id) }}
+                    </span>
+                    <span
+                      v-if="record.current_verdict === 'exclude'"
+                      :data-test="`screening-excluded-badge-${record.record_id}`"
+                      class="inline-flex items-center rounded-full border border-rose-500/35 bg-rose-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/15 dark:text-rose-300"
+                    >
+                      已排除{{ record.current_exclusion_reason ? `：${record.current_exclusion_reason}` : "" }}
+                    </span>
+                    <span
+                      v-else-if="record.current_verdict === 'maybe'"
+                      :data-test="`screening-maybe-badge-${record.record_id}`"
+                      class="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300"
+                    >
+                      待定
+                    </span>
+
+                    <span class="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+                      {{ record.authors.join("；") || "（无作者）" }}
+                    </span>
+                    <code
+                      class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-white/[0.07] dark:text-slate-300"
+                    >
+                      {{ record.source_id.includes(":") ? record.source_id : `${record.source}:${record.source_id}` }}
+                    </code>
+                    <code
+                      v-if="record.doi"
+                      class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-white/[0.07] dark:text-slate-300"
+                    >
+                      doi:{{ record.doi }}
+                    </code>
+                  </div>
+
+                  <!-- 标题 -->
+                  <h3 class="mt-1.5 text-[14px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                    {{ cleanAbstractLatex(record.title) }}
+                  </h3>
+
+                  <!-- 摘要与展开 -->
+                  <div v-if="record.abstract" class="mt-1.5">
+                    <p
+                      data-test="screening-abstract"
+                      :class="[
+                        'text-[12px] leading-relaxed text-slate-600 dark:text-slate-300',
+                        isAbstractExpanded(record.record_id) ? '' : 'line-clamp-3',
+                      ]"
+                    >
+                      {{ cleanAbstractLatex(record.abstract) }}
+                    </p>
+                    <button
+                      v-if="isLongAbstract(record.abstract)"
+                      type="button"
+                      :data-test="`screening-abstract-toggle-${record.record_id}`"
+                      :aria-expanded="isAbstractExpanded(record.record_id)"
+                      class="mt-1 text-[11px] font-medium text-sky-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-sky-400"
+                      @click.stop="toggleAbstract(record.record_id)"
+                    >
+                      {{ isAbstractExpanded(record.record_id) ? "收起摘要" : "展开全文" }}
                     </button>
                   </div>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  :data-test="`screening-exclude-cancel-${record.record_id}`"
-                  type="button"
-                  @click="cancelExclude"
+
+                <!-- 右侧竖排三态等宽果冻决策钮 -->
+                <div
+                  v-if="canDecide(record)"
+                  class="flex shrink-0 flex-row gap-1.5 sm:w-[86px] sm:flex-col"
                 >
-                  取消
-                </Button>
-                <Button
-                  size="sm"
-                  :data-test="`screening-exclude-submit-${record.record_id}`"
-                  type="button"
-                  @click="submitExclude(record)"
-                >
-                  确认排除
-                </Button>
+                  <button
+                    type="button"
+                    :data-test="`screening-include-${record.record_id}`"
+                    :disabled="isRecordBusy(record.record_id)"
+                    class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/14 px-2.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/22 disabled:opacity-50 sm:flex-none dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300 dark:hover:bg-emerald-400/24"
+                    @click.stop="handleInclude(record)"
+                  >
+                    <Check :size="13.5" aria-hidden="true" />
+                    <span>纳入</span>
+                  </button>
+                  <button
+                    type="button"
+                    :data-test="`screening-maybe-${record.record_id}`"
+                    :disabled="isRecordBusy(record.record_id)"
+                    class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/14 px-2.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/22 disabled:opacity-50 sm:flex-none dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/24"
+                    @click.stop="handleMaybe(record)"
+                  >
+                    <MinusCircle :size="13.5" aria-hidden="true" />
+                    <span>待定</span>
+                  </button>
+                  <button
+                    type="button"
+                    :data-test="`screening-exclude-${record.record_id}`"
+                    :disabled="isRecordBusy(record.record_id)"
+                    class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-500/18 disabled:opacity-50 sm:flex-none dark:border-rose-400/30 dark:bg-rose-400/12 dark:text-rose-300 dark:hover:bg-rose-400/22"
+                    @click.stop="openExclude(record)"
+                  >
+                    <CircleX :size="13.5" aria-hidden="true" />
+                    <span>排除</span>
+                  </button>
+                </div>
               </div>
-            </AnimatedCollapse>
-          </li>
-        </ul>
+
+              <!-- 行内排除理由微晶抽屉 -->
+              <AnimatedCollapse
+                v-if="instantCloseExcludeId !== record.record_id"
+                :open="excludeFormId === record.record_id"
+              >
+                <div
+                  class="mt-2.5 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200/80 bg-slate-900/[0.035] p-3 dark:border-white/[0.08] dark:bg-[#101A2B]"
+                  :data-test="`screening-exclude-form-${record.record_id}`"
+                  @click.stop
+                >
+                  <div class="grid min-w-56 flex-1 gap-1.5">
+                    <Label :for="`screening-exclude-reason-${record.record_id}`" class="text-xs font-medium">
+                      排除理由（必填）
+                    </Label>
+                    <Input
+                      :id="`screening-exclude-reason-${record.record_id}`"
+                      v-model="excludeReason"
+                      :data-test="`screening-exclude-reason-${record.record_id}`"
+                      :aria-invalid="excludeReasonErrorId === record.record_id ? 'true' : undefined"
+                      type="text"
+                      placeholder="如：不相关 / 无全文 / 人群不符"
+                      class="h-8 border-slate-200/90 bg-white/95 text-xs dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-100"
+                      @input="excludeReasonErrorId === record.record_id && (excludeReasonErrorId = null)"
+                      @keydown="onExcludeInputKeydown(record, $event)"
+                    />
+                    <div
+                      class="flex flex-wrap items-center gap-1.5 pt-0.5"
+                      data-test="screening-exclude-chips"
+                    >
+                      <button
+                        v-for="chip in excludeReasonChips"
+                        :key="chip"
+                        type="button"
+                        data-test="screening-reason-chip"
+                        class="rounded-full border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        :class="
+                          excludeReason === chip
+                            ? 'border-sky-400/60 bg-sky-500/14 font-semibold text-sky-700 dark:text-sky-300'
+                            : 'border-slate-200/85 bg-white/85 text-slate-600 hover:border-sky-400/45 hover:text-foreground dark:border-white/[0.1] dark:bg-[#152238] dark:text-slate-300'
+                        "
+                        @click="applyExcludeChip(record.record_id, chip)"
+                      >
+                        {{ chip }}
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      :data-test="`screening-exclude-cancel-${record.record_id}`"
+                      type="button"
+                      class="h-8 rounded-full px-3 text-xs dark:border-white/[0.14] dark:bg-white/[0.06]"
+                      @click="cancelExclude"
+                    >
+                      取消
+                    </Button>
+                    <Button
+                      size="sm"
+                      :data-test="`screening-exclude-submit-${record.record_id}`"
+                      type="button"
+                      class="h-8 rounded-full bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-500"
+                      @click="submitExclude(record)"
+                    >
+                      确认排除
+                    </Button>
+                  </div>
+                </div>
+              </AnimatedCollapse>
+            </li>
+          </ul>
+        </div>
       </div>
 
-      <!-- 右侧：PRISMA 漏斗与 Mermaid 流程图 -->
-      <aside v-if="prisma && (hasPrismaData || prisma.mermaid)" class="space-y-4">
-        <FunnelChart
-          v-if="hasPrismaData"
-          data-test="screening-prisma"
-          :stages="funnelStages"
-          title="筛选漏斗"
-          unit="条"
-          :period-label="`共 ${prisma.identified_total} 条识别记录`"
-        />
-
-        <p
-          v-if="prisma?.corpus_locked"
-          class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
-          data-test="screening-corpus-locked-note"
+      <!-- 舱体 3（右窄岛）：PRISMA 2020 实时筛选漏斗与流程图预览 -->
+      <aside
+        data-test="screening-prisma-island"
+        class="vp-glass-tray vp-command-hub-surface flex min-h-0 flex-col rounded-[22px] p-3.5"
+      >
+        <div
+          v-if="prisma && (hasPrismaData || prisma.mermaid)"
+          class="flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5"
         >
-          本任务为自主锁定语料：{{ prisma.corpus_locked_total ?? 0 }} 篇文献已直接纳入，未经检索与 PRISMA 筛选流程。
-        </p>
+          <!-- 上半部：PRISMA 2020 四级递进漏斗 -->
+          <div v-if="hasPrismaData" data-test="screening-prisma" class="shrink-0 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <Filter :size="14" class="text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                <h2 class="text-[13.5px] font-semibold tracking-tight text-foreground">
+                  PRISMA 2020 筛选漏斗
+                </h2>
+              </div>
+              <span
+                class="rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:text-emerald-300"
+              >
+                总体转化 {{ overallRate }}%
+              </span>
+            </div>
+            <p class="text-[11px] text-muted-foreground tabular-nums">
+              共 {{ prisma.identified_total }} 篇识别文献
+            </p>
 
-        <div v-if="prisma.mermaid" class="rounded-lg border border-border bg-card p-3">
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <h2 class="text-xs font-semibold tracking-tight text-foreground">PRISMA 流程图</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              class="h-7 px-2 text-xs"
-              data-test="screening-mermaid-copy"
-              @click="copyMermaidSource"
-            >
-              <AnimatePresence mode="wait" :initial="false">
-                <Motion
-                  :key="mermaidCopied ? 'copied' : 'copy'"
-                  as="span"
-                  class="inline-flex items-center gap-1"
-                  :initial="{ opacity: 0, scale: reducedMotion ? 1 : 0.85 }"
-                  :animate="{ opacity: 1, scale: 1 }"
-                  :exit="{ opacity: 0, scale: reducedMotion ? 1 : 0.85 }"
-                  :transition="TRANSITION_MICRO"
+            <!-- 4 级递进微晶阶梯卡 + 垂直 userSpaceOnUse 矢量渐变箭头 -->
+            <div class="space-y-1">
+              <template v-for="(step, idx) in funnelSteps" :key="step.id">
+                <div
+                  :data-test="`screening-funnel-step-${step.id}`"
+                  :class="[
+                    'flex items-center justify-between gap-2 rounded-[13px] border px-3 py-2',
+                    step.isFinal
+                      ? 'vp-prisma-final-card'
+                      : 'border-slate-200/80 bg-white/88 dark:border-white/[0.08] dark:bg-[#142033]/90',
+                  ]"
                 >
-                  <Check v-if="mermaidCopied" :size="12" class="text-success" aria-hidden="true" />
-                  <Copy v-else :size="12" aria-hidden="true" />
-                  <span>{{ mermaidCopied ? "已复制" : "复制源码" }}</span>
-                </Motion>
-              </AnimatePresence>
-            </Button>
+                  <span
+                    class="text-[12px] font-semibold"
+                    :class="step.isFinal ? 'text-emerald-800 dark:text-emerald-200' : 'text-foreground'"
+                  >
+                    {{ step.label }}
+                  </span>
+                  <div class="flex items-center gap-1.5 tabular-nums">
+                    <span
+                      v-if="step.lossLabel"
+                      class="rounded-full bg-slate-900/[0.05] px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/[0.07] dark:text-slate-400"
+                    >
+                      {{ step.lossLabel }}
+                    </span>
+                    <span
+                      class="text-[13px] font-bold"
+                      :class="step.isFinal ? 'text-emerald-700 dark:text-emerald-300' : 'text-foreground'"
+                    >
+                      {{ step.value.toLocaleString() }} 篇
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  v-if="idx < funnelSteps.length - 1"
+                  class="flex items-center justify-center py-0.5"
+                  aria-hidden="true"
+                >
+                  <svg
+                    width="20"
+                    height="16"
+                    viewBox="0 0 20 16"
+                    fill="none"
+                    data-test="prisma-funnel-arrow"
+                    class="overflow-visible drop-shadow-[0_0_4px_rgba(56,189,248,0.45)]"
+                  >
+                    <defs>
+                      <linearGradient
+                        :id="`${prismaArrowGradId}-${idx}`"
+                        gradientUnits="userSpaceOnUse"
+                        x1="10"
+                        y1="1"
+                        x2="10"
+                        y2="15"
+                      >
+                        <stop offset="0%" stop-color="#38BDF8" />
+                        <stop offset="52%" stop-color="#818CF8" />
+                        <stop offset="100%" stop-color="#10B981" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M10 1V13.5"
+                      :stroke="`url(#${prismaArrowGradId}-${idx})`"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                    />
+                    <path
+                      d="M6 10L10 14.2L14 10"
+                      :stroke="`url(#${prismaArrowGradId}-${idx})`"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </div>
+              </template>
+            </div>
+
+            <!-- 排除原因分布微进度条 -->
+            <div
+              v-if="exclusionReasonRows.length"
+              class="space-y-1.5 rounded-[13px] border border-slate-200/75 bg-white/78 p-2.5 dark:border-white/[0.08] dark:bg-[#142033]/80"
+            >
+              <p class="text-[11px] font-semibold text-foreground">排除原因分布</p>
+              <div v-for="item in exclusionReasonRows" :key="item.reason" class="space-y-1">
+                <div class="flex items-center justify-between text-[10.5px] text-slate-600 tabular-nums dark:text-slate-300">
+                  <span class="truncate">{{ item.reason }}（{{ item.count }} 篇）</span>
+                  <span class="shrink-0 font-medium">{{ item.percent }}%</span>
+                </div>
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.08]">
+                  <div
+                    class="h-full rounded-full"
+                    :class="item.barClass"
+                    :style="{ width: `${item.percent}%` }"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div
-            v-if="mermaidSvg"
-            class="mb-2.5 overflow-x-auto rounded-md border border-border bg-background p-2 [&>svg]:mx-auto [&>svg]:h-auto [&>svg]:max-w-full"
-            data-test="screening-mermaid-diagram"
-            v-html="mermaidSvg"
-          />
-          <p v-else-if="mermaidRenderError" class="mb-2 text-[11px] text-muted-foreground">
-            流程图预览暂不可用，可复制下方 Mermaid 源码在论文工具中渲染。
+          <p
+            v-if="prisma.corpus_locked"
+            class="mt-2 shrink-0 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 text-xs text-slate-600 dark:border-white/[0.08] dark:bg-[#142033]/85 dark:text-slate-300"
+            data-test="screening-corpus-locked-note"
+          >
+            本任务为自主锁定语料：{{ prisma.corpus_locked_total ?? 0 }} 篇文献已直接纳入，未经检索与 PRISMA 筛选流程。
           </p>
 
-          <details
-            :open="!mermaidSvg"
-            data-test="screening-mermaid-details"
-            class="space-y-1"
-          >
-            <summary class="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground select-none hover:text-foreground">
-              <Code2 :size="12" aria-hidden="true" />
-              <span>{{ mermaidSvg ? "查看 Mermaid 源码" : "Mermaid 源码" }}</span>
-            </summary>
-            <pre
-              class="max-h-48 overflow-auto rounded-md bg-muted/50 p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground"
-              data-test="screening-mermaid"
-              >{{ prisma.mermaid }}</pre
+          <!-- 下半部：PRISMA 流程图（夜间深岩板 #1C2534 护眼底） -->
+          <div v-if="prisma.mermaid" class="mt-2.5 flex min-h-[160px] flex-1 flex-col">
+            <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+              <h3 class="text-xs font-semibold tracking-tight text-foreground">PRISMA 流程图</h3>
+              <button
+                type="button"
+                data-test="screening-mermaid-copy"
+                class="inline-flex h-6 items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2 text-[11px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-foreground dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.11]"
+                @click="copyMermaidSource"
+              >
+                <AnimatePresence mode="wait" :initial="false">
+                  <Motion
+                    :key="mermaidCopied ? 'copied' : 'copy'"
+                    as="span"
+                    class="inline-flex items-center gap-1"
+                    :initial="{ opacity: 0, scale: reducedMotion ? 1 : 0.85 }"
+                    :animate="{ opacity: 1, scale: 1 }"
+                    :exit="{ opacity: 0, scale: reducedMotion ? 1 : 0.85 }"
+                    :transition="TRANSITION_MICRO"
+                  >
+                    <Check v-if="mermaidCopied" :size="11.5" class="text-emerald-500" aria-hidden="true" />
+                    <Copy v-else :size="11.5" aria-hidden="true" />
+                    <span>{{ mermaidCopied ? "已复制" : "复制源码" }}</span>
+                  </Motion>
+                </AnimatePresence>
+              </button>
+            </div>
+
+            <div
+              v-if="mermaidSvg"
+              data-test="screening-mermaid-diagram"
+              class="flex min-h-[120px] flex-1 items-center justify-center overflow-auto rounded-xl border border-slate-200/80 bg-white/92 p-2 dark:border-white/[0.08] dark:bg-[#1C2534] [&>svg]:mx-auto [&>svg]:max-h-full [&>svg]:!w-auto [&>svg]:max-w-full"
+              v-html="mermaidSvg"
+            />
+            <p v-else-if="mermaidRenderError" class="mb-2 text-[11px] text-muted-foreground">
+              流程图预览暂不可用，可复制下方 Mermaid 源码在论文工具中渲染。
+            </p>
+
+            <details
+              :open="!mermaidSvg"
+              data-test="screening-mermaid-details"
+              class="mt-1.5 shrink-0 space-y-1"
             >
-          </details>
+              <summary class="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground select-none hover:text-foreground">
+                <Code2 :size="12" aria-hidden="true" />
+                <span>{{ mermaidSvg ? "查看 Mermaid 源码" : "Mermaid 源码" }}</span>
+              </summary>
+              <pre
+                class="max-h-28 overflow-auto rounded-xl border border-slate-200/75 bg-white/85 p-2 font-mono text-[10.5px] leading-relaxed text-slate-600 dark:border-white/[0.08] dark:bg-[#142033] dark:text-slate-300"
+                data-test="screening-mermaid"
+                >{{ prisma.mermaid }}</pre
+              >
+            </details>
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center"
+        >
+          <span class="flex size-10 items-center justify-center rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-300">
+            <Filter :size="18" aria-hidden="true" />
+          </span>
+          <p class="text-xs font-semibold text-foreground">PRISMA 2020 实时筛选漏斗</p>
+          <p class="text-[11px] leading-relaxed text-muted-foreground">
+            完成文献检索并开始逐条筛选后，右侧将实时同步呈现 4 级递进漏斗与 Mermaid 流程图。
+          </p>
         </div>
       </aside>
     </div>

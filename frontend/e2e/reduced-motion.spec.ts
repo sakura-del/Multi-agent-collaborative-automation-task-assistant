@@ -158,7 +158,7 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
     expect(cur).not.toBe(total);
   });
 
-  test("RM-3：FunnelChart 在 reduced-motion 下隐藏粒子且数据正常展示", async ({
+  test("RM-3：PRISMA 筛选漏斗在 reduced-motion 下隐藏粒子且数据正常展示", async ({
     page,
     request,
   }) => {
@@ -168,7 +168,7 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
 
     const funnel = page.locator('[data-test="screening-prisma"]');
     await expect(funnel).toBeVisible({ timeout: 30_000 });
-    await expect(funnel.locator('svg[role="img"]')).toBeVisible();
+    await expect(funnel.locator('[data-test="prisma-funnel-arrow"]').first()).toBeVisible();
     await expect(funnel).toContainText("总体转化");
 
     expect(await funnel.locator(".funnel-particles").count()).toBe(0);

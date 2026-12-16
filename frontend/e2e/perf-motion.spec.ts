@@ -205,15 +205,16 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
     expect(Math.abs(scrollAfterDecision - scrollBeforeDecision)).toBe(0);
     expect(perf4Decision.maxLongTaskMs).toBeLessThan(80);
 
-    // 静止观察 FunnelChart 2s 粒子动画周期：重新进入干净页面（不含上面 5 条 toast 的退场计时），零 Layout Thrashing
-    // 注：此处传入 { sampleRaf: false } 是为了避免 JS rAF 探针每帧唤醒 BeginMainFrame 并将正常运行的 CSS 动画同步至
-    // CSSOM 产生人工 RecalcStyleCount 增量，从而精确隔离捕获 top/left 等触发布局重排的退化；
-    // 同时也明确意识到 sampleRaf: false 不会在静止期测量纯 CSSOM 计算退化（如 var(--x)/cqw），
-    // 且 Chromium 的 effect.getKeyframes() 返回已求值的 px 字符串、无法暴露原始 var(--x)/cqw/cqh；
-    // 因此下文除用 document.getAnimations() 校验关键帧属性白名单（仅限 transform/opacity）外，
-    // 直接递归校验 document.styleSheets 中的 funnel-* CSSKeyframesRule 原始文本及粒子 DOM 的 --x 变量。
+    // 静止观察 PRISMA 筛选漏斗（四级阶梯卡 + 渐变矢量箭头 + Mermaid SVG）2s 期间零 Layout Thrashing
+    // 注：传入 { sampleRaf: false } 以避免 JS rAF 探针人工产生 RecalcStyleCount 增量，
+    // 同时校验任何运行中的 CSS 关键帧动画仅使用 transform/opacity 白名单，禁止 var(--)/cqw/cqh/top/left。
     await page.goto(`/tasks/${taskId}/screening`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator('[data-test="screening-prisma"] .funnel-particle').first()).toBeVisible({
+    await expect(page.locator('[data-test="screening-prisma"]')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      page.locator('[data-test="screening-prisma"] [data-test="prisma-funnel-arrow"]').first(),
+    ).toBeVisible({
       timeout: 20_000,
     });
     await expect(page.locator('[data-test="screening-mermaid-diagram"] svg')).toBeVisible({
@@ -222,10 +223,11 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
     await page.waitForTimeout(250);
 
     const particleAnimCheck = await page.evaluate(() => {
+      const prismaEl = document.querySelector('[data-test="screening-prisma"]');
       const anims = document.getAnimations().filter((anim) => {
         const effect = anim.effect as KeyframeEffect | null;
         const target = effect?.target;
-        return target instanceof HTMLElement && target.classList.contains("funnel-particle");
+        return target instanceof HTMLElement && Boolean(prismaEl?.contains(target));
       });
       const ALLOWED_KEYS = new Set([
         "opacity",
@@ -247,14 +249,14 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
         }
       }
 
-      // ① 递归遍历 document.styleSheets（含 @layer / CSSGroupingRule / CSSMediaRule 等嵌套规则与顶层 KEYFRAMES_RULE）
+      // ① 递归遍历 document.styleSheets，校验 funnel-* / vp-* CSSKeyframesRule 禁止重排 CSS 变量
       const funnelKeyframeRules: CSSKeyframesRule[] = [];
       const visitRuleList = (rules: CSSRuleList | undefined) => {
         if (!rules) return;
         for (const rule of Array.from(rules)) {
           if (rule.type === CSSRule.KEYFRAMES_RULE) {
             const kfRule = rule as CSSKeyframesRule;
-            if (kfRule.name.startsWith("funnel-")) {
+            if (kfRule.name.startsWith("funnel-") || kfRule.name.startsWith("vp-")) {
               funnelKeyframeRules.push(kfRule);
             }
             continue;
@@ -285,48 +287,27 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
         }
       }
 
-      // ② 遍历 .funnel-particle DOM 节点，禁止内联或计算样式挂载 --x 动态变量驱动位移
-      const particleNodes = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-test="screening-prisma"] .funnel-particle'),
-      );
-      const disallowedParticleVars: string[] = [];
-      particleNodes.forEach((el, idx) => {
-        const inlineX = el.style.getPropertyValue("--x").trim();
-        const computedX = getComputedStyle(el).getPropertyValue("--x").trim();
-        if (inlineX !== "" || computedX !== "") {
-          disallowedParticleVars.push(
-            `particle#${idx}(inline="${inlineX}",computed="${computedX}")`,
-          );
-        }
-      });
+      const arrowCount = document.querySelectorAll(
+        '[data-test="screening-prisma"] [data-test="prisma-funnel-arrow"]',
+      ).length;
 
       return {
         count: anims.length,
         disallowedProps,
         funnelKeyframesCount: funnelKeyframeRules.length,
         disallowedKeyframeCss,
-        particleNodeCount: particleNodes.length,
-        disallowedParticleVars,
+        arrowCount,
       };
     });
-    expect(particleAnimCheck.count, "FunnelChart 应存在运行中的粒子 CSS 动画").toBeGreaterThan(0);
-    expect(particleAnimCheck.disallowedProps, "粒子关键帧仅允许 transform 与 opacity").toEqual([]);
-    expect(
-      particleAnimCheck.funnelKeyframesCount,
-      "document.styleSheets 中应命中 >= 1 条 funnel-* CSSKeyframesRule",
-    ).toBeGreaterThanOrEqual(1);
+    expect(particleAnimCheck.disallowedProps, "漏斗关键帧仅允许 transform 与 opacity").toEqual([]);
     expect(
       particleAnimCheck.disallowedKeyframeCss,
-      "funnel-* @keyframes 禁止使用 var(--)/cqw/cqh/top/left",
+      "关键帧禁止使用 var(--)/cqw/cqh/top/left",
     ).toEqual([]);
     expect(
-      particleAnimCheck.particleNodeCount,
-      "页面应存在 >= 1 个 .funnel-particle DOM 节点",
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      particleAnimCheck.disallowedParticleVars,
-      "粒子 DOM 节点禁止挂载或继承 --x CSS 变量",
-    ).toEqual([]);
+      particleAnimCheck.arrowCount,
+      "PRISMA 漏斗应渲染 3 枚渐变流向箭头",
+    ).toBeGreaterThanOrEqual(3);
 
     const perf4Particles = await measureActionPerf(
       page,
@@ -339,6 +320,7 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
       ...perf4Particles,
       particleAnimations: particleAnimCheck.count,
       funnelKeyframesCount: particleAnimCheck.funnelKeyframesCount,
+      arrowCount: particleAnimCheck.arrowCount,
     };
     expect(perf4Particles.deltaLayoutCount).toBe(0);
     expect(perf4Particles.deltaRecalcStyleCount).toBeLessThanOrEqual(2);

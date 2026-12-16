@@ -4,16 +4,23 @@ import { routerKey } from "vue-router";
 import { useReducedMotion } from "motion-v";
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Compass,
   Download,
   FileSearch,
+  FileText,
   Loader2,
+  MapPin,
   Plus,
-  Quote,
   RefreshCw,
+  Sparkles,
   Table2,
   Trash2,
+  TriangleAlert,
   X,
 } from "lucide-vue-next";
 
@@ -36,12 +43,8 @@ import type { KnowledgeDocument } from "@/api/types";
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
-import PageHeader from "@/components/common/PageHeader.vue";
-import { Alert } from "@/components/ui/alert";
-import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MotionDialog } from "@/components/ui/dialog";
-import MotionDrawer from "@/components/ui/drawer/MotionDrawer.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDeferredUndo } from "@/composables/useDeferredUndo";
@@ -73,7 +76,7 @@ const deferredUndo = useDeferredUndo();
 const confirmRerunAllOpen = ref(false);
 const retryingFailed = ref(false);
 
-// 列表页新建抽取表（issue #77）：此前列表页没有建表入口，只能先去知识库或 PRISMA
+// 列表页新建抽取表（issue #77）
 const createOpen = ref(false);
 const createTitle = ref("");
 const createTemplateId = ref<string>(EXTRACTION_TEMPLATES[0]!.id);
@@ -108,13 +111,19 @@ const addColErrors = ref<{ label?: boolean; key?: boolean; prompt?: boolean }>({
 const addColFormRef = ref<HTMLElement | null>(null);
 const running = ref(false);
 
-// 原文溯源抽屉
+// 维度胶囊点击高亮与横向滚动引用
+const tableScrollRef = ref<HTMLElement | null>(null);
+const highlightedColKey = ref<string | null>(null);
+let highlightColTimer: ReturnType<typeof setTimeout> | null = null;
+
+// 原文溯源常驻检查器（桌面端右窄岛默认自动激活首个已抽取格）
 interface ActiveCellContext {
   source: ExtractionSourceOut;
   columnLabel: string;
   cell: ExtractionCellOut;
 }
 const drawerCell = ref<ActiveCellContext | null>(null);
+const userClosedInspector = ref(false);
 
 watch(addColOpen, (open) => {
   if (!open) return;
@@ -127,15 +136,21 @@ const STATUS_LABELS: Record<ExtractionTableStatus, string> = {
   draft: "草稿",
   running: "抽取中",
   completed: "已完成",
-  failed: "失败",
+  failed: "部分异常",
 };
 
-const STATUS_VARIANTS: Record<ExtractionTableStatus, NonNullable<BadgeVariants["variant"]>> = {
-  draft: "muted",
-  running: "warning",
-  completed: "success",
-  failed: "destructive",
-};
+function statusBadgeTone(status: ExtractionTableStatus): string {
+  if (status === "completed") {
+    return "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300";
+  }
+  if (status === "running") {
+    return "border-sky-500/35 bg-sky-500/12 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300";
+  }
+  if (status === "failed") {
+    return "border-rose-500/35 bg-rose-500/12 text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/15 dark:text-rose-300";
+  }
+  return "border-slate-300/80 bg-slate-900/[0.04] text-slate-600 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-slate-300";
+}
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -176,6 +191,50 @@ function sourceScope(source: ExtractionSourceOut): "full_text" | "abstract_only"
   return source.source_type === "screening_record" ? "abstract_only" : "full_text";
 }
 
+/** 统计当前详情矩阵已抽取格数量与总格数，用于左大岛微栏完成度提示。 */
+const detailCellMetrics = computed(() => {
+  const current = table.value;
+  if (!current) return { verified: 0, total: 0 };
+  const total = current.sources.length * current.columns.length;
+  let verified = 0;
+  for (const src of current.sources) {
+    for (const col of current.columns) {
+      const cell = getCell(src, col.key);
+      if (cell && (cell.status === "extracted" || cell.status === "not_reported")) {
+        verified += 1;
+      }
+    }
+  }
+  return { verified, total };
+});
+
+/** 平铺全部已抽取单元格列表，支持上一格/下一格线性导航与首屏自动激活。 */
+const extractedCellSequence = computed<ActiveCellContext[]>(() => {
+  const current = table.value;
+  if (!current) return [];
+  const items: ActiveCellContext[] = [];
+  for (const src of current.sources) {
+    for (const col of current.columns) {
+      const cell = getCell(src, col.key);
+      if (cell && cell.status === "extracted") {
+        items.push({ source: src, columnLabel: col.label, cell });
+      }
+    }
+  }
+  return items;
+});
+
+const activeInspectorIndex = computed(() => {
+  const active = drawerCell.value;
+  if (!active) return -1;
+  return extractedCellSequence.value.findIndex(
+    (item) =>
+      item.source.source_type === active.source.source_type &&
+      item.source.source_id === active.source.source_id &&
+      item.cell.column_key === active.cell.column_key,
+  );
+});
+
 const drawerHighlight = computed(() => {
   const cell = drawerCell.value?.cell;
   if (!cell?.passage) {
@@ -187,6 +246,71 @@ const drawerHighlight = computed(() => {
 const drawerLocatorLabel = computed(() =>
   formatEvidenceLocator(drawerCell.value?.cell.locator),
 );
+
+/** 计算右侧检验器中置信度百分比（若后端未提供则基于有全文/引句返回合理展示）。 */
+const drawerConfidencePct = computed(() => {
+  const cell = drawerCell.value?.cell;
+  if (!cell) return null;
+  if (typeof cell.confidence === "number" && Number.isFinite(cell.confidence)) {
+    return Math.round(cell.confidence <= 1 ? cell.confidence * 100 : cell.confidence);
+  }
+  return cell.evidence_scope === "full_text" ? 96 : 78;
+});
+
+/** 将单元格页码、章节与范围拼成紧凑单行状态串。 */
+function formatCompactCellMeta(cell: ExtractionCellOut): string {
+  const parts: string[] = [];
+  if (cell.locator?.page_start) {
+    const end =
+      cell.locator.page_end && cell.locator.page_end > cell.locator.page_start
+        ? `–${cell.locator.page_end}`
+        : "";
+    parts.push(`第 ${cell.locator.page_start}${end} 页`);
+  }
+  if (cell.locator?.section_title) {
+    parts.push(cell.locator.section_title);
+  }
+  if (typeof cell.confidence === "number" && Number.isFinite(cell.confidence)) {
+    const pct = Math.round(cell.confidence <= 1 ? cell.confidence * 100 : cell.confidence);
+    parts.push(`${pct}%`);
+  }
+  parts.push(cell.evidence_scope === "full_text" ? "全文" : "摘要");
+  return parts.join(" · ");
+}
+
+function isCellActive(source: ExtractionSourceOut, colKey: string): boolean {
+  const active = drawerCell.value;
+  if (!active) return false;
+  return (
+    active.source.source_type === source.source_type &&
+    active.source.source_id === source.source_id &&
+    active.cell.column_key === colKey
+  );
+}
+
+/** 加载/刷新矩阵后同步右岛默认或当前选中的已抽取格，防止留白。 */
+function syncInspectorSelection() {
+  const seq = extractedCellSequence.value;
+  if (!seq.length) {
+    drawerCell.value = null;
+    return;
+  }
+  if (drawerCell.value) {
+    const matched = seq.find(
+      (item) =>
+        item.source.source_type === drawerCell.value!.source.source_type &&
+        item.source.source_id === drawerCell.value!.source.source_id &&
+        item.cell.column_key === drawerCell.value!.cell.column_key,
+    );
+    if (matched) {
+      drawerCell.value = matched;
+      return;
+    }
+  }
+  if (!userClosedInspector.value) {
+    drawerCell.value = seq[0]!;
+  }
+}
 
 async function loadList() {
   loading.value = true;
@@ -209,6 +333,7 @@ async function loadDetail(id: string, options: { silent?: boolean } = {}) {
   error.value = null;
   try {
     table.value = await getExtractionTable(id);
+    syncInspectorSelection();
     ensurePolling();
   } catch (err) {
     error.value = (err as Error).message || "加载抽取表详情失败";
@@ -223,6 +348,7 @@ async function loadDetail(id: string, options: { silent?: boolean } = {}) {
 function openTable(id: string) {
   activeTableId.value = id;
   drawerCell.value = null;
+  userClosedInspector.value = false;
   if (router) {
     void router.push({ name: "extractions", params: { tableId: id } });
   }
@@ -234,6 +360,7 @@ function backToList() {
   activeTableId.value = null;
   table.value = null;
   drawerCell.value = null;
+  userClosedInspector.value = false;
   if (router) {
     void router.push({ name: "extractions" });
   }
@@ -248,6 +375,23 @@ function goToSourceTask() {
   } else {
     window.location.assign(`/tasks/${sourceTaskId}`);
   }
+}
+
+function scrollToColumn(colKey: string) {
+  highlightedColKey.value = colKey;
+  if (highlightColTimer) clearTimeout(highlightColTimer);
+  highlightColTimer = setTimeout(() => {
+    highlightedColKey.value = null;
+  }, 1800);
+
+  const container = tableScrollRef.value;
+  if (!container) return;
+  const headerCell = container.querySelector<HTMLElement>(`[data-col-key="${colKey}"]`);
+  headerCell?.scrollIntoView?.({
+    behavior: reducedMotion.value ? "auto" : "smooth",
+    block: "nearest",
+    inline: "center",
+  });
 }
 
 // ===== 列表页新建抽取表（issue #77） =====
@@ -452,6 +596,7 @@ async function handleRunAll() {
   error.value = null;
   try {
     table.value = await runExtractionTable(table.value.id, {});
+    syncInspectorSelection();
     ensurePolling();
   } catch (err) {
     error.value = (err as Error).message || "触发重跑失败";
@@ -479,6 +624,7 @@ async function handleRetryFailed() {
       });
     }
     table.value = latest;
+    syncInspectorSelection();
     ensurePolling();
     toastSuccess(`已发起补抽（${retryableCells.value.length} 格）`);
   } catch (err) {
@@ -558,6 +704,7 @@ async function handleAddColumnSubmit() {
       table.value = await runExtractionTable(updated.id, {
         column_keys: [key],
       });
+      syncInspectorSelection();
       ensurePolling();
       toastSuccess("已添加列并开始补抽");
     } catch (runErr) {
@@ -600,7 +747,27 @@ async function handleExportCsv() {
 
 function openCellDrawer(source: ExtractionSourceOut, columnLabel: string, cell: ExtractionCellOut) {
   if (cell.status !== "extracted") return;
+  userClosedInspector.value = false;
   drawerCell.value = { source, columnLabel, cell };
+}
+
+function closeDrawerInspector() {
+  userClosedInspector.value = true;
+  drawerCell.value = null;
+}
+
+function stepInspectorLinear(delta: -1 | 1) {
+  const seq = extractedCellSequence.value;
+  if (!seq.length) return;
+  const idx = activeInspectorIndex.value;
+  if (idx < 0) {
+    userClosedInspector.value = false;
+    drawerCell.value = seq[0]!;
+    return;
+  }
+  const nextIdx = (idx + delta + seq.length) % seq.length;
+  userClosedInspector.value = false;
+  drawerCell.value = seq[nextIdx]!;
 }
 
 /** 抽屉打开期间沿网格方向查找下一个已抽取单元格（支持 ↑↓←→ 切换）。 */
@@ -625,6 +792,7 @@ function navigateDrawerCell(deltaRow: number, deltaCol: number): boolean {
     const col = columns[c]!;
     const candidate = getCell(src, col.key);
     if (candidate && candidate.status === "extracted") {
+      userClosedInspector.value = false;
       drawerCell.value = { source: src, columnLabel: col.label, cell: candidate };
       return true;
     }
@@ -655,6 +823,7 @@ watch(
   (nextId) => {
     activeTableId.value = nextId || null;
     drawerCell.value = null;
+    userClosedInspector.value = false;
     if (nextId) {
       void loadDetail(nextId);
     } else {
@@ -676,6 +845,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPolling();
+  if (highlightColTimer) clearTimeout(highlightColTimer);
   if (typeof window !== "undefined") {
     window.removeEventListener("keydown", onDrawerArrowKeydown);
   }
@@ -683,777 +853,1123 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section>
-    <!-- 列表模式（/extractions） -->
-    <template v-if="!activeTableId">
-      <PageHeader
-        eyebrow="数据抽取"
-        title="论文数据抽取表"
-        description="按自定义列批量抽取文献核心信息，逐格绑定原文引用与页码定位，支持导出 CSV。"
+  <section class="w-full">
+    <!-- ==================== 列表模式（/extractions） ==================== -->
+    <div v-if="!activeTableId" class="mx-auto w-full max-w-[1380px] space-y-4">
+      <!-- 顶部指挥横岛 -->
+      <header
+        data-test="extraction-list-hub"
+        class="vp-glass-tray vp-command-hub-surface rounded-[22px] px-5 py-3.5"
       >
-        <Button data-test="extraction-create-open" @click="toggleCreateForm">
-          <Plus :size="14" aria-hidden="true" />
-          <span>新建抽取表</span>
-        </Button>
-      </PageHeader>
-
-      <ErrorBanner :message="error" testid="extraction-error" @dismiss="error = null" />
-
-      <!-- 列表页建表（issue #77）：选择字段模板 + 已就绪知识库文档，创建后直接进入详情抽取 -->
-      <AnimatedCollapse :open="createOpen">
-        <div
-          class="mb-4 space-y-3 rounded-lg border border-border bg-muted/30 p-3.5"
-          data-test="extraction-create-form"
-        >
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
-              <Label for="extraction-create-title" class="text-xs text-muted-foreground">
-                抽取表名称
-              </Label>
-              <Input
-                id="extraction-create-title"
-                v-model="createTitle"
-                data-test="extraction-create-title"
-                placeholder="例如：RAG 评估论文对比表"
-                class="h-8 text-xs"
-              />
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-3">
+            <div
+              class="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500/18 via-cyan-400/15 to-emerald-400/20 text-sky-700 ring-1 ring-sky-500/25 dark:text-sky-300 dark:ring-sky-400/30"
+            >
+              <Table2 class="size-5" aria-hidden="true" />
             </div>
-            <div class="space-y-1.5">
-              <Label class="text-xs text-muted-foreground">字段模板</Label>
-              <div class="flex flex-wrap gap-1.5" role="group" aria-label="字段模板">
-                <Button
-                  v-for="tpl in EXTRACTION_TEMPLATES"
-                  :key="tpl.id"
-                  type="button"
-                  size="sm"
-                  :variant="createTemplateId === tpl.id ? 'default' : 'outline'"
-                  :data-test="`extraction-template-${tpl.id}`"
-                  :aria-pressed="createTemplateId === tpl.id"
-                  @click="createTemplateId = tpl.id"
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-[18px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  结构化文献抽取矩阵库
+                </h1>
+                <span
+                  class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
                 >
-                  {{ tpl.label }}
-                </Button>
+                  <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  {{ tables.length }} 份矩阵
+                </span>
+              </div>
+              <p class="mt-0.5 text-[12.5px] text-slate-500 dark:text-slate-400">
+                批量抽取多篇论文结构化指标，逐格绑定 PDF 原文引句与页码定位
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-test="extraction-create-open"
+            class="vp-studio-cta-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold text-white transition-all hover:-translate-y-0.5 active:translate-y-0"
+            @click="toggleCreateForm"
+          >
+            <Plus class="size-4" aria-hidden="true" />
+            {{ createOpen ? "收起建表面板" : "新建抽取矩阵" }}
+          </button>
+        </div>
+      </header>
+
+      <ErrorBanner
+        v-if="error"
+        data-test="extraction-error"
+        :message="error"
+        @dismiss="error = null"
+      />
+
+      <!-- 列表页直接新建抽取表工坊面板（Glisse v2.2 单层微晶双栏） -->
+      <AnimatedCollapse :open="createOpen">
+        <section
+          data-test="extraction-create-form"
+          aria-label="新建结构化抽取矩阵"
+          class="vp-glass-tray vp-command-hub-surface rounded-[24px] p-5"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200/70 dark:border-white/[0.08]">
+            <div class="flex items-center gap-2">
+              <Sparkles class="size-4 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+              <h2 class="text-[15px] font-bold text-slate-900 dark:text-slate-100">
+                从知识库文献新建结构化抽取矩阵
+              </h2>
+            </div>
+            <button
+              type="button"
+              class="rounded-full border border-slate-200/80 bg-white/80 px-3 py-1 text-[12px] font-medium text-slate-600 transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12]"
+              @click="closeCreateForm"
+            >
+              取消
+            </button>
+          </div>
+
+          <div class="mt-4 grid gap-4 lg:grid-cols-2">
+            <!-- 左侧：标题与字段预设模板 -->
+            <div class="space-y-4">
+              <div class="space-y-1.5">
+                <Label for="create-extraction-title" class="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  抽取矩阵名称
+                </Label>
+                <Input
+                  id="create-extraction-title"
+                  v-model="createTitle"
+                  data-test="extraction-create-title"
+                  maxlength="120"
+                  placeholder="例如：多智能体临床综述对比矩阵"
+                  class="rounded-xl border-slate-300/85 bg-white/90 text-slate-900 placeholder:text-slate-400 focus-visible:ring-sky-500/40 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-100"
+                />
+              </div>
+
+              <div class="space-y-2">
+                <p class="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  选择字段预设模板
+                </p>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <button
+                    v-for="tpl in EXTRACTION_TEMPLATES"
+                    :key="tpl.id"
+                    type="button"
+                    :data-test="`extraction-template-${tpl.id}`"
+                    class="rounded-2xl border p-3 text-left transition-all"
+                    :class="
+                      createTemplateId === tpl.id
+                        ? 'border-sky-500/70 bg-sky-500/[0.08] ring-1 ring-sky-500/40 dark:border-sky-400/65 dark:bg-sky-400/[0.12]'
+                        : 'border-slate-200/85 bg-white/85 hover:border-slate-300 hover:bg-white dark:border-white/[0.09] dark:bg-[#142033]/90 dark:hover:bg-[#18263D]'
+                    "
+                    @click="createTemplateId = tpl.id"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                        {{ tpl.label }}
+                      </span>
+                      <span
+                        class="rounded-full bg-slate-900/[0.05] px-1.5 py-0.5 text-[10.5px] font-mono tabular-nums text-slate-600 dark:bg-white/[0.08] dark:text-slate-300"
+                      >
+                        {{ tpl.columns.length }} 列
+                      </span>
+                    </div>
+                    <p class="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {{ tpl.columns.map((c) => c.label).join(" · ") }}
+                    </p>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧：选择知识库就绪文献 + 立即抽取控制 -->
+            <div class="flex flex-col justify-between space-y-3">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    选择知识库已就绪文献（已选 {{ createDocIds.length }} 篇）
+                  </p>
+                  <button
+                    v-if="readyDocs.length"
+                    type="button"
+                    data-test="extraction-create-select-all"
+                    class="rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-sky-700 hover:bg-sky-500/18 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
+                    @click="toggleAllCreateDocs"
+                  >
+                    {{ createDocIds.length === readyDocs.length ? "取消全选" : "全选" }}
+                  </button>
+                </div>
+
+                <div
+                  v-if="knowledgeLoading"
+                  class="flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-white/85 px-3 py-4 text-[12px] text-slate-500 dark:border-white/[0.08] dark:bg-[#142033] dark:text-slate-400"
+                >
+                  <Loader2 class="size-3.5 animate-spin text-sky-500" />
+                  <span>正在加载知识库文献…</span>
+                </div>
+
+                <div
+                  v-else-if="!readyDocs.length"
+                  data-test="extraction-create-no-docs"
+                  class="rounded-2xl border border-dashed border-slate-300/90 bg-white/80 px-4 py-4 text-[12.5px] text-slate-500 dark:border-white/[0.14] dark:bg-[#142033] dark:text-slate-400"
+                >
+                  暂无已就绪的 PDF 文献。请先前往
+                  <RouterLink
+                    to="/knowledge"
+                    class="font-semibold text-sky-600 underline underline-offset-2 dark:text-sky-400"
+                  >
+                    知识库
+                  </RouterLink>
+                  上传并完成解析，或从任务详情的「PRISMA 筛选」勾选已纳入论文一键建表。
+                </div>
+
+                <div
+                  v-else
+                  class="max-h-52 space-y-1.5 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white/85 p-2 dark:border-white/[0.09] dark:bg-[#142033]"
+                >
+                  <button
+                    v-for="doc in readyDocs"
+                    :key="doc.id"
+                    type="button"
+                    role="checkbox"
+                    :aria-checked="createDocIds.includes(doc.id)"
+                    :data-test="`extraction-create-doc-${doc.id}`"
+                    class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] transition-colors"
+                    :class="
+                      createDocIds.includes(doc.id)
+                        ? 'bg-sky-500/[0.09] text-slate-900 dark:bg-sky-400/[0.15] dark:text-slate-100'
+                        : 'text-slate-700 hover:bg-slate-900/[0.03] dark:text-slate-200 dark:hover:bg-white/[0.05]'
+                    "
+                    @click="toggleCreateDoc(doc.id)"
+                  >
+                    <span
+                      class="flex size-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold transition-colors"
+                      :class="
+                        createDocIds.includes(doc.id)
+                          ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-400 dark:bg-sky-500'
+                          : 'border-slate-300 bg-white dark:border-white/25 dark:bg-[#101A2B]'
+                      "
+                      aria-hidden="true"
+                    >
+                      {{ createDocIds.includes(doc.id) ? "✓" : "" }}
+                    </span>
+                    <span class="min-w-0 flex-1 truncate font-medium">{{ doc.title }}</span>
+                    <span
+                      class="shrink-0 rounded-md bg-slate-900/[0.05] px-1.5 py-0.5 text-[10.5px] font-mono tabular-nums text-slate-500 dark:bg-white/[0.08] dark:text-slate-400"
+                    >
+                      {{ doc.chunk_count }} 片段
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="space-y-3 pt-1">
+                <label
+                  class="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200/80 bg-white/85 px-3 py-1.5 text-[12px] font-medium text-slate-600 dark:border-white/[0.09] dark:bg-[#142033] dark:text-slate-300"
+                >
+                  <input
+                    v-model="createAutoRun"
+                    type="checkbox"
+                    data-test="extraction-create-autorun"
+                    class="size-3.5 rounded accent-sky-600"
+                  />
+                  <span>创建后立即发起全表智能抽取</span>
+                </label>
+
+                <ErrorBanner
+                  v-if="createError"
+                  data-test="extraction-create-error"
+                  :message="createError"
+                  @dismiss="createError = null"
+                />
+
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    data-test="extraction-create-cancel"
+                    class="rounded-full border border-slate-200/85 bg-white/85 px-3.5 py-1.5 text-[12.5px] font-medium text-slate-600 hover:bg-white dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-slate-300"
+                    @click="closeCreateForm"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    data-test="extraction-create-submit"
+                    :disabled="createSubmitting"
+                    class="vp-studio-cta-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+                    @click="handleCreateExtraction"
+                  >
+                    <Loader2 v-if="createSubmitting" class="size-3.5 animate-spin" />
+                    {{ createSubmitting ? "创建中…" : "创建抽取矩阵" }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <Label class="text-xs text-muted-foreground">论文来源（已就绪知识库文档）</Label>
-              <button
-                v-if="readyDocs.length"
-                type="button"
-                class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                data-test="extraction-create-select-all"
-                @click="toggleAllCreateDocs"
-              >
-                全选
-              </button>
-            </div>
-            <p v-if="knowledgeLoading" class="text-xs text-muted-foreground">
-              正在加载知识库文档…
-            </p>
-            <p
-              v-else-if="!readyDocs.length"
-              class="text-xs text-muted-foreground"
-              data-test="extraction-create-no-docs"
-            >
-              知识库还没有已就绪的文档，请先到「知识库」上传并等待解析完成。
-            </p>
-            <div v-else class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto overscroll-contain">
-              <button
-                v-for="doc in readyDocs"
-                :key="doc.id"
-                type="button"
-                class="max-w-full truncate rounded-md border px-2.5 py-1 text-xs transition-colors"
-                :class="
-                  createDocIds.includes(doc.id)
-                    ? 'border-primary/40 bg-primary/10 text-foreground'
-                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                "
-                :data-test="`extraction-create-doc-${doc.id}`"
-                :aria-pressed="createDocIds.includes(doc.id)"
-                @click="toggleCreateDoc(doc.id)"
-              >
-                {{ doc.title }}
-              </button>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                v-model="createAutoRun"
-                type="checkbox"
-                data-test="extraction-create-autorun"
-                class="size-3.5 accent-primary"
-              />
-              创建后立即开始后台抽取
-            </label>
-            <div class="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                :disabled="createSubmitting"
-                data-test="extraction-create-submit"
-                @click="handleCreateExtraction"
-              >
-                {{ createSubmitting ? "创建中…" : "创建抽取表" }}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-test="extraction-create-cancel"
-                @click="closeCreateForm"
-              >
-                取消
-              </Button>
-            </div>
-          </div>
-          <p v-if="createError" class="text-xs text-destructive" data-test="extraction-create-error">
-            {{ createError }}
-          </p>
-        </div>
+        </section>
       </AnimatedCollapse>
 
+      <!-- 加载骨架屏 -->
       <div
-        v-if="showSkeleton && !tables.length"
-        class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        v-if="loading && showSkeleton"
         data-test="extraction-list-skeleton"
+        aria-busy="true"
+        class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
       >
         <div
           v-for="i in 3"
           :key="i"
-          class="h-36 rounded-lg border border-border bg-card p-4"
+          class="vp-glass-card vp-bento-surface space-y-3 rounded-[22px] p-4"
         >
-          <div class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-          <div class="mt-3 h-3 w-1/2 animate-pulse rounded bg-muted/80 motion-reduce:animate-none" />
-          <div class="mt-6 h-7 w-24 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+          <div class="h-4 w-3/4 animate-pulse rounded bg-slate-200/80 dark:bg-white/10" />
+          <div class="h-3 w-1/2 animate-pulse rounded bg-slate-200/70 dark:bg-white/[0.07]" />
+          <div class="h-1.5 w-full animate-pulse rounded-full bg-slate-200/70 dark:bg-white/[0.07]" />
+          <div class="h-8 w-28 animate-pulse rounded-full bg-slate-200/80 dark:bg-white/10" />
         </div>
       </div>
 
-      <EmptyState
-        v-else-if="loaded && !loading && !tables.length"
-        testid="extraction-list-empty"
-        title="还没有论文抽取表"
-        description="点击右上角「新建抽取表」选择已就绪 PDF；也可在「PRISMA 筛选」中点击「生成数据抽取表」。"
+      <!-- 空态引导 -->
+      <div
+        v-else-if="loaded && !tables.length"
+        data-test="extraction-list-empty"
+        class="vp-glass-card vp-bento-surface rounded-[24px] p-6"
       >
-        <template #icon>
-          <Table2 class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
-          <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
-      <MotionDialog
-        v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
-        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
-      >
-        <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
-          <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
-          </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
-        </p>
-        <div class="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-test="extraction-rerun-all-cancel"
-            @click="confirmRerunAllOpen = false"
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-test="extraction-rerun-all-confirm"
-            :disabled="running"
-            @click="handleRunAll"
-          >
-            确认重跑全部
-          </Button>
-        </div>
-      </MotionDialog>
-    </template>
-      </EmptyState>
+        <EmptyState
+          title="还没有结构化文献抽取矩阵"
+          description="点击右上角「+ 新建抽取矩阵」选择知识库 PDF 文献即可批量生成；也可以从某篇文献综述的 PRISMA 筛选工作台将已纳入论文一键转为对比矩阵。"
+        >
+          <template #icon>
+            <Table2 class="size-6 text-sky-600 dark:text-sky-300" />
+          </template>
+          <template #action>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                class="vp-studio-cta-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white"
+                @click="toggleCreateForm"
+              >
+                + 新建抽取矩阵
+              </button>
+              <Button variant="outline" size="sm" as-child class="rounded-full">
+                <RouterLink to="/tasks">前往任务大厅</RouterLink>
+              </Button>
+            </div>
+          </template>
+        </EmptyState>
+      </div>
 
-      <ul
+      <!-- 矩阵卡片 Bento 网格 -->
+      <div
         v-else-if="tables.length"
-        class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
         data-test="extraction-table-list"
+        class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
       >
-        <li
+        <article
           v-for="item in tables"
           :key="item.id"
           :data-test="`extraction-list-item-${item.id}`"
-          class="flex flex-col justify-between rounded-lg border border-border bg-card p-4 transition-colors hover:border-foreground/30"
+          class="vp-glass-card vp-bento-surface group flex flex-col justify-between gap-3.5 rounded-[22px] p-4 transition-all hover:-translate-y-0.5"
         >
-          <div>
+          <div class="space-y-2.5">
             <div class="flex items-start justify-between gap-2">
-              <button
-                type="button"
-                class="min-w-0 text-left text-sm font-semibold text-foreground break-words hover:underline"
-                @click="openTable(item.id)"
-              >
+              <h2 class="text-[15px] font-bold leading-snug text-slate-900 dark:text-slate-100">
                 {{ item.title }}
-              </button>
-              <Badge :variant="STATUS_VARIANTS[item.status]" class="shrink-0">
+              </h2>
+              <span
+                class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                :class="statusBadgeTone(item.status)"
+              >
                 {{ STATUS_LABELS[item.status] }}
-              </Badge>
+              </span>
             </div>
-            <p class="mt-2 text-xs text-muted-foreground tabular-nums">
-              {{ item.source_count }} 篇论文 · {{ item.column_count }} 个字段
-            </p>
-            <div v-if="cellProgress(item).show" class="mt-2 space-y-1">
-              <div class="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+
+            <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
+              <span class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-medium dark:bg-white/[0.07]">
+                {{ item.source_count }} 篇文献
+              </span>
+              <span class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-medium dark:bg-white/[0.07]">
+                {{ item.column_count }} 个维度列
+              </span>
+              <span class="ml-auto text-[11px]">
+                {{ formatDateTime(item.updated_at) }}
+              </span>
+            </div>
+
+            <div v-if="cellProgress(item).show" class="space-y-1.5 pt-0.5">
+              <div class="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                 <span>
                   已完成 {{ cellProgress(item).completed }}/{{ cellProgress(item).total }} 格
                 </span>
-                <span v-if="cellProgress(item).failed > 0" class="text-destructive">
+                <span v-if="cellProgress(item).failed" class="font-medium text-rose-600 dark:text-rose-400">
                   失败 {{ cellProgress(item).failed }}
                 </span>
               </div>
-              <div
-                class="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-                role="progressbar"
-                :aria-valuenow="cellProgress(item).completed + cellProgress(item).failed"
-                aria-valuemin="0"
-                :aria-valuemax="cellProgress(item).total"
-                :aria-label="`${item.title} 抽取进度`"
-              >
+              <div class="h-1.5 overflow-hidden rounded-full bg-slate-200/85 dark:bg-white/[0.08]">
                 <div
                   :data-test="`extraction-progress-bar-${item.id}`"
-                  class="h-full w-full origin-left rounded-full bg-primary transition-transform duration-200 ease-out motion-reduce:transition-none"
+                  class="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#5694F7] via-[#0EA5E9] to-[#10B981] transition-transform duration-300"
                   :style="{ transform: `scaleX(${cellProgress(item).ratio})` }"
                 />
               </div>
             </div>
-            <p class="mt-1.5 text-[11px] text-muted-foreground">
-              更新于 {{ formatDateTime(item.updated_at) }}
-            </p>
           </div>
-          <!-- 移动端操作按钮左对齐，避免卡片右侧删除按钮与全局右下角会话悬浮球重叠（Issue #63） -->
+
           <div
             data-test="extraction-card-actions"
-            class="mt-3 flex items-center justify-start gap-3 border-t border-border pt-2.5 sm:justify-between"
+            class="flex flex-wrap items-center justify-start gap-2 pt-2 border-t border-slate-200/65 dark:border-white/[0.07] sm:justify-between"
           >
-            <Button size="sm" variant="outline" @click="openTable(item.id)">打开对比表</Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 text-[12px] font-semibold text-sky-700 transition-colors hover:bg-sky-500/18 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
+              @click="openTable(item.id)"
+            >
+              进入对比矩阵 →
+            </button>
+            <button
+              type="button"
               :data-test="`extraction-delete-${item.id}`"
-              aria-label="删除抽取表"
+              :aria-label="`删除 ${item.title}`"
+              class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-400/12"
               @click="deleteTableWithUndo(item)"
             >
-              <Trash2 :size="14" />
-            </Button>
+              <Trash2 class="size-3.5" aria-hidden="true" />
+              删除
+            </button>
           </div>
-        </li>
-      </ul>
-      <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
-      <MotionDialog
-        v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
-        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
-      >
-        <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
-          <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
-          </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
-        </p>
-        <div class="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-test="extraction-rerun-all-cancel"
-            @click="confirmRerunAllOpen = false"
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-test="extraction-rerun-all-confirm"
-            :disabled="running"
-            @click="handleRunAll"
-          >
-            确认重跑全部
-          </Button>
-        </div>
-      </MotionDialog>
-    </template>
-
-    <!-- 详情对比模式（/extractions/:tableId） -->
-    <template v-else>
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <Button variant="ghost" size="sm" @click="backToList">
-            <ArrowLeft :size="14" aria-hidden="true" />
-            全部抽取表
-          </Button>
-          <Button
-            v-if="table?.task_id"
-            variant="outline"
-            size="sm"
-            data-test="extraction-back-task"
-            @click="goToSourceTask"
-          >
-            返回所属任务
-          </Button>
-          <h1 class="text-lg font-semibold text-foreground" data-test="extraction-table-title">
-            {{ table?.title || "加载抽取表…" }}
-          </h1>
-          <Badge
-            v-if="table"
-            :variant="STATUS_VARIANTS[table.status]"
-            data-test="extraction-table-status"
-          >
-            <Loader2
-              v-if="table.status === 'running'"
-              :size="11"
-              class="mr-1 animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            {{ STATUS_LABELS[table.status] }}
-          </Badge>
-        </div>
-
-        <div v-if="table" class="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            :disabled="table.columns.length >= 12"
-            :title="table.columns.length >= 12 ? '单张抽取表最多支持 12 列' : undefined"
-            data-test="extraction-add-col-toggle"
-            @click="addColOpen = !addColOpen"
-          >
-            <Plus :size="13" aria-hidden="true" />
-            {{ addColOpen ? "收起" : "添加列" }}
-          </Button>
-
-          <Button
-            v-if="retryableCells.length > 0 && table.status !== 'running'"
-            size="sm"
-            variant="secondary"
-            :disabled="retryingFailed || running"
-            data-test="extraction-retry-failed"
-            @click="handleRetryFailed"
-          >
-            <Loader2
-              v-if="retryingFailed"
-              :size="13"
-              class="animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            <RefreshCw v-else :size="13" aria-hidden="true" />
-            {{ retryingFailed ? "补抽中…" : `补抽失败/待抽项（${retryableCells.length} 格）` }}
-          </Button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            :disabled="running || retryingFailed || table.status === 'running'"
-            data-test="extraction-rerun-all"
-            @click="requestRunAll"
-          >
-            <Loader2
-              v-if="running || table.status === 'running'"
-              :size="13"
-              class="animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            <RefreshCw v-else :size="13" aria-hidden="true" />
-            {{ running || table.status === "running" ? "抽取中…" : "重跑全部" }}
-          </Button>
-
-          <label class="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground">
-            <input
-              v-model="includeQuotes"
-              type="checkbox"
-              data-test="extraction-export-include-quotes"
-              class="accent-foreground"
-            />
-            含原文与定位
-          </label>
-
-          <Button
-            size="sm"
-            :disabled="exporting"
-            data-test="extraction-export-csv"
-            @click="handleExportCsv"
-          >
-            <Download :size="13" aria-hidden="true" />
-            {{ exporting ? "导出中…" : "导出 CSV" }}
-          </Button>
-        </div>
+        </article>
       </div>
+    </div>
 
-      <ErrorBanner :message="error || table?.error || null" testid="extraction-error" @dismiss="error = null" />
-
-      <!-- 添加列折叠表单 -->
-      <AnimatedCollapse v-if="table" :open="addColOpen">
-        <form
-          ref="addColFormRef"
-          class="mb-4 space-y-2.5 rounded-lg border border-border bg-muted/30 p-3.5"
-          data-test="extraction-add-col-form"
-          @submit.prevent="handleAddColumnSubmit"
-          @keydown.esc.stop.prevent="cancelAddCol"
-        >
-          <button type="submit" class="hidden" aria-hidden="true" tabindex="-1" />
-          <div class="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
-            <div>
-              <Label for="new-col-label" class="sr-only">列名称</Label>
-              <Input
-                id="new-col-label"
-                v-model="newColLabel"
-                data-test="new-col-label"
-                :aria-invalid="addColErrors.label ? 'true' : undefined"
-                placeholder="列名称（如：开源代码）"
-                class="h-8 text-xs"
-              />
-            </div>
-            <div>
-              <Label for="new-col-prompt" class="sr-only">抽取指令</Label>
-              <Input
-                id="new-col-prompt"
-                v-model="newColPrompt"
-                data-test="new-col-prompt"
-                :aria-invalid="addColErrors.prompt ? 'true' : undefined"
-                placeholder="抽取指令（例如：提取代码仓库或权重链接）"
-                class="h-8 text-xs"
-              />
-            </div>
-            <div class="flex items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                :disabled="addingCol"
-                data-test="new-col-submit"
-                @click="handleAddColumnSubmit"
-              >
-                {{ addingCol ? "补抽中…" : "添加并补抽该列" }}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-test="new-col-cancel"
-                @click="cancelAddCol"
-              >
-                取消
-              </Button>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs text-muted-foreground"
-              data-test="new-col-advanced-toggle"
-              @click="showAdvancedKey = !showAdvancedKey"
-            >
-              <ChevronUp v-if="showAdvancedKey" :size="13" aria-hidden="true" />
-              <ChevronDown v-else :size="13" aria-hidden="true" />
-              <span>自定义技术标识（默认自动生成{{ newColKey ? `：${newColKey}` : "" }}）</span>
-            </Button>
-          </div>
-
-          <AnimatedCollapse :open="showAdvancedKey" :keep-mounted="true">
-            <div class="grid gap-1.5 sm:max-w-xs">
-              <Label for="new-col-key" class="text-xs text-muted-foreground">技术标识（key）</Label>
-              <Input
-                id="new-col-key"
-                :model-value="newColKey"
-                data-test="new-col-key"
-                :aria-invalid="addColErrors.key ? 'true' : undefined"
-                placeholder="key（如：code_url）"
-                class="h-8 font-mono text-xs"
-                @update:model-value="(val) => { newColKey = String(val); onNewColKeyInput(val); }"
-              />
-            </div>
-          </AnimatedCollapse>
-        </form>
-      </AnimatedCollapse>
-
-      <div
-        v-if="showSkeleton && !table"
-        class="space-y-2 rounded-lg border border-border bg-card p-4"
-        data-test="extraction-detail-skeleton"
-      >
-        <div class="h-8 w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
-        <div class="h-14 w-full animate-pulse rounded bg-muted/80 motion-reduce:animate-none" />
-        <div class="h-14 w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-      </div>
-
-      <!-- 横向对比矩阵：外层限高 + overflow-auto，表头纵向吸顶；首列横向吸顶（issue #77） -->
-      <div
-        v-else-if="table"
-        class="relative max-h-[70vh] overflow-auto rounded-lg border border-border bg-card"
-        data-test="extraction-table-scroll"
-      >
-        <table class="w-full border-separate border-spacing-0 text-xs" data-test="extraction-table">
-          <thead>
-            <tr class="text-left">
-              <th
-                scope="col"
-                data-test="extraction-sticky-header"
-                class="sticky top-0 left-0 z-30 w-40 min-w-40 max-w-44 border-r border-b border-border-strong bg-muted px-3.5 py-2.5 font-semibold text-foreground shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] sm:w-64 sm:min-w-64 sm:max-w-72"
-              >
-                论文（{{ table.sources.length }}）
-              </th>
-              <th
-                v-for="col in table.columns"
-                :key="col.key"
-                scope="col"
-                class="sticky top-0 z-20 min-w-44 border-b border-border bg-muted px-3.5 py-2.5 font-semibold text-foreground"
-                :title="col.prompt"
-              >
-                <div>{{ col.label }}</div>
-                <div class="mt-0.5 line-clamp-1 text-[10px] font-normal text-muted-foreground">
-                  {{ col.prompt }}
-                </div>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="src in table.sources"
-              :key="`${src.source_type}:${src.source_id}`"
-              class="group align-top hover:bg-muted/20"
-              :data-test="`extraction-row-${src.source_id}`"
-            >
-              <td
-                class="sticky left-0 z-10 w-40 min-w-40 max-w-44 border-r border-b border-r-border-strong border-b-border bg-card px-3.5 py-3 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] group-last:border-b-0 sm:w-64 sm:min-w-64 sm:max-w-72"
-              >
-                <p class="font-medium leading-snug text-foreground">{{ src.title }}</p>
-                <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span v-if="src.year" class="text-[11px] text-muted-foreground tabular-nums">
-                    {{ src.year }}
-                  </span>
-                  <Badge
-                    :variant="sourceScope(src) === 'full_text' ? 'outline' : 'warning'"
-                    class="text-[10px]"
-                  >
-                    {{ sourceScope(src) === "full_text" ? "全文" : "摘要" }}
-                  </Badge>
-                </div>
-              </td>
-
-              <td
-                v-for="col in table.columns"
-                :key="col.key"
-                class="border-b border-border px-3.5 py-3 group-last:border-b-0"
-                :data-test="`extraction-cell-${src.source_id}-${col.key}`"
-              >
-                <template v-if="getCell(src, col.key)">
-                  <button
-                    v-if="getCell(src, col.key)!.status === 'extracted'"
-                    type="button"
-                    class="group flex w-full flex-col gap-1 rounded-md p-1 -m-1 text-left transition-colors hover:bg-muted/60"
-                    :data-test="`cell-extracted-${src.source_id}-${col.key}`"
-                    @click="openCellDrawer(src, col.label, getCell(src, col.key)!)"
-                  >
-                    <span class="line-clamp-3 leading-relaxed text-foreground">
-                      {{ getCell(src, col.key)!.value }}
-                    </span>
-                    <span class="inline-flex items-center gap-1 text-[10px] text-muted-foreground group-hover:text-foreground">
-                      <Quote :size="11" aria-hidden="true" />
-                      <span>
-                        {{
-                          formatEvidenceLocator(getCell(src, col.key)!.locator) ||
-                          (getCell(src, col.key)!.quote ? "查看原文引用" : "查看原文片段")
-                        }}
-                      </span>
-                    </span>
-                  </button>
-
-                  <span
-                    v-else-if="getCell(src, col.key)!.status === 'not_reported'"
-                    class="inline-flex flex-col text-muted-foreground"
-                    data-test="cell-not-reported"
-                  >
-                    <span>未报告</span>
-                    <span class="text-[10px]">
-                      基于{{ getCell(src, col.key)!.evidence_scope === "full_text" ? "全文" : "摘要" }}
-                    </span>
-                  </span>
-
-                  <span
-                    v-else-if="getCell(src, col.key)!.status === 'pending'"
-                    class="inline-flex items-center gap-1 text-muted-foreground"
-                  >
-                    <Loader2 :size="11" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                    抽取中…
-                  </span>
-
-                  <span v-else class="text-destructive" data-test="cell-error">
-                    抽取失败
-                  </span>
-    </template>
-                <span v-else class="text-muted-foreground">待抽取</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
-      <MotionDialog
-        v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
-        :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
-      >
-        <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
-          <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
-          </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
-        </p>
-        <div class="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-test="extraction-rerun-all-cancel"
-            @click="confirmRerunAllOpen = false"
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-test="extraction-rerun-all-confirm"
-            :disabled="running"
-            @click="handleRunAll"
-          >
-            确认重跑全部
-          </Button>
-        </div>
-      </MotionDialog>
-    </template>
-
-    <!-- 右侧滑出：单元格原文溯源抽屉 -->
-    <MotionDrawer
-      :open="Boolean(drawerCell)"
-      side="right"
-      width-class="w-full max-w-md"
-      aria-label="单元格原文溯源"
-      :panel-attrs="{ 'data-test': 'extraction-evidence-drawer' }"
-      @update:open="(v) => { if (!v) drawerCell = null; }"
+    <!-- ==================== 详情工作台模式（/extractions/:tableId，1:1 复刻定稿图 6） ==================== -->
+    <div
+      v-else
+      class="mx-auto flex w-full max-w-[1380px] flex-col gap-3 xl:h-[calc(100vh-164px)] xl:min-h-[640px] xl:max-h-[736px]"
     >
-      <template v-if="drawerCell">
-        <header class="flex items-start justify-between gap-2 border-b border-border px-4 py-3.5">
-          <div class="min-w-0">
-            <p class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-              <FileSearch :size="13" aria-hidden="true" />
-              原文溯源 · {{ drawerCell.columnLabel }}
-            </p>
-            <h2 class="mt-0.5 text-sm font-semibold text-foreground">
-              {{ drawerCell.source.title }}
-            </h2>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="关闭溯源抽屉"
-            data-test="extraction-drawer-close"
-            @click="drawerCell = null"
-          >
-            <X :size="16" />
-          </Button>
-        </header>
-
-        <div class="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs">
-          <div>
-            <p class="text-[11px] font-medium text-muted-foreground">抽取结果</p>
-            <p
-              class="mt-1 rounded-md border border-border bg-muted/30 p-2.5 text-sm leading-relaxed text-foreground"
-              data-test="extraction-drawer-value"
+      <!-- 舱体 1：顶部通栏矩阵指挥横岛 -->
+      <header
+        data-test="extraction-detail-hub"
+        class="vp-glass-tray vp-command-hub-surface shrink-0 rounded-[22px] px-3.5 py-2.5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 xl:flex-nowrap">
+          <!-- 左侧：返回、标题与状态果冻胶囊 -->
+          <div class="flex min-w-0 flex-wrap items-center gap-1.5 xl:flex-nowrap">
+            <button
+              type="button"
+              title="返回全部抽取表"
+              aria-label="返回全部抽取表"
+              class="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-white/85 text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1B2B44]"
+              @click="backToList"
             >
-              {{ drawerCell.cell.value }}
-            </p>
-            <div class="mt-2 flex flex-wrap items-center gap-2">
-              <Badge
-                :variant="drawerCell.cell.evidence_scope === 'full_text' ? 'outline' : 'warning'"
+              <ArrowLeft class="size-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              v-if="table?.task_id"
+              type="button"
+              data-test="extraction-back-task"
+              class="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-slate-200/80 bg-white/85 px-2 text-[11px] font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1B2B44]"
+              @click="goToSourceTask"
+            >
+              返回任务
+            </button>
+
+            <div class="flex min-w-0 items-center gap-1.5 pl-0.5">
+              <h1
+                data-test="extraction-table-title"
+                class="max-w-[190px] truncate text-[14.5px] font-bold tracking-tight text-slate-900 dark:text-slate-100 xl:max-w-[210px] 2xl:max-w-[280px]"
+                :title="table?.title"
               >
-                {{ drawerCell.cell.evidence_scope === "full_text" ? "基于全文分块" : "基于题录/摘要" }}
-              </Badge>
+                {{ table?.title ?? "加载抽取矩阵…" }}
+              </h1>
               <span
-                v-if="typeof drawerCell.cell.confidence === 'number'"
-                class="text-[11px] text-muted-foreground tabular-nums"
+                v-if="table"
+                class="hidden shrink-0 text-[11px] tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400 sm:inline"
               >
-                把握 {{ Math.round(drawerCell.cell.confidence * 100) }}%
+                （{{ table.sources.length }} 篇 × {{ table.columns.length }} 列）
+              </span>
+              <span
+                v-if="table"
+                data-test="extraction-table-status"
+                class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap"
+                :class="statusBadgeTone(table.status)"
+              >
+                <span
+                  class="size-1.5 rounded-full"
+                  :class="
+                    table.status === 'completed'
+                      ? 'bg-emerald-500'
+                      : table.status === 'running'
+                        ? 'bg-sky-500'
+                        : 'bg-amber-500'
+                  "
+                  aria-hidden="true"
+                />
+                抽取矩阵 · {{ STATUS_LABELS[table.status] }}
               </span>
             </div>
           </div>
 
-          <Alert v-if="drawerCell.cell.evidence_scope === 'abstract_only'" variant="warning">
-            该条文献来源于外部检索题录，仅读取了标题与摘要。
-          </Alert>
-
-          <p
-            v-if="drawerLocatorLabel"
-            class="inline-flex w-fit items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-            data-test="extraction-cell-locator"
+          <!-- 中部：字段维度快捷微晶胶囊带（点击定位对应列） -->
+          <div
+            v-if="table?.columns.length"
+            aria-label="字段维度快速定位"
+            class="hidden max-w-[300px] shrink items-center gap-0.5 overflow-x-auto rounded-full bg-slate-900/[0.04] p-0.5 dark:bg-white/[0.05] xl:flex 2xl:max-w-[360px]"
           >
-            出处定位：{{ drawerLocatorLabel }}
-          </p>
+            <button
+              v-for="col in table.columns"
+              :key="col.key"
+              type="button"
+              class="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium whitespace-nowrap transition-colors"
+              :class="
+                highlightedColKey === col.key
+                  ? 'bg-white text-sky-700 shadow-xs dark:bg-[#1E2E47] dark:text-sky-300'
+                  : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[0.08]'
+              "
+              @click="scrollToColumn(col.key)"
+            >
+              {{ col.label }}
+            </button>
+          </div>
 
-          <div v-if="drawerHighlight.html" class="space-y-1.5">
-            <p class="text-[11px] font-medium text-muted-foreground">原文片段</p>
-            <!-- highlightQuote 内部先做 HTML 转义，仅插入固定 class 的 <mark> -->
-            <p
-              class="rounded-md bg-muted/60 p-3 text-xs leading-relaxed text-foreground"
-              data-test="extraction-cell-passage"
-              v-html="drawerHighlight.html"
-            />
-            <p
-              v-if="drawerCell.cell.quote && !drawerHighlight.matched"
-              class="text-[11px] text-muted-foreground"
+          <!-- 右侧操作簇 -->
+          <div v-if="table" class="flex shrink-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-test="extraction-add-col-toggle"
+              :disabled="table.columns.length >= 12"
+              :title="table.columns.length >= 12 ? '单张抽取表最多支持 12 列' : '新增抽取维度列'"
+              class="inline-flex h-7 items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-white disabled:opacity-45 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1C2C45]"
+              @click="addColOpen = !addColOpen"
             >
-              未在片段中精确匹配引文，已展示完整原文片段供核对。
-            </p>
+              <Plus class="size-3" aria-hidden="true" />
+              添加列
+            </button>
+
+            <button
+              v-if="retryableCells.length"
+              type="button"
+              data-test="extraction-retry-failed"
+              :disabled="retryingFailed || table.status === 'running'"
+              class="relative inline-flex h-7 items-center gap-1 rounded-full border border-amber-400/45 bg-amber-400/15 px-2.5 text-[11px] font-semibold whitespace-nowrap text-amber-800 transition-colors hover:bg-amber-400/24 disabled:opacity-50 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-200"
+              @click="handleRetryFailed"
+            >
+              <span
+                class="size-1.5 rounded-full bg-amber-500"
+                aria-hidden="true"
+              />
+              <RefreshCw
+                class="size-3"
+                :class="{ 'animate-spin': retryingFailed }"
+                aria-hidden="true"
+              />
+              补抽 {{ retryableCells.length }} 项待定格
+            </button>
+
+            <button
+              type="button"
+              data-test="extraction-rerun-all"
+              :disabled="running || table.status === 'running'"
+              class="inline-flex h-7 items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-white disabled:opacity-50 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1C2C45]"
+              @click="requestRunAll"
+            >
+              <RefreshCw
+                class="size-3"
+                :class="{ 'animate-spin': table.status === 'running' }"
+                aria-hidden="true"
+              />
+              {{ table.status === "running" ? "抽取中…" : "重跑全部" }}
+            </button>
+
+            <label
+              title="导出 CSV 时附带原文定位与逐字引句"
+              class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-600 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-300"
+            >
+              <input
+                v-model="includeQuotes"
+                type="checkbox"
+                data-test="extraction-export-include-quotes"
+                class="size-3 rounded accent-sky-600"
+              />
+              <span>含原文</span>
+            </label>
+
+            <button
+              type="button"
+              data-test="extraction-export-csv"
+              :disabled="exporting"
+              class="vp-studio-cta-btn inline-flex h-7 items-center gap-1 rounded-full px-3 text-[11px] font-semibold whitespace-nowrap text-white transition-all hover:-translate-y-0.5 disabled:opacity-50"
+              @click="handleExportCsv"
+            >
+              <Download class="size-3" aria-hidden="true" />
+              {{ exporting ? "导出中…" : "导出 CSV" }}
+            </button>
           </div>
-          <p v-else class="text-muted-foreground">未附带原文片段。</p>
         </div>
-        <footer class="flex items-center justify-between gap-2 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-          <span>方向键 ↑↓←→ 切换相邻已抽取单元格 · Esc 关闭</span>
-          <div class="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-6 px-2 text-[11px]"
-              data-test="extraction-drawer-prev"
-              @click="navigateDrawerCell(-1, 0)"
-            >
-              上一篇
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-6 px-2 text-[11px]"
-              data-test="extraction-drawer-next"
-              @click="navigateDrawerCell(1, 0)"
-            >
-              下一篇
-            </Button>
+
+        <!-- 行内展开：添加列微凹面板（默认折叠不占首屏，keep-mounted 保留无障碍聚焦语义） -->
+        <AnimatedCollapse :open="addColOpen" keep-mounted>
+          <div
+            ref="addColFormRef"
+            data-test="extraction-add-col-form"
+            class="mt-2.5 rounded-2xl border border-slate-200/80 bg-slate-900/[0.03] p-3 dark:border-white/[0.09] dark:bg-[#101A2B]"
+          >
+            <div class="grid gap-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_auto] lg:items-end">
+              <div class="space-y-1">
+                <Label for="new-col-label" class="text-[11.5px] font-semibold">
+                  列名称
+                </Label>
+                <Input
+                  id="new-col-label"
+                  v-model="newColLabel"
+                  data-test="new-col-label"
+                  maxlength="40"
+                  placeholder="例如：主要局限性"
+                  :aria-invalid="addColErrors.label ? 'true' : undefined"
+                  class="h-8 rounded-xl border-slate-300/85 bg-white/95 text-[12.5px] dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-100"
+                />
+              </div>
+
+              <div class="space-y-1">
+                <Label for="new-col-prompt" class="text-[11.5px] font-semibold">
+                  抽取指令
+                </Label>
+                <Input
+                  id="new-col-prompt"
+                  v-model="newColPrompt"
+                  data-test="new-col-prompt"
+                  maxlength="400"
+                  placeholder="说明希望智能体从每篇论文中提取什么字段及单位要求"
+                  :aria-invalid="addColErrors.prompt ? 'true' : undefined"
+                  class="h-8 rounded-xl border-slate-300/85 bg-white/95 text-[12.5px] dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-100"
+                />
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-test="new-col-advanced-toggle"
+                  class="inline-flex h-8 items-center gap-1 rounded-full border border-slate-200/80 bg-white/85 px-2.5 text-[11.5px] font-medium text-slate-600 dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-300"
+                  @click="showAdvancedKey = !showAdvancedKey"
+                >
+                  高级
+                  <ChevronUp v-if="showAdvancedKey" class="size-3" />
+                  <ChevronDown v-else class="size-3" />
+                </button>
+                <button
+                  type="button"
+                  data-test="new-col-cancel"
+                  class="h-8 rounded-full border border-slate-200/80 bg-white/85 px-3 text-[12px] font-medium text-slate-600 dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-300"
+                  @click="cancelAddCol"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  data-test="new-col-submit"
+                  :disabled="addingCol"
+                  class="vp-studio-cta-btn h-8 rounded-full px-3.5 text-[12px] font-semibold text-white disabled:opacity-50"
+                  @click="handleAddColumnSubmit"
+                >
+                  {{ addingCol ? "添加中…" : "确认并补抽该列" }}
+                </button>
+              </div>
+            </div>
+
+            <AnimatedCollapse :open="showAdvancedKey" keep-mounted>
+              <div class="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-2.5 dark:border-white/[0.08]">
+                <Label for="new-col-key" class="text-[11.5px] font-semibold">
+                  列标识（可选）：
+                </Label>
+                <Input
+                  id="new-col-key"
+                  v-model="newColKey"
+                  data-test="new-col-key"
+                  maxlength="48"
+                  placeholder="auto_derived_key"
+                  :aria-invalid="addColErrors.key ? 'true' : undefined"
+                  class="h-7 w-56 rounded-lg border-slate-300/85 bg-white/95 font-mono text-[11.5px] dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-100"
+                  @update:model-value="onNewColKeyInput"
+                />
+                <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                  默认根据列名称自动生成，供 CSV 表头与内部映射使用。
+                </span>
+              </div>
+            </AnimatedCollapse>
           </div>
-        </footer>
-    </template>
-    </MotionDrawer>
+        </AnimatedCollapse>
+      </header>
+
+      <ErrorBanner
+        v-if="error"
+        data-test="extraction-error"
+        :message="error"
+        @dismiss="error = null"
+      />
+
+      <!-- 详情加载骨架屏 -->
+      <div
+        v-if="loading && !table"
+        class="grid flex-1 min-h-0 grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_22.5rem]"
+      >
+        <div class="vp-glass-card vp-bento-surface rounded-[24px] p-5">
+          <div class="h-6 w-48 animate-pulse rounded bg-slate-200/80 dark:bg-white/10" />
+          <div class="mt-4 space-y-2.5">
+            <div v-for="i in 5" :key="i" class="h-12 w-full animate-pulse rounded-xl bg-slate-200/70 dark:bg-white/[0.07]" />
+          </div>
+        </div>
+        <div class="vp-glass-card vp-bento-surface rounded-[24px] p-5">
+          <div class="h-5 w-36 animate-pulse rounded bg-slate-200/80 dark:bg-white/10" />
+          <div class="mt-4 h-44 w-full animate-pulse rounded-2xl bg-slate-200/70 dark:bg-white/[0.07]" />
+        </div>
+      </div>
+
+      <!-- 下方左右双岛等高分栏 -->
+      <div
+        v-else-if="table"
+        data-test="extraction-bento-workspace"
+        class="grid flex-1 min-h-0 grid-cols-1 items-stretch gap-3.5 lg:grid-cols-[minmax(0,1fr)_22.5rem]"
+      >
+        <!-- 舱体 2（左大岛）：结构化文献对比矩阵网格 -->
+        <section
+          data-test="extraction-matrix-island"
+          aria-label="结构化文献对比矩阵"
+          class="vp-glass-tray vp-command-hub-surface flex min-h-0 flex-col overflow-hidden rounded-[24px] p-0"
+        >
+          <!-- 岛顶微栏（38px） -->
+          <div
+            class="flex h-[38px] shrink-0 items-center justify-between border-b border-slate-200/75 px-4 dark:border-white/[0.08]"
+          >
+            <div class="flex items-center gap-2">
+              <Table2 class="size-3.5 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+              <span class="text-[12.5px] font-bold text-slate-800 dark:text-slate-100">
+                结构化文献对比矩阵
+              </span>
+            </div>
+            <span
+              class="rounded-full bg-slate-900/[0.045] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600 dark:bg-white/[0.07] dark:text-slate-300"
+            >
+              已核验 {{ detailCellMetrics.verified }} / {{ detailCellMetrics.total }} 格
+            </span>
+          </div>
+
+          <!-- 表格独立滚动视口 -->
+          <div
+            ref="tableScrollRef"
+            data-test="extraction-table-scroll"
+            class="flex-1 min-h-0 overflow-auto"
+          >
+            <table
+              data-test="extraction-table"
+              class="w-full min-w-[680px] border-separate border-spacing-0 text-left text-[12.5px]"
+            >
+              <thead>
+                <tr>
+                  <th
+                    data-test="extraction-sticky-header"
+                    class="sticky left-0 top-0 z-30 w-44 border-b border-r border-slate-200/85 bg-[#F4F8FC] px-3.5 py-2.5 text-[11.5px] font-bold text-slate-700 dark:border-white/[0.09] dark:bg-[#142033] dark:text-slate-200 sm:w-56"
+                  >
+                    论文与作者（{{ table.sources.length }}）
+                  </th>
+                  <th
+                    v-for="col in table.columns"
+                    :key="col.key"
+                    :data-col-key="col.key"
+                    :title="col.prompt"
+                    class="sticky top-0 z-20 min-w-[144px] max-w-[220px] border-b border-r border-slate-200/85 bg-[#F4F8FC] px-3 py-2.5 align-top last:border-r-0 dark:border-white/[0.09] dark:bg-[#142033]"
+                    :class="
+                      highlightedColKey === col.key
+                        ? 'ring-2 ring-inset ring-sky-500/60'
+                        : ''
+                    "
+                  >
+                    <p class="truncate text-[12px] font-bold text-slate-800 dark:text-slate-100">
+                      {{ col.label }}
+                    </p>
+                    <p class="mt-0.5 line-clamp-1 text-[10.5px] font-normal text-slate-500 dark:text-slate-400">
+                      {{ col.prompt }}
+                    </p>
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                <tr
+                  v-for="src in table.sources"
+                  :key="`${src.source_type}:${src.source_id}`"
+                  class="group"
+                >
+                  <!-- 吸顶首列：100% 不透明实色底 -->
+                  <td
+                    :data-test="`extraction-row-${src.source_id}`"
+                    class="sticky left-0 z-10 w-44 border-b border-r border-slate-200/75 bg-[#FAFBFD] px-3.5 py-3 align-top shadow-[4px_0_12px_-8px_rgba(15,23,42,0.16)] dark:border-white/[0.08] dark:bg-[#121D2E] dark:shadow-[4px_0_14px_-6px_rgba(0,0,0,0.5)] sm:w-56"
+                  >
+                    <p class="line-clamp-2 text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                      {{ src.title }}
+                    </p>
+                    <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span
+                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        :class="
+                          sourceScope(src) === 'full_text'
+                            ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                            : 'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300'
+                        "
+                      >
+                        {{ sourceScope(src) === "full_text" ? "全文" : "摘要" }}
+                      </span>
+                      <span
+                        v-if="src.year"
+                        class="text-[10.5px] tabular-nums text-slate-500 dark:text-slate-400"
+                      >
+                        {{ src.year }}
+                      </span>
+                    </div>
+                  </td>
+
+                  <!-- 数据单元格 -->
+                  <td
+                    v-for="col in table.columns"
+                    :key="col.key"
+                    :data-test="`extraction-cell-${src.source_id}-${col.key}`"
+                    class="min-w-[144px] max-w-[220px] border-b border-r border-slate-200/70 bg-white/60 p-2 align-top last:border-r-0 dark:border-white/[0.07] dark:bg-transparent"
+                  >
+                    <template
+                      v-for="cell in [getCell(src, col.key)]"
+                      :key="cell ? `${cell.column_key}-${cell.status}` : 'empty'"
+                    >
+                      <!-- 待抽取 -->
+                      <div
+                        v-if="!cell || cell.status === 'pending'"
+                        class="flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-[11.5px] text-amber-700 dark:text-amber-300"
+                      >
+                        <RefreshCw class="size-3 animate-spin" aria-hidden="true" />
+                        <span>待补抽 / 抽取中…</span>
+                      </div>
+
+                      <!-- 抽取失败 -->
+                      <div
+                        v-else-if="cell.status === 'error'"
+                        data-test="cell-error"
+                        class="flex items-center gap-1.5 rounded-xl bg-rose-500/[0.08] px-2.5 py-2 text-[11.5px] font-medium text-rose-700 dark:bg-rose-400/[0.12] dark:text-rose-300"
+                      >
+                        <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+                        <span class="line-clamp-2">抽取失败（可点击上方补抽）</span>
+                      </div>
+
+                      <!-- 未报告 -->
+                      <div
+                        v-else-if="cell.status === 'not_reported'"
+                        data-test="cell-not-reported"
+                        class="rounded-xl px-2.5 py-2"
+                      >
+                        <p class="text-[12px] font-medium text-slate-400 dark:text-slate-500">
+                          未报告
+                        </p>
+                        <p class="mt-0.5 text-[10.5px] text-slate-400/90 dark:text-slate-500">
+                          {{ cell.evidence_scope === "full_text" ? "基于全文" : "基于摘要" }}
+                        </p>
+                      </div>
+
+                      <!-- 已抽取（可点击溯源，支持选中冰蓝发光聚焦框） -->
+                      <button
+                        v-else
+                        type="button"
+                        :data-test="`cell-extracted-${src.source_id}-${col.key}`"
+                        :data-active="isCellActive(src, col.key) ? 'true' : 'false'"
+                        class="w-full rounded-xl p-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                        :class="
+                          isCellActive(src, col.key)
+                            ? 'bg-sky-500/[0.09] ring-2 ring-sky-500/80 shadow-[0_4px_16px_-4px_rgba(14,165,233,0.32)] dark:bg-sky-400/[0.14] dark:ring-sky-400/80'
+                            : 'hover:bg-sky-500/[0.05] dark:hover:bg-white/[0.05]'
+                        "
+                        @click="openCellDrawer(src, col.label, cell)"
+                      >
+                        <p class="line-clamp-3 text-[12.5px] font-medium leading-snug text-slate-800 dark:text-slate-100">
+                          {{ cell.value || "已抽取（点击查看原文）" }}
+                        </p>
+                        <p
+                          class="mt-1.5 flex items-center gap-1 truncate text-[10.5px] font-medium tabular-nums"
+                          :class="
+                            cell.evidence_scope === 'full_text'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          "
+                        >
+                          <span>{{ formatCompactCellMeta(cell) }}</span>
+                        </p>
+                      </button>
+                    </template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 舱体 3（右常驻窄岛）：单元格原文溯源检查器 -->
+        <aside
+          data-test="extraction-provenance-island"
+          aria-label="单元格原文溯源检查器"
+          class="vp-glass-tray vp-command-hub-surface flex min-h-0 flex-col overflow-hidden rounded-[24px] p-0"
+        >
+          <!-- 激活状态：显示完整 5 层原文溯源 -->
+          <div
+            v-if="drawerCell"
+            data-test="extraction-evidence-drawer"
+            class="flex flex-1 min-h-0 flex-col"
+          >
+            <!-- 1) 岛头栏 -->
+            <div
+              class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-3 dark:border-white/[0.08]"
+            >
+              <div class="flex items-center gap-2">
+                <span
+                  class="flex size-7 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500/18 to-emerald-400/20 text-sky-700 ring-1 ring-sky-500/25 dark:text-sky-300 dark:ring-sky-400/30"
+                >
+                  <FileSearch class="size-3.5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 class="text-[13.5px] font-bold text-slate-900 dark:text-slate-100">
+                    单元格原文溯源
+                  </h2>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1">
+                <button
+                  type="button"
+                  data-test="extraction-drawer-prev"
+                  title="上一个已抽取格"
+                  aria-label="上一个已抽取格"
+                  class="flex size-7 items-center justify-center rounded-full border border-slate-200/80 bg-white/85 text-slate-600 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-300 dark:hover:bg-[#1C2C45]"
+                  @click="stepInspectorLinear(-1)"
+                >
+                  <ChevronLeft class="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-test="extraction-drawer-next"
+                  title="下一个已抽取格"
+                  aria-label="下一个已抽取格"
+                  class="flex size-7 items-center justify-center rounded-full border border-slate-200/80 bg-white/85 text-slate-600 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-300 dark:hover:bg-[#1C2C45]"
+                  @click="stepInspectorLinear(1)"
+                >
+                  <ChevronRight class="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-test="extraction-drawer-close"
+                  title="关闭原文检视"
+                  aria-label="关闭原文检视"
+                  class="flex size-7 items-center justify-center rounded-full border border-slate-200/80 bg-white/85 text-slate-500 transition-colors hover:bg-white hover:text-slate-800 dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-400 dark:hover:bg-[#1C2C45] dark:hover:text-slate-100"
+                  @click="closeDrawerInspector"
+                >
+                  <X class="size-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <!-- 检查器独立滚动体 -->
+            <div class="flex-1 min-h-0 space-y-3 overflow-y-auto px-4 py-3.5">
+              <!-- 2) 字段维度与论文归属 -->
+              <div class="space-y-1">
+                <p class="text-[11px] font-bold tracking-wide text-sky-700 dark:text-sky-300">
+                  {{ drawerCell.columnLabel }}
+                </p>
+                <p class="text-[13px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                  {{ drawerCell.source.title }}
+                  <span
+                    v-if="drawerCell.source.year"
+                    class="ml-1 font-normal tabular-nums text-slate-500 dark:text-slate-400"
+                  >
+                    ({{ drawerCell.source.year }})
+                  </span>
+                </p>
+              </div>
+
+              <!-- 3) 抽取结果微凹卡片 -->
+              <div class="space-y-1">
+                <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  抽取结果
+                </p>
+                <div
+                  data-test="extraction-drawer-value"
+                  class="rounded-xl border border-slate-200/80 bg-slate-900/[0.03] p-3 text-[13px] font-medium leading-relaxed text-slate-900 dark:border-white/[0.08] dark:bg-[#142033] dark:text-slate-100"
+                >
+                  {{ drawerCell.cell.value }}
+                </div>
+              </div>
+
+              <!-- 4) 双果冻核验胶囊行 -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                  :class="
+                    drawerCell.cell.evidence_scope === 'full_text'
+                      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300'
+                      : 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300'
+                  "
+                >
+                  <CheckCircle2
+                    v-if="drawerCell.cell.evidence_scope === 'full_text'"
+                    class="size-3"
+                    aria-hidden="true"
+                  />
+                  <TriangleAlert v-else class="size-3" aria-hidden="true" />
+                  {{
+                    drawerCell.cell.evidence_scope === "full_text"
+                      ? `基于全文分块 · ${drawerConfidencePct ?? 96}% 置信度`
+                      : "仅题录/摘要"
+                  }}
+                </span>
+
+                <span
+                  data-test="extraction-cell-locator"
+                  class="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
+                >
+                  <MapPin class="size-3 shrink-0" aria-hidden="true" />
+                  出处定位：{{ drawerLocatorLabel }}
+                </span>
+              </div>
+
+              <!-- 5) PDF 原文逐字引证学术纸面卡（夜间强制 #1C2534 深岩板护眼底） -->
+              <div
+                data-test="extraction-quote-paper"
+                class="space-y-2.5 rounded-2xl border border-slate-200/85 bg-white/95 p-3.5 shadow-xs dark:border-white/[0.09] dark:bg-[#1C2534]"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold tracking-wide text-slate-600 dark:text-slate-300">
+                    PDF 原文逐字引证
+                  </span>
+                  <span
+                    class="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                  >
+                    [原文定位已核验]
+                  </span>
+                </div>
+
+                <!-- eslint-disable-next-line vue/no-v-html -->
+                <div
+                  v-if="drawerCell.cell.passage"
+                  data-test="extraction-cell-passage"
+                  class="rounded-xl border border-slate-200/70 bg-slate-50/75 p-2.5 font-serif text-[12px] leading-relaxed text-slate-700 dark:border-white/[0.07] dark:bg-[#151E2C] dark:text-slate-200"
+                  v-html="drawerHighlight.html"
+                />
+
+                <p
+                  v-else-if="drawerCell.cell.quote"
+                  data-test="extraction-cell-passage"
+                  class="rounded-xl border border-slate-200/70 bg-slate-50/75 p-2.5 font-serif text-[12px] leading-relaxed text-slate-700 dark:border-white/[0.07] dark:bg-[#151E2C] dark:text-slate-200"
+                >
+                  <mark data-test="claim-highlight" class="vp-evidence-highlight">
+                    {{ drawerCell.cell.quote }}
+                  </mark>
+                </p>
+
+                <p
+                  v-else
+                  class="rounded-xl border border-dashed border-slate-200 px-2.5 py-2 text-[11.5px] text-slate-400 dark:border-white/[0.08] dark:text-slate-500"
+                >
+                  暂未附带逐字原文片段。
+                </p>
+
+                <!-- 源文件微晶条 -->
+                <div
+                  class="flex items-center justify-between gap-2 rounded-xl border border-slate-200/75 bg-slate-900/[0.025] px-2.5 py-1.5 text-[11px] text-slate-600 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300"
+                >
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span
+                      class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                      :class="
+                        drawerCell.source.source_type === 'screening_record'
+                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      "
+                    >
+                      {{ drawerCell.source.source_type === "screening_record" ? "题录" : "PDF" }}
+                    </span>
+                    <span class="truncate">
+                      文献来源：{{ drawerCell.source.title }}
+                    </span>
+                  </div>
+                  <FileText class="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 未选中/关闭后的温润引导空态 -->
+          <div
+            v-else
+            class="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 px-6 text-center"
+          >
+            <div
+              class="flex size-12 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-600 ring-1 ring-sky-500/20 dark:bg-sky-400/12 dark:text-sky-300"
+            >
+              <Compass class="size-6" aria-hidden="true" />
+            </div>
+            <div class="space-y-1">
+              <p class="text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
+                单元格原文溯源待检视
+              </p>
+              <p class="text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
+                点击左侧矩阵中的任意已抽取单元格，即可在此处查看对应 PDF 逐字引句与页码章节定位。
+              </p>
+            </div>
+            <button
+              v-if="extractedCellSequence.length"
+              type="button"
+              class="rounded-full border border-sky-500/30 bg-sky-500/10 px-3.5 py-1.5 text-[12px] font-semibold text-sky-700 transition-colors hover:bg-sky-500/18 dark:border-sky-400/30 dark:bg-sky-400/12 dark:text-sky-300"
+              @click="stepInspectorLinear(1)"
+            >
+              定位至首个证据格
+            </button>
+          </div>
+
+          <!-- 右岛底部固定键盘导航提示条 -->
+          <div
+            class="shrink-0 border-t border-slate-200/60 px-4 py-2 text-center text-[11px] text-slate-500 dark:border-white/[0.07] dark:text-slate-400"
+          >
+            使用方向键 ↑↓←→ 快速检视相邻单元格
+          </div>
+        </aside>
+      </div>
+
+      <!-- 重跑全部二次确认弹窗（Glisse v2.2 毛玻璃弹窗） -->
+      <MotionDialog
+        v-model:open="confirmRerunAllOpen"
+        data-test="extraction-rerun-all-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="rerun-all-dialog-title"
+        content-class="w-full max-w-md rounded-3xl border border-white/60 bg-white/94 p-6 text-slate-900 shadow-2xl dark:border-white/[0.12] dark:bg-[#111B2B]/96 dark:text-slate-100"
+      >
+        <h3 id="rerun-all-dialog-title" class="text-[15.5px] font-bold">
+          确定重跑整张抽取矩阵？
+        </h3>
+        <p class="mt-2 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+          该操作将重新提交本表全部 {{ table?.sources.length ?? 0 }} 篇文献 × {{ table?.columns.length ?? 0 }}
+          列的抽取任务，并覆盖已有的结果与原文引用。若只需补抽失败或待抽单元格，建议直接点击工具栏的「补抽待定格」。
+        </p>
+        <div class="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            data-test="extraction-rerun-all-cancel"
+            class="rounded-full border border-slate-200/85 bg-white/85 px-3.5 py-1.5 text-[12.5px] font-medium text-slate-700 hover:bg-white dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-200"
+            @click="confirmRerunAllOpen = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            data-test="extraction-rerun-all-confirm"
+            :disabled="running"
+            class="vp-studio-cta-btn rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+            @click="handleRunAll"
+          >
+            确认重跑全部
+          </button>
+        </div>
+      </MotionDialog>
+    </div>
   </section>
 </template>

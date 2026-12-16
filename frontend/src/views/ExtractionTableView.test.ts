@@ -209,9 +209,33 @@ describe("ExtractionTableView（Issue #36）", () => {
 
     const stickyHeader = wrapper.get('[data-test="extraction-sticky-header"]');
     const className = stickyHeader.attributes("class") ?? "";
-    expect(className).toContain("bg-muted");
+    expect(className).toContain("bg-[#F4F8FC]");
+    expect(className).toContain("dark:bg-[#142033]");
     expect(className).not.toContain("bg-muted/90");
     expect(className).not.toContain("backdrop-blur");
+  });
+
+  it("加载详情后默认自动激活首个已抽取格，点击关闭按钮收起检查器，再次点击单元格恢复溯源", async () => {
+    const wrapper = mount(ExtractionTableView, {
+      props: { tableId: "tbl-1" },
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    // 首屏默认自动激活首个已抽取单元格，拒绝右岛留白
+    expect(wrapper.find('[data-test="extraction-evidence-drawer"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="extraction-drawer-value"]').text()).toBe("N=320");
+    expect(wrapper.get('[data-test="cell-extracted-doc-1-sample_size"]').attributes("data-active")).toBe(
+      "true",
+    );
+
+    // 点击关闭后退出检查器激活态，呈现引导占位
+    await wrapper.get('[data-test="extraction-drawer-close"]').trigger("click");
+    expect(wrapper.find('[data-test="extraction-evidence-drawer"]').exists()).toBe(false);
+
+    // 再次点击已抽取格恢复检查器
+    await wrapper.get('[data-test="cell-extracted-doc-1-sample_size"]').trigger("click");
+    expect(wrapper.find('[data-test="extraction-evidence-drawer"]').exists()).toBe(true);
   });
 
   it("列表模式卡片操作栏在移动端左对齐避让右下角悬浮会话球，并支持 5 秒撤回删除（Issue #63 / Wave 3B）", async () => {
@@ -572,7 +596,8 @@ describe("ExtractionTableView（Issue #36）", () => {
 
     // 2) 精准补抽按钮只针对失败与缺失格，不触发整表空参数重跑
     const retryBtn = wrapper.get('[data-test="extraction-retry-failed"]');
-    expect(retryBtn.text()).toContain("补抽失败/待抽项");
+    expect(retryBtn.text()).toContain("补抽");
+    expect(retryBtn.text()).toContain("待定格");
     await retryBtn.trigger("click");
     await flushPromises();
     expect(runExtractionTable).toHaveBeenCalledWith("tbl-1", {
