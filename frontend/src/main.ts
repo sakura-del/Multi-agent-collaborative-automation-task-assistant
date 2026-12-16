@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 
 import App from "./App.vue";
 import "./assets/main.css";
+import "./assets/glisse-tokens.css";
 import { setUnauthorizedHandler } from "./api/client";
 import { initTheme } from "./composables/useTheme";
 import { initUmami, initUtmAttribution } from "./api/growth";

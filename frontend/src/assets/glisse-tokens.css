@@ -1,0 +1,105 @@
+/* ============================================================
+   Glisse v2.2 极简科研设计系统语义 Token 底座（Light / Dark 校准）
+   ------------------------------------------------------------
+   严禁在此处重复 `@import "tailwindcss";`，亦严禁覆盖 main.css
+   中既有的 `--vp-canvas-*` 与 `.vp-aurora-canvas*` 极光画布样式。
+   ============================================================ */
+
+:root {
+  /* 色彩语义变量（Nordic Daylight 日间态） */
+  --vp-glisse-subcard-bg: rgba(255, 255, 255, 0.86);
+  --vp-glisse-subcard-hover-bg: rgba(255, 255, 255, 0.95);
+  --vp-glisse-paper-bg: rgba(255, 255, 255, 0.96);
+  --vp-glisse-sticky-bg: #F7FAFD;
+  --vp-glisse-sticky-col-bg: #FAFBFD;
+  --vp-glisse-recessed-bg: rgba(15, 23, 42, 0.038);
+  --vp-glisse-field-bg: rgba(255, 255, 255, 0.92);
+  --vp-glisse-control-bg: rgba(255, 255, 255, 0.92);
+  --vp-glisse-control-hover-bg: #FFFFFF;
+  --vp-glisse-hairline: rgba(203, 213, 225, 0.68);
+  --vp-glisse-text-primary: #0F172A;
+  --vp-glisse-text-secondary: #475569;
+  --vp-glisse-text-muted: #64748B;
+  --vp-glisse-provenance-full: #4A7C76;
+  --vp-glisse-provenance-abs: #9A7B4F;
+  --vp-glisse-focus-ring: rgba(14, 165, 233, 0.75);
+  --vp-glisse-focus-fill: rgba(14, 165, 233, 0.07);
+  --vp-glisse-quote-mark: rgba(214, 236, 255, 0.85);
+  --vp-glisse-cta-bg: linear-gradient(92deg, #2563EB 0%, #0EA5E9 100%);
+  --vp-glisse-cta-shadow:
+    0 6px 16px -6px rgba(37, 99, 235, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+
+  /* 空间与圆角变量 */
+  --vp-glisse-radius-island: 22px;
+  --vp-glisse-radius-card: 14px;
+  --vp-glisse-radius-control: 10px;
+  --vp-glisse-gap-island: 14px;
+}
+
+.dark {
+  /* 色彩语义变量（Dark Aurora 夜间护眼深岩板态，零纯黑控件） */
+  --vp-glisse-subcard-bg: rgba(21, 32, 51, 0.88);
+  --vp-glisse-subcard-hover-bg: rgba(25, 40, 64, 0.94);
+  --vp-glisse-paper-bg: #1C2534;
+  --vp-glisse-sticky-bg: #142033;
+  --vp-glisse-sticky-col-bg: #121D2E;
+  --vp-glisse-recessed-bg: #101A2B;
+  --vp-glisse-field-bg: #142033;
+  --vp-glisse-control-bg: #192840;
+  --vp-glisse-control-hover-bg: #213452;
+  --vp-glisse-hairline: rgba(255, 255, 255, 0.09);
+  --vp-glisse-text-primary: #F1F5F9;
+  --vp-glisse-text-secondary: #CBD5E1;
+  --vp-glisse-text-muted: #94A3B8;
+  --vp-glisse-provenance-full: #6FA8A0;
+  --vp-glisse-provenance-abs: #C5A46D;
+  --vp-glisse-focus-ring: rgba(56, 189, 248, 0.75);
+  --vp-glisse-focus-fill: rgba(56, 189, 248, 0.12);
+  --vp-glisse-quote-mark: rgba(56, 189, 248, 0.24);
+  --vp-glisse-cta-bg: linear-gradient(92deg, #3B82F6 0%, #14B8A6 100%);
+  --vp-glisse-cta-shadow:
+    0 8px 20px -6px rgba(14, 165, 233, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+@layer components {
+  /* 行内圆角 3px 冰蓝柔光引文高亮带（同时作用于学术纸面组件内原生 <mark>） */
+  .vp-glisse-quote-mark,
+  .vp-academic-paper mark {
+    background-color: var(--vp-glisse-quote-mark);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0.06em 0.24em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  /* 学术抽取矩阵激活单元格冰蓝双层聚焦框 */
+  .vp-glisse-cell-active {
+    background-color: var(--vp-glisse-focus-fill);
+    box-shadow:
+      inset 0 0 0 1.5px var(--vp-glisse-focus-ring),
+      0 0 0 2px color-mix(in srgb, var(--vp-glisse-focus-ring) 22%, transparent);
+  }
+
+  /* 矩阵吸顶首列：100% 不透明实底 + 禁用 backdrop-filter */
+  .vp-glisse-sticky-col {
+    position: sticky;
+    left: 0;
+    background-color: var(--vp-glisse-sticky-col-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* 防止 Windows Chromium 下拉选项在深色模式下反白刺眼 */
+  .vp-glisse-select option {
+    background-color: #FFFFFF;
+    color: #0F172A;
+  }
+
+  .dark .vp-glisse-select option {
+    background-color: #142033;
+    color: #F1F5F9;
+  }
+}
