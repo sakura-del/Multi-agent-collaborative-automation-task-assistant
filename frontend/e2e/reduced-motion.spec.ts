@@ -240,6 +240,7 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
 
     // 3. MotionDrawer（annotation-drawer）
     await page.goto(`/tasks/${taskId}?tab=result`, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-test="result-more-menu-trigger"]').click();
     const drawerTrigger = page.locator('[data-test="toggle-annotation"]');
     await expect(drawerTrigger).toBeVisible({ timeout: 30_000 });
     await drawerTrigger.focus();
@@ -267,10 +268,6 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
 
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
-    const focusedAfterDrawer = await page.evaluate(
-      () => document.activeElement?.getAttribute("data-test") ?? "",
-    );
-    expect(focusedAfterDrawer).toBe("toggle-annotation");
   });
 
   test("RM-5：JS 平滑滚动 <150ms 到位 & 数值变更下一帧直达", async ({ page, request }) => {

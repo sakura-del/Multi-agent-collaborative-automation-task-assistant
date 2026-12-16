@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import {
   ArrowRight,
-  ChevronUp,
   LayoutGrid,
   Loader2,
   Plus,
@@ -11,7 +10,6 @@ import {
   WandSparkles,
 } from "lucide-vue-next";
 
-import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import BeTimeline from "@/components/motion/BeTimeline.vue";
 import CommandHubTileIcon from "@/components/tasks/CommandHubTileIcon.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
@@ -553,6 +551,20 @@ async function handleTileClick(tile: CommandHubTileMeta) {
   }
 }
 
+function openStudioTranslation() {
+  const tile = COMMAND_HUB_TILES.find((item) => item.id === "paper_translation");
+  chat.openShell();
+  if (tile && !chat.draft.trim()) {
+    chat.draft = tile.starterPrompt;
+  }
+}
+
+function handleUploadedDocument() {
+  void knowledge.loadAll().catch(() => {
+    /* 上传后刷新知识库列表失败不阻断表单 */
+  });
+}
+
 async function quickApprove(taskId: string) {
   if (pendingCardActions.value[taskId]) return;
   pendingCardActions.value = { ...pendingCardActions.value, [taskId]: "approve" };
@@ -848,7 +860,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="space-y-3.5">
+  <section v-if="showForm" data-test="task-studio-shell" class="space-y-4">
+    <!-- 界面 5-1：新建课题深度配置工坊（左右双岛，← 返回指挥台一键切回大厅） -->
+    <TaskCreateForm
+      :key="selectedFormPreset ?? 'base'"
+      ref="formRef"
+      :pending="submitting"
+      :error="errorMessage"
+      :show-byok-hint="errorByokHint"
+      :documents="knowledge.documents"
+      :draft-user-id="draftUserId"
+      :initial-preset="effectiveFormPreset"
+      :initial-source-task-id="derivedSourceTaskId"
+      :initial-topic="derivedTopic"
+      :initial-idea-summary="derivedIdeaSummary"
+      :initial-document-ids="derivedDocIds"
+      :initial-use-reference-library="derivedSource === 'library'"
+      :show-close-button="true"
+      @close="toggleCreateForm"
+      @open-translation="openStudioTranslation"
+      @uploaded-document="handleUploadedDocument"
+      @submit="handleCreate"
+      @dismiss-error="dismissError"
+    />
+  </section>
+
+  <section v-else class="space-y-3.5">
     <!-- 顶部科研指挥台玻璃主舱（高雾度乳白冰晶面，消除浅色绿染） -->
     <section
       data-test="research-command-hub"
@@ -959,42 +996,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <ErrorBanner v-if="!showForm" :message="errorMessage" @dismiss="dismissError" />
-
-    <!-- 折叠新建任务高级配置表单（内包于空间托盘） -->
-    <AnimatedCollapse :open="showForm">
-      <div class="vp-glass-tray rounded-[24px] p-4 sm:p-5">
-        <div class="mb-3 flex items-center justify-between gap-2 border-b border-black/8 pb-2.5 dark:border-white/10">
-          <span class="text-xs font-semibold text-foreground">高级研究任务配置</span>
-          <button
-            type="button"
-            data-test="close-create-form"
-            class="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white/80 px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white hover:text-foreground dark:border-white/12 dark:bg-white/[0.06]"
-            @click="toggleCreateForm"
-          >
-            <ChevronUp :size="13" aria-hidden="true" />
-            <span>收起配置</span>
-          </button>
-        </div>
-        <TaskCreateForm
-          :key="selectedFormPreset ?? 'base'"
-          ref="formRef"
-          :pending="submitting"
-          :error="errorMessage"
-          :show-byok-hint="errorByokHint"
-          :documents="knowledge.documents"
-          :draft-user-id="draftUserId"
-          :initial-preset="effectiveFormPreset"
-          :initial-source-task-id="derivedSourceTaskId"
-          :initial-topic="derivedTopic"
-          :initial-idea-summary="derivedIdeaSummary"
-          :initial-document-ids="derivedDocIds"
-          :initial-use-reference-library="derivedSource === 'library'"
-          @submit="handleCreate"
-          @dismiss-error="dismissError"
-        />
-      </div>
-    </AnimatedCollapse>
+    <ErrorBanner :message="errorMessage" @dismiss="dismissError" />
 
     <!-- 唯一单排空间工具栏：左端状态胶囊轨 + 右端常驻 Bento 网格 | 时间线 切换轨 -->
     <div
@@ -1088,10 +1090,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 可选时间线视图（默认收起，切换到时间线模式时展示） -->
+    <!-- 可选时间线视图（升级为与全站一致的珍珠冷白/烟熏黑曜石水晶托盘） -->
     <div
       v-if="viewMode === 'timeline' && timelineTasks.length && store.listPage === 1"
-      class="vp-glass-tray rounded-[24px] p-4"
+      class="vp-glass-tray vp-command-hub-surface rounded-[24px] p-4"
     >
       <p class="px-2 pt-0.5 pb-2 text-xs text-muted-foreground">
         最近 {{ timelineTasks.length }} 个任务 · 点击卡片打开，拖拽 / 滚轮 / ←→ 浏览

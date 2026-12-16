@@ -113,6 +113,11 @@ function pdfFile(name = "paper.pdf", sizeInBytes = 1024): File {
   return file;
 }
 
+async function expandRail(wrapper: ReturnType<typeof mount>) {
+  await wrapper.get('[data-test="result-more-menu-trigger"]').trigger("click");
+  await wrapper.get('[data-test="toggle-evidence-rail"]').trigger("click");
+}
+
 describe("TaskResult fulltext evidence", () => {
   beforeEach(() => {
     uploadPdf.mockReset();
@@ -121,13 +126,13 @@ describe("TaskResult fulltext evidence", () => {
     toastSuccessMock.mockReset();
   });
 
-  it("renders the full-text ratio from the search node stats", () => {
+  it("renders the full-text ratio from the search node stats", async () => {
     const wrapper = mountResult({ subtasks: [subtaskWithSummary(SUMMARY)] });
+    await expandRail(wrapper);
 
     const card = wrapper.find('[data-test="fulltext-summary"]');
     expect(card.exists()).toBe(true);
     expect(card.text()).toContain("全文证据占比");
-    // M = succeeded（已有全文），K = fallback_metadata（仅题录摘要）
     expect(wrapper.find('[data-test="fulltext-summary-counts"]').text()).toContain(
       "全文证据 4 篇",
     );
@@ -139,28 +144,32 @@ describe("TaskResult fulltext evidence", () => {
     );
   });
 
-  it("reads legacy node output stats as well", () => {
+  it("reads legacy node output stats as well", async () => {
     const wrapper = mountResult({ subtasks: [subtaskWithSummary(SUMMARY, "stats")] });
+    await expandRail(wrapper);
 
     expect(wrapper.find('[data-test="fulltext-summary"]').exists()).toBe(true);
   });
 
-  it("hides the whole section when no fulltext_summary exists", () => {
+  it("hides the whole section when no fulltext_summary exists", async () => {
     const wrapper = mountResult({
       subtasks: [subtask({ execution_result: { stats: { documents: 3 } } })],
     });
+    await expandRail(wrapper);
 
     expect(wrapper.find('[data-test="fulltext-summary"]').exists()).toBe(false);
   });
 
-  it("does not invent a summary when subtasks are missing", () => {
+  it("does not invent a summary when subtasks are missing", async () => {
     const wrapper = mountResult();
+    await expandRail(wrapper);
 
     expect(wrapper.find('[data-test="fulltext-summary"]').exists()).toBe(false);
   });
 
   it("uploads a PDF for a DOI entry and forwards the ref_id", async () => {
     const wrapper = mountResult();
+    await expandRail(wrapper);
 
     await wrapper.find('[data-test="upload-pdf-upgrade-1"]').trigger("click");
     await chooseUpgradeFile(wrapper, pdfFile());
@@ -181,6 +190,7 @@ describe("TaskResult fulltext evidence", () => {
 
   it("uploads without a ref_id when the entry has no DOI", async () => {
     const wrapper = mountResult();
+    await expandRail(wrapper);
 
     await wrapper.find('[data-test="upload-pdf-upgrade-2"]').trigger("click");
     await chooseUpgradeFile(wrapper, pdfFile());
@@ -191,6 +201,7 @@ describe("TaskResult fulltext evidence", () => {
 
   it("blocks .caj files with a readable hint and never calls the API", async () => {
     const wrapper = mountResult();
+    await expandRail(wrapper);
 
     await wrapper.find('[data-test="upload-pdf-upgrade-1"]').trigger("click");
     await chooseUpgradeFile(wrapper, pdfFile("知网文献.caj"));
@@ -203,6 +214,7 @@ describe("TaskResult fulltext evidence", () => {
 
   it("rejects oversized PDFs before uploading", async () => {
     const wrapper = mountResult();
+    await expandRail(wrapper);
 
     await wrapper.find('[data-test="upload-pdf-upgrade-1"]').trigger("click");
     await chooseUpgradeFile(wrapper, pdfFile("big.pdf", 31 * 1024 * 1024));

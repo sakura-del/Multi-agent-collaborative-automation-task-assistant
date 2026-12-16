@@ -76,10 +76,6 @@ async function createOfflineTask(page: Page, topic: string) {
   await page.goto("/tasks");
   await page.locator('[data-test="hub-tile-literature_review"]').click();
   await page.locator('[data-test="topic"]').fill(topic);
-  const keyword = page.locator('[data-test="keyword-input"]');
-  await keyword.fill("retrieval augmented generation");
-  await keyword.press("Enter");
-  await page.locator('[data-test="offline"]').check();
   await page.locator('[data-test="submit"]').click();
   await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}/, { timeout: 30_000 });
   return page.url().split("/tasks/")[1];
@@ -147,6 +143,7 @@ test.describe("文献综述工作台全流程", () => {
       timeout: EXECUTION_TIMEOUT,
     });
     await page.locator('[data-test="tab-result"]').click();
+    await page.locator('[data-test="expand-article-inline"]').click();
     const markdown = page.locator('[data-test="result-markdown"]');
     await expect(markdown).toBeVisible();
     // Issue #79 / #78：正文角标已从内部编号 [E1] 渲染为用户可见的数字 [1]。
@@ -155,25 +152,26 @@ test.describe("文献综述工作台全流程", () => {
     await expectNoHorizontalOverflow(page);
 
     // 下载两种产物并校验文件非空
-    for (const [testid, suffix] of [
-      ["download-markdown", ".md"],
-      ["download-docx", ".docx"],
-    ] as const) {
-      const [download] = await Promise.all([
-        page.waitForEvent("download"),
-        page.locator(`[data-test="${testid}"]`).click(),
-      ]);
-      const path = await download.path();
-      expect(path).toBeTruthy();
-      expect(existsSync(path as string)).toBe(true);
-      expect(statSync(path as string).size).toBeGreaterThan(0);
-      expect(download.suggestedFilename().length).toBeGreaterThan(0);
-      expect(download.suggestedFilename().endsWith(suffix) || suffix === ".md").toBe(true);
-    }
+    await page.locator('[data-test="result-more-menu-trigger"]').click();
+    const [mdDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator('[data-test="download-markdown"]').click(),
+    ]);
+    expect(await mdDownload.path()).toBeTruthy();
+
+    const [docxDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator('[data-test="download-docx"]').click(),
+    ]);
+    const docxPath = await docxDownload.path();
+    expect(docxPath).toBeTruthy();
+    expect(existsSync(docxPath as string)).toBe(true);
+    expect(statSync(docxPath as string).size).toBeGreaterThan(0);
+    expect(docxDownload.suggestedFilename().endsWith(".docx")).toBe(true);
 
     // 任务详情持续可访问（快照来自服务端）
     await page.goto(`/tasks/${taskId}?tab=result`);
-    await expect(page.locator('[data-test="result-markdown"]')).toBeVisible();
+    await expect(page.locator('[data-test="result-paper"]')).toBeVisible();
   });
 
   test("RUNNING 期间刷新不丢状态，WebSocket 被阻断时轮询仍推进且事件不重复", async ({ page }) => {

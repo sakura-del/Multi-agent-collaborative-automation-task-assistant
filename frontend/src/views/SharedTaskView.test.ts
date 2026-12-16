@@ -99,4 +99,21 @@ describe("SharedTaskView（公开只读分享页 · Issue #172）", () => {
     expect(wrapper.find('[data-test="shared-not-found"]').exists()).toBe(true);
     expect(wrapper.get('[data-test="shared-not-found"]').text()).toContain("链接无效或已撤销");
   });
+
+  it("Stage 5A：渲染全屏学术长卷、4 张 PRISMA 统计晶卡并支持打印 / 导出 PDF", async () => {
+    vi.mocked(getSharedTask).mockResolvedValue(sample);
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    try {
+      const wrapper = mountView();
+      await flushPromises();
+
+      expect(wrapper.find('[data-test="shared-task-page"]').exists()).toBe(true);
+      expect(wrapper.find('[data-test="shared-prisma-card-0"]').exists()).toBe(true);
+      expect(wrapper.find('[data-test="shared-prisma-card-2"]').exists()).toBe(true);
+      await wrapper.get('[data-test="shared-print-btn"]').trigger("click");
+      expect(printSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      printSpy.mockRestore();
+    }
+  });
 });

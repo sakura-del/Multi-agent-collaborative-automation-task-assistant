@@ -1,54 +1,45 @@
 <script setup lang="ts">
 import BeTraceWaterfall, { type TraceSpan } from "@/components/motion/BeTraceWaterfall.vue";
-import BeAgentPlan, { type AgentPlanStep } from "@/components/motion/BeAgentPlan.vue";
+import { type AgentPlanStep } from "@/components/motion/BeAgentPlan.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { CheckCircle2, Clock, ListFilter, MessageSquare, X } from "lucide-vue-next";
-import { Motion, useReducedMotion } from "motion-v";
+import { useReducedMotion } from "motion-v";
 
 import BeTimeline from "@/components/motion/BeTimeline.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
-import StatusBadge from "@/components/common/StatusBadge.vue";
 import AnnotationPanel from "@/components/collaboration/AnnotationPanel.vue";
 import NodeDetail from "@/components/tasks/NodeDetail.vue";
 import PlanPanel from "@/components/tasks/PlanPanel.vue";
+import TaskAgentProgressStrip, { type DetailTabKey } from "@/components/tasks/TaskAgentProgressStrip.vue";
 import TaskCorpusPanel from "@/components/tasks/TaskCorpusPanel.vue";
 import TaskDag from "@/components/tasks/TaskDag.vue";
-import TaskRefreshPanel from "@/components/tasks/TaskRefreshPanel.vue";
+import TaskEvidenceViewer from "@/components/tasks/TaskEvidenceViewer.vue";
 import TaskLog from "@/components/tasks/TaskLog.vue";
-import TaskResult from "@/components/tasks/TaskResult.vue";
-import TaskShareButton from "@/components/tasks/TaskShareButton.vue";
-import TaskToolbar from "@/components/tasks/TaskToolbar.vue";
+import TaskPrismaFunnelCard from "@/components/tasks/TaskPrismaFunnelCard.vue";
+import TaskRefreshPanel from "@/components/tasks/TaskRefreshPanel.vue";
+import TaskResult, { type InlineEvidencePayload } from "@/components/tasks/TaskResult.vue";
 import { Button } from "@/components/ui/button";
 import { MotionDrawer } from "@/components/ui/drawer";
 import { registerCommands } from "@/composables/useCommandRegistry";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { SPRING_LAYOUT } from "@/lib/ease";
 import { toastInfo } from "@/lib/toast";
 import { listAnnotations } from "@/api/collaboration";
 import { listScreeningRecords } from "@/api/screening";
 import { useAuthStore } from "@/stores/auth";
 import { useTaskStore } from "@/stores/tasks";
 import type { Annotation, PlanNode, SubtaskStatus, TaskControl, TaskEvent } from "@/api/types";
-import {
-  canApprovePlan,
-  formatDateTime,
-  needsUserAction,
-} from "@/utils/task-status";
+import { canApprovePlan, formatDateTime, needsUserAction } from "@/utils/task-status";
 import { adviceForWaitingReason, latestWaitingReason } from "@/utils/waiting-reason";
 import { TASK_EVENT_LABELS, enumLabel } from "@/utils/enum-labels";
 
-// 任务详情：Tab 由路由 query 驱动（刷新不丢），规划确认与 DAG 联查。
-//
-// ## 这次重设计的三个真问题（2026-10-23，截图实测）
-//
-// 1. **批注面板占满每个 tab 底部**：四个 tab 下面都挂着完整批注面板（含大块
-//    空态），把「结果」「日志」挤得很长。批注是协作场景才用的，不该在所有
-//    tab 抢占纵向空间 → 改成**侧边抽屉，默认收起**。
-// 2. **头部信息偏弱**：只写 `revision 1 · 更新于 …`，没回答「现在要我做什么」。
-//    → 「待我确认」状态时在头部显式提示。
-// 3. 结果页 Markdown 与执行 tab DAG 的问题分别在 TaskResult / TaskDag 里修。
+/**
+ * 界面 5-2：任务详情 · 多智能体合成、句级核验、交互式 PRISMA 与 PDF 原文溯源工作台。
+ *
+ * 采用「左三层空间 Bento 晶舱 + 右通高原文证据阅读器」黄金双栏栅格，
+ * 100% 保留路由 query 驱动页签、规划确认与重规划、DAG/瀑布图联动、批注抽屉与上下文命令。
+ */
 const props = defineProps<{ taskId: string }>();
 
 const store = useTaskStore();
@@ -56,11 +47,10 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 
-/** 当前用户 id（批注面板据此决定「删除」按钮显隐；后端仍会校验）。 */
 const currentUserId = computed(() => auth.user?.id ?? undefined);
 
 const TABS = ["plan", "execution", "logs", "result"] as const;
-type TabKey = (typeof TABS)[number];
+type TabKey = DetailTabKey;
 
 const pending = ref(false);
 const pendingCommand = ref<TaskControl["command"] | null>(null);
@@ -68,11 +58,42 @@ const errorMessage = ref<string | null>(null);
 const loadFailed = ref(false);
 const conflictMessage = ref<string | null>(null);
 const selectedNodeId = ref<string | null>(null);
-/** 批注抽屉开关（默认收起）。 */
 const annotationOpen = ref(false);
 const tabGroupId = useId();
 const reduced = useReducedMotion();
 const showSkeleton = useDelayedLoading(() => store.detailLoading && !store.snapshot);
+
+// ===== 桌面 xl 视口感知：xl 下启用右列常驻原文证据阅读器并关闭重复抽屉 =====
+const isDesktopXl = ref(typeof window !== "undefined" ? window.innerWidth >= 1280 : false);
+let xlQueryList: MediaQueryList | null = null;
+
+function syncDesktopXl() {
+  if (typeof window === "undefined") return;
+  isDesktopXl.value = xlQueryList ? xlQueryList.matches : window.innerWidth >= 1280;
+}
+
+const taskResultRef = ref<InstanceType<typeof TaskResult> | null>(null);
+const inlineEvidence = ref<InlineEvidencePayload>({
+  index: null,
+  entry: null,
+  claims: [],
+  title: null,
+  subtitle: null,
+  availableIndices: [],
+  locateIndex: null,
+});
+
+function handleEvidenceChange(payload: InlineEvidencePayload) {
+  inlineEvidence.value = payload;
+}
+
+function handleViewerSelectCitation(index: number) {
+  taskResultRef.value?.selectCitation(index);
+}
+
+function handleViewerLocateInPaper(index: number) {
+  void taskResultRef.value?.locateInPaper(index);
+}
 
 // ===== WS 连接微指示器状态机 =====
 const showRecovered = ref(false);
@@ -134,10 +155,6 @@ const resultAvailable = computed(
     ["reviewing", "completed"].includes(store.snapshot?.status ?? ""),
 );
 
-/**
- * 任务已进入「有规划」阶段、但快照里的 plan 还没到（事件先到、快照后到）——
- * issue #77：这时应展示加载占位，而不是闪一下「暂无规划」。
- */
 const planTransientLoading = computed(() => {
   const status = store.snapshot?.status ?? "";
   return (
@@ -147,30 +164,15 @@ const planTransientLoading = computed(() => {
   );
 });
 
-/** 当前状态是否需要用户行动（决定头部是否出现提示）。 */
 const needsAction = computed(() => needsUserAction(store.snapshot?.status ?? "created"));
 
-/**
- * 是否允许「重新规划」。
- *
- * 与后端 `_control_replan` 的白名单一一对应：状态不在其中时后端会 422，
- * 按钮就不该出现（而不是让用户点了才报错）。执行中/已完成的任务重规划
- * 会把已经跑完的节点全部作废，属于误操作。
- */
 const REPLANNABLE_STATUSES = new Set(["waiting_approval", "waiting_human", "failed"]);
 const canReplan = computed(() => REPLANNABLE_STATUSES.has(store.snapshot?.status ?? ""));
 
-/**
- * 是否允许「确认规划」：与后端 `approve_plan` 一致，只有 waiting_approval。
- *
- * 执行失败转 waiting_human 后旧规划仍在快照里，面板照常渲染——
- * 若不禁用按钮，用户点击只会拿到 422（Issue #23 实测）。
- */
 const canApprove = computed(() =>
   canApprovePlan((store.snapshot?.status ?? "") as Parameters<typeof canApprovePlan>[0]),
 );
 
-/** beUI Agent Plan 形态：plan.nodes × 子任务状态 → 步骤列表（Issue #22 延伸） */
 const planSteps = computed<AgentPlanStep[]>(() => {
   const subtasks = store.snapshot?.subtasks ?? [];
   const byNode = new Map(subtasks.map((item) => [item.node_id, item]));
@@ -211,8 +213,9 @@ const planSteps = computed<AgentPlanStep[]>(() => {
   });
 });
 
-/** 任务级规划徽章状态 */
-const agentPlanStatus = computed<AgentPlanStep["status"] extends never ? never : "ready" | "running" | "completed" | "failed" | "draft">(() => {
+const agentPlanStatus = computed<
+  "ready" | "running" | "completed" | "failed" | "draft"
+>(() => {
   const status = store.snapshot?.status ?? "";
   if (status === "waiting_approval") return "ready";
   if (status === "running" || status === "reviewing" || status === "planning") return "running";
@@ -221,7 +224,6 @@ const agentPlanStatus = computed<AgentPlanStep["status"] extends never ? never :
   return "draft";
 });
 
-/** beUI Trace Waterfall：子任务 started/completed → span 列表（Issue #22 延伸） */
 const traceRunName = computed(
   () => `trace_${(store.snapshot?.task_id ?? "").slice(0, 8)}`,
 );
@@ -261,7 +263,6 @@ const traceSpans = computed<TraceSpan[]>(() => {
   });
 });
 
-/** Agent Plan 行内「重试节点」：走 retry_node 命令（与执行页工具栏同路径） */
 async function handleRetryStep(stepId: string) {
   if (pending.value) return;
   selectedNodeId.value = stepId;
@@ -352,14 +353,13 @@ const statuses = computed<Record<string, SubtaskStatus>>(() => {
 });
 
 const selectedNode = computed<PlanNode | null>(
-  () => store.snapshot?.plan?.nodes.find((node) => node.id === selectedNodeId.value) ?? null
+  () => store.snapshot?.plan?.nodes.find((node) => node.id === selectedNodeId.value) ?? null,
 );
 
 const selectedSubtask = computed(
-  () => store.snapshot?.subtasks.find((subtask) => subtask.node_id === selectedNodeId.value) ?? null
+  () => store.snapshot?.subtasks.find((subtask) => subtask.node_id === selectedNodeId.value) ?? null,
 );
 
-/** waiting_human / failed 状态下查找首个受阻子节点，便于工具栏直显「重试/补充输入」。 */
 const firstProblemSubtask = computed(
   () =>
     (store.snapshot?.subtasks ?? []).find(
@@ -388,16 +388,12 @@ async function handleApprove(version?: number) {
   conflictMessage.value = null;
   try {
     await store.approve(props.taskId, version ?? store.snapshot?.plan_version ?? 1);
-    // 批准后立刻重拉快照：approve 响应只保证状态推进，子任务/DAG 的
-    // started_at 等字段可能还没反映到本页（issue #77 状态同步延迟）。
     await refresh();
-    // 确认规划后自动切入执行进度，避免用户停在按钮已消失的规划页（#142 #4）
     if (activeTab.value === "plan") {
       selectTab("execution");
     }
   } catch (error) {
     const message = (error as Error).message;
-    // 409 版本冲突：重新拉取快照并提示，而不是静默失败
     if (/revision|版本|conflict|409/i.test(message)) {
       conflictMessage.value = `规划已被更新（${message}），已重新加载最新快照`;
       await refresh();
@@ -413,8 +409,6 @@ async function handleRegenerate(instructions?: string) {
   pending.value = true;
   errorMessage.value = null;
   try {
-    // 必须是 replan 而不是 retry_node n1：规划失败时任务还没有任何子任务，
-    // 按节点重跑只会 404（生产实测 2026-11-17），用户唯一能点的动作是坏的。
     const trimmed = typeof instructions === "string" ? instructions.trim() : "";
     await store.control(
       props.taskId,
@@ -481,14 +475,20 @@ watch(
   () => {
     selectedNodeId.value = null;
     justCompletedNotice.value = false;
+    inlineEvidence.value = {
+      index: null,
+      entry: null,
+      claims: [],
+      title: null,
+      subtitle: null,
+      availableIndices: [],
+      locateIndex: null,
+    };
     void refresh();
     void loadInspectorMeta(props.taskId);
-  }
+  },
 );
 
-// ===== 执行队列提示（Issue #172）=====
-// Worker 独立于 Web 进程扩缩容，排队位次/等待估算来自后端 TaskSnapshot；
-// Web 进程重启不会丢失已入队任务，这里只做「当前排到哪」的忠实展示。
 const queueNotice = computed(() => {
   const position = store.snapshot?.queue_position ?? null;
   if (!position || position < 1) return null;
@@ -501,7 +501,6 @@ function formatQueueWait(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
 }
 
-// ===== 右侧检查器轻计数与阶段主 CTA（#147 项 5）=====
 const annotationStats = ref<{ total: number; unresolved: number } | null>(null);
 const screeningStats = ref<{ pending: number; included: number; total: number } | null>(null);
 let inspectorMetaReqId = 0;
@@ -589,14 +588,6 @@ function handleLocateAnnotation(_annotation: Annotation) {
   }
 }
 
-// ===== 需要人工介入时的原因 =====
-
-/**
- * 最近一次「转人工」的原因 + 下一步建议。
- *
- * 后端把失败原因放在 `task_waiting_human` 事件的 payload.reason 里，
- * 页面上此前只显示「任务已暂停，等你介入」——用户不知道要做什么。
- */
 const waitingReason = computed(() => {
   const status = store.snapshot?.status ?? "";
   const fromEvents = latestWaitingReason(store.events, status);
@@ -610,25 +601,15 @@ const failedError = computed(() =>
   store.snapshot?.status === "failed" ? (store.snapshot.error ?? waitingReason.value) : "",
 );
 
-/**
- * 是否处于「自主收集文献」的语料收集阶段。
- *
- * 该模式下创建任务直接进 `waiting_human`（`waiting_reason === "corpus_upload"`）
- * 且不启动规划，页面主区域应直接给出语料锁定面板，而不是让用户对着空 DAG 猜。
- * 事件里的 reason 可能先于快照到达，因此两处都认。
- */
 const isCorpusCollection = computed(
   () =>
     store.snapshot?.status === "waiting_human" &&
     (store.snapshot?.waiting_reason === "corpus_upload" || waitingReason.value === "corpus_upload"),
 );
 
-/** 语料锁定成功：任务回到规划阶段，重拉快照让 DAG / 状态跟上 */
 function onCorpusConfirmed() {
   void refresh();
 }
-
-// ===== 执行事件时间线（beUI 风格）=====
 
 const TIMELINE_EVENTS = 12;
 
@@ -660,125 +641,127 @@ const EVENT_LEVEL_LABEL: Record<string, string> = {
 };
 
 const EVENT_TONE_CLASS: Record<string, string> = {
-  info: "bg-muted text-muted-foreground",
+  info: "bg-slate-100 text-muted-foreground dark:bg-white/[0.06]",
   warning: "bg-warning/12 text-warning",
   error: "bg-destructive/10 text-destructive",
 };
 
 function eventToneClass(level: string): string {
-  return EVENT_TONE_CLASS[level] ?? "bg-muted text-muted-foreground";
+  return EVENT_TONE_CLASS[level] ?? "bg-slate-100 text-muted-foreground dark:bg-white/[0.06]";
 }
 
-/** 点击时间线卡片 → 定位到下方对应日志行（尊重减少动效偏好）。 */
 function scrollToLogEvent(id: string) {
   const row = document.querySelector(`[data-test="log-row-${id}"]`);
   if (!row) return;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  row.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  row.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
 }
 
-/** 当前任务上下文命令：挂载期接入 Cmd+K 命令面板，卸载自动注销（#143 #1）。 */
-registerCommands(() => {
-  const cmds = [
-    {
-      id: "task-tab-plan",
-      group: "当前任务",
-      label: "切换到「规划方案」页签",
-      keywords: "plan 规划方案",
-      run: () => selectTab("plan"),
+registerCommands(() => [
+  {
+    id: "task-tab-plan",
+    group: "当前任务",
+    label: "切换到「规划方案」页签",
+    keywords: "plan 规划方案",
+    run: () => selectTab("plan"),
+  },
+  {
+    id: "task-tab-execution",
+    group: "当前任务",
+    label: "切换到「执行进度」页签",
+    keywords: "execution dag 执行进度",
+    run: () => selectTab("execution"),
+  },
+  {
+    id: "task-tab-logs",
+    group: "当前任务",
+    label: "切换到「运行日志」页签",
+    keywords: "logs 运行日志",
+    run: () => selectTab("logs"),
+  },
+  ...(resultAvailable.value
+    ? [
+        {
+          id: "task-tab-result",
+          group: "当前任务",
+          label: "切换到「最终综述」页签",
+          keywords: "result 综述 结果",
+          run: () => selectTab("result"),
+        },
+      ]
+    : []),
+  ...(canApprove.value && store.snapshot?.plan
+    ? [
+        {
+          id: "task-approve-plan",
+          group: "当前任务",
+          label: "确认规划并开始执行",
+          keywords: "approve 确认规划 执行",
+          run: () => void handleApprove(),
+        },
+      ]
+    : []),
+  {
+    id: "task-toggle-annotation",
+    group: "当前任务",
+    label: annotationOpen.value ? "收起导师批注" : "打开导师批注",
+    keywords: "annotation 批注",
+    icon: MessageSquare,
+    run: () => {
+      annotationOpen.value = !annotationOpen.value;
     },
-    {
-      id: "task-tab-execution",
-      group: "当前任务",
-      label: "切换到「执行进度」页签",
-      keywords: "execution dag 执行进度",
-      run: () => selectTab("execution"),
-    },
-    {
-      id: "task-tab-logs",
-      group: "当前任务",
-      label: "切换到「运行日志」页签",
-      keywords: "logs 运行日志",
-      run: () => selectTab("logs"),
-    },
-    ...(resultAvailable.value
-      ? [
-          {
-            id: "task-tab-result",
-            group: "当前任务",
-            label: "切换到「最终综述」页签",
-            keywords: "result 综述 结果",
-            run: () => selectTab("result"),
-          },
-        ]
-      : []),
-    ...(canApprove.value && store.snapshot?.plan
-      ? [
-          {
-            id: "task-approve-plan",
-            group: "当前任务",
-            label: "确认规划并开始执行",
-            keywords: "approve 确认规划 执行",
-            run: () => void handleApprove(),
-          },
-        ]
-      : []),
-    {
-      id: "task-toggle-annotation",
-      group: "当前任务",
-      label: annotationOpen.value ? "收起导师批注" : "打开导师批注",
-      keywords: "annotation 批注",
-      icon: MessageSquare,
-      run: () => {
-        annotationOpen.value = !annotationOpen.value;
-      },
-    },
-    {
-      id: "task-goto-screening",
-      group: "当前任务",
-      label: "前往 PRISMA 筛选工作台",
-      keywords: "prisma screening 筛选",
-      icon: ListFilter,
-      run: () => void router.push({ name: "task-screening", params: { taskId: props.taskId } }),
-    },
-  ];
-  return cmds;
-});
+  },
+  {
+    id: "task-goto-screening",
+    group: "当前任务",
+    label: "前往 PRISMA 筛选工作台",
+    keywords: "prisma screening 筛选",
+    icon: ListFilter,
+    run: () => void router.push({ name: "task-screening", params: { taskId: props.taskId } }),
+  },
+]);
 
 onMounted(() => {
+  if (typeof window !== "undefined") {
+    if (typeof window.matchMedia === "function") {
+      xlQueryList = window.matchMedia("(min-width: 1280px)");
+      xlQueryList.addEventListener?.("change", syncDesktopXl);
+    }
+    syncDesktopXl();
+  }
   void refresh();
   void loadInspectorMeta(props.taskId);
   store.watch(props.taskId);
 });
 
 onBeforeUnmount(() => {
+  if (xlQueryList) {
+    xlQueryList.removeEventListener?.("change", syncDesktopXl);
+    xlQueryList = null;
+  }
   clearRecoverTimer();
   if (pulseTimer !== null) clearTimeout(pulseTimer);
   store.stopWatching();
 });
+
+const resultShowsInlineShare = computed(
+  () =>
+    activeTab.value === "result" &&
+    Boolean(store.snapshot?.review_report) &&
+    store.snapshot?.status === "completed",
+);
 </script>
 
 <template>
-  <section class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:items-start">
-    <!-- 左侧主工作区：标题、行动提示、Tab 与内容 -->
-    <div class="min-w-0">
-      <header class="mb-4 min-h-[1.75rem]">
-        <div
-          v-if="!store.snapshot && !errorMessage"
-          class="h-7 w-72 rounded-md"
-          :class="showSkeleton ? 'animate-pulse bg-muted/60 motion-reduce:animate-none' : ''"
-        />
-        <h1 v-else class="text-xl leading-snug font-semibold tracking-tight text-foreground">
-          {{ store.snapshot?.title ?? "任务详情" }}
-        </h1>
-      </header>
-
-      <!-- 排队进度（Issue #172）：Worker 独立扩缩容，重启不丢已入队任务 -->
+  <section class="grid gap-4 xl:grid-cols-[minmax(0,1.28fr)_minmax(420px,0.92fr)] xl:items-stretch">
+    <!-- 左列：多智能体进度舱 + 活动页签内容（综述正文/规划/DAG/日志）+ 交互式 PRISMA -->
+    <div class="min-w-0 space-y-3">
+      <!-- 排队进度（Issue #172） -->
       <div
         v-if="queueNotice"
         data-test="task-queue-banner"
         role="status"
-        class="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground"
+        class="vp-glass-tray vp-command-hub-surface flex flex-wrap items-center gap-2 rounded-[16px] px-4 py-2.5 text-sm text-foreground"
       >
         <Clock
           :size="15"
@@ -798,7 +781,7 @@ onBeforeUnmount(() => {
         v-if="justCompletedNotice && activeTab !== 'result'"
         data-test="task-completed-banner"
         role="status"
-        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-foreground"
+        class="vp-glass-tray vp-command-hub-surface flex flex-wrap items-center justify-between gap-2 rounded-[16px] px-4 py-2.5 text-sm text-foreground"
       >
         <span class="flex items-center gap-1.5 font-medium text-success">
           <CheckCircle2 :size="15" aria-hidden="true" />
@@ -820,7 +803,7 @@ onBeforeUnmount(() => {
       <div
         v-if="needsAction"
         data-test="action-hint"
-        class="mb-4 flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/8 px-3 py-2 text-sm"
+        class="vp-glass-tray vp-command-hub-surface flex flex-col gap-1.5 rounded-[16px] border-amber-400/45 px-4 py-3 text-sm"
       >
         <div class="flex flex-wrap items-center gap-2">
           <span class="font-medium text-warning">
@@ -882,7 +865,7 @@ onBeforeUnmount(() => {
       <div
         v-else-if="failedError"
         data-test="failed-reason"
-        class="mb-4 flex flex-col gap-1 rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-sm"
+        class="vp-glass-tray vp-command-hub-surface flex flex-col gap-1.5 rounded-[16px] border-destructive/35 px-4 py-3 text-sm"
       >
         <div class="flex flex-wrap items-center gap-2">
           <span class="font-medium text-destructive">任务执行失败</span>
@@ -954,360 +937,253 @@ onBeforeUnmount(() => {
       </EmptyState>
 
       <template v-else>
+        <!-- 自主收集文献：语料锁定主舱 -->
+        <TaskCorpusPanel
+          v-if="isCorpusCollection"
+          :task-id="taskId"
+          :topic="store.snapshot?.title ?? ''"
+          @confirmed="onCorpusConfirmed"
+        />
 
-      <!-- 自主收集文献：语料锁定是本阶段的唯一主任务，直接铺在工作区顶部 -->
-      <TaskCorpusPanel
-        v-if="isCorpusCollection"
-        class="mb-4"
-        :task-id="taskId"
-        :topic="store.snapshot?.title ?? ''"
-        @confirmed="onCorpusConfirmed"
-      />
+        <!-- 左列第一舱：多智能体实时进度 + 4 页签分段切换 + 控制工具条 -->
+        <TaskAgentProgressStrip
+          :task-id="props.taskId"
+          :snapshot="store.snapshot"
+          :active-tab="activeTab"
+          :result-available="resultAvailable"
+          :tab-group-id="tabGroupId"
+          :pending="pending"
+          :pending-command="pendingCommand"
+          :selected-node-id="selectedNodeId"
+          :selected-node-status="selectedSubtask?.status ?? null"
+          :connection-state="store.connectionState"
+          :show-recovered="showRecovered"
+          :inspector-primary-cta="inspectorPrimaryCta"
+          :annotation-stats="annotationStats"
+          :annotation-open="annotationOpen"
+          :show-inline-share-button="!resultShowsInlineShare"
+          @select-tab="selectTab"
+          @tablist-keydown="onTablistKeydown"
+          @command="handleControl"
+          @toggle-annotation="annotationOpen = !annotationOpen"
+        />
 
-      <!-- 选项卡：共享 layoutId 滑块（useId() 实例隔离），显式 overflow-y-hidden 防止窄屏纵向滚动箭头（Issue #57） -->
-      <nav
-        class="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
-        role="tablist"
-        @keydown="onTablistKeydown"
-      >
-        <button
-          v-for="tab in TABS"
-          :key="tab"
-          class="relative shrink-0 whitespace-nowrap px-3 py-2 text-xs font-medium transition-colors"
-          :class="
-            activeTab === tab
-              ? 'text-foreground'
-              : 'text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50'
-          "
-          :data-test="`tab-${tab}`"
-          role="tab"
-          type="button"
-          :aria-selected="activeTab === tab"
-          :disabled="tab === 'result' && !resultAvailable"
-          :title="tab === 'result' && !resultAvailable ? '任务完成复盘后可用' : undefined"
-          @click="selectTab(tab)"
-        >
-          {{ { plan: "规划", execution: "执行", logs: "日志", result: "结果" }[tab] }}
-          <Motion
-            v-if="activeTab === tab"
-            :layout-id="reduced ? undefined : `tab-pill-${tabGroupId}`"
-            :transition="SPRING_LAYOUT"
-            class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary"
-          />
-        </button>
-      </nav>
-
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <TaskToolbar
-            v-if="store.snapshot"
-            :status="store.snapshot.status"
-            :pending="pending"
-            :pending-command="pendingCommand"
-            :selected-node-id="selectedNodeId"
-            :selected-node-status="selectedSubtask?.status ?? null"
-            @command="handleControl"
-          />
-          <span
-            v-else
-            class="inline-flex h-8 items-center text-xs text-muted-foreground"
-            data-test="toolbar-loading"
-          >
-            加载任务状态…
-          </span>
-          <TaskShareButton
-            v-if="store.snapshot?.status === 'completed'"
-            :task-id="props.taskId"
-          />
-        </div>
-        <span
-          v-if="store.connectionState !== 'connected' || showRecovered"
-          data-test="ws-connection-indicator"
-          class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] text-muted-foreground"
-        >
-          <span
-            class="size-1.5 rounded-full"
-            :class="
-              store.connectionState === 'reconnecting'
-                ? 'animate-pulse bg-warning motion-reduce:animate-none'
-                : store.connectionState === 'polling'
-                  ? 'bg-muted-foreground'
-                  : 'bg-success'
-            "
-            aria-hidden="true"
-          />
-          <span v-if="store.connectionState === 'reconnecting'">实时连接重连中…</span>
-          <span v-else-if="store.connectionState === 'polling'">已切换为定时同步</span>
-          <span v-else>实时连接已恢复</span>
-        </span>
-      </div>
-
-      <div v-if="!store.snapshot && !errorMessage" class="min-h-[24rem] space-y-3" aria-busy="true">
-        <template v-if="showSkeleton">
-          <div class="h-24 animate-pulse rounded-lg border border-border bg-muted/40 motion-reduce:animate-none" />
-          <div class="h-36 animate-pulse rounded-lg border border-border bg-muted/40 motion-reduce:animate-none" />
-          <div class="h-24 animate-pulse rounded-lg border border-border bg-muted/40 motion-reduce:animate-none" />
-        </template>
-      </div>
-
-      <div v-else-if="activeTab === 'plan'">
+        <!-- 加载骨架（仅在未拿到快照时占位） -->
         <div
-          v-if="planTransientLoading"
-          data-test="plan-loading"
-          class="min-h-[20rem] space-y-3 rounded-lg border border-border bg-card p-4"
+          v-if="!store.snapshot && !errorMessage"
+          class="vp-glass-tray vp-command-hub-surface min-h-[20rem] space-y-3 rounded-[22px] p-5"
           aria-busy="true"
         >
-          <div class="h-5 w-56 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-          <div class="h-3 w-40 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-          <div class="h-24 animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none" />
-          <div class="h-24 animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none" />
+          <template v-if="showSkeleton">
+            <div class="h-24 animate-pulse rounded-[14px] bg-slate-200/70 motion-reduce:animate-none dark:bg-white/[0.06]" />
+            <div class="h-36 animate-pulse rounded-[14px] bg-slate-200/70 motion-reduce:animate-none dark:bg-white/[0.06]" />
+          </template>
         </div>
-        <PlanPanel
-          v-else
-          :plan="store.snapshot?.plan ?? null"
-          :pending="pending"
-          :planning="isPlanning"
-          :planning-progress="planningProgress"
-          :planning-started-at="planningStartedAt"
-          :blocked="store.snapshot?.status === 'waiting_human' && !store.snapshot?.plan"
-          :can-replan="canReplan"
-          :can-approve="canApprove"
-          :steps="planSteps"
-          :plan-status="agentPlanStatus"
-          :error="errorMessage"
-          :conflict="conflictMessage"
-          @approve="handleApprove"
-          @regenerate="handleRegenerate"
-          @retry="handleRetryStep"
-          @dismiss-error="errorMessage = null"
-          @dismiss-conflict="conflictMessage = null"
-        />
-      </div>
 
-      <div
-        v-else-if="activeTab === 'execution'"
-        class="grid gap-3 xl:grid-cols-[minmax(0,1fr)_18rem]"
-      >
-        <div class="min-w-0">
-          <TaskDag
-            v-if="store.snapshot?.plan"
-            :nodes="store.snapshot.plan.nodes"
-            :statuses="statuses"
-            :selected="selectedNodeId"
-            @select="selectExecutionNode"
+        <!-- 活动页签内容：规划草案 -->
+        <div
+          v-else-if="activeTab === 'plan'"
+          class="vp-glass-tray vp-command-hub-surface rounded-[22px] p-5"
+        >
+          <div
+            v-if="planTransientLoading"
+            data-test="plan-loading"
+            class="min-h-[18rem] space-y-3"
+            aria-busy="true"
+          >
+            <div class="h-5 w-56 animate-pulse rounded bg-slate-200/70 motion-reduce:animate-none dark:bg-white/[0.06]" />
+            <div class="h-3 w-40 animate-pulse rounded bg-slate-200/70 motion-reduce:animate-none dark:bg-white/[0.06]" />
+            <div class="h-24 animate-pulse rounded-[14px] bg-slate-200/60 motion-reduce:animate-none dark:bg-white/[0.05]" />
+          </div>
+          <PlanPanel
+            v-else
+            :plan="store.snapshot?.plan ?? null"
+            :pending="pending"
+            :planning="isPlanning"
+            :planning-progress="planningProgress"
+            :planning-started-at="planningStartedAt"
+            :blocked="store.snapshot?.status === 'waiting_human' && !store.snapshot?.plan"
+            :can-replan="canReplan"
+            :can-approve="canApprove"
+            :steps="planSteps"
+            :plan-status="agentPlanStatus"
+            :error="errorMessage"
+            :conflict="conflictMessage"
+            @approve="handleApprove"
+            @regenerate="handleRegenerate"
+            @retry="handleRetryStep"
+            @dismiss-error="errorMessage = null"
+            @dismiss-conflict="conflictMessage = null"
+          />
+        </div>
+
+        <!-- 活动页签内容：编排 DAG -->
+        <div
+          v-else-if="activeTab === 'execution'"
+          class="vp-glass-tray vp-command-hub-surface grid gap-3 rounded-[22px] p-5 2xl:grid-cols-[minmax(0,1fr)_18rem]"
+        >
+          <div class="min-w-0">
+            <TaskDag
+              v-if="store.snapshot?.plan"
+              :nodes="store.snapshot.plan.nodes"
+              :statuses="statuses"
+              :selected="selectedNodeId"
+              @select="selectExecutionNode"
+            />
+            <div
+              v-else-if="planTransientLoading"
+              data-test="execution-plan-loading"
+              class="h-56 animate-pulse rounded-[14px] bg-slate-200/60 motion-reduce:animate-none dark:bg-white/[0.05]"
+              aria-busy="true"
+            />
+            <p v-else class="text-sm text-muted-foreground">暂无规划，无法展示 DAG。</p>
+            <BeTraceWaterfall
+              v-if="traceSpans.length"
+              :run-name="traceRunName"
+              :spans="traceSpans"
+              class="mt-3"
+            />
+          </div>
+          <NodeDetail
+            v-if="selectedNode"
+            :node="selectedNode"
+            :subtask="selectedSubtask"
+            :siblings="store.snapshot?.subtasks ?? []"
+            :class="
+              pulsingDetail
+                ? 'border-primary ring-2 ring-primary/40 transition-colors duration-150'
+                : ''
+            "
+            @close="selectedNodeId = null"
           />
           <div
-            v-else-if="planTransientLoading"
-            data-test="execution-plan-loading"
-            class="h-56 animate-pulse rounded-2xl border border-border bg-muted/40 motion-reduce:animate-none"
-            aria-busy="true"
-          />
-          <p v-else class="text-sm text-muted-foreground">暂无规划，无法展示 DAG。</p>
-          <BeTraceWaterfall
-            v-if="traceSpans.length"
-            :run-name="traceRunName"
-            :spans="traceSpans"
-            class="mt-3"
-          />
-        </div>
-        <NodeDetail
-          v-if="selectedNode"
-          :node="selectedNode"
-          :subtask="selectedSubtask"
-          :siblings="store.snapshot?.subtasks ?? []"
-          :class="
-            pulsingDetail
-              ? 'border-primary ring-2 ring-primary/40 transition-colors duration-150'
-              : ''
-          "
-          @close="selectedNodeId = null"
-        />
-        <div
-          v-else
-          class="flex h-fit items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 px-4 py-6 text-center text-xs text-muted-foreground"
-        >
-          点击节点查看执行耗时与输出详情
-        </div>
-      </div>
-
-      <div v-else-if="activeTab === 'logs'" class="space-y-4">
-        <div
-          v-if="timelineEvents.length"
-          data-test="event-timeline"
-          class="rounded-lg border border-border bg-card p-2"
-        >
-          <BeTimeline
-            :events="timelineEvents"
-            :height="340"
-            :item-width="290"
-            :initial-index="timelineEvents.length - 1"
-            aria-label="执行事件时间线"
-            @activate="scrollToLogEvent"
+            v-else
+            class="flex h-fit items-center justify-center rounded-[14px] border border-dashed border-slate-200/90 bg-white/85 px-4 py-6 text-center text-xs text-muted-foreground dark:border-white/12 dark:bg-white/[0.04]"
           >
-            <template #media="{ event }">
-              <div
-                class="flex h-full w-full flex-col justify-between p-3"
-                :class="eventToneClass(eventLevel(eventById(event.id)))"
-              >
-                <div class="flex items-center justify-between text-xs font-medium">
-                  <span>{{ EVENT_LEVEL_LABEL[eventLevel(eventById(event.id))] ?? "信息" }}</span>
-                  <span class="tabular-nums">#{{ eventById(event.id)?.event_id }}</span>
-                </div>
-                <p class="truncate text-[11px] opacity-80">
-                  {{ eventById(event.id)?.event_type }}
-                </p>
-              </div>
-            </template>
-            <template #meta="{ event }">
-              <span>{{ formatDateTime(eventById(event.id)?.occurred_at) }}</span>
-            </template>
-          </BeTimeline>
-          <p class="px-3 pb-1 text-xs text-muted-foreground">
-            最近 {{ timelineEvents.length }} 条事件 · 点击卡片定位下方日志
-          </p>
+            点击节点查看执行耗时与输出详情
+          </div>
         </div>
-        <TaskLog :events="store.events" />
-      </div>
 
-      <div v-else>
-        <TaskResult
-          v-if="store.snapshot?.review_report"
-          :task-id="props.taskId"
-          :task-title="store.snapshot.title ?? null"
-          :report="store.snapshot.review_report"
-          :artifacts="artifacts"
-          :workflow-preset="store.snapshot.workflow_preset ?? null"
-          :subtasks="store.snapshot.subtasks ?? []"
-          @refresh="refresh"
-        />
-        <!-- issue #77：completed / reviewing 时复盘可能还在落库，先给加载占位，
-             不要让 Tab 短暂禁用或闪「尚未产出」空态。 -->
+        <!-- 活动页签内容：事件日志 -->
         <div
-          v-else-if="['reviewing', 'completed'].includes(store.snapshot?.status ?? '')"
-          data-test="result-loading"
-          class="min-h-[20rem] space-y-3 rounded-lg border border-border bg-card p-4"
-          aria-busy="true"
+          v-else-if="activeTab === 'logs'"
+          class="vp-glass-tray vp-command-hub-surface space-y-4 rounded-[22px] p-5"
         >
-          <div class="h-5 w-48 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-          <div class="h-3 w-full animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
-          <div class="h-3 w-4/5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
-          <div class="h-3 w-2/3 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
+          <div
+            v-if="timelineEvents.length"
+            data-test="event-timeline"
+            class="rounded-[14px] border border-slate-200/85 bg-white/88 p-2 dark:border-white/10 dark:bg-white/[0.045]"
+          >
+            <BeTimeline
+              :events="timelineEvents"
+              :height="340"
+              :item-width="290"
+              :initial-index="timelineEvents.length - 1"
+              aria-label="执行事件时间线"
+              @activate="scrollToLogEvent"
+            >
+              <template #media="{ event }">
+                <div
+                  class="flex h-full w-full flex-col justify-between p-3"
+                  :class="eventToneClass(eventLevel(eventById(event.id)))"
+                >
+                  <div class="flex items-center justify-between text-xs font-medium">
+                    <span>{{ EVENT_LEVEL_LABEL[eventLevel(eventById(event.id))] ?? "信息" }}</span>
+                    <span class="tabular-nums">#{{ eventById(event.id)?.event_id }}</span>
+                  </div>
+                  <p class="truncate text-[11px] opacity-80">
+                    {{ eventById(event.id)?.event_type }}
+                  </p>
+                </div>
+              </template>
+              <template #meta="{ event }">
+                <span>{{ formatDateTime(eventById(event.id)?.occurred_at) }}</span>
+              </template>
+            </BeTimeline>
+            <p class="px-3 pb-1 text-xs text-muted-foreground">
+              最近 {{ timelineEvents.length }} 条事件 · 点击卡片定位下方日志
+            </p>
+          </div>
+          <TaskLog :events="store.events" />
         </div>
-        <EmptyState
-          v-else
-          title="任务尚未产出复盘报告"
-          description="任务执行完成后，这里会展示复盘结论、引用核验与导出入口。"
-        />
-      </div>
 
-      <!-- 持续更新（Issue #27）：放在主体内容区下方，避免异步加载完成后将 Tab 与内容区向下推挤导致 CLS -->
-      <TaskRefreshPanel
-        class="mt-6"
-        :task-id="props.taskId"
-        :status="store.snapshot?.status ?? 'created'"
-      />
+        <!-- 活动页签内容：综述正文与句级核验（左列第二舱）+ 交互式 PRISMA 筛选流向（左列第三舱） -->
+        <div v-else>
+          <TaskResult
+            v-if="store.snapshot?.review_report"
+            ref="taskResultRef"
+            :task-id="props.taskId"
+            :task-title="store.snapshot.title ?? null"
+            :report="store.snapshot.review_report"
+            :artifacts="artifacts"
+            :workflow-preset="store.snapshot.workflow_preset ?? null"
+            :subtasks="store.snapshot.subtasks ?? []"
+            :inline-evidence="isDesktopXl"
+            :show-share-button="store.snapshot?.status === 'completed'"
+            @refresh="refresh"
+            @evidence-change="handleEvidenceChange"
+            @toggle-annotation="annotationOpen = !annotationOpen"
+          >
+            <template #after-paper>
+              <TaskPrismaFunnelCard
+                :task-id="props.taskId"
+                :report="store.snapshot?.review_report ?? null"
+                :screening-stats="screeningStats"
+              />
+            </template>
+          </TaskResult>
+          <div
+            v-else-if="['reviewing', 'completed'].includes(store.snapshot?.status ?? '')"
+            data-test="result-loading"
+            class="vp-glass-tray vp-command-hub-surface min-h-[20rem] space-y-3 rounded-[22px] p-5"
+            aria-busy="true"
+          >
+            <div class="h-5 w-48 animate-pulse rounded bg-slate-200/70 motion-reduce:animate-none dark:bg-white/[0.06]" />
+            <div class="h-3 w-full animate-pulse rounded bg-slate-200/60 motion-reduce:animate-none dark:bg-white/[0.05]" />
+            <div class="h-3 w-4/5 animate-pulse rounded bg-slate-200/60 motion-reduce:animate-none dark:bg-white/[0.05]" />
+          </div>
+          <div v-else class="vp-glass-tray vp-command-hub-surface rounded-[22px] p-5">
+            <EmptyState
+              title="任务尚未产出复盘报告"
+              description="任务执行完成后，这里会展示复盘结论、引用核验与导出入口。"
+            />
+          </div>
+        </div>
+
+        <!-- 左列第三舱（非结果报告视图时兜底呈现）：交互式 PRISMA 2020 筛选流向 -->
+        <TaskPrismaFunnelCard
+          v-if="!(activeTab === 'result' && store.snapshot?.review_report)"
+          :task-id="props.taskId"
+          :report="store.snapshot?.review_report ?? null"
+          :screening-stats="screeningStats"
+        />
+
+        <!-- 持续更新（仅在非综述结果首屏视图显示，保障 5-2 左三舱与右阅读器底边齐平） -->
+        <TaskRefreshPanel
+          v-if="activeTab !== 'result'"
+          :task-id="props.taskId"
+          :status="store.snapshot?.status ?? 'created'"
+        />
       </template>
     </div>
 
-    <!-- 右侧属性检查器（Linear Inspector）：窄屏置顶紧凑展示，宽屏吸顶固定 -->
-    <aside
-      aria-label="任务属性与快捷操作"
-      class="flex flex-col gap-3 rounded-lg border border-border bg-card p-3.5 max-lg:order-first lg:sticky lg:top-16"
-    >
-      <div class="flex items-center justify-between border-b border-border pb-2.5">
-        <span class="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-          任务属性
-        </span>
-        <StatusBadge v-if="store.snapshot" :status="store.snapshot.status" />
-        <span v-else class="text-[11px] text-muted-foreground">加载中…</span>
-      </div>
+    <!-- 右列通高大舱：原文证据阅读器（仅 xl 桌面宽屏挂载，窄屏保留 ClaimEvidenceDrawer 抽屉） -->
+    <TaskEvidenceViewer
+      v-if="isDesktopXl"
+      :index="inlineEvidence.index"
+      :entry="inlineEvidence.entry"
+      :claims="inlineEvidence.claims"
+      :all-claims="store.snapshot?.review_report?.claim_checks ?? []"
+      :all-bibliography="store.snapshot?.review_report?.bibliography ?? []"
+      :title="inlineEvidence.title"
+      :subtitle="inlineEvidence.subtitle"
+      :available-indices="inlineEvidence.availableIndices"
+      :locate-index="inlineEvidence.locateIndex"
+      @select-citation="handleViewerSelectCitation"
+      @locate-in-paper="handleViewerLocateInPaper"
+    />
 
-      <dl class="grid gap-2.5 text-xs">
-        <div class="flex items-baseline justify-between gap-2">
-          <dt class="text-muted-foreground">修订</dt>
-          <dd class="font-medium tabular-nums">v{{ store.snapshot?.revision ?? "—" }}</dd>
-        </div>
-        <div class="flex items-baseline justify-between gap-2">
-          <dt class="text-muted-foreground">更新于</dt>
-          <dd class="text-right tabular-nums">{{ formatDateTime(store.snapshot?.updated_at) }}</dd>
-        </div>
-        <div class="flex flex-col gap-1 border-t border-border pt-2.5">
-          <dt class="text-muted-foreground">使用模型</dt>
-          <dd class="font-medium break-words" data-test="task-model">
-            <span v-if="!store.snapshot" class="inline-block h-4 w-24 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-            <template v-else>
-              {{
-                store.snapshot.model
-                  ? `${store.snapshot.model.name}（${store.snapshot.model.model}）`
-                  : "平台默认"
-              }}
-            </template>
-          </dd>
-        </div>
-      </dl>
-
-      <div class="grid grid-cols-2 gap-2 border-t border-border pt-3 lg:grid-cols-1">
-        <Button
-          v-if="inspectorPrimaryCta"
-          type="button"
-          size="sm"
-          data-test="inspector-stage-cta"
-          class="col-span-2 w-full lg:col-span-1"
-          :disabled="pending"
-          @click="inspectorPrimaryCta.run"
-        >
-          {{ inspectorPrimaryCta.label }}
-        </Button>
-
-        <button
-          type="button"
-          data-test="toggle-annotation"
-          :aria-expanded="annotationOpen"
-          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted tabular-nums"
-          @click="annotationOpen = !annotationOpen"
-        >
-          <MessageSquare :size="13" aria-hidden="true" />
-          <span>批注</span>
-          <span
-            v-if="annotationStats && annotationStats.total > 0"
-            data-test="inspector-annotation-count"
-            class="rounded-full px-1.5 py-0.2 text-[10px] font-semibold tabular-nums"
-            :class="annotationStats.unresolved > 0 ? 'bg-warning/15 text-warning' : 'bg-muted text-muted-foreground'"
-          >
-            {{ annotationStats.unresolved > 0 ? `${annotationStats.unresolved} 待处理` : annotationStats.total }}
-          </span>
-        </button>
-
-        <RouterLink
-          :to="{ name: 'task-screening', params: { taskId: props.taskId } }"
-          data-test="open-screening"
-          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted tabular-nums"
-        >
-          <ListFilter :size="13" aria-hidden="true" />
-          <span>PRISMA 筛选</span>
-          <span
-            v-if="screeningStats && screeningStats.total > 0"
-            data-test="inspector-screening-count"
-            class="text-[10px] text-muted-foreground tabular-nums"
-          >
-            ({{ screeningStats.pending }}/{{ screeningStats.included }})
-          </span>
-        </RouterLink>
-      </div>
-
-      <!-- 平台回退标注（Issue #28） -->
-      <div
-        v-if="store.snapshot?.actual_provider"
-        data-test="task-platform-fallback"
-        class="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-snug text-warning"
-      >
-        已回退平台模型（{{ store.snapshot.actual_model ?? "平台" }}）· 本次消耗平台额度
-      </div>
-    </aside>
-
-    <!-- 导师批注（Phase 2）：**侧边抽屉**，默认收起。
-         旧版把它常驻在四个 tab 底部（含大块空态），把结果/日志挤得很长；
-         批注属于协作场景，不该在所有 tab 抢占纵向空间。 -->
+    <!-- 导师批注侧边抽屉（默认收起） -->
     <MotionDrawer
       v-model:open="annotationOpen"
       side="right"

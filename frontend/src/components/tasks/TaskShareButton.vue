@@ -98,17 +98,15 @@ async function revoke(): Promise<void> {
 </script>
 
 <template>
-  <Button
+  <button
     type="button"
-    size="sm"
-    variant="outline"
-    class="h-8 gap-1.5 text-xs"
     data-test="task-share-button"
+    class="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-slate-200/85 bg-white/85 px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:bg-white dark:border-white/14 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/12"
     @click="openDialog"
   >
-    <Share2 :size="14" aria-hidden="true" />
-    <span>分享</span>
-  </Button>
+    <Share2 :size="13.5" aria-hidden="true" />
+    <span>公开分享</span>
+  </button>
 
   <MotionDialog
     v-model:open="open"

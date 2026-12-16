@@ -505,18 +505,19 @@ describe("新建表单：指定知识库文档（Issue #35 验收发现的 P2）
     await wrapper.find('[data-test="hub-tile-literature_review"]').trigger("click");
     await nextTick();
 
+    expect(wrapper.find('[data-test="studio-mounted-docs"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="doc-doc-1"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("指定知识库文档（可选）");
     expect(wrapper.text()).toContain("RAG 原文");
   });
 
-  it("知识库没有文档时不渲染空字段集", async () => {
+  it("知识库没有文档时展示示例格式占位行", async () => {
     const wrapper = await mountWith([task()], { realForm: true, documents: [] });
 
     await wrapper.find('[data-test="hub-tile-literature_review"]').trigger("click");
     await nextTick();
 
-    expect(wrapper.text()).not.toContain("指定知识库文档（可选）");
+    expect(wrapper.find('[data-test="studio-mounted-docs"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="studio-sample-formats"]').exists()).toBe(true);
   });
 });
 
@@ -596,8 +597,6 @@ describe("M3 任务列表 UX 与动效收口", () => {
     await nextTick();
 
     await wrapper.get('[data-test="topic"]').setValue("去重错误横幅验证主题");
-    await wrapper.get('[data-test="keyword-input"]').setValue("RAG");
-    await wrapper.get('[data-test="keyword-add-btn"]').trigger("click");
     await wrapper.get('[data-test="submit"]').trigger("click");
     await flushPromises();
     await nextTick();
@@ -721,7 +720,7 @@ describe("任务创建草稿保留", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-test="draft-restored"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="draft-restored"]').text()).toContain("已恢复云端草稿");
+    expect(wrapper.find('[data-test="draft-restored"]').text()).toContain("云端同步恢复未提交草稿");
     expect((wrapper.get('[data-test="topic"]').element as HTMLInputElement).value).toBe(
       "另一台设备填写并保存到云端的主题",
     );
@@ -743,15 +742,8 @@ describe("任务创建草稿保留", () => {
 
     expect(wrapper.find('[data-test="topic"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="draft-restored"]').exists()).toBe(false);
-    expect(
-      (wrapper.get('[data-test="reference-library"]').element as HTMLInputElement).checked,
-    ).toBe(true);
-    expect((wrapper.get('[data-test="doc-doc-a"]').element as HTMLInputElement).checked).toBe(
-      true,
-    );
-    expect((wrapper.get('[data-test="doc-doc-b"]').element as HTMLInputElement).checked).toBe(
-      false,
-    );
+    expect(wrapper.get('[data-test="doc-doc-a"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get('[data-test="doc-doc-b"]').attributes("aria-pressed")).toBe("false");
     wrapper.unmount();
   });
 

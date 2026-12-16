@@ -190,26 +190,17 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     });
     await flushPromises();
 
-    // 正常 connected 时静默不渲染
+    // Stage 5A §2：隐藏常态重连噪音胶囊，保持进度条简洁无干扰
     expect(wrapper.find('[data-test="ws-connection-indicator"]').exists()).toBe(false);
 
     const { useTaskStore } = await import("@/stores/tasks");
     const store = useTaskStore();
     store.connectionState = "reconnecting";
     await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').text()).toContain("重连中");
-
-    store.connectionState = "polling";
-    await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').text()).toContain("定时同步");
+    expect(wrapper.find('[data-test="ws-connection-indicator"]').exists()).toBe(false);
 
     store.connectionState = "connected";
     await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').text()).toContain("已恢复");
-
-    await vi.advanceTimersByTimeAsync(1600);
-    await flushPromises();
-    expect(wrapper.find('[data-test="ws-connection-indicator"]').exists()).toBe(false);
     vi.useRealTimers();
   });
 
@@ -731,8 +722,7 @@ describe("TaskDetailView 规划 Tab 状态一致性（Issue #55）", () => {
     });
     await flushPromises();
 
-    // 1) 右侧检查器轻计数与主阶段 CTA
-    expect(wrapper.get('[data-test="inspector-annotation-count"]').text()).toContain("1 待处理");
+    // 1) PRISMA 检查器轻计数与主阶段 CTA（批注入口已收敛至第二舱更多菜单）
     expect(wrapper.get('[data-test="inspector-screening-count"]').text()).toContain("1/1");
     expect(wrapper.get('[data-test="inspector-stage-cta"]').text()).toContain("确认规划");
 
@@ -796,5 +786,63 @@ describe("快照未就绪时不得伪造任务状态（Issue #190）", () => {
     // 侧栏徽标同样不能把未知状态画成「已创建」
     expect(wrapper.text()).not.toContain("已创建");
     expect(wrapper.text()).toContain("加载中");
+  });
+});
+
+describe("TaskDetailView · Stage 5A 三舱布局与组件契约", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+    vi.mocked(taskApi.get).mockResolvedValue(COMPLETED_SNAPSHOT);
+  });
+
+  it("渲染多智能体实时进度条与 PRISMA 流向卡，且桌面结果页呈正文→PRISMA→证据导出三舱顺位", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: "/tasks/:taskId",
+          name: "task-detail",
+          component: TaskDetailView,
+          props: true,
+        },
+        {
+          path: "/tasks/:taskId/screening",
+          name: "task-screening",
+          component: { template: "<div />" },
+        },
+      ],
+    });
+    await router.push({ name: "task-detail", params: { taskId: "task-done-1" }, query: { tab: "result" } });
+    await router.isReady();
+
+    const wrapper = mount(TaskDetailView, {
+      props: { taskId: "task-done-1" },
+      global: {
+        plugins: [router],
+        stubs: { TaskRefreshPanel: true, AnnotationPanel: true, BeTimeline: true },
+      },
+    });
+    await flushPromises();
+
+    const progressStrip = wrapper.get('[data-test="agent-progress-strip"]');
+    expect(progressStrip.text()).toContain("论点抽取");
+    expect(progressStrip.text()).toContain("引文核验");
+    expect(progressStrip.text()).toContain("偏倚与冲突检测");
+    expect(progressStrip.text()).toContain("综述编织");
+
+    const prismaCard = wrapper.get('[data-test="task-prisma-funnel"]');
+    const openScreening = prismaCard.get('[data-test="open-screening"]');
+    expect(openScreening.attributes("href")).toContain("/tasks/task-done-1/screening");
+
+    const paperEl = wrapper.get('[data-test="result-paper"]').element;
+    const prismaEl = prismaCard.element;
+    expect(paperEl.compareDocumentPosition(prismaEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 默认首屏精简隐藏 evidence-rail，通过「全文与更多 → 展开证据详情与参考文献」按需展开
+    expect(wrapper.find('[data-test="evidence-rail"]').exists()).toBe(false);
+    await wrapper.get('[data-test="result-more-menu-trigger"]').trigger("click");
+    await wrapper.get('[data-test="toggle-evidence-rail"]').trigger("click");
+    const railEl = wrapper.get('[data-test="evidence-rail"]').element;
+    expect(prismaEl.compareDocumentPosition(railEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
