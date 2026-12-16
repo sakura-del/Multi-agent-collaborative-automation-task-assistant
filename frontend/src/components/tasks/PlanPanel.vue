@@ -202,16 +202,15 @@ const approveHint = computed(() => {
             <SlidersHorizontal :size="14" aria-hidden="true" />
             <span>带要求重规划</span>
           </Button>
-          <button
+          <Button
             v-if="props.canApprove"
             data-test="plan-approve"
             type="button"
             :disabled="props.pending"
-            class="vp-studio-cta-btn inline-flex h-9 items-center px-4 text-xs disabled:opacity-55"
             @click="emit('approve', props.plan.version)"
           >
             确认规划
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -279,7 +278,7 @@ const approveHint = computed(() => {
       </p>
 
       <div class="grid gap-3 md:grid-cols-3">
-        <Card class="gap-1.5 rounded-[14px] border-slate-200/85 bg-white/88 p-3.5 shadow-none dark:border-white/10 dark:bg-white/[0.045]">
+        <Card class="gap-1.5 p-3">
           <h3 class="mb-1.5 text-sm font-medium">研究问题</h3>
           <ol class="list-decimal space-y-1 pl-4 text-sm text-muted-foreground">
             <li v-for="question in props.plan.research_questions" :key="question">
@@ -287,13 +286,13 @@ const approveHint = computed(() => {
             </li>
           </ol>
         </Card>
-        <Card class="gap-1.5 rounded-[14px] border-slate-200/85 bg-white/88 p-3.5 shadow-none dark:border-white/10 dark:bg-white/[0.045]">
+        <Card class="gap-1.5 p-3">
           <h3 class="mb-1.5 text-sm font-medium">检索式</h3>
           <ul class="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
             <li v-for="query in props.plan.search_queries" :key="query">{{ query }}</li>
           </ul>
         </Card>
-        <Card class="gap-1.5 rounded-[14px] border-slate-200/85 bg-white/88 p-3.5 shadow-none dark:border-white/10 dark:bg-white/[0.045]">
+        <Card class="gap-1.5 p-3">
           <h3 class="mb-1.5 text-sm font-medium">验收标准</h3>
           <ul class="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
             <li v-for="item in props.plan.acceptance_criteria" :key="item">{{ item }}</li>

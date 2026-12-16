@@ -7,7 +7,6 @@ import { setUnauthorizedHandler } from "./api/client";
 import { initTheme } from "./composables/useTheme";
 import { initUmami, initUtmAttribution } from "./api/growth";
 import { installErrorReporting } from "./lib/error-reporter";
-import { installLiquidGlassAutoObserver } from "./lib/liquid-glass";
 import router from "./router";
 import { useAuthStore } from "./stores/auth";
 
@@ -28,5 +27,3 @@ setUnauthorizedHandler(() => {
 });
 
 app.mount("#app");
-// 启动 Glisse 水晶框体光学边缘与斯涅尔折射自动接管器（jsdom 测试环境安全静默跳过）
-installLiquidGlassAutoObserver();

@@ -22,33 +22,23 @@ async function login(page: Page, request: APIRequestContext): Promise<void> {
 }
 
 test.describe("issue #77 页面级回归", () => {
-  test("任务列表：筛选无结果时工具栏与视图切换轨常驻，可一键清除筛选", async ({
+  test("任务列表：筛选/搜索无结果时工具栏与搜索入口常驻，可一键清除筛选", async ({
     page,
     request,
   }) => {
     await login(page, request);
     await expect(page.locator('[data-test="task-toolbar"]')).toBeVisible({ timeout: 30_000 });
 
-    await page.route("**/api/v1/tasks*", async (route) => {
-      if (route.request().url().includes("status_group=ended")) {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json", "X-Total-Count": "0" },
-          body: "[]",
-        });
-        return;
-      }
-      await route.continue();
-    });
+    const search = page.locator('[data-test="task-search"]');
+    await expect(search).toBeVisible();
+    await search.fill("__issue77_no_match__");
 
-    await page.locator('[data-test="filter-ended"]').click();
-
-    // 空结果：出现「筛选无结果」提示，但工具栏与视图切换必须还在
+    // 空结果：出现「筛选无结果」提示，但工具栏与搜索框必须还在
     await expect(page.locator('[data-test="filtered-empty"]')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-test="task-toolbar"]')).toBeVisible();
-    await expect(page.locator('[data-test="view-mode-list"]')).toBeVisible();
+    await expect(page.locator('[data-test="task-search"]')).toBeVisible();
 
-    // 一键清除筛选：切回「全部」
+    // 一键清除筛选：搜索被清空、切回「全部」
     await page.locator('[data-test="reset-filters"]').click();
     await expect(page.locator('[data-test="filter-all"]')).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-test="filtered-empty"]')).toHaveCount(0);

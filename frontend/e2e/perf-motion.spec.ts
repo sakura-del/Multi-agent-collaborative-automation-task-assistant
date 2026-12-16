@@ -34,7 +34,6 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
     const report: Record<string, PerfActionResult | Record<string, unknown>> = {};
 
     // ===== PERF-1：长综述结果页滚动（TaskResult >= 8,000 字） =====
-    await page.locator('[data-test="expand-article-inline"]').click();
     const mdBody = page.locator('[data-test="result-markdown"]');
     await expect(mdBody).toBeVisible({ timeout: 30_000 });
     const textLen = await mdBody.evaluate((el) => (el.textContent ?? "").trim().length);
@@ -60,16 +59,17 @@ test.describe("浏览器真实性能与零 Layout Thrashing 硬门禁", () => {
     expect(perf1.deltaLayoutCount).toBeLessThanOrEqual(10);
 
     // ===== PERF-5 (part A)：TaskResult Tab 切换 3 轮（paper <-> matrix） =====
+    const tabPaper = page.locator('[data-test="result-tab-paper"]');
+    const tabMatrix = page.locator('[data-test="result-tab-matrix"]');
+    await expect(tabMatrix).toBeVisible();
     const switchDurations: number[] = [];
     const perf5a = await measureActionPerf(page, async () => {
       for (let round = 0; round < 3; round += 1) {
         const t0 = Date.now();
-        await page.locator('[data-test="result-more-menu-trigger"]').click();
-        await page.locator('[data-test="result-tab-matrix"]').click();
+        await tabMatrix.click();
         await expect(page.locator('[data-test="evidence-matrix"]')).toBeVisible();
         const t1 = Date.now();
-        await page.locator('[data-test="result-more-menu-trigger"]').click();
-        await page.locator('[data-test="result-tab-matrix"]').click();
+        await tabPaper.click();
         await expect(mdBody).toBeVisible();
         const t2 = Date.now();
         if (round >= 1) {

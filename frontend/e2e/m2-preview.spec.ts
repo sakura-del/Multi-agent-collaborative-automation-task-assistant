@@ -30,7 +30,7 @@ test("M2 视觉验收：登录 + 任务列表", async ({ page, request }) => {
   await shot(page, "tasks");
 
   // 新建任务表单展开态
-  await page.locator('[data-test="hub-tile-literature_review"]').click();
+  await page.locator('[data-test="new-task"]').click();
   await page.waitForTimeout(400);
   await shot(page, "task-form");
 });

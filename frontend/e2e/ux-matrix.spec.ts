@@ -193,6 +193,7 @@ const COMMON_CONTRAST_TARGETS: ContrastTarget[] = [
   { label: "text-success", selector: ".text-success" },
   { label: "text-warning", selector: ".text-warning" },
   { label: "text-destructive", selector: ".text-destructive" },
+  { label: "topbar-kbd", selector: '[data-test="open-command-palette"] kbd' },
   { label: "sidebar-kbd", selector: "aside kbd" },
 ];
 
@@ -223,7 +224,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     ];
 
     const workspaceRoutes = [
-      { path: "/tasks", label: "tasks", ready: '[data-test="research-command-hub"]' },
+      { path: "/tasks", label: "tasks", ready: '[data-test="new-task"]' },
       { path: "/chat", label: "chat", ready: '[data-test="chat-input"]' },
       {
         path: `/tasks/${refs.completedTaskId}?tab=plan`,
@@ -243,7 +244,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
       {
         path: `/tasks/${refs.completedTaskId}?tab=result`,
         label: "task-detail-result",
-        ready: '[data-test="result-paper"]',
+        ready: '[data-test="result-markdown"]',
       },
       {
         path: `/tasks/${refs.completedTaskId}/screening`,
@@ -286,7 +287,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     // 一次跑完能拿到全部不达标项（否则修一项要重跑一遍 3 视口 × 2 主题）。
     const contrastFailures: string[] = [];
 
-    // 先检查落地页真实日/夜切换按钮（v2.0 极简无框图标切换）
+    // 先检查公开页与落地页真实主题按钮切换（三态 + system）
     await clearAuthSession(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/landing", { waitUntil: "domcontentloaded" });
@@ -295,10 +296,18 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(true);
-    await page.locator('[data-test="landing-theme-toggle"]').click();
+    await page.locator('[data-test="landing-theme-mode-select"]').click();
+    await page.locator('[data-test="landing-theme-mode-light"]').click();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(false);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.locator('[data-test="landing-theme-mode-select"]').click();
+    await page.locator('[data-test="landing-theme-mode-system"]').click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
+      .toBe(true);
+    await page.emulateMedia({ colorScheme: "light" });
 
     for (const vp of viewportsToRun) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -326,12 +335,16 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           if (r.label === "landing-root" || r.label === "landing-preview") {
             publicTargets.push(
               {
-                label: "landing-csl-btn",
-                selector: '[data-test^="demo-csl-btn-"]',
+                label: "landing-exclude-btn",
+                selector: '[data-test^="demo-verdict-"][data-test$="-exclude"]',
               },
               {
                 label: "landing-trust-item",
                 selector: '[data-test="landing-trust-bar"] li',
+              },
+              {
+                label: "landing-trust-label",
+                selector: '[data-test="landing-trust-bar"] p',
               },
             );
           }
@@ -388,6 +401,12 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
             } else {
               await assertElementVisibleAndUnoccluded(
                 page,
+                '[data-test="open-command-palette"]',
+                `${vp.name}/${theme} open-command-palette`,
+                24,
+              );
+              await assertElementVisibleAndUnoccluded(
+                page,
                 '[data-test="theme-toggle"]',
                 `${vp.name}/${theme} theme-toggle`,
                 24,
@@ -395,19 +414,14 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
             }
 
             // 展开新建任务表单不溢出
-            await page.locator('[data-test="hub-tile-literature_review"]').click();
+            await page.locator('[data-test="new-task"]').click();
             await expect(page.locator('[data-test="topic"]')).toBeVisible();
             await assertNoHorizontalOverflow(page, `${vp.name}/${theme}/tasks-create-form`);
-            await page.locator('[data-test="close-create-form"]').click();
+            await page.locator('[data-test="new-task"]').click();
 
-            // 仅在 1440/393 检查一次 CommandPalette 边界
+            // 仅在 1440/393 检查一次 CommandPalette 边界与真实 theme-toggle 切换
             if (vp.name !== "tablet" && theme === "light") {
-              if (vp.width < 768) {
-                await page.locator('[data-test="nav-mobile-trigger"]').click();
-                await page.locator('[data-test="mobile-open-command"]').click();
-              } else {
-                await page.keyboard.press("Control+k");
-              }
+              await page.locator('[data-test="open-command-palette"]').click();
               const palette = page.locator('[data-test="command-palette"]');
               await expect(palette).toBeVisible();
               const pBox = await palette.boundingBox();
@@ -421,7 +435,6 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
 
           if (r.label === "task-detail-result") {
             // 打开批注抽屉检查不超出视口并可 Esc 关闭
-            await page.locator('[data-test="result-more-menu-trigger"]').click();
             await page.locator('[data-test="toggle-annotation"]').click();
             const drawer = page.locator('[data-test="annotation-drawer"]');
             await expect(drawer).toBeVisible({ timeout: 15_000 });
@@ -596,7 +609,7 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
           };
         });
         expect(floatGeom.position).toBe("fixed");
-        expect(floatGeom.width).toBeLessThanOrEqual(Math.min(640, vp.width - 24) + 1);
+        expect(floatGeom.width).toBeLessThanOrEqual(Math.min(380, vp.width - 24) + 1);
         expect(floatGeom.x).toBeGreaterThanOrEqual(-1);
         expect(floatGeom.x + floatGeom.width).toBeLessThanOrEqual(vp.width + 1);
         expect(floatGeom.y).toBeGreaterThanOrEqual(-1);

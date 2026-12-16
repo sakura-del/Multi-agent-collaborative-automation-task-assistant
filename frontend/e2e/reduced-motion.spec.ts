@@ -184,7 +184,7 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
     await seedAuthByApi(page, request, account, password, "/tasks");
 
     // 1. AnimatedCollapse（TaskCreateForm 高级设置）
-    await page.locator('[data-test="hub-tile-literature_review"]').click();
+    await page.locator('[data-test="new-task"]').click();
     const toggleAdv = page.locator('[data-test="toggle-advanced-options"]');
     await expect(toggleAdv).toBeVisible();
     await toggleAdv.click();
@@ -203,10 +203,10 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
     expect(collapseState.overflow).toBe("visible");
     expect(collapseState.opacity).toBe("1");
 
-    // 2. MotionDialog（CommandPalette：通过全局快捷键 Control+k 唤起，Esc 归还焦点）
-    const cmdFocusAnchor = page.locator('[data-test="theme-toggle"]');
-    await cmdFocusAnchor.focus();
-    await page.keyboard.press("Control+k");
+    // 2. MotionDialog（CommandPalette）
+    const cmdTrigger = page.locator('[data-test="open-command-palette"]');
+    await cmdTrigger.focus();
+    await cmdTrigger.click();
 
     const dialog = page.locator('[data-test="command-palette"]');
     await expect(dialog).toBeVisible();
@@ -236,11 +236,10 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
     const focusedAfterDialog = await page.evaluate(
       () => document.activeElement?.getAttribute("data-test") ?? "",
     );
-    expect(focusedAfterDialog).toBe("theme-toggle");
+    expect(focusedAfterDialog).toBe("open-command-palette");
 
     // 3. MotionDrawer（annotation-drawer）
     await page.goto(`/tasks/${taskId}?tab=result`, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-test="result-more-menu-trigger"]').click();
     const drawerTrigger = page.locator('[data-test="toggle-annotation"]');
     await expect(drawerTrigger).toBeVisible({ timeout: 30_000 });
     await drawerTrigger.focus();
@@ -268,6 +267,10 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
 
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
+    const focusedAfterDrawer = await page.evaluate(
+      () => document.activeElement?.getAttribute("data-test") ?? "",
+    );
+    expect(focusedAfterDrawer).toBe("toggle-annotation");
   });
 
   test("RM-5：JS 平滑滚动 <150ms 到位 & 数值变更下一帧直达", async ({ page, request }) => {
@@ -288,10 +291,9 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
       1,
     );
 
-    // 2. LandingShowcase 计数器下一帧直达最终整数（v2.0 默认 Tab 为 review，先切到 PRISMA Tab）
+    // 2. LandingShowcase 计数器下一帧直达最终整数
     await clearAuthSession(page);
     await page.goto("/landing", { waitUntil: "domcontentloaded" });
-    await page.locator('[data-test="showcase-tab-prisma"]').click();
     const counter = page.locator('[data-test="prisma-included-counter"]');
     await expect(counter).toBeVisible({ timeout: 20_000 });
     const beforeNum = Number(((await counter.innerText()).match(/\d+/) ?? ["0"])[0]);
@@ -325,7 +327,7 @@ test.describe("prefers-reduced-motion: reduce 专项验收", () => {
     await seedAuthByApi(page, request, account, password, "/tasks");
 
     // 1. TaskCreateForm 空提交校验报错聚焦
-    await page.locator('[data-test="hub-tile-literature_review"]').click();
+    await page.locator('[data-test="new-task"]').click();
     await page.locator('[data-test="submit"]').click();
     await expect(page.locator('[data-test="validation-error"]')).toBeVisible();
 

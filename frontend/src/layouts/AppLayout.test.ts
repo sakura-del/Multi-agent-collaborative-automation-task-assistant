@@ -42,8 +42,6 @@ function buildRouter() {
       { path: "/settings/api-keys", name: "api-keys", component: stub },
       { path: "/settings/plan", name: "plan", component: stub },
       { path: "/settings/account", name: "account-settings", component: stub },
-      { path: "/admin", name: "admin-console", component: stub },
-      { path: "/admin/byok", name: "admin-byok", component: stub },
     ],
   });
 }
@@ -62,81 +60,64 @@ async function mountLayout() {
   return wrapper;
 }
 
-describe("AppLayout 空间玻璃 80px 窄轨", () => {
-  it("保留 app-nav__links 契约类名与固定 80px 悬浮窄轨，桌面不含 GlobalPromptEntry", async () => {
+describe("AppLayout 侧栏", () => {
+  it("保留 app-nav__links 契约类名（E2E resetScroll 依赖）", async () => {
     const wrapper = await mountLayout();
-    const sidebar = wrapper.get('[data-test="app-sidebar"]');
-    expect(sidebar.classes()).toContain("w-[80px]");
-    expect(sidebar.classes()).toContain("z-30");
-    expect(sidebar.find(".app-nav__links").exists()).toBe(true);
-    expect(sidebar.find('[data-test="nav-collapse"]').exists()).toBe(false);
-    expect(sidebar.find('[data-test="nav-expand"]').exists()).toBe(false);
-    expect(sidebar.find('[data-test="global-prompt"]').exists()).toBe(false);
-    expect(sidebar.html()).not.toContain("transition-all");
-    expect(sidebar.html()).not.toContain("max-w-0");
+    expect(wrapper.find(".app-nav__links").exists()).toBe(true);
   });
 
-  it("上半区渲染 6 大核心工作区直达 RouterLink 且严格顶对齐，无设置冗余弹窗与橙饼角标", async () => {
+  it("导航目的地齐全：两个叶子 + 三个可展开分组", async () => {
     const wrapper = await mountLayout();
-    const navEl = wrapper.get('[data-test="app-sidebar"] .app-nav__links');
-    expect(navEl.classes()).toContain("justify-start");
-
+    // 叶子项直接渲染
+    // E2E 登录后按 role=link 等「任务」，叶子项必须是 <a>，不能是按钮
     const tasksLink = wrapper.get('[data-test="nav-tasks"]');
     expect(tasksLink.element.tagName).toBe("A");
-    expect(tasksLink.text()).toContain("任务大厅");
-    expect(tasksLink.classes().join(" ")).toContain("bg-[#DFECFF]/92");
-
+    expect(tasksLink.text()).toContain("任务");
     expect(wrapper.get('[data-test="nav-knowledge"]').text()).toContain("知识库");
     expect(wrapper.get('[data-test="nav-manuscript-review"]').text()).toContain("草稿预审");
-    expect(wrapper.get('[data-test="nav-reference-library"]').text()).toContain("引用库");
-    expect(wrapper.get('[data-test="nav-extractions"]').text()).toContain("抽取矩阵");
-    expect(wrapper.get('[data-test="nav-workspaces"]').text()).toContain("团队空间");
-    expect(wrapper.find('[data-test="nav-settings-trigger"]').exists()).toBe(false);
-    expect(wrapper.find('[data-test="nav-settings-popover"]').exists()).toBe(false);
-    expect(wrapper.find('[data-test="nav-badge-tasks"]').exists()).toBe(false);
 
-    const current = wrapper.findAll('.app-nav__links [aria-current="page"]');
-    expect(current).toHaveLength(1);
-    expect(current[0].text()).toContain("任务大厅");
+    // 分组默认收起；展开后子项才进入 DOM（morph 菜单）
+    for (const [group, children] of [
+      ["素材", ["引用样式", "Word 模板", "导入文献", "引用库"]],
+      ["协作", ["团队", "用量"]],
+      ["设置", ["我的模型", "API Key", "我的套餐", "账号设置"]],
+    ] as const) {
+      const groupButton = wrapper.get(`[data-test="nav-group-${group}"] button`);
+      expect(groupButton.text()).toContain(group);
+      await groupButton.trigger("click");
+      await flushPromises();
+      const text = wrapper.get(`[data-test="nav-group-${group}"]`).text();
+      for (const child of children) expect(text).toContain(child);
+    }
   });
 
-  it("顶栏 5 枚随手工具胶囊与左轨 6 项 0 重复，账号气泡包含套餐/API Key/账号设置/意见反馈/退出登录及管理员入口", async () => {
+  it("分组顺序：素材 → 协作 → 设置，设置排最后", async () => {
     const wrapper = await mountLayout();
+    const groups = wrapper.findAll(".app-nav__links > div");
+    expect(groups).toHaveLength(3);
+    expect(groups[0].text()).toContain("素材");
+    expect(groups[1].text()).toContain("协作");
+    expect(groups[2].text()).toContain("设置");
 
-    // 顶栏 5 枚零重复随手工具
-    const topbarLinks = [
-      wrapper.get('[data-test="topbar-nav-reference-import"]'),
-      wrapper.get('[data-test="topbar-nav-styles"]'),
-      wrapper.get('[data-test="topbar-nav-templates"]'),
-      wrapper.get('[data-test="topbar-nav-models"]'),
-      wrapper.get('[data-test="topbar-nav-observability"]'),
-    ];
-    const topbarLabels = topbarLinks.map((l) => l.text().trim());
-    const sidebarLabels = wrapper
-      .findAll('.app-nav__links a')
-      .map((l) => l.text().trim());
-    for (const label of topbarLabels) {
-      expect(sidebarLabels).not.toContain(label);
-    }
-
-    // 点左轨账号弹出账户菜单
-    await wrapper.get('[data-test="nav-account-trigger"]').trigger("click");
+    await wrapper.get('[data-test="nav-group-设置"] button').trigger("click");
     await flushPromises();
-    const accountPopover = wrapper.get('[data-test="nav-account-popover"]');
-    expect(accountPopover.find('[data-test="nav-plan"]').exists()).toBe(true);
-    expect(accountPopover.find('[data-test="nav-api-keys"]').exists()).toBe(true);
-    expect(accountPopover.find('[data-test="nav-account-settings"]').exists()).toBe(true);
-    expect(accountPopover.find('[data-test="nav-feedback"]').exists()).toBe(true);
-    expect(accountPopover.find('button[aria-label="退出登录"]').exists()).toBe(true);
-    expect(accountPopover.find('[data-test="nav-admin-console"]').exists()).toBe(false);
+    const last = wrapper.get('[data-test="nav-group-设置"]').text();
+    expect(last).toContain("我的模型");
+    expect(last).toContain("API Key");
+    expect(last).toContain("我的套餐");
+  });
 
-    // 管理员角色可见后台管理与 BYOK 看板
-    const { useAuthStore } = await import("@/stores/auth");
-    const auth = useAuthStore();
-    auth.user = { id: "u-admin", username: "admin", email: "a@vp.me", role: "admin" } as never;
-    await flushPromises();
-    expect(accountPopover.find('[data-test="nav-admin-console"]').exists()).toBe(true);
-    expect(accountPopover.find('[data-test="nav-admin-byok"]').exists()).toBe(true);
+  it("当前路由项标记为当前页（aria-current）", async () => {
+    const wrapper = await mountLayout();
+    const current = wrapper.findAll('.app-nav__links [aria-current="page"]');
+    expect(current.length).toBe(1);
+    expect(current[0].text()).toContain("任务");
+  });
+
+  it("显示当前用户名与登出按钮", async () => {
+    const wrapper = await mountLayout();
+    const logout = wrapper.find('button[aria-label="退出登录"]');
+    expect(logout.exists()).toBe(true);
   });
 
   it("顶栏默认渲染移动端导航触发按钮，点击可展开并关闭移动端抽屉（Issue #64）", async () => {
@@ -149,7 +130,7 @@ describe("AppLayout 空间玻璃 80px 窄轨", () => {
     await flushPromises();
     const mobileNav = document.body.querySelector('[aria-label="移动端导航"]');
     expect(mobileNav).not.toBeNull();
-    expect(mobileNav?.textContent).toContain("任务大厅");
+    expect(mobileNav?.textContent).toContain("任务");
     expect(mobileNav?.textContent).toContain("草稿预审");
 
     const closeBtn = document.body.querySelector<HTMLButtonElement>(
@@ -182,13 +163,13 @@ describe("登录页产品身份", () => {
     });
 
     const text = wrapper.text();
-    expect(text).toContain("证据驱动的综述合成");
-    expect(text).toContain("零虚构学术引文");
+    expect(text).toContain("每一句论断");
+    expect(text).toContain("皆有出处");
     expect(text).toContain("PRISMA 2020");
     expect(text).toContain("GB/T 7714-2025");
-    const showcase = wrapper.find('[data-test="auth-glass-showcase"]');
-    expect(showcase.exists()).toBe(true);
-    expect(showcase.text()).toContain("Crossref & OpenAlex DOI 审计");
+    const proof = wrapper.find('[data-test="login-evidence-proof"]');
+    expect(proof.exists()).toBe(true);
+    expect(proof.text()).toContain("Crossref DOI 已核验");
   });
 
   it("保留登录所需的邮箱输入与密码兜底入口（E2E 与自动化脚本依赖）", async () => {
@@ -216,16 +197,48 @@ describe("登录页产品身份", () => {
 });
 
 
-describe("顶栏与全局命令面板", () => {
-  it("展示顶栏面包屑（细斜杠 / 科研任务大厅）、无命令冗余按钮且支持主题切换", async () => {
+describe("AppLayout 侧栏折叠", () => {
+  it("折叠后只剩图标轨，仍可点图标切页", async () => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+    const router = buildRouter();
+    await router.push("/tasks");
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router], stubs: { RouterView: true } },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-test="nav-collapse"]').trigger("click");
+    await flushPromises();
+    const expand = wrapper.get('[data-test="nav-expand"]');
+    // 展开入口与品牌图标融合，不再占底部一整行
+    expect(expand.element.closest('[data-test="nav-brand"]')).not.toBeNull();
+
+    // 快速导航已移除：折叠态不应再有选择器入口
+    expect(wrapper.find('[data-test="nav-picker-trigger"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="nav-arc-picker"]').exists()).toBe(false);
+
+    // 折叠态底部只有头像：登出按钮不能留在 68px 窄轨里（会溢出成半截图标）
+    expect(wrapper.find('[data-test="nav-avatar"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="退出登录"]').exists()).toBe(false);
+
+    // 折叠态图标仍是链接，点击可直接切页
+    await wrapper.get('[data-test="nav-knowledge"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("knowledge");
+  });
+});
+
+describe("Linear / Notion 顶栏与命令面板", () => {
+  it("展示顶栏面包屑与主题切换按钮，点击可切换 dark 类", async () => {
     document.documentElement.classList.remove("dark");
     localStorage.clear();
     const wrapper = await mountLayout();
 
     const breadcrumb = wrapper.get('nav[aria-label="面包屑"]');
-    expect(breadcrumb.text()).toContain("工作台");
-    expect(breadcrumb.text()).toContain("科研任务大厅");
-    expect(wrapper.find('[data-test="open-command-palette"]').exists()).toBe(false);
+    expect(breadcrumb.text()).toContain("研究任务");
 
     const toggle = wrapper.get('[data-test="theme-toggle"]');
     await toggle.trigger("click");
@@ -237,7 +250,18 @@ describe("顶栏与全局命令面板", () => {
     expect(localStorage.getItem("vp:theme")).toBe("light");
   });
 
-  it("按 Ctrl+K 可打开命令面板且搜索「抽取」直达论文抽取表（Issue #55）", async () => {
+  it("点击顶栏命令按钮可打开命令面板（Teleport 到 body）", async () => {
+    const wrapper = await mountLayout();
+    await wrapper.get('[data-test="open-command-palette"]').trigger("click");
+    await flushPromises();
+
+    const dialog = document.body.querySelector('[data-test="command-palette"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("知识库");
+    wrapper.unmount();
+  });
+
+  it("命令面板收录论文抽取表且搜索「抽取」可直接跳转（Issue #55）", async () => {
     setActivePinia(createPinia());
     const router = buildRouter();
     await router.push("/tasks");
@@ -247,14 +271,11 @@ describe("顶栏与全局命令面板", () => {
     });
     await flushPromises();
 
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }),
-    );
+    await wrapper.get('[data-test="open-command-palette"]').trigger("click");
     await flushPromises();
 
     const dialog = document.body.querySelector('[data-test="command-palette"]') as HTMLElement;
     expect(dialog).not.toBeNull();
-    expect(dialog.textContent).toContain("知识库");
     const input = dialog.querySelector("input") as HTMLInputElement;
     input.value = "抽取";
     input.dispatchEvent(new Event("input"));
@@ -302,8 +323,8 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
 
     await router.push("/tasks");
     await flushPromises();
-    expect(main.classes()).toContain("pt-3.5");
-    expect(main.classes()).toContain("pb-20");
+    expect(main.classes()).toContain("pt-5");
+    expect(main.classes()).toContain("pb-24");
     expect(main.classes()).not.toContain("py-0");
     wrapper.unmount();
   });
@@ -421,30 +442,118 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     wrapper.unmount();
   });
 
-  it("移动端抽屉保留快速搜索、GlobalPromptEntry 与可折叠分组", async () => {
+  it("窄桌面（768px-1279px）打开 Dock 时无损临时折叠侧栏，支持手动展开且退出 Dock 后自动复位", async () => {
+    const origMatchMedia = window.matchMedia;
+    let compactMatches = true;
+    const compactListeners = new Set<(event: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn().mockImplementation((query: string) => {
+      const isCompactQuery = query === "(min-width: 768px) and (max-width: 1279px)";
+      const bucket = isCompactQuery
+        ? compactListeners
+        : new Set<(event: MediaQueryListEvent) => void>();
+      return {
+        matches: isCompactQuery ? compactMatches : false,
+        media: query,
+        onchange: null,
+        addEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) => bucket.add(cb),
+        removeEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) =>
+          bucket.delete(cb),
+        addListener: (cb: (event: MediaQueryListEvent) => void) => bucket.add(cb),
+        removeListener: (cb: (event: MediaQueryListEvent) => void) => bucket.delete(cb),
+        dispatchEvent: () => false,
+      };
+    }) as typeof window.matchMedia;
+
+    try {
+      localStorage.clear();
+      setActivePinia(createPinia());
+      const router = buildRouter();
+      await router.push("/tasks");
+      await router.isReady();
+
+      const wrapper = mount(AppLayout, {
+        global: {
+          plugins: [router],
+          stubs: { RouterView: true, ChatShell: { template: '<div data-test="chat-shell" />' } },
+        },
+      });
+      await flushPromises();
+
+      // 初始未开启 Dock：侧栏处于展开态
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      // 在窄桌面打开 Dock：自动折叠为图标轨，且绝不污染 localStorage 用户偏好
+      const { useChatStore } = await import("@/stores/chat");
+      const chat = useChatStore();
+      chat.setShellVariant("dock");
+      chat.openShell();
+      await flushPromises();
+
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("collapsed");
+      expect(localStorage.getItem("vp:nav-collapsed")).toBeNull();
+
+      // 窄桌面 Dock 状态下仍可手动点 nav-expand 展开侧栏
+      await wrapper.get('[data-test="nav-expand"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      // 切回浮窗后再切回 Dock：自动折叠策略复位生效
+      chat.setShellVariant("floating");
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      chat.setShellVariant("dock");
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("collapsed");
+
+      // 收起 Dock 后自动恢复原本展开态，且未触发监听器泄漏
+      chat.closeShell();
+      await flushPromises();
+      expect(wrapper.get('[data-test="app-sidebar"]').attributes("data-state")).toBe("expanded");
+
+      compactMatches = false;
+      for (const listener of compactListeners) {
+        listener({ matches: false } as MediaQueryListEvent);
+      }
+      await flushPromises();
+      wrapper.unmount();
+      expect(compactListeners.size).toBe(0);
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
+  it("桌面侧栏消除 transition-all 与 max-w-0；移动端抽屉补齐快速搜索、全局 AI 入口与可折叠分组", async () => {
     const wrapper = await mountLayout();
+    const desktopHtml = wrapper.get('[data-test="app-sidebar"]').html();
+    expect(desktopHtml).not.toContain("transition-all");
+    expect(desktopHtml).not.toContain("max-w-0");
 
     await wrapper.get('[data-test="nav-mobile-trigger"]').trigger("click");
     await flushPromises();
 
     const dialog = document.body.querySelector('[role="dialog"][aria-label="导航"]') as HTMLElement;
     expect(dialog).not.toBeNull();
+    // W7：移动端抽屉副标题统一为中文，不出现英文 EVIDENCE-LED WRITING
     expect(dialog.textContent).toContain("证据驱动的学术综述");
     expect(dialog.textContent).not.toContain("EVIDENCE-LED WRITING");
 
+    // 移动端抽屉内包含 GlobalPromptEntry 输入框
     const mobilePrompt = dialog.querySelector('[data-test="global-prompt"]') as HTMLTextAreaElement;
     expect(mobilePrompt).not.toBeNull();
 
+    // 移动端分组可点击展开/收起（先展开设置组）
     const mobileNav = dialog.querySelector('[aria-label="移动端导航"]') as HTMLElement;
     const settingsBtn = Array.from(mobileNav.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("设置"),
     );
     expect(settingsBtn).toBeDefined();
-    expect(mobileNav.textContent).not.toContain("模型配置");
+    expect(mobileNav.textContent).not.toContain("我的模型");
     settingsBtn?.click();
     await flushPromises();
-    expect(mobileNav.textContent).toContain("模型配置");
+    expect(mobileNav.textContent).toContain("我的模型");
 
+    // 点击移动端快速搜索按钮：关闭抽屉并打开命令面板
     const mobileCmdBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("快速搜索"),
     );
@@ -634,7 +743,7 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     wrapper.unmount();
   });
 
-  it("子路由侧栏高亮父级（无橙饼角标），TopBar 动态呈现匹配任务标题（Wave 2B）", async () => {
+  it("子路由侧栏高亮父级、显示待办角标且 TopBar 动态呈现匹配任务标题（Wave 2B）", async () => {
     const router = buildRouter();
     await router.push("/tasks/t-wave2b");
     await router.isReady();
@@ -658,26 +767,26 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     });
     await flushPromises();
 
-    // 子路由 /tasks/t-wave2b 高亮父级任务导航且不渲染橙饼角标
-    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-[#DFECFF]/92");
-    expect(wrapper.find('[data-test="nav-badge-tasks"]').exists()).toBe(false);
+    // 子路由 /tasks/t-wave2b 高亮父级任务导航
+    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sidebar-accent");
+    expect(wrapper.get('[data-test="nav-badge-tasks"]').text()).toBe("4");
 
     // 切到筛选子路由仍高亮任务，且面包屑包含指向任务详情的真实标题
     await router.push("/tasks/t-wave2b/screening");
     await flushPromises();
-    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-[#DFECFF]/92");
+    expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sidebar-accent");
     const breadcrumb = wrapper.get('nav[aria-label="面包屑"]');
     expect(breadcrumb.text()).toContain("多智能体 RAG 综述实验");
     expect(breadcrumb.text()).toContain("PRISMA 筛选");
 
-    // /workspaces/w1 直接高亮左轨「团队空间」一级入口
+    // /workspaces/w1 高亮团队分组导航
     await router.push("/workspaces/w1");
     await flushPromises();
-    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-[#DFECFF]/92");
+    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sidebar-accent");
     wrapper.unmount();
   });
 
-  it("Wave 3B：存在活跃 AI 流或草稿时通过账号气泡退出登录先弹窗保护，确认才退出", async () => {
+  it("Wave 3B：存在活跃 AI 流或草稿时退出登录先弹窗保护，确认才退出", async () => {
     const router = buildRouter();
     await router.push("/tasks");
     await router.isReady();
@@ -696,9 +805,7 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     });
     await flushPromises();
 
-    await wrapper.get('[data-test="nav-account-trigger"]').trigger("click");
-    await flushPromises();
-    await wrapper.get('[data-test="nav-logout"]').trigger("click");
+    await wrapper.get('button[aria-label="退出登录"]').trigger("click");
     await flushPromises();
 
     expect(wrapper.find('[data-test="logout-confirm-dialog"]').exists()).toBe(true);
@@ -711,68 +818,11 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     expect(router.currentRoute.value.path).toBe("/tasks");
 
     // 再次点击确认退出
-    await wrapper.get('[data-test="nav-account-trigger"]').trigger("click");
-    await flushPromises();
-    await wrapper.get('[data-test="nav-logout"]').trigger("click");
+    await wrapper.get('button[aria-label="退出登录"]').trigger("click");
     await flushPromises();
     await wrapper.get('[data-test="logout-confirm"]').trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("login");
-    wrapper.unmount();
-  });
-
-  it("Stage 4：全屏挂载极光背景、TopBar 无假窗口三圆点，且底栏 38px 袖珍微胶囊可展开 ChatShell", async () => {
-    const router = buildRouter();
-    await router.push("/tasks");
-    await router.isReady();
-
-    const pinia = createPinia();
-    setActivePinia(pinia);
-    const { useChatStore } = await import("@/stores/chat");
-    const chat = useChatStore();
-    chat.closeShell();
-
-    const wrapper = mount(AppLayout, {
-      global: {
-        plugins: [pinia, router],
-        stubs: { RouterView: true },
-      },
-      attachTo: document.body,
-    });
-    await flushPromises();
-
-    // 1) 全屏根容器挂载 .vp-aurora-canvas
-    expect(wrapper.find(".vp-aurora-canvas").exists()).toBe(true);
-
-    // 2) TopBar 不渲染任何 macOS 苹果三色圆点（动态拼串防止自身命中静态扫描）
-    const macDots = ["FF5F56", "FFBD2E", "27C93F"].map((hex) => `#${hex}`);
-    const headerHtml = wrapper.get("header").html();
-    for (const dot of macDots) {
-      expect(headerHtml.toUpperCase()).not.toContain(dot);
-    }
-
-    // 3) 底部 38px 袖珍微胶囊存在且内嵌矢量四叶结键帽与纸飞机 SVG 图标，点击展开底部居中 ChatShell
-    const fab = document.body.querySelector('[data-test="chat-fab"]') as HTMLButtonElement | null;
-    expect(fab).not.toBeNull();
-    expect(fab?.className).toContain("h-[38px]");
-    expect(fab?.className).toContain("rounded-full");
-    expect(fab?.className.split(/\s+/)).toContain("z-30");
-    expect(fab?.querySelectorAll("svg").length).toBeGreaterThanOrEqual(3);
-    const fabKbd = fab?.querySelector("kbd");
-    expect(fabKbd?.querySelector("svg")).not.toBeNull();
-    expect(fabKbd?.textContent ?? "").not.toContain("^");
-    expect(fabKbd?.textContent ?? "").not.toContain("⌃");
-
-    fab?.click();
-    await flushPromises();
-    expect(chat.shellOpen).toBe(true);
-    await vi.waitFor(() => {
-      const shellEl =
-        wrapper.find('[data-test="chat-shell"]').exists() ||
-        document.body.querySelector('[data-test="chat-shell"]') !== null;
-      expect(shellEl).toBe(true);
-    });
-
     wrapper.unmount();
   });
 });
