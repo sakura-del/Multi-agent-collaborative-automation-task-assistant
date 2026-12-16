@@ -15,6 +15,7 @@ import {
   FileText,
   Loader2,
   MapPin,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Sparkles,
@@ -116,6 +117,39 @@ const tableScrollRef = ref<HTMLElement | null>(null);
 const highlightedColKey = ref<string | null>(null);
 let highlightColTimer: ReturnType<typeof setTimeout> | null = null;
 
+// 更多设置弹出气泡
+const moreMenuOpen = ref(false);
+const moreMenuRef = ref<HTMLElement | null>(null);
+
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!moreMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (target && moreMenuRef.value?.contains(target)) return;
+  moreMenuOpen.value = false;
+}
+
+function openCreateWithTemplate(tplId: string) {
+  createTemplateId.value = tplId;
+  if (!createOpen.value) {
+    void toggleCreateForm();
+  }
+}
+
+/** 拆分来源标题为干净的「作者年份」主行与「论文短题」副行，避免独立年份重复显示。 */
+function splitSourceDisplay(src: ExtractionSourceOut): { primary: string; secondary: string | null } {
+  const raw = (src.title || "").trim();
+  const sepIdx = raw.indexOf(" · ");
+  const yearStr = src.year ? String(src.year) : "";
+  if (sepIdx > 0) {
+    const head = raw.slice(0, sepIdx).trim();
+    const tail = raw.slice(sepIdx + 3).trim();
+    const primary = yearStr && !head.includes(yearStr) ? `${head}, ${yearStr}` : head;
+    return { primary, secondary: tail || null };
+  }
+  const primary = yearStr && !raw.includes(yearStr) ? `${raw} (${yearStr})` : raw;
+  return { primary, secondary: null };
+}
+
 // 原文溯源常驻检查器（桌面端右窄岛默认自动激活首个已抽取格）
 interface ActiveCellContext {
   source: ExtractionSourceOut;
@@ -138,19 +172,6 @@ const STATUS_LABELS: Record<ExtractionTableStatus, string> = {
   completed: "已完成",
   failed: "部分异常",
 };
-
-function statusBadgeTone(status: ExtractionTableStatus): string {
-  if (status === "completed") {
-    return "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300";
-  }
-  if (status === "running") {
-    return "border-sky-500/35 bg-sky-500/12 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300";
-  }
-  if (status === "failed") {
-    return "border-rose-500/35 bg-rose-500/12 text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/15 dark:text-rose-300";
-  }
-  return "border-slate-300/80 bg-slate-900/[0.04] text-slate-600 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-slate-300";
-}
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -835,6 +856,7 @@ watch(
 onMounted(() => {
   if (typeof window !== "undefined") {
     window.addEventListener("keydown", onDrawerArrowKeydown);
+    window.addEventListener("pointerdown", onDocumentPointerDown);
   }
   if (activeTableId.value) {
     void loadDetail(activeTableId.value);
@@ -848,6 +870,7 @@ onBeforeUnmount(() => {
   if (highlightColTimer) clearTimeout(highlightColTimer);
   if (typeof window !== "undefined") {
     window.removeEventListener("keydown", onDrawerArrowKeydown);
+    window.removeEventListener("pointerdown", onDocumentPointerDown);
   }
 });
 </script>
@@ -864,7 +887,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
             <div
-              class="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500/18 via-cyan-400/15 to-emerald-400/20 text-sky-700 ring-1 ring-sky-500/25 dark:text-sky-300 dark:ring-sky-400/30"
+              class="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200/80 bg-white/85 text-sky-700 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-sky-300"
             >
               <Table2 class="size-5" aria-hidden="true" />
             </div>
@@ -874,9 +897,9 @@ onBeforeUnmount(() => {
                   结构化文献抽取矩阵库
                 </h1>
                 <span
-                  class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-slate-200/85 bg-slate-900/[0.04] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300"
                 >
-                  <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span class="size-1.5 rounded-full bg-teal-600 dark:bg-teal-400" aria-hidden="true" />
                   {{ tables.length }} 份矩阵
                 </span>
               </div>
@@ -889,11 +912,30 @@ onBeforeUnmount(() => {
           <button
             type="button"
             data-test="extraction-create-open"
-            class="vp-studio-cta-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold text-white transition-all hover:-translate-y-0.5 active:translate-y-0"
+            class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_12px_-4px_rgba(37,99,235,0.32)] transition-all hover:brightness-105 active:translate-y-0"
             @click="toggleCreateForm"
           >
             <Plus class="size-4" aria-hidden="true" />
             {{ createOpen ? "收起建表面板" : "新建抽取矩阵" }}
+          </button>
+        </div>
+
+        <!-- 列表快速模板一键建表引导条 -->
+        <div
+          class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200/60 pt-2.5 dark:border-white/[0.07]"
+        >
+          <span class="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            快速从预设模板创建：
+          </span>
+          <button
+            v-for="tpl in EXTRACTION_TEMPLATES"
+            :key="`quick-${tpl.id}`"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-sky-400/55 hover:bg-white hover:text-slate-900 dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1]"
+            @click="openCreateWithTemplate(tpl.id)"
+          >
+            <span>{{ tpl.label }}</span>
+            <span class="text-[10px] text-slate-400 dark:text-slate-500">{{ tpl.columns.length }} 列</span>
           </button>
         </div>
       </header>
@@ -1095,7 +1137,7 @@ onBeforeUnmount(() => {
                     type="button"
                     data-test="extraction-create-submit"
                     :disabled="createSubmitting"
-                    class="vp-studio-cta-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+                    class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] px-4 py-1.5 text-[12.5px] font-semibold text-white shadow-[0_4px_12px_-4px_rgba(37,99,235,0.32)] transition-all hover:brightness-105 disabled:opacity-50"
                     @click="handleCreateExtraction"
                   >
                     <Loader2 v-if="createSubmitting" class="size-3.5 animate-spin" />
@@ -1144,7 +1186,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                class="vp-studio-cta-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white"
+                class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] px-4 py-1.5 text-[12.5px] font-semibold text-white shadow-[0_4px_12px_-4px_rgba(37,99,235,0.32)]"
                 @click="toggleCreateForm"
               >
                 + 新建抽取矩阵
@@ -1167,7 +1209,11 @@ onBeforeUnmount(() => {
           v-for="item in tables"
           :key="item.id"
           :data-test="`extraction-list-item-${item.id}`"
-          class="vp-glass-card vp-bento-surface group flex flex-col justify-between gap-3.5 rounded-[22px] p-4 transition-all hover:-translate-y-0.5"
+          role="button"
+          tabindex="0"
+          class="vp-glass-card vp-bento-surface group flex cursor-pointer flex-col justify-between gap-3.5 rounded-[22px] p-4 transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+          @click="openTable(item.id)"
+          @keydown.enter.prevent="openTable(item.id)"
         >
           <div class="space-y-2.5">
             <div class="flex items-start justify-between gap-2">
@@ -1175,38 +1221,30 @@ onBeforeUnmount(() => {
                 {{ item.title }}
               </h2>
               <span
-                class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
-                :class="statusBadgeTone(item.status)"
+                class="shrink-0 rounded-full border border-slate-200/80 bg-slate-900/[0.035] px-2 py-0.5 text-[10.5px] font-medium text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300"
               >
                 {{ STATUS_LABELS[item.status] }}
               </span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
-              <span class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-medium dark:bg-white/[0.07]">
-                {{ item.source_count }} 篇文献
-              </span>
-              <span class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-medium dark:bg-white/[0.07]">
-                {{ item.column_count }} 个维度列
-              </span>
-              <span class="ml-auto text-[11px]">
-                {{ formatDateTime(item.updated_at) }}
-              </span>
-            </div>
+            <p class="text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
+              {{ item.source_count }} 篇文献 · {{ item.column_count }} 个维度列 · 更新于
+              {{ formatDateTime(item.updated_at) }}
+            </p>
 
             <div v-if="cellProgress(item).show" class="space-y-1.5 pt-0.5">
               <div class="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                 <span>
                   已完成 {{ cellProgress(item).completed }}/{{ cellProgress(item).total }} 格
                 </span>
-                <span v-if="cellProgress(item).failed" class="font-medium text-rose-600 dark:text-rose-400">
+                <span v-if="cellProgress(item).failed" class="font-medium text-rose-600/85 dark:text-rose-400/85">
                   失败 {{ cellProgress(item).failed }}
                 </span>
               </div>
-              <div class="h-1.5 overflow-hidden rounded-full bg-slate-200/85 dark:bg-white/[0.08]">
+              <div class="h-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/[0.08]">
                 <div
                   :data-test="`extraction-progress-bar-${item.id}`"
-                  class="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#5694F7] via-[#0EA5E9] to-[#10B981] transition-transform duration-300"
+                  class="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2DD4BF] transition-transform duration-300"
                   :style="{ transform: `scaleX(${cellProgress(item).ratio})` }"
                 />
               </div>
@@ -1215,24 +1253,24 @@ onBeforeUnmount(() => {
 
           <div
             data-test="extraction-card-actions"
-            class="flex flex-wrap items-center justify-start gap-2 pt-2 border-t border-slate-200/65 dark:border-white/[0.07] sm:justify-between"
+            class="flex flex-wrap items-center justify-start gap-2 border-t border-slate-200/60 pt-2.5 dark:border-white/[0.07] sm:justify-between"
           >
             <button
               type="button"
-              class="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 text-[12px] font-semibold text-sky-700 transition-colors hover:bg-sky-500/18 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
-              @click="openTable(item.id)"
+              class="inline-flex items-center gap-1 text-[12px] font-medium text-slate-600 transition-colors group-hover:text-sky-700 dark:text-slate-300 dark:group-hover:text-sky-300"
+              @click.stop="openTable(item.id)"
             >
-              进入对比矩阵 →
+              打开矩阵 →
             </button>
             <button
               type="button"
               :data-test="`extraction-delete-${item.id}`"
               :aria-label="`删除 ${item.title}`"
-              class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-400/12"
-              @click="deleteTableWithUndo(item)"
+              class="inline-flex items-center gap-1 rounded-full p-1.5 text-[11.5px] text-slate-400 transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-400/12 dark:hover:text-rose-400"
+              @click.stop="deleteTableWithUndo(item)"
             >
               <Trash2 class="size-3.5" aria-hidden="true" />
-              删除
+              <span class="sr-only">删除</span>
             </button>
           </div>
         </article>
@@ -1244,62 +1282,59 @@ onBeforeUnmount(() => {
       v-else
       class="mx-auto flex w-full max-w-[1380px] flex-col gap-3 xl:h-[calc(100vh-164px)] xl:min-h-[640px] xl:max-h-[736px]"
     >
-      <!-- 舱体 1：顶部通栏矩阵指挥横岛 -->
+      <!-- 舱体 1：顶部通栏矩阵指挥横岛（优雅双行呼吸感三段对齐，绝不截断文字） -->
       <header
         data-test="extraction-detail-hub"
-        class="vp-glass-tray vp-command-hub-surface shrink-0 rounded-[22px] px-3.5 py-2.5"
+        class="vp-glass-tray vp-command-hub-surface relative z-20 shrink-0 rounded-[22px] px-4 py-2.5"
       >
-        <div class="flex flex-wrap items-center justify-between gap-2 xl:flex-nowrap">
-          <!-- 左侧：返回、标题与状态果冻胶囊 -->
-          <div class="flex min-w-0 flex-wrap items-center gap-1.5 xl:flex-nowrap">
-            <button
-              type="button"
-              title="返回全部抽取表"
-              aria-label="返回全部抽取表"
-              class="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-white/85 text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1B2B44]"
-              @click="backToList"
-            >
-              <ArrowLeft class="size-3.5" aria-hidden="true" />
-            </button>
+        <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+          <!-- 左段：两行排版（返回微钮 + 完整标题；第二行篇数规格 + 克制浅灰微签） -->
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                title="返回全部抽取表"
+                aria-label="返回全部抽取表"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-slate-200/85 bg-white/85 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-300 dark:hover:bg-[#1E2F4B]"
+                @click="backToList"
+              >
+                <ArrowLeft class="size-3.5" aria-hidden="true" />
+              </button>
 
-            <button
-              v-if="table?.task_id"
-              type="button"
-              data-test="extraction-back-task"
-              class="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-slate-200/80 bg-white/85 px-2 text-[11px] font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1B2B44]"
-              @click="goToSourceTask"
-            >
-              返回任务
-            </button>
+              <button
+                v-if="table?.task_id"
+                type="button"
+                data-test="extraction-back-task"
+                class="inline-flex h-6 shrink-0 items-center rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.12] dark:bg-[#152238] dark:text-slate-300 dark:hover:bg-[#1E2F4B]"
+                @click="goToSourceTask"
+              >
+                返回所属任务
+              </button>
 
-            <div class="flex min-w-0 items-center gap-1.5 pl-0.5">
               <h1
                 data-test="extraction-table-title"
-                class="max-w-[190px] truncate text-[14.5px] font-bold tracking-tight text-slate-900 dark:text-slate-100 xl:max-w-[210px] 2xl:max-w-[280px]"
-                :title="table?.title"
+                class="text-[15px] font-bold tracking-tight text-slate-900 dark:text-slate-100"
               >
                 {{ table?.title ?? "加载抽取矩阵…" }}
               </h1>
-              <span
-                v-if="table"
-                class="hidden shrink-0 text-[11px] tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400 sm:inline"
-              >
-                （{{ table.sources.length }} 篇 × {{ table.columns.length }} 列）
+            </div>
+
+            <div v-if="table" class="flex flex-wrap items-center gap-2 pl-0.5">
+              <span class="text-[12px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                （{{ table.sources.length }} 篇论文 × {{ table.columns.length }} 列）
               </span>
               <span
-                v-if="table"
                 data-test="extraction-table-status"
-                class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap"
-                :class="statusBadgeTone(table.status)"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200/85 bg-slate-900/[0.04] px-2 py-0.5 text-[10.5px] font-medium whitespace-nowrap text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300"
               >
                 <span
                   class="size-1.5 rounded-full"
                   :class="
                     table.status === 'completed'
-                      ? 'bg-emerald-500'
+                      ? 'bg-[#4A7C76] dark:bg-[#6FA8A0]'
                       : table.status === 'running'
                         ? 'bg-sky-500'
-                        : 'bg-amber-500'
+                        : 'bg-amber-500/80'
                   "
                   aria-hidden="true"
                 />
@@ -1308,39 +1343,45 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 中部：字段维度快捷微晶胶囊带（点击定位对应列） -->
-          <div
-            v-if="table?.columns.length"
-            aria-label="字段维度快速定位"
-            class="hidden max-w-[300px] shrink items-center gap-0.5 overflow-x-auto rounded-full bg-slate-900/[0.04] p-0.5 dark:bg-white/[0.05] xl:flex 2xl:max-w-[360px]"
-          >
-            <button
-              v-for="col in table.columns"
-              :key="col.key"
-              type="button"
-              class="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium whitespace-nowrap transition-colors"
-              :class="
-                highlightedColKey === col.key
-                  ? 'bg-white text-sky-700 shadow-xs dark:bg-[#1E2E47] dark:text-sky-300'
-                  : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[0.08]'
-              "
-              @click="scrollToColumn(col.key)"
+          <!-- 中段：两行排版（淡灰眉标 + 100% 展开不截断的模板维度胶囊） -->
+          <div v-if="table?.columns.length" class="space-y-1">
+            <p class="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+              模板维度
+            </p>
+            <div
+              data-test="extraction-dim-bar"
+              aria-label="字段维度快速定位"
+              class="flex flex-wrap items-center gap-1.5"
             >
-              {{ col.label }}
-            </button>
+              <button
+                v-for="col in table.columns"
+                :key="col.key"
+                type="button"
+                data-test="extraction-dim-chip"
+                class="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors"
+                :class="
+                  highlightedColKey === col.key
+                    ? 'border-sky-400/70 bg-sky-500/[0.09] text-sky-700 shadow-xs dark:border-sky-400/60 dark:bg-sky-400/15 dark:text-sky-200'
+                    : 'border-slate-200/80 bg-white/85 text-slate-700 hover:border-slate-300 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11]'
+                "
+                @click="scrollToColumn(col.key)"
+              >
+                {{ col.label }}
+              </button>
+            </div>
           </div>
 
-          <!-- 右侧操作簇 -->
-          <div v-if="table" class="flex shrink-0 flex-wrap items-center gap-1.5">
+          <!-- 右段：3 枚主按钮（冰白微晶 / 柔奶油琥珀）+ 1 枚更多气泡收纳重跑与含原文开关 -->
+          <div v-if="table" class="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
               data-test="extraction-add-col-toggle"
               :disabled="table.columns.length >= 12"
               :title="table.columns.length >= 12 ? '单张抽取表最多支持 12 列' : '新增抽取维度列'"
-              class="inline-flex h-7 items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-white disabled:opacity-45 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1C2C45]"
+              class="inline-flex h-8 items-center gap-1 rounded-full border border-slate-200/90 bg-white/92 px-3 text-[12px] font-medium whitespace-nowrap text-slate-700 shadow-xs transition-colors hover:bg-white disabled:opacity-45 dark:border-white/[0.14] dark:bg-[#192840] dark:text-slate-100 dark:hover:bg-[#203352]"
               @click="addColOpen = !addColOpen"
             >
-              <Plus class="size-3" aria-hidden="true" />
+              <Plus class="size-3.5" aria-hidden="true" />
               添加列
             </button>
 
@@ -1349,59 +1390,96 @@ onBeforeUnmount(() => {
               type="button"
               data-test="extraction-retry-failed"
               :disabled="retryingFailed || table.status === 'running'"
-              class="relative inline-flex h-7 items-center gap-1 rounded-full border border-amber-400/45 bg-amber-400/15 px-2.5 text-[11px] font-semibold whitespace-nowrap text-amber-800 transition-colors hover:bg-amber-400/24 disabled:opacity-50 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-200"
+              class="relative inline-flex h-8 items-center gap-1.5 rounded-full border border-amber-300/60 bg-amber-50/95 px-3 text-[12px] font-medium whitespace-nowrap text-amber-800 shadow-xs transition-colors hover:bg-amber-100/90 disabled:opacity-50 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-200 dark:hover:bg-amber-400/20"
               @click="handleRetryFailed"
             >
-              <span
-                class="size-1.5 rounded-full bg-amber-500"
-                aria-hidden="true"
-              />
               <RefreshCw
                 class="size-3"
                 :class="{ 'animate-spin': retryingFailed }"
                 aria-hidden="true"
               />
-              补抽 {{ retryableCells.length }} 项待定格
-            </button>
-
-            <button
-              type="button"
-              data-test="extraction-rerun-all"
-              :disabled="running || table.status === 'running'"
-              class="inline-flex h-7 items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-white disabled:opacity-50 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-200 dark:hover:bg-[#1C2C45]"
-              @click="requestRunAll"
-            >
-              <RefreshCw
-                class="size-3"
-                :class="{ 'animate-spin': table.status === 'running' }"
+              <span>补抽 {{ retryableCells.length }} 项待定格</span>
+              <span
+                class="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#142033]"
                 aria-hidden="true"
               />
-              {{ table.status === "running" ? "抽取中…" : "重跑全部" }}
             </button>
-
-            <label
-              title="导出 CSV 时附带原文定位与逐字引句"
-              class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-slate-200/85 bg-white/85 px-2.5 text-[11px] font-medium whitespace-nowrap text-slate-600 dark:border-white/[0.12] dark:bg-[#142033] dark:text-slate-300"
-            >
-              <input
-                v-model="includeQuotes"
-                type="checkbox"
-                data-test="extraction-export-include-quotes"
-                class="size-3 rounded accent-sky-600"
-              />
-              <span>含原文</span>
-            </label>
 
             <button
               type="button"
               data-test="extraction-export-csv"
               :disabled="exporting"
-              class="vp-studio-cta-btn inline-flex h-7 items-center gap-1 rounded-full px-3 text-[11px] font-semibold whitespace-nowrap text-white transition-all hover:-translate-y-0.5 disabled:opacity-50"
+              class="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/92 px-3.5 text-[12px] font-semibold whitespace-nowrap text-slate-800 shadow-xs transition-colors hover:bg-white disabled:opacity-50 dark:border-white/[0.14] dark:bg-[#192840] dark:text-slate-100 dark:hover:bg-[#203352]"
               @click="handleExportCsv"
             >
-              <Download class="size-3" aria-hidden="true" />
+              <Download class="size-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
               {{ exporting ? "导出中…" : "导出 CSV" }}
             </button>
+
+            <!-- 更多操作气泡（无原生蓝框 checkbox，v-show 保持单测/键盘直接可达） -->
+            <div ref="moreMenuRef" class="relative">
+              <button
+                type="button"
+                data-test="extraction-more-toggle"
+                title="更多矩阵操作与导出设置"
+                aria-label="更多矩阵操作与导出设置"
+                :aria-expanded="moreMenuOpen"
+                class="inline-flex size-8 items-center justify-center rounded-full border border-slate-200/90 bg-white/92 text-slate-600 shadow-xs transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.14] dark:bg-[#192840] dark:text-slate-300 dark:hover:bg-[#203352]"
+                @click="moreMenuOpen = !moreMenuOpen"
+              >
+                <MoreHorizontal class="size-4" aria-hidden="true" />
+              </button>
+
+              <div
+                v-show="moreMenuOpen"
+                data-test="extraction-more-menu"
+                class="absolute right-0 top-full z-40 mt-2 w-56 space-y-1.5 rounded-2xl border border-slate-200/90 bg-white/98 p-2 shadow-xl dark:border-white/[0.12] dark:bg-[#152238]"
+              >
+                <label
+                  class="flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-900/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.06]"
+                >
+                  <span>CSV 含原文定位</span>
+                  <input
+                    v-model="includeQuotes"
+                    type="checkbox"
+                    data-test="extraction-export-include-quotes"
+                    class="sr-only"
+                  />
+                  <span
+                    class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors"
+                    :class="
+                      includeQuotes
+                        ? 'bg-sky-600 dark:bg-sky-500'
+                        : 'bg-slate-300 dark:bg-white/20'
+                    "
+                    aria-hidden="true"
+                  >
+                    <span
+                      class="inline-block size-3 rounded-full bg-white shadow-xs transition-transform"
+                      :class="includeQuotes ? 'translate-x-3.5' : 'translate-x-0.5'"
+                    />
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  data-test="extraction-rerun-all"
+                  :disabled="running || table.status === 'running'"
+                  class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-900/[0.04] disabled:opacity-50 dark:text-slate-200 dark:hover:bg-white/[0.06]"
+                  @click="
+                    moreMenuOpen = false;
+                    requestRunAll();
+                  "
+                >
+                  <RefreshCw
+                    class="size-3.5 text-slate-500 dark:text-slate-400"
+                    :class="{ 'animate-spin': table.status === 'running' }"
+                    aria-hidden="true"
+                  />
+                  <span>{{ table.status === "running" ? "全表抽取中…" : "重跑全部单元格" }}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1466,7 +1544,7 @@ onBeforeUnmount(() => {
                   type="button"
                   data-test="new-col-submit"
                   :disabled="addingCol"
-                  class="vp-studio-cta-btn h-8 rounded-full px-3.5 text-[12px] font-semibold text-white disabled:opacity-50"
+                  class="h-8 rounded-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] px-3.5 text-[12px] font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:opacity-50"
                   @click="handleAddColumnSubmit"
                 >
                   {{ addingCol ? "添加中…" : "确认并补抽该列" }}
@@ -1565,7 +1643,7 @@ onBeforeUnmount(() => {
                 <tr>
                   <th
                     data-test="extraction-sticky-header"
-                    class="sticky left-0 top-0 z-30 w-44 border-b border-r border-slate-200/85 bg-[#F4F8FC] px-3.5 py-2.5 text-[11.5px] font-bold text-slate-700 dark:border-white/[0.09] dark:bg-[#142033] dark:text-slate-200 sm:w-56"
+                    class="sticky left-0 top-0 z-30 w-44 border-b border-r border-slate-200/80 bg-[#F7FAFD] px-3.5 py-2.5 text-[12px] font-semibold text-slate-700 dark:border-white/[0.09] dark:bg-[#142033] dark:text-slate-200 sm:w-52"
                   >
                     论文与作者（{{ table.sources.length }}）
                   </th>
@@ -1574,19 +1652,16 @@ onBeforeUnmount(() => {
                     :key="col.key"
                     :data-col-key="col.key"
                     :title="col.prompt"
-                    class="sticky top-0 z-20 min-w-[144px] max-w-[220px] border-b border-r border-slate-200/85 bg-[#F4F8FC] px-3 py-2.5 align-top last:border-r-0 dark:border-white/[0.09] dark:bg-[#142033]"
+                    class="sticky top-0 z-20 min-w-[144px] max-w-[220px] border-b border-r border-slate-200/80 bg-[#F7FAFD] px-3 py-2.5 align-middle last:border-r-0 dark:border-white/[0.09] dark:bg-[#142033]"
                     :class="
                       highlightedColKey === col.key
                         ? 'ring-2 ring-inset ring-sky-500/60'
                         : ''
                     "
                   >
-                    <p class="truncate text-[12px] font-bold text-slate-800 dark:text-slate-100">
+                    <span class="block truncate text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
                       {{ col.label }}
-                    </p>
-                    <p class="mt-0.5 line-clamp-1 text-[10.5px] font-normal text-slate-500 dark:text-slate-400">
-                      {{ col.prompt }}
-                    </p>
+                    </span>
                   </th>
                 </tr>
               </thead>
@@ -1597,32 +1672,30 @@ onBeforeUnmount(() => {
                   :key="`${src.source_type}:${src.source_id}`"
                   class="group"
                 >
-                  <!-- 吸顶首列：100% 不透明实色底 -->
+                  <!-- 吸顶首列：100% 不透明冰透实色底，作者年份与短题干净两行 -->
                   <td
                     :data-test="`extraction-row-${src.source_id}`"
-                    class="sticky left-0 z-10 w-44 border-b border-r border-slate-200/75 bg-[#FAFBFD] px-3.5 py-3 align-top shadow-[4px_0_12px_-8px_rgba(15,23,42,0.16)] dark:border-white/[0.08] dark:bg-[#121D2E] dark:shadow-[4px_0_14px_-6px_rgba(0,0,0,0.5)] sm:w-56"
+                    class="sticky left-0 z-10 w-44 border-b border-r border-slate-200/75 bg-[#FAFBFD] px-3.5 py-2.5 align-top shadow-[4px_0_12px_-8px_rgba(15,23,42,0.14)] dark:border-white/[0.08] dark:bg-[#121D2E] dark:shadow-[4px_0_14px_-6px_rgba(0,0,0,0.48)] sm:w-52"
                   >
-                    <p class="line-clamp-2 text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
-                      {{ src.title }}
+                    <p class="text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                      {{ splitSourceDisplay(src).primary }}
                     </p>
-                    <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span
-                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                        :class="
-                          sourceScope(src) === 'full_text'
-                            ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
-                            : 'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300'
-                        "
-                      >
-                        {{ sourceScope(src) === "full_text" ? "全文" : "摘要" }}
-                      </span>
-                      <span
-                        v-if="src.year"
-                        class="text-[10.5px] tabular-nums text-slate-500 dark:text-slate-400"
-                      >
-                        {{ src.year }}
-                      </span>
-                    </div>
+                    <p
+                      v-if="splitSourceDisplay(src).secondary"
+                      class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400"
+                    >
+                      {{ splitSourceDisplay(src).secondary }}
+                    </p>
+                    <p
+                      class="mt-1 text-[10px] font-medium"
+                      :class="
+                        sourceScope(src) === 'full_text'
+                          ? 'text-[#4A7C76]/85 dark:text-[#6FA8A0]'
+                          : 'text-[#9A7B4F] dark:text-[#C5A46D]'
+                      "
+                    >
+                      {{ sourceScope(src) === "full_text" ? "全文" : "仅摘要" }}
+                    </p>
                   </td>
 
                   <!-- 数据单元格 -->
@@ -1669,17 +1742,17 @@ onBeforeUnmount(() => {
                         </p>
                       </div>
 
-                      <!-- 已抽取（可点击溯源，支持选中冰蓝发光聚焦框） -->
+                      <!-- 已抽取（可点击溯源，支持选中冰蓝发光聚焦框 + 低饱和鼠尾草青灰小字） -->
                       <button
                         v-else
                         type="button"
                         :data-test="`cell-extracted-${src.source_id}-${col.key}`"
                         :data-active="isCellActive(src, col.key) ? 'true' : 'false'"
-                        class="w-full rounded-xl p-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                        class="w-full rounded-2xl p-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                         :class="
                           isCellActive(src, col.key)
-                            ? 'bg-sky-500/[0.09] ring-2 ring-sky-500/80 shadow-[0_4px_16px_-4px_rgba(14,165,233,0.32)] dark:bg-sky-400/[0.14] dark:ring-sky-400/80'
-                            : 'hover:bg-sky-500/[0.05] dark:hover:bg-white/[0.05]'
+                            ? 'bg-sky-500/[0.07] ring-[1.5px] ring-sky-500/75 shadow-[0_4px_18px_-4px_rgba(56,189,248,0.28)] dark:bg-sky-400/[0.12] dark:ring-sky-400/75'
+                            : 'hover:bg-sky-500/[0.04] dark:hover:bg-white/[0.045]'
                         "
                         @click="openCellDrawer(src, col.label, cell)"
                       >
@@ -1690,8 +1763,8 @@ onBeforeUnmount(() => {
                           class="mt-1.5 flex items-center gap-1 truncate text-[10.5px] font-medium tabular-nums"
                           :class="
                             cell.evidence_scope === 'full_text'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-amber-600 dark:text-amber-400'
+                              ? 'text-[#4A7C76] dark:text-[#6FA8A0]'
+                              : 'text-[#9A7B4F] dark:text-[#C5A46D]'
                           "
                         >
                           <span>{{ formatCompactCellMeta(cell) }}</span>
@@ -1723,7 +1796,7 @@ onBeforeUnmount(() => {
             >
               <div class="flex items-center gap-2">
                 <span
-                  class="flex size-7 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500/18 to-emerald-400/20 text-sky-700 ring-1 ring-sky-500/25 dark:text-sky-300 dark:ring-sky-400/30"
+                  class="flex size-7 items-center justify-center rounded-xl border border-slate-200/85 bg-white/85 text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-sky-300"
                 >
                   <FileSearch class="size-3.5" aria-hidden="true" />
                 </span>
@@ -1799,14 +1872,14 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <!-- 4) 双果冻核验胶囊行 -->
-              <div class="flex flex-wrap items-center gap-1.5">
+              <!-- 4) 双核验胶囊行（自适应宽度 + 柔和鼠尾草薄荷/淡灰冰透） -->
+              <div class="flex flex-col items-start gap-1.5">
                 <span
-                  class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                  class="inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
                   :class="
                     drawerCell.cell.evidence_scope === 'full_text'
-                      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300'
-                      : 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300'
+                      ? 'border-teal-600/20 bg-teal-500/[0.08] text-[#2F6861] dark:border-teal-400/25 dark:bg-teal-400/12 dark:text-[#86C7BE]'
+                      : 'border-amber-500/25 bg-amber-500/[0.08] text-[#8E6A37] dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-[#D1B078]'
                   "
                 >
                   <CheckCircle2
@@ -1817,81 +1890,85 @@ onBeforeUnmount(() => {
                   <TriangleAlert v-else class="size-3" aria-hidden="true" />
                   {{
                     drawerCell.cell.evidence_scope === "full_text"
-                      ? `基于全文分块 · ${drawerConfidencePct ?? 96}% 置信度`
+                      ? `全文分块 · ${drawerConfidencePct ?? 96}% 置信度`
                       : "仅题录/摘要"
                   }}
                 </span>
 
                 <span
                   data-test="extraction-cell-locator"
-                  class="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300"
+                  class="inline-flex w-fit items-center gap-1 rounded-full border border-slate-200/85 bg-slate-900/[0.03] px-2.5 py-0.5 text-[11px] font-medium text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-slate-300"
                 >
-                  <MapPin class="size-3 shrink-0" aria-hidden="true" />
-                  出处定位：{{ drawerLocatorLabel }}
+                  <MapPin class="size-3 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                  <span class="sr-only">出处定位：</span>{{ drawerLocatorLabel }}
                 </span>
               </div>
 
-              <!-- 5) PDF 原文逐字引证学术纸面卡（夜间强制 #1C2534 深岩板护眼底） -->
+              <!-- 5) PDF 原文逐字引证学术纸面卡（单层白纸 / 夜间 #1C2534 深岩板护眼底 + 冰蓝柔光荧光带） -->
               <div
                 data-test="extraction-quote-paper"
                 class="space-y-2.5 rounded-2xl border border-slate-200/85 bg-white/95 p-3.5 shadow-xs dark:border-white/[0.09] dark:bg-[#1C2534]"
               >
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-bold tracking-wide text-slate-600 dark:text-slate-300">
-                    PDF 原文逐字引证
-                  </span>
-                  <span
-                    class="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
-                  >
-                    [原文定位已核验]
-                  </span>
-                </div>
+                <span class="block text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
+                  PDF 原文逐字引证
+                </span>
 
                 <!-- eslint-disable-next-line vue/no-v-html -->
                 <div
                   v-if="drawerCell.cell.passage"
                   data-test="extraction-cell-passage"
-                  class="rounded-xl border border-slate-200/70 bg-slate-50/75 p-2.5 font-serif text-[12px] leading-relaxed text-slate-700 dark:border-white/[0.07] dark:bg-[#151E2C] dark:text-slate-200"
+                  class="font-serif text-[12px] leading-relaxed text-slate-700 dark:text-slate-200 [&_mark]:!rounded-[3px] [&_mark]:!bg-[#D6ECFF]/85 [&_mark]:!px-1 [&_mark]:!text-slate-900 dark:[&_mark]:!bg-sky-400/24 dark:[&_mark]:!text-sky-50"
                   v-html="drawerHighlight.html"
                 />
 
                 <p
                   v-else-if="drawerCell.cell.quote"
                   data-test="extraction-cell-passage"
-                  class="rounded-xl border border-slate-200/70 bg-slate-50/75 p-2.5 font-serif text-[12px] leading-relaxed text-slate-700 dark:border-white/[0.07] dark:bg-[#151E2C] dark:text-slate-200"
+                  class="font-serif text-[12px] leading-relaxed text-slate-700 dark:text-slate-200"
                 >
-                  <mark data-test="claim-highlight" class="vp-evidence-highlight">
+                  <mark
+                    data-test="claim-highlight"
+                    class="rounded-[3px] bg-[#D6ECFF]/85 px-1 text-slate-900 dark:bg-sky-400/24 dark:text-sky-50"
+                  >
                     {{ drawerCell.cell.quote }}
                   </mark>
                 </p>
 
                 <p
                   v-else
-                  class="rounded-xl border border-dashed border-slate-200 px-2.5 py-2 text-[11.5px] text-slate-400 dark:border-white/[0.08] dark:text-slate-500"
+                  class="text-[11.5px] text-slate-400 dark:text-slate-500"
                 >
                   暂未附带逐字原文片段。
                 </p>
 
-                <!-- 源文件微晶条 -->
+                <p class="text-[10.5px] text-slate-400 dark:text-slate-400/80">
+                  [{{ drawerLocatorLabel || "原文段落" }} · 原文已核验]
+                </p>
+
+                <!-- 源文件微晶条（珊瑚红 PDF 线框图标 + 两行文献来源） -->
                 <div
-                  class="flex items-center justify-between gap-2 rounded-xl border border-slate-200/75 bg-slate-900/[0.025] px-2.5 py-1.5 text-[11px] text-slate-600 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300"
+                  class="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/75 bg-slate-900/[0.025] px-2.5 py-2 text-[11px] text-slate-600 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300"
                 >
                   <div class="flex min-w-0 items-center gap-2">
-                    <span
-                      class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                    <FileText
+                      class="size-4 shrink-0"
                       :class="
                         drawerCell.source.source_type === 'screening_record'
-                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          ? 'text-sky-600/85 dark:text-sky-400/85'
+                          : 'text-rose-500/85 dark:text-rose-400/85'
                       "
-                    >
-                      {{ drawerCell.source.source_type === "screening_record" ? "题录" : "PDF" }}
-                    </span>
-                    <span class="truncate">
-                      文献来源：{{ drawerCell.source.title }}
-                    </span>
+                      aria-hidden="true"
+                    />
+                    <div class="min-w-0">
+                      <p class="text-[10px] leading-none text-slate-400 dark:text-slate-500">
+                        文献来源
+                      </p>
+                      <p class="mt-0.5 truncate font-medium text-slate-700 dark:text-slate-200">
+                        {{ drawerCell.source.title }}
+                      </p>
+                    </div>
                   </div>
-                  <FileText class="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <FileText class="size-3.5 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
                 </div>
               </div>
             </div>
@@ -1963,7 +2040,7 @@ onBeforeUnmount(() => {
             type="button"
             data-test="extraction-rerun-all-confirm"
             :disabled="running"
-            class="vp-studio-cta-btn rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+            class="rounded-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] px-4 py-1.5 text-[12.5px] font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:opacity-50"
             @click="handleRunAll"
           >
             确认重跑全部

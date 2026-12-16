@@ -209,7 +209,7 @@ describe("ExtractionTableView（Issue #36）", () => {
 
     const stickyHeader = wrapper.get('[data-test="extraction-sticky-header"]');
     const className = stickyHeader.attributes("class") ?? "";
-    expect(className).toContain("bg-[#F4F8FC]");
+    expect(className).toContain("bg-[#F7FAFD]");
     expect(className).toContain("dark:bg-[#142033]");
     expect(className).not.toContain("bg-muted/90");
     expect(className).not.toContain("backdrop-blur");

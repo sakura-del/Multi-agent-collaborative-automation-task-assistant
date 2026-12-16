@@ -193,7 +193,7 @@ const STAGE_TABS = computed(() => {
     {
       value: "",
       label: "全部阶段",
-      count: counts?.records_screened ?? (records.value.length || null),
+      count: counts ? (counts.identified_total || records.value.length || null) : (records.value.length || null),
     },
     {
       value: "title_abstract",
@@ -302,28 +302,11 @@ const overallRate = computed(() => {
   return ((counts.included / counts.identified_total) * 100).toFixed(1);
 });
 
-const EXCLUSION_BAR_TONES = [
-  "bg-sky-500/80 dark:bg-sky-400/80",
-  "bg-amber-500/80 dark:bg-amber-400/80",
-  "bg-violet-500/80 dark:bg-violet-400/80",
-  "bg-slate-400/80 dark:bg-slate-500/80",
-] as const;
-
-const exclusionReasonRows = computed(() => {
-  const raw = prisma.value?.exclusion_reasons ?? {};
-  const entries = Object.entries(raw)
-    .filter(([, count]) => typeof count === "number" && count > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
-  const total = entries.reduce((sum, [, c]) => sum + c, 0);
-  if (total <= 0) return [];
-  return entries.map(([reason, count], idx) => ({
-    reason,
-    count,
-    percent: Math.round((count / total) * 100),
-    barClass: EXCLUSION_BAR_TONES[idx % EXCLUSION_BAR_TONES.length],
-  }));
-});
+function funnelLeftAccent(id: string): string {
+  if (id === "screened") return "border-l-[2.5px] border-l-sky-400/75 dark:border-l-sky-400/65";
+  if (id === "fulltext") return "border-l-[2.5px] border-l-teal-500/70 dark:border-l-teal-400/65";
+  return "border-l-[2.5px] border-l-slate-300 dark:border-l-slate-500";
+}
 
 // 主动排序（默认关闭）：关闭时零额外请求
 const priorityEnabled = ref(false);
@@ -339,11 +322,11 @@ const STAGE_LABELS: Record<string, string> = {
 
 const STAGE_PILL_CLASSES: Record<string, string> = {
   title_abstract:
-    "border-slate-200/80 bg-slate-900/[0.045] text-slate-600 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-300",
+    "border-slate-200/80 bg-slate-900/[0.035] text-slate-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300",
   fulltext:
-    "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300",
+    "border-sky-500/25 bg-sky-500/[0.08] text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-300",
   included:
-    "border-emerald-500/35 bg-emerald-500/14 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
+    "border-teal-600/25 bg-teal-500/[0.08] text-[#2F6861] dark:border-teal-400/25 dark:bg-teal-400/12 dark:text-[#86C7BE]",
 };
 
 /** 推荐名次表：record_id → rank。只用于展示「推荐优先 #n」，不参与纳入/排除。 */
@@ -433,11 +416,19 @@ function goBackToTask() {
 
 const focusedRecordId = ref<string | null>(null);
 
-watch(displayRecords, (list) => {
-  if (focusedRecordId.value && !list.some((r) => r.record_id === focusedRecordId.value)) {
-    focusedRecordId.value = null;
-  }
-});
+watch(
+  displayRecords,
+  (list) => {
+    if (!list.length) {
+      focusedRecordId.value = null;
+      return;
+    }
+    if (!focusedRecordId.value || !list.some((r) => r.record_id === focusedRecordId.value)) {
+      focusedRecordId.value = list[0]!.record_id;
+    }
+  },
+  { immediate: true },
+);
 
 function isEditableEventTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -579,6 +570,20 @@ watch(
         fontFamily: "inherit",
         htmlLabels: false,
         flowchart: { htmlLabels: false },
+        themeVariables: dark
+          ? {
+              primaryColor: "#243247",
+              primaryBorderColor: "#475569",
+              primaryTextColor: "#E2E8F0",
+              lineColor: "#94A3B8",
+              tertiaryColor: "#1E293B",
+            }
+          : {
+              primaryColor: "#F8FAFC",
+              primaryBorderColor: "#CBD5E1",
+              primaryTextColor: "#1E293B",
+              lineColor: "#64748B",
+            },
       });
       const { svg } = await mermaid.render(`prisma-mermaid-${Date.now()}-${seq}`, code);
       if (seq !== mermaidRenderSeq) return;
@@ -907,9 +912,9 @@ async function handleUndo() {
           </h1>
 
           <span
-            class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/28 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:text-emerald-300"
+            class="inline-flex items-center gap-1.5 rounded-full border border-slate-200/85 bg-slate-900/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300"
           >
-            <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span class="size-1.5 rounded-full bg-[#4A7C76] dark:bg-[#6FA8A0]" aria-hidden="true" />
             <span>待筛 {{ pendingQueueCount }} 篇 · 已纳入 {{ includedCount }} 篇</span>
           </span>
         </div>
@@ -978,7 +983,7 @@ async function handleUndo() {
             class="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-semibold transition-all tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
             :class="
               includedCount > 0
-                ? 'vp-studio-cta-btn !rounded-full'
+                ? 'bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] text-white shadow-[0_4px_12px_-4px_rgba(37,99,235,0.32)] hover:brightness-105'
                 : 'border border-slate-200/85 bg-white/75 text-slate-500 dark:border-white/[0.12] dark:bg-white/[0.05] dark:text-slate-400'
             "
             @click="openExtractionFromIncluded"
@@ -988,14 +993,6 @@ async function handleUndo() {
               {{ loadingIncluded ? "加载中…" : `生成数据抽取表（已纳入 ${includedCount} 篇） →` }}
             </span>
           </button>
-
-          <span
-            data-test="screening-shortcut-hint"
-            class="hidden rounded-full border border-slate-200/80 bg-white/70 px-2.5 py-1 font-mono text-[10.5px] text-slate-500 2xl:inline-flex dark:border-white/[0.10] dark:bg-white/[0.05] dark:text-slate-400"
-            title="快捷键：J/K 切换 · I 纳入 · M 待定 · E 排除 · Space 摘要 · Z 撤回"
-          >
-            J/K · I/M/E · Space · Z
-          </span>
         </div>
       </div>
     </header>
@@ -1075,9 +1072,18 @@ async function handleUndo() {
               {{ displayRecords.length }} 篇
             </span>
           </div>
-          <span class="hidden text-[11px] text-muted-foreground sm:inline">
-            按标题与摘要辅助排序 · 决策不自动覆盖人工结论
-          </span>
+          <div class="flex items-center gap-2.5">
+            <span class="hidden text-[11px] text-muted-foreground lg:inline">
+              按标题与摘要辅助排序 · 决策不自动覆盖人工结论
+            </span>
+            <span
+              data-test="screening-shortcut-hint"
+              class="hidden rounded-full border border-slate-200/80 bg-white/80 px-2.5 py-0.5 font-mono text-[10.5px] text-slate-500 xl:inline-flex dark:border-white/[0.10] dark:bg-white/[0.05] dark:text-slate-400"
+              title="快捷键：J/K 切换 · I 纳入 · M 待定 · E 排除 · Space 摘要 · Z 撤回"
+            >
+              J/K · I/M/E · Space · Z
+            </span>
+          </div>
         </div>
 
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
@@ -1125,19 +1131,19 @@ async function handleUndo() {
                 rollbackFlashId === record.record_id
                   ? 'border-destructive/60 bg-rose-50/90 ring-1 ring-inset ring-destructive/60 dark:bg-rose-950/35'
                   : focusedRecordId === record.record_id
-                    ? 'border-sky-400/65 bg-white/95 ring-2 ring-sky-400/25 shadow-[0_6px_20px_-6px_rgba(14,165,233,0.22)] dark:border-sky-400/50 dark:bg-[#192840]/95'
-                    : 'border-slate-200/75 bg-white/84 hover:bg-white/94 dark:border-white/[0.07] dark:bg-[#142033]/85 dark:hover:bg-[#18263D]/90',
+                    ? 'border-sky-400/70 border-l-[3px] border-l-sky-500 bg-white/95 ring-1 ring-sky-400/25 shadow-[0_6px_20px_-6px_rgba(14,165,233,0.20)] dark:border-sky-400/55 dark:border-l-sky-400 dark:bg-[#192840]/95'
+                    : 'border-slate-200/75 bg-white/86 hover:bg-white/95 dark:border-white/[0.07] dark:bg-[#142033]/85 dark:hover:bg-[#18263D]/90',
               ]"
               :data-test="`screening-row-${record.record_id}`"
               @click="focusedRecordId = record.record_id"
             >
-              <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div class="min-w-0 flex-1">
-                  <!-- 微标带 -->
-                  <div class="flex flex-wrap items-center gap-1.5">
+              <div class="space-y-1.5">
+                <!-- 顶行：微标带 + 右侧单行水平紧凑微晶操作组 -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
                     <span
                       :class="[
-                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium',
                         STAGE_PILL_CLASSES[record.current_stage] ?? STAGE_PILL_CLASSES.title_abstract,
                       ]"
                     >
@@ -1146,104 +1152,103 @@ async function handleUndo() {
                     <span
                       v-if="priorityRanks.get(record.record_id)"
                       :data-test="`screening-priority-rank-${record.record_id}`"
-                      class="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300"
+                      class="inline-flex items-center rounded-full border border-teal-600/25 bg-teal-500/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-[#2F6861] tabular-nums dark:border-teal-400/25 dark:bg-teal-400/12 dark:text-[#86C7BE]"
                     >
                       推荐优先 #{{ priorityRanks.get(record.record_id) }}
                     </span>
                     <span
                       v-if="record.current_verdict === 'exclude'"
                       :data-test="`screening-excluded-badge-${record.record_id}`"
-                      class="inline-flex items-center rounded-full border border-rose-500/35 bg-rose-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/15 dark:text-rose-300"
+                      class="inline-flex items-center rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10.5px] font-medium text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/12 dark:text-rose-300"
                     >
                       已排除{{ record.current_exclusion_reason ? `：${record.current_exclusion_reason}` : "" }}
                     </span>
                     <span
                       v-else-if="record.current_verdict === 'maybe'"
                       :data-test="`screening-maybe-badge-${record.record_id}`"
-                      class="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300"
+                      class="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300"
                     >
                       待定
                     </span>
 
-                    <span class="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
-                      {{ record.authors.join("；") || "（无作者）" }}
+                    <span class="truncate">
+                      {{ record.authors.join(" · ") || "（无作者）" }}
                     </span>
-                    <code
-                      class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-white/[0.07] dark:text-slate-300"
-                    >
+                    <span class="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                    <span class="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                       {{ record.source_id.includes(":") ? record.source_id : `${record.source}:${record.source_id}` }}
-                    </code>
-                    <code
-                      v-if="record.doi"
-                      class="rounded-md bg-slate-900/[0.045] px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-white/[0.07] dark:text-slate-300"
-                    >
-                      doi:{{ record.doi }}
-                    </code>
+                    </span>
+                    <template v-if="record.doi">
+                      <span class="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                      <span class="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        DOI {{ record.doi }}
+                      </span>
+                    </template>
                   </div>
 
-                  <!-- 标题 -->
-                  <h3 class="mt-1.5 text-[14px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
-                    {{ cleanAbstractLatex(record.title) }}
-                  </h3>
-
-                  <!-- 摘要与展开 -->
-                  <div v-if="record.abstract" class="mt-1.5">
-                    <p
-                      data-test="screening-abstract"
-                      :class="[
-                        'text-[12px] leading-relaxed text-slate-600 dark:text-slate-300',
-                        isAbstractExpanded(record.record_id) ? '' : 'line-clamp-3',
-                      ]"
-                    >
-                      {{ cleanAbstractLatex(record.abstract) }}
-                    </p>
+                  <!-- 单行水平紧凑微晶操作组（浅白底色，仅图标低饱和着色，hover 显柔光） -->
+                  <div
+                    v-if="canDecide(record)"
+                    class="flex shrink-0 items-center gap-1.5"
+                  >
                     <button
-                      v-if="isLongAbstract(record.abstract)"
                       type="button"
-                      :data-test="`screening-abstract-toggle-${record.record_id}`"
-                      :aria-expanded="isAbstractExpanded(record.record_id)"
-                      class="mt-1 text-[11px] font-medium text-sky-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-sky-400"
-                      @click.stop="toggleAbstract(record.record_id)"
+                      :data-test="`screening-include-${record.record_id}`"
+                      :disabled="isRecordBusy(record.record_id)"
+                      class="inline-flex h-7 items-center justify-center gap-1 rounded-full border border-slate-200/85 bg-white/92 px-2.5 text-[11.5px] font-medium text-slate-700 shadow-xs transition-colors hover:border-teal-500/40 hover:bg-teal-500/[0.08] disabled:opacity-50 dark:border-white/[0.11] dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-teal-400/40 dark:hover:bg-teal-400/12"
+                      @click.stop="handleInclude(record)"
                     >
-                      {{ isAbstractExpanded(record.record_id) ? "收起摘要" : "展开全文" }}
+                      <Check :size="13" class="text-[#3B8478] dark:text-[#6FA8A0]" aria-hidden="true" />
+                      <span>纳入</span>
+                    </button>
+                    <button
+                      type="button"
+                      :data-test="`screening-maybe-${record.record_id}`"
+                      :disabled="isRecordBusy(record.record_id)"
+                      class="inline-flex h-7 items-center justify-center gap-1 rounded-full border border-slate-200/85 bg-white/92 px-2.5 text-[11.5px] font-medium text-slate-700 shadow-xs transition-colors hover:border-amber-500/40 hover:bg-amber-500/[0.08] disabled:opacity-50 dark:border-white/[0.11] dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-amber-400/40 dark:hover:bg-amber-400/12"
+                      @click.stop="handleMaybe(record)"
+                    >
+                      <MinusCircle :size="13" class="text-amber-600/85 dark:text-amber-300/85" aria-hidden="true" />
+                      <span>待定</span>
+                    </button>
+                    <button
+                      type="button"
+                      :data-test="`screening-exclude-${record.record_id}`"
+                      :disabled="isRecordBusy(record.record_id)"
+                      class="inline-flex h-7 items-center justify-center gap-1 rounded-full border border-slate-200/85 bg-white/92 px-2.5 text-[11.5px] font-medium text-slate-700 shadow-xs transition-colors hover:border-rose-500/40 hover:bg-rose-500/[0.08] disabled:opacity-50 dark:border-white/[0.11] dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-rose-400/40 dark:hover:bg-rose-400/12"
+                      @click.stop="openExclude(record)"
+                    >
+                      <CircleX :size="13" class="text-rose-500/80 dark:text-rose-300/80" aria-hidden="true" />
+                      <span>排除</span>
                     </button>
                   </div>
                 </div>
 
-                <!-- 右侧竖排三态等宽果冻决策钮 -->
-                <div
-                  v-if="canDecide(record)"
-                  class="flex shrink-0 flex-row gap-1.5 sm:w-[86px] sm:flex-col"
-                >
-                  <button
-                    type="button"
-                    :data-test="`screening-include-${record.record_id}`"
-                    :disabled="isRecordBusy(record.record_id)"
-                    class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/14 px-2.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/22 disabled:opacity-50 sm:flex-none dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300 dark:hover:bg-emerald-400/24"
-                    @click.stop="handleInclude(record)"
+                <!-- 标题 -->
+                <h3 class="text-[14px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                  {{ cleanAbstractLatex(record.title) }}
+                </h3>
+
+                <!-- 摘要与展开 -->
+                <div v-if="record.abstract">
+                  <p
+                    data-test="screening-abstract"
+                    :class="[
+                      'text-[12px] leading-relaxed text-slate-600 dark:text-slate-300',
+                      isAbstractExpanded(record.record_id) ? '' : 'line-clamp-3',
+                    ]"
                   >
-                    <Check :size="13.5" aria-hidden="true" />
-                    <span>纳入</span>
-                  </button>
+                    {{ cleanAbstractLatex(record.abstract) }}
+                  </p>
                   <button
+                    v-if="isLongAbstract(record.abstract)"
                     type="button"
-                    :data-test="`screening-maybe-${record.record_id}`"
-                    :disabled="isRecordBusy(record.record_id)"
-                    class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/14 px-2.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/22 disabled:opacity-50 sm:flex-none dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/24"
-                    @click.stop="handleMaybe(record)"
+                    :data-test="`screening-abstract-toggle-${record.record_id}`"
+                    :aria-expanded="isAbstractExpanded(record.record_id)"
+                    class="mt-1 text-[11px] font-medium text-sky-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-sky-400"
+                    @click.stop="toggleAbstract(record.record_id)"
                   >
-                    <MinusCircle :size="13.5" aria-hidden="true" />
-                    <span>待定</span>
-                  </button>
-                  <button
-                    type="button"
-                    :data-test="`screening-exclude-${record.record_id}`"
-                    :disabled="isRecordBusy(record.record_id)"
-                    class="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-500/18 disabled:opacity-50 sm:flex-none dark:border-rose-400/30 dark:bg-rose-400/12 dark:text-rose-300 dark:hover:bg-rose-400/22"
-                    @click.stop="openExclude(record)"
-                  >
-                    <CircleX :size="13.5" aria-hidden="true" />
-                    <span>排除</span>
+                    {{ isAbstractExpanded(record.record_id) ? "收起摘要" : "展开全文" }}
                   </button>
                 </div>
               </div>
@@ -1341,7 +1346,7 @@ async function handleUndo() {
                 </h2>
               </div>
               <span
-                class="rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums dark:border-emerald-400/30 dark:text-emerald-300"
+                class="text-[11.5px] font-medium text-[#4A7C76] tabular-nums dark:text-[#6FA8A0]"
               >
                 总体转化 {{ overallRate }}%
               </span>
@@ -1358,8 +1363,8 @@ async function handleUndo() {
                   :class="[
                     'flex items-center justify-between gap-2 rounded-[13px] border px-3 py-2',
                     step.isFinal
-                      ? 'vp-prisma-final-card'
-                      : 'border-slate-200/80 bg-white/88 dark:border-white/[0.08] dark:bg-[#142033]/90',
+                      ? 'vp-prisma-final-card border-l-[2.5px] border-l-emerald-500/80'
+                      : ['border-slate-200/80 bg-white/88 dark:border-white/[0.08] dark:bg-[#142033]/90', funnelLeftAccent(step.id)],
                   ]"
                 >
                   <span
@@ -1428,27 +1433,6 @@ async function handleUndo() {
                 </div>
               </template>
             </div>
-
-            <!-- 排除原因分布微进度条 -->
-            <div
-              v-if="exclusionReasonRows.length"
-              class="space-y-1.5 rounded-[13px] border border-slate-200/75 bg-white/78 p-2.5 dark:border-white/[0.08] dark:bg-[#142033]/80"
-            >
-              <p class="text-[11px] font-semibold text-foreground">排除原因分布</p>
-              <div v-for="item in exclusionReasonRows" :key="item.reason" class="space-y-1">
-                <div class="flex items-center justify-between text-[10.5px] text-slate-600 tabular-nums dark:text-slate-300">
-                  <span class="truncate">{{ item.reason }}（{{ item.count }} 篇）</span>
-                  <span class="shrink-0 font-medium">{{ item.percent }}%</span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.08]">
-                  <div
-                    class="h-full rounded-full"
-                    :class="item.barClass"
-                    :style="{ width: `${item.percent}%` }"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
 
           <p
@@ -1459,8 +1443,8 @@ async function handleUndo() {
             本任务为自主锁定语料：{{ prisma.corpus_locked_total ?? 0 }} 篇文献已直接纳入，未经检索与 PRISMA 筛选流程。
           </p>
 
-          <!-- 下半部：PRISMA 流程图（夜间深岩板 #1C2534 护眼底） -->
-          <div v-if="prisma.mermaid" class="mt-2.5 flex min-h-[160px] flex-1 flex-col">
+          <!-- 下半部：PRISMA 流程图（充裕高度 >=45% + 清晰可读最小宽度 >=240px，夜间深岩板 #1C2534 护眼底） -->
+          <div v-if="prisma.mermaid" class="mt-3 flex min-h-[260px] flex-1 flex-col">
             <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2">
               <h3 class="text-xs font-semibold tracking-tight text-foreground">PRISMA 流程图</h3>
               <button
@@ -1490,7 +1474,7 @@ async function handleUndo() {
             <div
               v-if="mermaidSvg"
               data-test="screening-mermaid-diagram"
-              class="flex min-h-[120px] flex-1 items-center justify-center overflow-auto rounded-xl border border-slate-200/80 bg-white/92 p-2 dark:border-white/[0.08] dark:bg-[#1C2534] [&>svg]:mx-auto [&>svg]:max-h-full [&>svg]:!w-auto [&>svg]:max-w-full"
+              class="min-h-[260px] flex-1 overflow-auto rounded-xl border border-slate-200/80 bg-white/95 p-3 dark:border-white/[0.08] dark:bg-[#1C2534] [&>svg]:mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:!w-[240px] [&>svg]:!max-w-full"
               v-html="mermaidSvg"
             />
             <p v-else-if="mermaidRenderError" class="mb-2 text-[11px] text-muted-foreground">

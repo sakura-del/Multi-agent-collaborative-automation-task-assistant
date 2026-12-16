@@ -1150,8 +1150,13 @@ describe("ScreeningView", () => {
       params: { taskId: "task-1" },
     });
 
-    // 2. 按 J 聚焦第一篇，再按 I 快捷纳入
+    // 2. 首条记录默认自动聚焦（r1）；按 J 焦点移至 r2，按 K 回到 r1，再按 I 快捷纳入
+    expect(wrapper.get('[data-test="screening-row-r1"]').attributes("data-focused")).toBe("true");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(wrapper.get('[data-test="screening-row-r2"]').attributes("data-focused")).toBe("true");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true }));
     await flushPromises();
     expect(wrapper.get('[data-test="screening-row-r1"]').attributes("data-focused")).toBe("true");
 
