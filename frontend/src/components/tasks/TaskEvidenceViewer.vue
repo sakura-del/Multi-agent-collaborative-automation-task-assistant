@@ -477,11 +477,11 @@ const referenceEntries = computed<DisplayRefItem[]>(() => {
           </div>
         </div>
 
-        <!-- 右上角绝对定位半透明磨砂水晶浮窗：精缩至 198px、去生硬分割线，露出右栏上下印刷文字 -->
+        <!-- 右上角绝对定位半透明磨砂水晶浮窗：左缘严丝合缝对齐双栏中缝，去生硬分割线 -->
         <div
           v-if="leadItem && showContextCard"
           data-test="ai-verification-context-card"
-          class="vp-evidence-float-card absolute top-3 right-3 z-10 w-[198px] space-y-2 rounded-[14px] p-3 text-slate-800 dark:text-slate-100"
+          class="vp-evidence-float-card absolute top-3 right-3 z-10 w-[calc(50%-8px)] space-y-2 rounded-[14px] p-3 text-slate-800 dark:text-slate-100"
         >
           <p class="text-[11.5px] font-bold tracking-tight text-slate-900 dark:text-white">
             AI 核验上下文

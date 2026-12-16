@@ -277,7 +277,7 @@ onMounted(load);
             <span>综述正文</span>
           </h2>
           <div
-            class="md-body w-full max-w-none font-display"
+            class="md-body w-full max-w-none font-display [&_p]:max-w-none [&_li]:max-w-none [&_blockquote]:max-w-none [&_h2]:border-b-0 [&_h2]:pb-0"
             data-test="shared-task-markdown"
             v-html="bodyHtml"
           />

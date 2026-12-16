@@ -1560,7 +1560,7 @@ async function confirmThesisTemplateExport() {
         <div
           ref="markdownContainerRef"
           data-test="result-markdown"
-          class="md-body max-h-none overflow-visible rounded-[14px] border border-slate-200/80 bg-white/88 px-5 py-5 font-display dark:border-white/10 dark:bg-white/[0.04]"
+          class="md-body max-h-none max-w-none overflow-visible rounded-[14px] border border-slate-200/80 bg-white/88 px-5 py-5 font-display [&_p]:max-w-none [&_li]:max-w-none dark:border-white/10 dark:bg-white/[0.04]"
           v-html="renderedMarkdown"
           @click="onPaperClick"
         />
