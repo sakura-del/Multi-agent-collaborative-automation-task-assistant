@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
+import { Bot, FileText, Quote, Scale } from "lucide-vue-next";
 
 export type AgentBadgeKind = "claim" | "citation" | "bias" | "synthesis";
 
@@ -7,11 +8,14 @@ const props = withDefaults(
   defineProps<{
     kind: AgentBadgeKind;
     percent: number;
-    iconUrl: string;
+    iconUrl?: string;
+    vectorIcon?: boolean;
     size?: number;
     disableInnerBlur?: boolean;
   }>(),
   {
+    iconUrl: "",
+    vectorIcon: false,
     size: 46,
     disableInnerBlur: false,
   },
@@ -29,6 +33,7 @@ interface BadgePreset {
   dotFill: string;
   dotGlow: string;
   innerRingClass: string;
+  vectorDiscClass: string;
   hasWarningTriangle?: boolean;
 }
 
@@ -41,6 +46,7 @@ const PRESETS: Record<AgentBadgeKind, BadgePreset> = {
     dotFill: "#6EE7B7",
     dotGlow: "drop-shadow(0 0 5px rgba(52, 211, 153, 0.9))",
     innerRingClass: "border-emerald-400/25 bg-emerald-500/14",
+    vectorDiscClass: "border-emerald-400/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
   },
   citation: {
     startDeg: -140,
@@ -50,6 +56,7 @@ const PRESETS: Record<AgentBadgeKind, BadgePreset> = {
     dotFill: "#7DD3FC",
     dotGlow: "drop-shadow(0 0 5px rgba(56, 189, 248, 0.9))",
     innerRingClass: "border-sky-400/25 bg-sky-500/14",
+    vectorDiscClass: "border-sky-400/30 bg-sky-500/15 text-sky-600 dark:text-sky-300",
   },
   bias: {
     startDeg: -215,
@@ -59,6 +66,7 @@ const PRESETS: Record<AgentBadgeKind, BadgePreset> = {
     dotFill: "#FDE68A",
     dotGlow: "drop-shadow(0 0 5px rgba(251, 191, 36, 0.85))",
     innerRingClass: "border-amber-400/25 bg-amber-500/14",
+    vectorDiscClass: "border-amber-400/30 bg-amber-500/15 text-amber-600 dark:text-amber-300",
     hasWarningTriangle: true,
   },
   synthesis: {
@@ -69,6 +77,7 @@ const PRESETS: Record<AgentBadgeKind, BadgePreset> = {
     dotFill: "#DDD6FE",
     dotGlow: "drop-shadow(0 0 5px rgba(167, 139, 250, 0.9))",
     innerRingClass: "border-violet-400/25 bg-violet-500/14",
+    vectorDiscClass: "border-violet-400/30 bg-violet-500/15 text-violet-600 dark:text-violet-300",
   },
 };
 
@@ -128,7 +137,7 @@ const endCoord = computed(() => {
         :r="RADIUS"
         fill="none"
         :stroke="`url(#${arcGradId})`"
-        stroke-width="2.6"
+        stroke-width="2.4"
         stroke-linecap="round"
         :stroke-dasharray="`${arcLength.toFixed(2)} ${CIRCUMFERENCE.toFixed(2)}`"
         :transform="`rotate(${preset.startDeg} ${CENTER} ${CENTER})`"
@@ -158,8 +167,19 @@ const endCoord = computed(() => {
       />
     </svg>
 
-    <!-- 通透柔光玻璃内芯（无黑盘、深浅主题均通透自然；主舱嵌套场景禁用 backdrop-blur 防变灰） -->
+    <!-- 通透柔光玻璃内芯（vectorIcon 模式下渲染柔和果冻实心圆底 + 纯矢量 clear SVG，否则渲染 3D webp） -->
     <span
+      v-if="vectorIcon"
+      class="pointer-events-none absolute inset-0 m-auto flex size-[26px] items-center justify-center rounded-full border"
+      :class="preset.vectorDiscClass"
+    >
+      <Bot v-if="kind === 'claim'" class="size-[14px] stroke-[2]" />
+      <Quote v-else-if="kind === 'citation'" class="size-[13px] stroke-[2]" />
+      <Scale v-else-if="kind === 'bias'" class="size-[14px] stroke-[2]" />
+      <FileText v-else class="size-[14px] stroke-[2]" />
+    </span>
+    <span
+      v-else
       class="pointer-events-none absolute inset-0 m-auto flex size-[32px] items-center justify-center rounded-full border"
       :class="[
         disableInnerBlur ? 'bg-white/88 dark:bg-[#131E30]/92' : 'backdrop-blur-xs',

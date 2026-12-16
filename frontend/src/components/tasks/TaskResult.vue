@@ -409,13 +409,33 @@ async function onUpgradePdfChange(event: Event) {
   }
 }
 
-const bibliography = computed<BibliographyEntry[]>(() =>
+type RichBibliographyEntry = BibliographyEntry & {
+  authors?: string[];
+  venue?: string | null;
+  year?: number | string | null;
+  source_url?: string | null;
+  evidence_scope?: string | null;
+};
+
+const bibliography = computed<RichBibliographyEntry[]>(() =>
   (props.report.bibliography ?? []).map((item, position) => {
     const record = item as Record<string, unknown>;
     const index = Number(record.index ?? position + 1);
     const qualityFlags = parseQualityFlags(record.quality_flags);
     const sourceType = parseSourceType(record.source_type);
     const doiValue = record.doi ?? record.DOI;
+    const authors = Array.isArray(record.authors)
+      ? record.authors.filter((a): a is string => typeof a === "string" && a.trim().length > 0)
+      : [];
+    const venue = typeof record.venue === "string" && record.venue.trim() ? record.venue.trim() : null;
+    const year =
+      typeof record.year === "number" || (typeof record.year === "string" && record.year.trim())
+        ? record.year
+        : null;
+    const evidenceScope =
+      typeof record.evidence_scope === "string" && record.evidence_scope.trim()
+        ? record.evidence_scope.trim()
+        : null;
     return {
       index,
       title: String(record.title ?? record.source_id ?? `文献 ${index}`),
@@ -424,6 +444,10 @@ const bibliography = computed<BibliographyEntry[]>(() =>
       is_retracted: typeof record.is_retracted === "boolean" ? record.is_retracted : null,
       // DOI 只在后端真的给出时展开：旧报告没有该键，既有断言不受影响。
       ...(typeof doiValue === "string" && doiValue.trim() ? { doi: doiValue.trim() } : {}),
+      ...(authors.length ? { authors } : {}),
+      ...(venue ? { venue } : {}),
+      ...(year !== null ? { year } : {}),
+      ...(evidenceScope ? { evidence_scope: evidenceScope } : {}),
       // 质量字段只在后端真的给出时展开：旧报告（无这些键）与既有断言保持原样。
       ...(qualityFlags.length ? { quality_flags: qualityFlags } : {}),
       ...(sourceType ? { source_type: sourceType } : {}),
@@ -627,13 +651,9 @@ const claimVerdictSummary = computed(() => {
   };
 });
 
-type RichBibliographyEntry = BibliographyEntry & {
-  authors?: string[];
-  venue?: string | null;
-  year?: number | string | null;
-  source_url?: string | null;
-  evidence_scope?: string | null;
-};
+function cleanClaimSentence(raw: string): string {
+  return raw.replace(/\s*\[E?\d+(?:\s*,\s*E?\d+)*\]/gi, "").trim();
+}
 
 function claimRefAnchor(claim: ClaimCheckResult): string {
   const firstId = claim.cited_ref_ids?.[0];
@@ -641,12 +661,22 @@ function claimRefAnchor(claim: ClaimCheckResult): string {
   const match = firstId.match(/\d+/);
   const idx = match ? Number(match[0]) : null;
   const entry = idx
-    ? (bibliography.value.find((item) => item.index === idx) as RichBibliographyEntry | undefined)
+    ? bibliography.value.find((item) => item.index === idx)
     : undefined;
   if (entry) {
-    const leadAuthor = entry.authors?.[0]?.split(/[\s,]+/)[0] || entry.venue || "Ref";
-    const year = entry.year ? `, ${entry.year}` : "";
-    return `${leadAuthor}${year} #${entry.index}`;
+    const rawAuthor = entry.authors?.[0]?.trim() || "";
+    const leadAuthor = rawAuthor.split(/[\s,]+/)[0] || "";
+    const hasCoAuthors = (entry.authors?.length ?? 0) > 1;
+    const yearStr = entry.year ? String(entry.year) : "";
+    if (leadAuthor) {
+      const authorLabel = hasCoAuthors ? `${leadAuthor} 等` : leadAuthor;
+      return `${authorLabel}${yearStr ? `, ${yearStr}` : ""} #${entry.index}`;
+    }
+    if (entry.venue) {
+      return `${entry.venue}${yearStr ? `, ${yearStr}` : ""} #${entry.index}`;
+    }
+    const shortTitle = entry.title.trim().slice(0, 12);
+    return `${shortTitle} #${entry.index}`;
   }
   return firstId;
 }
@@ -686,9 +716,10 @@ function claimFourStateBadge(claim: ClaimCheckResult): {
   pillClass: string;
   kind: "verified" | "conflicting" | "validated" | "alert";
 } {
+  const pct = Math.round(claim.confidence * 100);
   if (claim.verdict === "supported") {
     return {
-      label: "原文已证实",
+      label: pct > 0 ? `原文已证实（${pct}% 共识）` : "原文已证实",
       pillClass: "vp-state-verified",
       kind: "verified",
     };
@@ -708,7 +739,7 @@ function claimFourStateBadge(claim: ClaimCheckResult): {
     };
   }
   return {
-    label: "交叉核验",
+    label: "交叉核验已验证",
     pillClass: "vp-state-validated",
     kind: "validated",
   };
@@ -1543,16 +1574,14 @@ async function confirmThesisTemplateExport() {
             :key="claim.claim_id"
             type="button"
             :data-test="`claim-stream-${cIdx}`"
-            class="flex w-full flex-wrap items-center gap-1.5 rounded-[10px] px-1.5 py-1 text-left text-[12.5px] leading-relaxed transition-colors hover:bg-white/65 dark:hover:bg-white/[0.05]"
+            class="block w-full rounded-[10px] px-2 py-1 text-left text-[12.5px] leading-[1.68] transition-colors hover:bg-white/65 dark:hover:bg-white/[0.05]"
             @click="claim.cited_ref_ids?.[0] ? openCitationByRefId(claim.cited_ref_ids[0]) : undefined"
           >
-            <span class="min-w-0 flex-1 text-foreground">
-              <span class="mr-1 font-semibold text-muted-foreground">[论断 {{ cIdx + 1 }}]</span>
-              <span class="line-clamp-1 inline align-baseline">{{ claim.sentence_text }}</span>
-            </span>
+            <span class="mr-1 font-semibold text-slate-500 dark:text-slate-400">[论断 {{ cIdx + 1 }}]</span>
+            <span class="text-foreground">{{ cleanClaimSentence(claim.sentence_text) }}</span>
             <span
               :class="[
-                'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                'ml-1.5 inline-flex items-center gap-1 align-middle rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
                 claimFourStateBadge(claim).pillClass,
               ]"
             >
@@ -1561,7 +1590,7 @@ async function confirmThesisTemplateExport() {
               <Sparkles v-else class="size-3" aria-hidden="true" />
               <span>{{ claimFourStateBadge(claim).label }}</span>
             </span>
-            <span class="shrink-0 text-[11px] font-medium text-sky-700/80 dark:text-sky-300/80 tabular-nums">
+            <span class="ml-1.5 inline-block text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
               [{{ claimRefAnchor(claim) }}]
             </span>
           </button>

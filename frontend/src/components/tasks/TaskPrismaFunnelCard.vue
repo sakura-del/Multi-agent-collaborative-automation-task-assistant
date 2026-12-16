@@ -111,7 +111,7 @@ const stages = computed(() => [
       </RouterLink>
     </div>
 
-    <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_22px_minmax(0,1fr)_22px_minmax(0,1fr)_22px_minmax(0,1fr)] sm:items-stretch">
+    <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_34px_minmax(0,1fr)_34px_minmax(0,1fr)_34px_minmax(0,1fr)] sm:items-stretch">
       <template v-for="(stage, idx) in stages" :key="stage.key">
         <div
           :class="[
@@ -138,24 +138,37 @@ const stages = computed(() => [
           class="hidden items-center justify-center sm:flex"
           aria-hidden="true"
         >
-          <svg width="22" height="16" viewBox="0 0 22 16" fill="none">
+          <svg
+            width="34"
+            height="16"
+            viewBox="0 0 34 16"
+            fill="none"
+            class="overflow-visible drop-shadow-[0_0_5px_rgba(56,189,248,0.42)]"
+          >
             <defs>
-              <linearGradient :id="`${arrowGradId}-${idx}`" x1="0%" y1="50%" x2="100%" y2="50%">
+              <linearGradient
+                :id="`${arrowGradId}-${idx}`"
+                gradientUnits="userSpaceOnUse"
+                x1="0"
+                y1="8"
+                x2="32"
+                y2="8"
+              >
                 <stop offset="0%" stop-color="#38BDF8" />
-                <stop offset="55%" stop-color="#6366F1" />
+                <stop offset="52%" stop-color="#818CF8" />
                 <stop offset="100%" stop-color="#10B981" />
               </linearGradient>
             </defs>
             <path
-              d="M1 8H19"
+              d="M1 8H30"
               :stroke="`url(#${arrowGradId}-${idx})`"
-              stroke-width="1.8"
+              stroke-width="2"
               stroke-linecap="round"
             />
             <path
-              d="M14.5 3.5L19.5 8L14.5 12.5"
+              d="M25 3.5L30.5 8L25 12.5"
               :stroke="`url(#${arrowGradId}-${idx})`"
-              stroke-width="1.8"
+              stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
             />

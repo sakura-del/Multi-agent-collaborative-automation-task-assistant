@@ -15,7 +15,10 @@ import {
     FileCode2,
     FileText,
     Loader2,
+    Search,
+    ShieldCheck,
     Upload,
+    Zap,
 } from "lucide-vue-next";
 import { useReducedMotion } from "motion-v";
 
@@ -1085,10 +1088,10 @@ const remainingDocCount = computed(() =>
                         maxlength="200"
                         :placeholder="activePreset.topicPlaceholder"
                         :class="[
-                            'h-10 rounded-[11px] border bg-white/92 px-3.5 text-[13px] shadow-2xs dark:bg-[#0D1525]/75',
+                            'h-10 rounded-[11px] border bg-white/96 px-3.5 text-[13px] shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:bg-[#111B2E]/88',
                             validationErrorFields.has('topic')
                                 ? 'border-destructive focus-visible:ring-destructive'
-                                : 'border-slate-200/90 dark:border-white/12',
+                                : 'border-slate-300/85 dark:border-white/14',
                         ]"
                     />
                 </div>
@@ -1105,7 +1108,7 @@ const remainingDocCount = computed(() =>
                         rows="4"
                         maxlength="2000"
                         :placeholder="SCOPE_PLACEHOLDER"
-                        class="w-full resize-none rounded-[12px] border border-slate-200/90 bg-white/92 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-foreground shadow-2xs placeholder:text-muted-foreground/75 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none dark:border-white/12 dark:bg-[#0D1525]/75"
+                        class="w-full resize-none rounded-[12px] border border-slate-300/85 bg-white/96 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-foreground shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] placeholder:text-muted-foreground/75 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none dark:border-white/14 dark:bg-[#111B2E]/88"
                     />
                 </div>
 
@@ -1169,7 +1172,7 @@ const remainingDocCount = computed(() =>
                             ]"
                             @click="toggleSource(card.value)"
                         >
-                            <span class="flex w-full items-center justify-between gap-1 text-[11.5px] font-semibold text-foreground">
+                            <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-foreground">
                                 <span class="truncate">{{ card.label }}</span>
                                 <Check
                                     v-if="selectedSources.includes(card.value) && !localLockedCorpus"
@@ -1224,28 +1227,35 @@ const remainingDocCount = computed(() =>
                         已挂载 {{ selectedDocuments.length }} 篇参考文献 · 支持拖拽 PDF / .ris / .bib / .net
                     </p>
 
-                    <ul v-if="displayedLibraryDocs.length > 0" class="grid gap-1.5" data-test="studio-mounted-docs">
+                    <ul v-if="displayedLibraryDocs.length > 0" class="grid gap-1" data-test="studio-mounted-docs">
                         <li v-for="doc in displayedLibraryDocs" :key="doc.id">
                             <button
                                 type="button"
                                 :data-test="`doc-${doc.id}`"
                                 :aria-pressed="selectedDocuments.includes(doc.id)"
                                 :class="[
-                                    'flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-left transition-colors',
+                                    'flex w-full items-center gap-2.5 rounded-[9px] px-1.5 py-1.5 text-left transition-colors',
                                     selectedDocuments.includes(doc.id)
-                                        ? 'border-emerald-400/55 bg-emerald-50/55 dark:border-emerald-400/40 dark:bg-emerald-500/12'
-                                        : 'border-slate-200/80 bg-white/75 hover:bg-white dark:border-white/10 dark:bg-white/[0.03]',
+                                        ? 'bg-emerald-500/10 ring-1 ring-emerald-400/45 dark:bg-emerald-500/14'
+                                        : 'hover:bg-slate-100/75 dark:hover:bg-white/[0.04]',
                                 ]"
                                 @click="toggleDocumentSelection(doc.id)"
                             >
                                 <span
-                                    class="flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white text-slate-600 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-300"
+                                    :class="[
+                                        'flex size-7 shrink-0 items-center justify-center rounded-lg',
+                                        docFormatBadge(doc.title) === 'BibTeX'
+                                            ? 'bg-sky-500/12 text-sky-600 dark:bg-sky-500/18 dark:text-sky-300'
+                                            : docFormatBadge(doc.title) === 'RIS'
+                                              ? 'bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-300'
+                                              : 'bg-rose-500/12 text-rose-600 dark:bg-rose-500/18 dark:text-rose-300',
+                                    ]"
                                 >
                                     <FileCode2 v-if="isBibOrRisDoc(doc.title)" class="size-3.5" aria-hidden="true" />
                                     <FileText v-else class="size-3.5" aria-hidden="true" />
                                 </span>
                                 <span class="min-w-0 flex-1">
-                                    <span class="block truncate text-[12px] font-medium text-foreground">
+                                    <span class="block truncate text-[12px] font-medium text-slate-800 dark:text-slate-100">
                                         {{ doc.title }}
                                     </span>
                                     <span class="block text-[10.5px] text-muted-foreground">
@@ -1264,27 +1274,37 @@ const remainingDocCount = computed(() =>
                         </li>
                     </ul>
 
-                    <!-- 空知识库时的只读格式示意行（保留清晰格式提示，不伪造已挂载计数） -->
-                    <ul v-else class="grid gap-1.5 opacity-80" data-test="studio-sample-formats">
+                    <!-- 空知识库时的只读格式示意行（去外圈套框 + 彩色矢量徽标 + 清晰字色） -->
+                    <ul v-else class="grid gap-1" data-test="studio-sample-formats">
                         <li
                             v-for="sample in SAMPLE_CORPUS_PLACEHOLDERS"
                             :key="sample.name"
-                            class="flex items-center gap-2.5 rounded-[10px] border border-slate-200/75 bg-white/75 px-2.5 py-1.5 dark:border-white/10 dark:bg-white/[0.03]"
+                            class="flex items-center gap-2.5 rounded-[9px] px-1.5 py-1.5"
                         >
                             <span
-                                class="flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white text-slate-500 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-300"
+                                :class="[
+                                    'flex size-7 shrink-0 items-center justify-center rounded-lg',
+                                    sample.ext === 'BIB'
+                                        ? 'bg-sky-500/12 text-sky-600 dark:bg-sky-500/18 dark:text-sky-300'
+                                        : sample.ext === 'RIS'
+                                          ? 'bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-300'
+                                          : 'bg-rose-500/12 text-rose-600 dark:bg-rose-500/18 dark:text-rose-300',
+                                ]"
                             >
                                 <FileCode2 v-if="sample.ext !== 'PDF'" class="size-3.5" aria-hidden="true" />
                                 <FileText v-else class="size-3.5" aria-hidden="true" />
                             </span>
                             <div class="min-w-0 flex-1">
-                                <p class="truncate text-[11.5px] font-medium text-foreground">
+                                <p class="truncate text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
                                     {{ sample.name }}
                                 </p>
-                                <p class="text-[10px] text-muted-foreground">
-                                    示例格式 · {{ sample.meta }}
+                                <p class="text-[10px] text-slate-500 dark:text-slate-400">
+                                    {{ sample.meta }}
                                 </p>
                             </div>
+                            <span class="shrink-0 rounded-md bg-slate-100/90 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
+                                格式示例
+                            </span>
                         </li>
                     </ul>
 
@@ -1317,39 +1337,51 @@ const remainingDocCount = computed(() =>
                     </button>
                 </div>
 
-                <!-- 2. 引用格式与排版模板（去掉外层套框与模型块，仅留标题 + 单枚清爽下拉晶框） -->
+                <!-- 2. 引用格式与排版模板（去掉外层套框与模型块，补左侧文稿图标 + 夜间深蓝灰底） -->
                 <div class="grid gap-1.5">
                     <Label for="citation-style-select" class="text-[12.5px] font-semibold text-foreground">
                         引用格式与排版模板
                     </Label>
-                    <select
-                        id="citation-style-select"
-                        v-model="citationStyle"
-                        data-test="style-select"
-                        aria-label="引用格式与排版模板"
-                        class="h-10 w-full rounded-[11px] border border-slate-200/90 bg-white/92 px-3 text-[12.5px] font-medium text-foreground shadow-2xs focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none dark:border-white/12 dark:bg-[#0D1525]/75"
-                    >
-                        <option
-                            v-for="style in effectiveStyles"
-                            :key="style.style_id"
-                            :value="style.style_id"
-                            :data-test="`style-${style.style_id}`"
+                    <div class="relative flex items-center">
+                        <FileText
+                            class="pointer-events-none absolute left-3 size-3.5 text-slate-500 dark:text-slate-300"
+                            aria-hidden="true"
+                        />
+                        <select
+                            id="citation-style-select"
+                            v-model="citationStyle"
+                            data-test="style-select"
+                            aria-label="引用格式与排版模板"
+                            class="h-10 w-full rounded-[11px] border border-slate-300/85 bg-white/95 pr-8 pl-8 text-[12.5px] font-medium text-slate-800 shadow-2xs focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none dark:border-white/14 dark:bg-[#152033]/92 dark:text-slate-100"
                         >
-                            {{ style.title }}
-                        </option>
-                    </select>
+                            <option
+                                v-for="style in effectiveStyles"
+                                :key="style.style_id"
+                                :value="style.style_id"
+                                :data-test="`style-${style.style_id}`"
+                                class="bg-white text-slate-800 dark:bg-[#152033] dark:text-slate-100"
+                            >
+                                {{ style.title }}
+                            </option>
+                        </select>
+                    </div>
                 </div>
 
-                <!-- 3. 多智能体协同管线预览（无外层白框，2×2 流向箭头 → / ↓ →） -->
-                <div class="grid gap-1.5">
+                <!-- 3. 多智能体协同管线预览（无外层白框，4 枚 26x26 微晶图标 + 2×2 流向箭头 → / ↓ →） -->
+                <div class="grid gap-1.5" data-test="studio-pipeline-preview">
                     <p class="text-[12.5px] font-semibold text-foreground">
                         多智能体协同管线预览（4 智能体）
                     </p>
                     <div class="grid grid-cols-[minmax(0,1fr)_18px_minmax(0,1fr)] items-center gap-y-1">
                         <!-- 第 1 节点 -->
-                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2.5 py-2 dark:border-white/10 dark:bg-white/[0.045]">
-                            <span class="truncate text-[11.5px] font-medium text-foreground">
-                                {{ STUDIO_PIPELINE_NODES[0].label }}
+                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.045]">
+                            <span class="flex min-w-0 items-center gap-1.5">
+                                <span class="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-sky-500/12 text-sky-600 dark:bg-sky-500/20 dark:text-sky-300">
+                                    <FileText class="size-3.5" aria-hidden="true" />
+                                </span>
+                                <span class="truncate text-[11.5px] font-medium text-foreground">
+                                    {{ STUDIO_PIPELINE_NODES[0].label }}
+                                </span>
                             </span>
                             <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums', STUDIO_PIPELINE_NODES[0].toneClass]">
                                 {{ STUDIO_PIPELINE_NODES[0].badge }}
@@ -1359,9 +1391,14 @@ const remainingDocCount = computed(() =>
                             <ArrowRight class="size-3.5" />
                         </div>
                         <!-- 第 2 节点 -->
-                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2.5 py-2 dark:border-white/10 dark:bg-white/[0.045]">
-                            <span class="truncate text-[11.5px] font-medium text-foreground">
-                                {{ STUDIO_PIPELINE_NODES[1].label }}
+                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.045]">
+                            <span class="flex min-w-0 items-center gap-1.5">
+                                <span class="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-cyan-500/12 text-cyan-600 dark:bg-cyan-500/20 dark:text-cyan-300">
+                                    <Search class="size-3.5" aria-hidden="true" />
+                                </span>
+                                <span class="truncate text-[11.5px] font-medium text-foreground">
+                                    {{ STUDIO_PIPELINE_NODES[1].label }}
+                                </span>
                             </span>
                             <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums', STUDIO_PIPELINE_NODES[1].toneClass]">
                                 {{ STUDIO_PIPELINE_NODES[1].badge }}
@@ -1376,9 +1413,14 @@ const remainingDocCount = computed(() =>
                         <div aria-hidden="true" />
 
                         <!-- 第 3 节点 -->
-                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2.5 py-2 dark:border-white/10 dark:bg-white/[0.045]">
-                            <span class="truncate text-[11.5px] font-medium text-foreground">
-                                {{ STUDIO_PIPELINE_NODES[2].label }}
+                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.045]">
+                            <span class="flex min-w-0 items-center gap-1.5">
+                                <span class="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-amber-500/14 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300">
+                                    <ShieldCheck class="size-3.5" aria-hidden="true" />
+                                </span>
+                                <span class="truncate text-[11.5px] font-medium text-foreground">
+                                    {{ STUDIO_PIPELINE_NODES[2].label }}
+                                </span>
                             </span>
                             <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums', STUDIO_PIPELINE_NODES[2].toneClass]">
                                 {{ STUDIO_PIPELINE_NODES[2].badge }}
@@ -1388,9 +1430,14 @@ const remainingDocCount = computed(() =>
                             <ArrowRight class="size-3.5" />
                         </div>
                         <!-- 第 4 节点 -->
-                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2.5 py-2 dark:border-white/10 dark:bg-white/[0.045]">
-                            <span class="truncate text-[11.5px] font-medium text-foreground">
-                                {{ STUDIO_PIPELINE_NODES[3].label }}
+                        <div class="flex items-center justify-between gap-1.5 rounded-[10px] border border-slate-200/85 bg-white/88 px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.045]">
+                            <span class="flex min-w-0 items-center gap-1.5">
+                                <span class="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-violet-500/12 text-violet-600 dark:bg-violet-500/20 dark:text-violet-300">
+                                    <Zap class="size-3.5" aria-hidden="true" />
+                                </span>
+                                <span class="truncate text-[11.5px] font-medium text-foreground">
+                                    {{ STUDIO_PIPELINE_NODES[3].label }}
+                                </span>
                             </span>
                             <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums', STUDIO_PIPELINE_NODES[3].toneClass]">
                                 {{ STUDIO_PIPELINE_NODES[3].badge }}

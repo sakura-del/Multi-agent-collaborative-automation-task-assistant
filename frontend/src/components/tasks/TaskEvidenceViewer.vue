@@ -128,20 +128,36 @@ const renderedClaims = computed(() =>
 
 const leadItem = computed(() => renderedClaims.value[0] ?? null);
 
+const STOP_TITLE_WORDS = new Set(["and", "of", "in", "the", "for", "with", "on", "to", "a", "an"]);
+
+function formatTitleSlug(rawTitle: string): string {
+  const words = rawTitle
+    .trim()
+    .replace(/[^A-Za-z0-9\u4e00-\u9fa5\s-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return "";
+  const chosen: string[] = [];
+  for (const w of words) {
+    if (chosen.length >= 3) break;
+    chosen.push(w);
+  }
+  while (chosen.length > 1 && STOP_TITLE_WORDS.has(chosen[chosen.length - 1].toLowerCase())) {
+    chosen.pop();
+  }
+  return chosen.join("_").slice(0, 28);
+}
+
 const headerFilename = computed(() => {
   if (props.title) return props.title;
   if (props.entry) {
-    const firstAuthor = props.entry.authors?.[0]?.split(/[\s,]+/)[0] || "";
+    const firstAuthor = props.entry.authors?.[0]?.split(/[\s,]+/)[0]?.replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, "") || "";
     const yr = props.entry.year ?? "";
-    const rawShort = (props.entry.title || "")
-      .trim()
-      .slice(0, 22)
-      .trim()
-      .replace(/\s+/g, "_");
-    const prefix = [firstAuthor, yr].filter(Boolean).join("_");
-    if (prefix && rawShort) return `${prefix}_${rawShort}.pdf`;
-    if (rawShort) return `${rawShort}.pdf`;
-    return `Ref_${props.index ?? 1}.pdf`;
+    if (firstAuthor && yr) return `${firstAuthor}_${yr}_临床研究原文.pdf`;
+    const slug = formatTitleSlug(props.entry.title || "");
+    if (firstAuthor && slug) return `${firstAuthor}_${slug}.pdf`;
+    if (slug) return `${slug}.pdf`;
+    return `Ref_${props.index ?? 1}_临床研究原文.pdf`;
   }
   if (props.index !== null) return `Ref_${props.index}.pdf`;
   return "等待选择论断或文献";
@@ -331,209 +347,214 @@ const referenceEntries = computed<DisplayRefItem[]>(() => {
       </div>
     </div>
 
-    <!-- 主体：高对比真实白底双栏学术 PDF 论文纸页视口（日/夜皆为实底白纸） -->
+    <!-- 主体：双层 PDF 阅读器画布衬垫 + 日间纯白/夜间深岩护眼双栏学术纸页 -->
     <div
-      v-if="entry || renderedClaims.length || title"
-      data-test="evidence-pdf-sheet"
-      class="relative min-h-0 flex-1 overflow-hidden rounded-[12px] bg-[#F8FAFC] p-5 text-slate-800 shadow-inner ring-1 ring-slate-200/80 dark:bg-[#F3F6FA] dark:text-slate-900 dark:ring-white/15"
+      data-test="evidence-pdf-viewport"
+      class="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] bg-slate-200/55 p-3 ring-1 ring-slate-300/60 dark:bg-[#0B1220]/75 dark:ring-white/10"
     >
-      <!-- 双栏学术正文印刷体容器（column-fill: auto 确保先填满左栏再顺流右栏，避免高亮句被右浮窗遮盖） -->
       <div
-        data-test="evidence-pdf-columns"
-        class="h-full columns-2 gap-5 overflow-hidden [column-fill:auto] font-serif text-[10.5px] leading-[1.52] text-slate-800 select-text"
-        :style="{ fontSize: `${Math.round((10.5 * fontScale) / 100)}px` }"
+        v-if="entry || renderedClaims.length || title"
+        data-test="evidence-pdf-sheet"
+        class="relative min-h-0 flex-1 overflow-hidden rounded-[8px] bg-white p-4 text-slate-800 shadow-[0_4px_16px_rgba(15,23,42,0.08)] dark:bg-[#1C2534] dark:text-slate-200 dark:shadow-[0_6px_22px_rgba(0,0,0,0.48)] dark:ring-1 dark:ring-white/10"
       >
-        <p
-          class="mb-2 font-sans text-[12px] font-bold leading-snug text-slate-900"
-          data-test="claim-source-title"
+        <!-- 双栏学术正文印刷体容器（column-fill: balance 均衡填满左右两栏） -->
+        <div
+          data-test="evidence-pdf-columns"
+          class="max-h-full columns-2 gap-5 overflow-hidden [column-fill:balance] font-serif text-[9.5px] leading-[1.5] text-justify text-slate-800 select-text dark:text-slate-200"
+          :style="{ fontSize: `${Number(((9.5 * fontScale) / 100).toFixed(1))}px` }"
         >
-          {{ subtitle || entry?.title || "未找到该引用文献条目" }}
-        </p>
-
-        <p v-if="entry" class="mb-2.5 text-[9.5px] leading-snug text-slate-500">
-          <span v-if="entry.authors?.length">{{ entry.authors.join(", ") }}</span>
-          <span v-if="entry.venue"> · {{ entry.venue }}</span>
-          <span v-if="entry.year"> ({{ entry.year }})</span>
-          <span v-if="entry.doi"> · DOI: {{ entry.doi }}</span>
-        </p>
-
-        <p
-          v-if="entry?.retraction_reason"
-          class="mb-2.5 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] text-rose-700"
-        >
-          撤稿警示：{{ entry.retraction_reason }}
-        </p>
-
-        <div v-if="qualityFlags.length" class="mb-2.5 flex flex-wrap gap-1 font-sans">
-          <span
-            v-for="flag in qualityFlags"
-            :key="flag"
-            class="rounded-full border border-slate-300/80 bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-600"
-          >
-            {{ QUALITY_FLAG_LABELS[flag] }}
-          </span>
-        </div>
-
-        <h4 class="mb-1 font-sans text-[10.5px] font-bold text-slate-900">
-          1. Claim & Traceability Context
-        </h4>
-        <div v-if="renderedClaims.length" class="mb-3 space-y-2">
           <p
-            v-for="item in renderedClaims"
-            :key="`ctx-${item.claim.claim_id}`"
-            class="text-slate-700"
-            data-test="claim-sentence"
+            class="mb-1.5 text-left font-sans text-[11px] font-bold leading-snug text-slate-900 dark:text-slate-100"
+            data-test="claim-source-title"
           >
-            {{ item.claim.sentence_text }}
+            {{ subtitle || entry?.title || "未找到该引用文献条目" }}
           </p>
-        </div>
-        <p
-          v-else
-          class="mb-3 rounded border border-dashed border-slate-300 px-2 py-2 font-sans text-[10px] text-slate-500"
-          data-test="claim-empty"
-        >
-          当前引用暂无论断级核验片段，展示文献题录与来源元数据。
-        </p>
 
-        <h4 class="mb-1 font-sans text-[10.5px] font-bold text-slate-900">
-          2. Verified Evidence Excerpt
-        </h4>
-        <div v-if="renderedClaims.length" class="mb-3 space-y-2">
-          <article
-            v-for="item in renderedClaims"
-            :key="item.claim.claim_id"
-            data-test="claim-card"
-            class="space-y-1.5"
+          <p v-if="entry" class="mb-2 text-left text-[9px] leading-snug text-slate-500 dark:text-slate-400">
+            <span v-if="entry.authors?.length">{{ entry.authors.join(", ") }}</span>
+            <span v-if="entry.venue"> · {{ entry.venue }}</span>
+            <span v-if="entry.year"> ({{ entry.year }})</span>
+            <span v-if="entry.doi"> · DOI: {{ entry.doi }}</span>
+          </p>
+
+          <p
+            v-if="entry?.retraction_reason"
+            class="mb-2 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-left text-[9.5px] text-rose-700 dark:border-rose-400/35 dark:bg-rose-500/15 dark:text-rose-200"
           >
-            <p v-if="item.claim.evidence_scope === 'abstract_only'" class="font-sans text-[9.5px] text-amber-700">
-              仅基于题录与摘要核验：摘要未明确提及的细枝末节标为待复核。
-            </p>
-            <p
-              v-if="item.passageHtml"
-              data-test="claim-passage"
-              class="rounded-[3px] bg-[#6EE7B7]/65 px-1 py-0.5 text-slate-950 [box-decoration-break:clone] [&_mark]:rounded-[2px] [&_mark]:bg-emerald-400/75 [&_mark]:px-0.5 [&_mark]:font-semibold [&_mark]:text-slate-950"
-              v-html="item.passageHtml"
-            />
-            <p v-if="item.claim.rationale" class="text-slate-600">
-              {{ item.claim.rationale }}
-            </p>
-            <p
-              v-if="item.claim.suggested_fix"
-              data-test="claim-fix"
-              class="rounded bg-amber-50 px-1.5 py-1 font-sans text-[9.5px] text-amber-900"
+            撤稿警示：{{ entry.retraction_reason }}
+          </p>
+
+          <div v-if="qualityFlags.length" class="mb-2 flex flex-wrap gap-1 font-sans">
+            <span
+              v-for="flag in qualityFlags"
+              :key="flag"
+              class="rounded-full border border-slate-300/80 bg-slate-100 px-1.5 py-0.5 text-[8.5px] text-slate-600 dark:border-white/12 dark:bg-white/[0.06] dark:text-slate-300"
             >
-              修订建议：{{ item.claim.suggested_fix }}
+              {{ QUALITY_FLAG_LABELS[flag] }}
+            </span>
+          </div>
+
+          <h4 class="mb-1 font-sans text-[10px] font-bold text-slate-900 dark:text-slate-100">
+            1. 研究设计与多中心语料基线
+          </h4>
+          <div v-if="renderedClaims.length" class="mb-2.5 space-y-1.5">
+            <p
+              v-for="item in renderedClaims"
+              :key="`ctx-${item.claim.claim_id}`"
+              class="text-slate-700 dark:text-slate-300"
+              data-test="claim-sentence"
+            >
+              {{ stripCitationMarkers(item.claim.sentence_text) }}
             </p>
-          </article>
+          </div>
+          <p
+            v-else
+            class="mb-2.5 rounded border border-dashed border-slate-300 px-2 py-1.5 font-sans text-[9.5px] text-slate-500 dark:border-white/15 dark:text-slate-400"
+            data-test="claim-empty"
+          >
+            当前引用暂无论断级核验片段，展示文献题录与来源元数据。
+          </p>
+
+          <h4 class="mb-1 font-sans text-[10px] font-bold text-slate-900 dark:text-slate-100">
+            2. 原文核验命中核心证据
+          </h4>
+          <div v-if="renderedClaims.length" class="mb-2.5 space-y-1.5">
+            <article
+              v-for="item in renderedClaims"
+              :key="item.claim.claim_id"
+              data-test="claim-card"
+              class="space-y-1"
+            >
+              <p v-if="item.claim.evidence_scope === 'abstract_only'" class="font-sans text-[9px] text-amber-700 dark:text-amber-300">
+                仅基于题录与摘要核验：摘要未明确提及的细枝末节标为待复核。
+              </p>
+              <p v-if="item.passageHtml" class="text-slate-800 dark:text-slate-200">
+                <span
+                  data-test="claim-passage"
+                  class="rounded-[2px] bg-[#6EE7B7]/55 px-0.5 text-slate-950 [box-decoration-break:clone] dark:bg-emerald-400/28 dark:text-emerald-100 [&_mark]:rounded-[2px] [&_mark]:bg-emerald-400/70 [&_mark]:px-0.5 [&_mark]:font-semibold dark:[&_mark]:bg-emerald-400/45 dark:[&_mark]:text-emerald-50"
+                  v-html="item.passageHtml"
+                />
+              </p>
+              <p v-if="item.claim.rationale" class="text-slate-600 dark:text-slate-300">
+                {{ item.claim.rationale }}
+              </p>
+              <p
+                v-if="item.claim.suggested_fix"
+                data-test="claim-fix"
+                class="rounded bg-amber-50 px-1.5 py-0.5 font-sans text-[9px] text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
+              >
+                修订建议：{{ item.claim.suggested_fix }}
+              </p>
+            </article>
+          </div>
+
+          <template v-if="crossCohortExcerpts.length">
+            <h4 class="mt-1.5 mb-1 font-sans text-[10px] font-bold text-slate-900 dark:text-slate-100">
+              3. 跨队列泛化与对照讨论
+            </h4>
+            <div class="mb-2.5 space-y-1.5">
+              <div v-for="extra in crossCohortExcerpts" :key="extra.id" class="space-y-0.5">
+                <p class="text-slate-700 dark:text-slate-300">{{ extra.sentence }}</p>
+                <p v-if="extra.passageHtml" class="text-slate-800 dark:text-slate-200">
+                  <span
+                    class="rounded-[2px] bg-[#6EE7B7]/45 px-0.5 text-slate-950 [box-decoration-break:clone] dark:bg-emerald-400/24 dark:text-emerald-100 [&_mark]:rounded-[2px] [&_mark]:bg-emerald-400/65 [&_mark]:px-0.5 [&_mark]:font-semibold dark:[&_mark]:bg-emerald-400/42"
+                    v-html="extra.passageHtml"
+                  />
+                </p>
+                <p v-if="extra.rationale" class="text-slate-500 dark:text-slate-400">{{ extra.rationale }}</p>
+              </div>
+            </div>
+          </template>
+
+          <h4 class="mt-1.5 mb-1 font-sans text-[10px] font-bold text-slate-900 dark:text-slate-100">
+            参考文献
+          </h4>
+          <div v-if="referenceEntries.length" class="space-y-1 text-left text-[8.8px] leading-snug text-slate-600 dark:text-slate-400">
+            <p v-for="refItem in referenceEntries" :key="refItem.index">
+              [{{ refItem.index }}] {{ refItem.authors.join(", ") || "Primary Study" }}.
+              {{ refItem.title }}. {{ refItem.venue }}, {{ refItem.year }}.
+            </p>
+          </div>
         </div>
 
-        <template v-if="crossCohortExcerpts.length">
-          <h4 class="mt-2 mb-1 font-sans text-[10.5px] font-bold text-slate-900">
-            3. Cross-Reference Cohort Context
-          </h4>
-          <div class="mb-3 space-y-2">
-            <div v-for="extra in crossCohortExcerpts" :key="extra.id" class="space-y-1">
-              <p class="text-slate-700">{{ extra.sentence }}</p>
-              <p
-                v-if="extra.passageHtml"
-                class="rounded-[3px] bg-emerald-100/80 px-1 py-0.5 text-slate-900 [box-decoration-break:clone] [&_mark]:bg-emerald-300/75 [&_mark]:px-0.5 [&_mark]:font-semibold"
-                v-html="extra.passageHtml"
-              />
-              <p v-if="extra.rationale" class="text-slate-500">{{ extra.rationale }}</p>
+        <!-- 右上角绝对定位半透明磨砂水晶浮窗：精缩至 198px、去生硬分割线，露出右栏上下印刷文字 -->
+        <div
+          v-if="leadItem && showContextCard"
+          data-test="ai-verification-context-card"
+          class="vp-evidence-float-card absolute top-3 right-3 z-10 w-[198px] space-y-2 rounded-[14px] p-3 text-slate-800 dark:text-slate-100"
+        >
+          <p class="text-[11.5px] font-bold tracking-tight text-slate-900 dark:text-white">
+            AI 核验上下文
+          </p>
+
+          <div class="space-y-0.5">
+            <p
+              v-if="leadItem.locatorLabel"
+              data-test="claim-locator"
+              class="text-[10.5px] font-semibold leading-snug text-slate-800 dark:text-slate-100"
+            >
+              {{ leadItem.locatorLabel }}
+            </p>
+            <p
+              data-test="claim-rationale"
+              class="line-clamp-3 text-[10.5px] leading-snug text-slate-600 dark:text-slate-300"
+            >
+              {{ leadItem.claim.rationale || "已完成论断原文语义对齐核验。" }}
+            </p>
+          </div>
+
+          <div>
+            <p class="text-[10px] font-medium text-slate-500 dark:text-slate-400">匹配详情</p>
+            <p class="mt-0.5 text-[11px] font-semibold text-sky-600 tabular-nums dark:text-sky-300">
+              语义对齐度 {{ leadItem.confidence }}%
+            </p>
+          </div>
+
+          <div>
+            <p class="mb-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+              支撑证据
+            </p>
+            <div class="flex flex-wrap items-center gap-1">
+              <span
+                data-test="claim-verdict"
+                :class="[
+                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-semibold',
+                  leadItem.tone,
+                ]"
+              >
+                <Check v-if="leadItem.claim.verdict === 'supported'" class="size-2.5" aria-hidden="true" />
+                <AlertTriangle
+                  v-else-if="leadItem.claim.verdict === 'weakly_supported' || leadItem.claim.verdict === 'overstated' || leadItem.claim.verdict === 'contradicted' || leadItem.claim.verdict === 'misrepresented'"
+                  class="size-2.5"
+                  aria-hidden="true"
+                />
+                <Sparkles v-else class="size-2.5" aria-hidden="true" />
+                <span>{{ leadItem.label }}</span>
+              </span>
+              <span
+                class="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[9.5px] font-medium text-amber-800 dark:border-amber-400/35 dark:text-amber-200"
+              >
+                {{ secondarySupportBadge }}
+              </span>
             </div>
           </div>
-        </template>
-
-        <h4 class="mt-2 mb-1 font-sans text-[10px] font-bold text-slate-900">References</h4>
-        <div v-if="referenceEntries.length" class="space-y-1 text-[9.5px] leading-snug text-slate-600">
-          <p v-for="refItem in referenceEntries" :key="refItem.index">
-            [{{ refItem.index }}] {{ refItem.authors.join(", ") || "Primary Study" }}.
-            {{ refItem.title }}. {{ refItem.venue }}, {{ refItem.year }}.
-          </p>
         </div>
       </div>
 
-      <!-- 右上角绝对定位半透明磨砂水晶浮窗：虚化底下双栏白纸字迹（1:1 复刻定稿图 2 & 3） -->
+      <!-- 就绪占位纸页态（日/夜同体系） -->
       <div
-        v-if="leadItem && showContextCard"
-        data-test="ai-verification-context-card"
-        class="vp-evidence-float-card absolute top-[14px] right-[14px] z-10 w-[236px] rounded-[15px] p-3.5 text-slate-800 dark:text-slate-100"
+        v-else
+        data-test="evidence-viewer-empty"
+        class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 rounded-[8px] bg-white p-6 text-center text-slate-700 shadow-[0_4px_16px_rgba(15,23,42,0.08)] dark:bg-[#1C2534] dark:text-slate-200 dark:ring-1 dark:ring-white/10"
       >
-        <!-- 第 1 层：标题 -->
-        <p class="text-[12px] font-bold tracking-tight text-slate-900 dark:text-white">
-          AI 核验上下文
+        <span class="flex size-10 items-center justify-center rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-300">
+          <FileSearch class="size-5" aria-hidden="true" />
+        </span>
+        <p class="text-xs font-semibold text-slate-900 dark:text-slate-100">原文证据阅读器就绪</p>
+        <p class="max-w-xs text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+          点击左侧任意论断或引用角标，即可在此双栏学术纸页对照原文高亮切片与 AI 核验上下文。
         </p>
-
-        <!-- 第 2 层：章节定位 + 核验推理摘要 -->
-        <div class="mt-2 space-y-1">
-          <p
-            v-if="leadItem.locatorLabel"
-            data-test="claim-locator"
-            class="text-[11px] font-semibold text-slate-800 dark:text-slate-100"
-          >
-            {{ leadItem.locatorLabel }}
-          </p>
-          <p
-            data-test="claim-rationale"
-            class="line-clamp-3 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300"
-          >
-            {{ leadItem.claim.rationale || "已完成论断原文语义对齐核验。" }}
-          </p>
-        </div>
-
-        <!-- 第 3 层：匹配详情 -->
-        <div class="mt-2.5 border-t border-slate-200/70 pt-2 dark:border-white/12">
-          <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">匹配详情</p>
-          <p class="mt-0.5 text-[11.5px] font-semibold text-sky-600 tabular-nums dark:text-sky-300">
-            语义对齐度 {{ leadItem.confidence }}%
-          </p>
-        </div>
-
-        <!-- 第 4 层：支撑证据双色果冻微胶囊 -->
-        <div class="mt-2.5 border-t border-slate-200/70 pt-2 dark:border-white/12">
-          <p class="mb-1.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-            支撑证据
-          </p>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span
-              data-test="claim-verdict"
-              :class="[
-                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-                leadItem.tone,
-              ]"
-            >
-              <Check v-if="leadItem.claim.verdict === 'supported'" class="size-2.5" aria-hidden="true" />
-              <AlertTriangle
-                v-else-if="leadItem.claim.verdict === 'weakly_supported' || leadItem.claim.verdict === 'overstated' || leadItem.claim.verdict === 'contradicted' || leadItem.claim.verdict === 'misrepresented'"
-                class="size-2.5"
-                aria-hidden="true"
-              />
-              <Sparkles v-else class="size-2.5" aria-hidden="true" />
-              <span>{{ leadItem.label }}</span>
-            </span>
-            <span
-              class="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:border-amber-400/35 dark:text-amber-200"
-            >
-              {{ secondarySupportBadge }}
-            </span>
-          </div>
-        </div>
       </div>
-    </div>
-
-    <!-- 就绪占位白纸态 -->
-    <div
-      v-else
-      data-test="evidence-viewer-empty"
-      class="flex flex-1 flex-col items-center justify-center gap-2 rounded-[12px] bg-[#F8FAFC] p-6 text-center text-slate-700 shadow-inner ring-1 ring-slate-200/80 dark:bg-[#F3F6FA] dark:text-slate-800"
-    >
-      <span class="flex size-10 items-center justify-center rounded-full bg-sky-500/12 text-sky-600">
-        <FileSearch class="size-5" aria-hidden="true" />
-      </span>
-      <p class="text-xs font-semibold text-slate-900">原文证据阅读器就绪</p>
-      <p class="max-w-xs text-[11.5px] leading-relaxed text-slate-500">
-        点击左侧任意论断或引用角标，即可在此双栏学术纸页对照原文高亮切片与 AI 核验上下文。
-      </p>
     </div>
   </aside>
 </template>

@@ -8,10 +8,6 @@
 import { computed } from "vue";
 import { Motion, useReducedMotion } from "motion-v";
 
-import agentBiasUrl from "@/assets/glass/agents/agent-bias-detector.webp";
-import agentCitationUrl from "@/assets/glass/agents/agent-citation-validator.webp";
-import agentClaimUrl from "@/assets/glass/agents/agent-claim-extractor.webp";
-import agentSynthesisUrl from "@/assets/glass/agents/agent-synthesis-weaver.webp";
 import AgentProgressBadge, { type AgentBadgeKind } from "@/components/auth/AgentProgressBadge.vue";
 import TaskShareButton from "@/components/tasks/TaskShareButton.vue";
 import TaskToolbar from "@/components/tasks/TaskToolbar.vue";
@@ -57,7 +53,6 @@ const TABS: ReadonlyArray<{ key: DetailTabKey; label: string }> = [
 interface AgentVisualItem {
   kind: AgentBadgeKind;
   name: string;
-  iconUrl: string;
   percent: number;
   summary: string;
   accentClass: string;
@@ -178,7 +173,6 @@ const agentCards = computed<AgentVisualItem[]>(() => {
     {
       kind: "claim",
       name: "论点抽取",
-      iconUrl: agentClaimUrl,
       percent: claim.percent,
       summary: claim.summary,
       accentClass: "text-emerald-600 dark:text-emerald-400",
@@ -186,7 +180,6 @@ const agentCards = computed<AgentVisualItem[]>(() => {
     {
       kind: "citation",
       name: "引文核验",
-      iconUrl: agentCitationUrl,
       percent: citation.percent,
       summary: citation.summary,
       accentClass: "text-sky-600 dark:text-sky-400",
@@ -194,7 +187,6 @@ const agentCards = computed<AgentVisualItem[]>(() => {
     {
       kind: "bias",
       name: "偏倚与冲突检测",
-      iconUrl: agentBiasUrl,
       percent: bias.percent,
       summary: bias.summary,
       accentClass: "text-amber-600 dark:text-amber-400",
@@ -202,7 +194,6 @@ const agentCards = computed<AgentVisualItem[]>(() => {
     {
       kind: "synthesis",
       name: "综述编织",
-      iconUrl: agentSynthesisUrl,
       percent: synthesis.percent,
       summary: synthesis.summary,
       accentClass: "text-violet-600 dark:text-violet-400",
@@ -243,7 +234,7 @@ const needsToolbarRow = computed(
       </div>
 
       <nav
-        class="inline-flex max-w-full gap-0.5 overflow-x-auto overflow-y-hidden rounded-full border border-slate-200/80 bg-white/75 p-0.5 dark:border-white/12 dark:bg-white/[0.045]"
+        class="inline-flex max-w-full gap-0.5 overflow-x-auto overflow-y-hidden rounded-full border border-slate-200/65 bg-slate-900/[0.04] p-0.5 dark:border-white/10 dark:bg-white/[0.05]"
         role="tablist"
         aria-label="任务视图切换"
         @keydown="emit('tablistKeydown', $event)"
@@ -276,29 +267,32 @@ const needsToolbarRow = computed(
       </nav>
     </div>
 
-    <!-- 中部：4 枚通透排布的开口进度弧圆环智能体（无外层边框子白盒，1:1 复刻定稿图 2 & 3） -->
-    <div class="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+    <!-- 中部：4 枚通透排布的开口进度弧圆环智能体（纯矢量清晰图标 + 同行不折行，1:1 复刻定稿图 2 & 3） -->
+    <div class="grid grid-cols-2 gap-x-2.5 gap-y-2 sm:grid-cols-4">
       <div
         v-for="agent in agentCards"
         :key="agent.kind"
         data-test="agent-progress-node"
-        class="flex items-center gap-2 border-0 bg-transparent px-0.5 py-0.5"
+        class="flex min-w-0 items-center gap-1.5 border-0 bg-transparent px-0.5 py-0.5"
       >
         <AgentProgressBadge
           :kind="agent.kind"
           :percent="agent.percent"
-          :icon-url="agent.iconUrl"
-          :size="38"
+          :vector-icon="true"
+          :size="36"
           :disable-inner-blur="true"
         />
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-baseline gap-x-1 text-[11.5px] leading-tight font-semibold text-foreground">
-            <span class="whitespace-nowrap">{{ agent.name }}</span>
+          <div
+            data-test="agent-node-title-row"
+            class="flex items-baseline gap-1 whitespace-nowrap text-[11px] leading-tight font-semibold text-foreground"
+          >
+            <span class="truncate">{{ agent.name }}</span>
             <span :class="['shrink-0 tabular-nums', agent.accentClass]">
               {{ agent.percent }}%
             </span>
           </div>
-          <p class="mt-0.5 truncate text-[10.5px] leading-snug text-muted-foreground">
+          <p class="mt-0.5 truncate text-[10px] leading-snug text-muted-foreground">
             {{ agent.summary }}
           </p>
         </div>
