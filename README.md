@@ -157,10 +157,19 @@ python -m app.cli run-literature-demo --offline --max-documents 10
 | [文档总索引](docs/README.md) | ADR、产品、评测、发布、复盘与运行手册的入口 |
 | [开发规范 (AGENTS.md)](AGENTS.md) | 前后端工程约定、测试门禁与设计系统规则 |
 | [安全政策 (SECURITY.md)](SECURITY.md) | 漏洞报告渠道、凭据政策与历史扫描脚本 |
+| [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) | 如何报告问题、提交 Pull Request 与运行开发检查 |
+| [行为守则 (CODE_OF_CONDUCT.md)](CODE_OF_CONDUCT.md) | 社区参与准则与举报渠道 |
+| [无障碍声明 (ACCESSIBILITY.md)](ACCESSIBILITY.md) | 无障碍目标、支持环境与反馈渠道 |
 | [前端设计规范](docs/superpowers/specs/2026-11-20-linear-notion-redesign.md) | 极简工作台布局、图表与 Elicit 风格落地页规范 |
 | [CSL 双语策略 ADR](docs/adr/0001-csl-bilingual-strategy.md) | 标准化 CSL 1.0 引擎选型与许可合规决策 |
 | [实验复现手册](docs/runbooks/experiment-reproduction.md) | 评测矩阵、指标采集与论文统计图表复现步骤 |
 | [自托管部署手册](docs/runbooks/deployment.md) | Compose 部署、备份恢复与健康检查指南 |
+
+---
+
+## 许可证
+
+本项目以 [Apache License 2.0](LICENSE) 授权。Copyright © 2026 sakura-del
 
 ---
 
