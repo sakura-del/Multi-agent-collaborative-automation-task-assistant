@@ -121,4 +121,39 @@ describe("重置密码页", () => {
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("login");
   });
+
+  it("挂载纸背显影点阵微光与主题切换按钮，并可切换深浅主题", async () => {
+    localStorage.removeItem("vp:theme");
+    document.documentElement.classList.remove("dark");
+
+    const { wrapper } = await mountReset();
+    expect(wrapper.find('[data-test="auth-cursor-spotlight"]').exists()).toBe(true);
+
+    const trigger = wrapper.get('[data-test="auth-theme-mode-select"]');
+    await trigger.trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="auth-theme-mode-dark"]').trigger("click");
+
+    expect(localStorage.getItem("vp:theme")).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("确认阶段新密码支持小眼睛显隐切换", async () => {
+    const { wrapper } = await mountReset();
+    await wrapper.setProps({ token: "reset-tok-eye" });
+    await flushPromises();
+
+    const pwInput = wrapper.get('[data-test="reset-password"]');
+    const toggleBtn = wrapper.get('[data-test="reset-password-visibility-toggle"]');
+    expect(pwInput.attributes("type")).toBe("password");
+    expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+
+    await toggleBtn.trigger("click");
+    expect(pwInput.attributes("type")).toBe("text");
+    expect(toggleBtn.attributes("aria-pressed")).toBe("true");
+
+    await toggleBtn.trigger("click");
+    expect(pwInput.attributes("type")).toBe("password");
+    expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+  });
 });

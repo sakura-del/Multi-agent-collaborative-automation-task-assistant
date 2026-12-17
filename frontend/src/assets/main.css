@@ -17,6 +17,7 @@
    克制中性灰阶 + 1px 微边框 + 紧凑微圆角 + 高对比文本
    ============================================================ */
 :root {
+  color-scheme: light;
   --radius: 0.5rem; /* 8px：Linear/Notion 紧凑微圆角 */
   --font-family-display: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, serif;
 
@@ -83,6 +84,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0.004 260);
   --foreground: oklch(0.945 0.002 260);
   --card: oklch(0.18 0.004 260);
@@ -215,18 +217,6 @@
   :where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-  }
-
-  /* 消除 Chrome/Edge 自动填充的淡蓝底色，保持输入框与画布一致的克制感 */
-  input:-webkit-autofill,
-  input:-webkit-autofill:hover,
-  input:-webkit-autofill:focus,
-  textarea:-webkit-autofill,
-  select:-webkit-autofill {
-    -webkit-box-shadow: 0 0 0 1000px var(--background) inset;
-    -webkit-text-fill-color: var(--foreground);
-    caret-color: var(--foreground);
-    transition: background-color 5000s ease-in-out 0s;
   }
 
   /* ALTCHA 人机校验框样式变量：与表单输入框 rounded-lg + neutral-200 精密对齐 */
@@ -661,4 +651,29 @@
     transform: translate3d(0, 70%, 0);
     opacity: 0;
   }
+}
+
+/* 消除 Chrome/Edge 自动填充的淡蓝亮白底色（置于 @layer 外确保不被 utilities 的 shadow-xs / ring 覆盖） */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+input:autofill,
+textarea:-webkit-autofill,
+textarea:autofill,
+select:-webkit-autofill,
+select:autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--background) inset !important;
+  box-shadow: 0 0 0 1000px var(--background) inset !important;
+  -webkit-text-fill-color: var(--foreground) !important;
+  color: var(--foreground) !important;
+  caret-color: var(--foreground) !important;
+  background-color: var(--background) !important;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+/* 隐藏 Edge/Chromium 原生密码揭示图标，防止与自定义小眼睛按钮重叠 */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }

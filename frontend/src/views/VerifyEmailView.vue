@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import { CircleCheck, Loader2, MailCheck } from "lucide-vue-next";
 
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
+import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,7 +89,10 @@ function openResendForm() {
 <template>
   <!-- 公共页不在 AppLayout 内，必须自己铺背景并显式声明前景色：
        否则深色主题下标题会继承浅色主题的 --foreground（近黑），对比度掉到 1.06（issue #76）。 -->
-  <div class="flex min-h-dvh items-start justify-center bg-background px-4 py-10 text-foreground">
+  <div class="relative flex min-h-dvh items-start justify-center bg-background px-4 pt-16 pb-10 text-foreground sm:pt-10">
+    <div class="absolute top-4 right-4 z-20 sm:top-6 sm:right-8">
+      <ThemeModeMenu test-prefix="auth-theme-mode" />
+    </div>
     <section class="w-full max-w-md rounded-lg border border-border bg-card p-5 text-card-foreground sm:p-6">
       <header class="mb-4">
         <h1 class="text-lg font-semibold tracking-tight text-foreground">邮箱验证</h1>

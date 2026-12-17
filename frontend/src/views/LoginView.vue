@@ -4,6 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import {
   ArrowLeft,
   ArrowRight,
+  Eye,
+  EyeOff,
   Github,
   KeyRound,
   Loader2,
@@ -12,6 +14,7 @@ import {
 } from "lucide-vue-next";
 
 import AuthBrandPanel from "@/components/auth/AuthBrandPanel.vue";
+import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +38,7 @@ let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 // 密码兜底登录（保留给管理员或老账号）
 const account = ref("");
 const password = ref("");
+const showPassword = ref(false);
 
 const loading = ref(false);
 const magicChecking = ref(false);
@@ -146,6 +150,7 @@ async function handlePasswordLogin() {
 function switchStep(next: AuthStep) {
   errorMessage.value = "";
   statusMessage.value = "";
+  showPassword.value = false;
   step.value = next;
 }
 
@@ -189,9 +194,12 @@ onBeforeUnmount(() => {
     <AuthBrandPanel heading-tag="p" />
 
     <!-- 右侧：极简邮箱验证码 / 一键链接登录注册一体流 -->
-    <section class="flex items-center justify-center bg-background px-4 py-10 sm:px-8">
+    <section class="relative flex items-center justify-center bg-background px-4 py-10 sm:px-8">
+      <div class="absolute top-4 right-4 z-20 sm:top-6 sm:right-8">
+        <ThemeModeMenu test-prefix="auth-theme-mode" />
+      </div>
       <div class="w-full max-w-[22rem]">
-        <div class="mb-6 lg:hidden">
+        <div class="mb-6 pr-24 lg:hidden">
           <RouterLink
             to="/"
             aria-label="VeriPaper 首页"
@@ -422,15 +430,29 @@ onBeforeUnmount(() => {
 
           <div class="grid gap-1.5">
             <Label for="password" class="text-xs">密码</Label>
-            <Input
-              id="password"
-              v-model="password"
-              type="password"
-              required
-              placeholder="请输入密码"
-              autocomplete="current-password"
-              class="h-10 rounded-lg border-neutral-200 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
-            />
+            <div class="relative">
+              <Input
+                id="password"
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                required
+                placeholder="请输入密码"
+                autocomplete="current-password"
+                class="h-10 rounded-lg border-neutral-200 pr-10 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
+              />
+              <button
+                type="button"
+                data-test="password-visibility-toggle"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-pressed="showPassword"
+                :title="showPassword ? '隐藏密码' : '显示密码'"
+                class="absolute inset-y-0 right-0 inline-flex w-10 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
+                @click="showPassword = !showPassword"
+              >
+                <EyeOff v-if="showPassword" :size="16" aria-hidden="true" />
+                <Eye v-else :size="16" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <ErrorBanner :message="errorMessage" @dismiss="errorMessage = ''" />

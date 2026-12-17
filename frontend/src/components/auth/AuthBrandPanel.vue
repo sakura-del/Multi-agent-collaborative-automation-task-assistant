@@ -2,6 +2,9 @@
 import { computed, ref } from "vue";
 import { Check, ShieldCheck } from "lucide-vue-next";
 
+import { useCursorSpotlight } from "@/composables/useCursorSpotlight";
+import "@/assets/paper-spotlight.css";
+
 /**
  * 认证流共用左侧品牌展示面板（登录 / 注册 / 密码重置统一使用，Issue #39）。
  *
@@ -36,24 +39,39 @@ const activeProofIndex = ref<1 | 2>(1);
 const activeProof = computed(() => AUTH_PROOFS[activeProofIndex.value]);
 
 const TRUST_ITEMS = ["arXiv", "PubMed", "OpenAlex", "PRISMA 2020", "GB/T 7714-2025"] as const;
+
+const panelRef = ref<HTMLElement | null>(null);
+const cursorGlowRef = ref<HTMLElement | null>(null);
+const { onPointerMove, onPointerLeave } = useCursorSpotlight(panelRef, cursorGlowRef);
 </script>
 
 <template>
-  <!-- 左侧：Elicit 风格学术点阵底纹 + 双层可交互溯源卡（窄屏隐藏） -->
+  <!-- 左侧：学术纸背点阵 + 鼠标阻尼显影微光 + 双层可交互溯源卡（窄屏隐藏） -->
   <section
+    ref="panelRef"
     data-test="auth-brand-panel"
-    class="relative hidden flex-col justify-between overflow-hidden border-r border-[#E5E7EB] bg-[#FAF9F6] px-10 py-8 lg:flex xl:px-14 dark:border-border dark:bg-sidebar"
+    class="vp-paper-grid relative hidden flex-col justify-between overflow-hidden border-r border-[#E5E7EB] bg-[#FAF9F6] px-10 py-8 lg:flex xl:px-14 dark:border-white/[0.08] dark:bg-[#08090A]"
+    @pointermove="onPointerMove"
+    @pointerleave="onPointerLeave"
   >
+    <!-- 显影点阵微光层（z-0，天然位于文字与实底卡片之后） -->
     <div
-      class="pointer-events-none absolute inset-0 bg-[radial-gradient(#d6d3d1_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_100%)] opacity-70 dark:opacity-15"
+      ref="cursorGlowRef"
+      data-test="auth-cursor-spotlight"
       aria-hidden="true"
+      class="vp-cursor-spotlight pointer-events-none absolute inset-0 z-0"
+    />
+    <!-- 顶部克制聚光晕（浅色淡松石 / 深色淡靛蓝天光） -->
+    <div
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-x-0 top-0 z-0 h-80 bg-[radial-gradient(ellipse_75%_60%_at_50%_0%,rgba(16,185,129,0.065),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_55%_at_50%_0%,rgba(110,149,255,0.095),transparent_74%)]"
     />
 
     <RouterLink
       to="/"
       data-test="brand-home"
       aria-label="VeriPaper 首页"
-      class="relative flex w-fit items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
+      class="relative z-10 flex w-fit items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
     >
       <img src="/logo.svg" alt="" aria-hidden="true" class="size-7" />
       <span class="text-sm font-semibold tracking-tight text-[#111827] dark:text-foreground">
@@ -61,7 +79,7 @@ const TRUST_ITEMS = ["arXiv", "PubMed", "OpenAlex", "PRISMA 2020", "GB/T 7714-20
       </span>
     </RouterLink>
 
-    <div class="relative my-auto max-w-lg py-6">
+    <div class="relative z-10 my-auto max-w-lg py-6">
       <component
         :is="headingTag"
         class="font-display text-4xl leading-[1.24] font-semibold tracking-tight xl:text-[2.75rem]"
@@ -140,7 +158,7 @@ const TRUST_ITEMS = ["arXiv", "PubMed", "OpenAlex", "PRISMA 2020", "GB/T 7714-20
       </div>
     </div>
 
-    <div class="relative flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-neutral-500 dark:text-muted-foreground">
+    <div class="relative z-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-neutral-500 dark:text-muted-foreground">
       <template v-for="(item, idx) in TRUST_ITEMS" :key="item">
         <span>{{ item }}</span>
         <span v-if="idx < TRUST_ITEMS.length - 1" aria-hidden="true">·</span>

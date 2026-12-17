@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ArrowLeft, CircleCheck, KeyRound, Loader2, LockKeyhole, Send } from "lucide-vue-next";
+import { ArrowLeft, CircleCheck, Eye, EyeOff, KeyRound, Loader2, LockKeyhole, Send } from "lucide-vue-next";
 
 import AuthBrandPanel from "@/components/auth/AuthBrandPanel.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
+import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ const props = withDefaults(defineProps<{ token?: string }>(), { token: "" });
 
 const email = ref("");
 const password = ref("");
+const showPassword = ref(false);
 const requesting = ref(false);
 const confirming = ref(false);
 const message = ref<string | null>(null);
@@ -63,6 +65,7 @@ async function handleConfirm() {
     });
     message.value = result.message;
     password.value = "";
+    showPassword.value = false;
   } catch (err) {
     error.value = (err as Error).message || "密码重置失败";
   } finally {
@@ -76,9 +79,12 @@ async function handleConfirm() {
   <div class="grid min-h-dvh bg-background text-foreground lg:grid-cols-[1.05fr_1fr]">
     <AuthBrandPanel heading-tag="p" />
 
-    <section class="flex items-center justify-center bg-background px-4 py-10 sm:px-8">
+    <section class="relative flex items-center justify-center bg-background px-4 py-10 sm:px-8">
+      <div class="absolute top-4 right-4 z-20 sm:top-6 sm:right-8">
+        <ThemeModeMenu test-prefix="auth-theme-mode" />
+      </div>
       <div class="w-full max-w-[22rem]">
-        <div class="mb-6 flex items-center justify-between gap-4 lg:hidden">
+        <div class="mb-6 flex items-center justify-between gap-4 pr-24 lg:hidden">
           <RouterLink
             to="/"
             aria-label="VeriPaper 首页"
@@ -159,17 +165,31 @@ async function handleConfirm() {
             <!-- 确认阶段 -->
             <div class="grid gap-1.5">
               <Label for="reset-password" class="text-xs">新密码（至少 {{ MIN_PASSWORD }} 位）</Label>
-              <Input
-                id="reset-password"
-                v-model="password"
-                data-test="reset-password"
-                type="password"
-                :minlength="MIN_PASSWORD"
-                autocomplete="new-password"
-                placeholder="至少 8 位"
-                required
-                class="h-10 rounded-lg border-neutral-200 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
-              />
+              <div class="relative">
+                <Input
+                  id="reset-password"
+                  v-model="password"
+                  data-test="reset-password"
+                  :type="showPassword ? 'text' : 'password'"
+                  :minlength="MIN_PASSWORD"
+                  autocomplete="new-password"
+                  placeholder="至少 8 位"
+                  required
+                  class="h-10 rounded-lg border-neutral-200 pr-10 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
+                />
+                <button
+                  type="button"
+                  data-test="reset-password-visibility-toggle"
+                  :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                  :aria-pressed="showPassword"
+                  :title="showPassword ? '隐藏密码' : '显示密码'"
+                  class="absolute inset-y-0 right-0 inline-flex w-10 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
+                  @click="showPassword = !showPassword"
+                >
+                  <EyeOff v-if="showPassword" :size="16" aria-hidden="true" />
+                  <Eye v-else :size="16" aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <Button
               type="submit"

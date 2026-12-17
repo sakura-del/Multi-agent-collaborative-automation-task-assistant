@@ -288,4 +288,58 @@ describe("登录/注册一体流（Email OTP + Magic Link）", () => {
       is_new_user: false,
     });
   });
+
+  it("挂载纸背显影点阵微光并支持明暗主题三态切换", async () => {
+    localStorage.removeItem("vp:theme");
+    document.documentElement.classList.remove("dark");
+
+    const { wrapper } = await mountLogin("/login");
+    expect(wrapper.find('[data-test="auth-cursor-spotlight"]').exists()).toBe(true);
+
+    const trigger = wrapper.get('[data-test="auth-theme-mode-select"]');
+    await trigger.trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="auth-theme-mode-dark"]').trigger("click");
+
+    expect(localStorage.getItem("vp:theme")).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    await trigger.trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="auth-theme-mode-light"]').trigger("click");
+
+    expect(localStorage.getItem("vp:theme")).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it("账号密码登录支持小眼睛显隐密码，且切回验证码步骤后重置为密文", async () => {
+    const { wrapper } = await mountLogin("/login");
+
+    await wrapper.get('[data-test="toggle-password-login"]').trigger("click");
+    await flushPromises();
+
+    const pwInput = wrapper.get("#password");
+    const toggleBtn = wrapper.get('[data-test="password-visibility-toggle"]');
+    expect(pwInput.attributes("type")).toBe("password");
+    expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+
+    await toggleBtn.trigger("click");
+    expect(pwInput.attributes("type")).toBe("text");
+    expect(toggleBtn.attributes("aria-pressed")).toBe("true");
+
+    await toggleBtn.trigger("click");
+    expect(pwInput.attributes("type")).toBe("password");
+    expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+
+    // 开启明文后切回验证码再回来，确保密码自动重置为密文态
+    await toggleBtn.trigger("click");
+    expect(pwInput.attributes("type")).toBe("text");
+
+    await wrapper.get('[data-test="back-to-otp"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="toggle-password-login"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("#password").attributes("type")).toBe("password");
+  });
 });

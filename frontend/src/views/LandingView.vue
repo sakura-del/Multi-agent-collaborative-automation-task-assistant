@@ -1,19 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import {
-  Check,
-  ChevronDown,
   Github,
-  Monitor,
-  Moon,
   Pause,
   Play,
   Sparkles,
-  Sun,
   X,
 } from "lucide-vue-next";
 
+import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import LandingHeroPreview from "@/components/landing/LandingHeroPreview.vue";
 import LandingScrollRibbon from "@/components/landing/LandingScrollRibbon.vue";
 import LandingSourceLogo from "@/components/landing/LandingSourceLogo.vue";
@@ -27,38 +23,25 @@ import {
 } from "@/components/landing/landing-demo-data";
 import { useLandingMotion } from "@/components/landing/useLandingMotion";
 import { trackEvent } from "@/api/growth";
-import { useTheme, type ThemeMode } from "@/composables/useTheme";
+import { useCursorSpotlight } from "@/composables/useCursorSpotlight";
 import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/config/site";
 import { APP_VERSION_LABEL } from "@/lib/app-version";
 import { useAuthStore } from "@/stores/auth";
+import "@/assets/paper-spotlight.css";
 
 type SectionAnchorId = "stage-prisma" | "stage-matrix" | "stage-manuscript";
-
-interface ViewTransitionLike {
-  ready: Promise<void>;
-  finished: Promise<void>;
-}
-
-type DocumentWithViewTransition = Document & {
-  startViewTransition?: (updateCallback: () => void | Promise<void>) => ViewTransitionLike;
-};
 
 const GITHUB_REPO_URL =
   "https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant";
 
 const router = useRouter();
-const { mode, isDark, setTheme } = useTheme();
-const { reduced, smoothScrollTo } = useLandingMotion();
+const { smoothScrollTo } = useLandingMotion();
 
 // Issue #78 #5：已登录用户访问落地页时不再展示「登录/注册」，直接给工作台入口。
 const auth = useAuthStore();
 const isAuthenticated = computed(() => auth.authenticated);
 
 const isScrolled = ref(false);
-const themeMenuOpen = ref(false);
-const themeSwitchPulse = ref(false);
-const themeMenuWrap = ref<HTMLElement | null>(null);
-const themeModeTrigger = ref<HTMLButtonElement | null>(null);
 
 const pageRootRef = ref<HTMLElement | null>(null);
 const cursorGlowRef = ref<HTMLElement | null>(null);
@@ -192,295 +175,14 @@ function toggleTour() {
   runTourStep(0);
 }
 
-// ===== 单一三态主题菜单（浅色 / 深色 / 跟随系统） =====
-const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: "light", label: "浅色" },
-  { value: "dark", label: "深色" },
-  { value: "system", label: "跟随系统" },
-];
-
-const themeModeLabel = computed(() => {
-  if (mode.value === "system") return "跟随系统";
-  return mode.value === "dark" ? "深色" : "浅色";
-});
-
-let themePulseTimer: ReturnType<typeof setTimeout> | null = null;
-let activeThemeAnim: Animation | null = null;
-
-function clearThemeTransitionState() {
-  if (activeThemeAnim) {
-    try {
-      activeThemeAnim.cancel();
-    } catch {
-      // 忽略已销毁动画句柄
-    }
-    activeThemeAnim = null;
-  }
-  if (typeof document !== "undefined") {
-    document.documentElement.removeAttribute("data-vp-theme-transition");
-  }
-}
-
-function resolveTargetDark(next: ThemeMode): boolean {
-  if (next === "dark") return true;
-  if (next === "light") return false;
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  }
-  return false;
-}
-
-function triggerThemeSwitchPulse() {
-  if (reduced.value) return;
-  if (themePulseTimer !== null) clearTimeout(themePulseTimer);
-  themeSwitchPulse.value = true;
-  themePulseTimer = setTimeout(() => {
-    themeSwitchPulse.value = false;
-    themePulseTimer = null;
-  }, 460);
-}
-
-/**
- * 开关灯光圈波纹（Circular Lamp Reveal）：
- * - 开灯（深→浅）：从主题按钮圆心向全屏绽放暖白灯光（new 层 0 → maxR）
- * - 关灯（浅→深）：暖白灯光从全屏向主题按钮圆心收拢熄灭（old 层 maxR → 0），露出曜石黑夜幕
- * - 动画结束或卸载时立即 cancel WAAPI 句柄，防止 fill: "both" 残留污染下一次切换的旧帧快照
- * - 不支持 View Transitions API 或 prefers-reduced-motion 时直接同步切换，零卡顿、零副作用
- */
-function selectThemeMode(next: ThemeMode) {
-  const wasDark = isDark.value;
-  const willBeDark = resolveTargetDark(next);
-
-  const commit = () => {
-    setTheme(next);
-    themeMenuOpen.value = false;
-  };
-
-  const doc = typeof document !== "undefined" ? (document as DocumentWithViewTransition) : null;
-  const canAnimate =
-    Boolean(doc?.startViewTransition) &&
-    typeof window !== "undefined" &&
-    !reduced.value &&
-    wasDark !== willBeDark;
-
-  if (!canAnimate || !doc?.startViewTransition) {
-    commit();
-    themeModeTrigger.value?.focus({ preventScroll: true });
-    return;
-  }
-
-  clearThemeTransitionState();
-
-  const triggerRect = themeModeTrigger.value?.getBoundingClientRect();
-  const cx = triggerRect ? triggerRect.left + triggerRect.width * 0.5 : window.innerWidth - 160;
-  const cy = triggerRect ? triggerRect.top + triggerRect.height * 0.5 : 28;
-  const endRadius = Math.hypot(
-    Math.max(cx, window.innerWidth - cx),
-    Math.max(cy, window.innerHeight - cy),
-  );
-
-  const direction = willBeDark ? "to-dark" : "to-light";
-  doc.documentElement.setAttribute("data-vp-theme-transition", direction);
-  triggerThemeSwitchPulse();
-
-  try {
-    const transition = doc.startViewTransition(async () => {
-      commit();
-      await nextTick();
-    });
-
-    void transition.ready
-      .then(() => {
-        const startCircle = `circle(0px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
-        const fullCircle = `circle(${endRadius.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
-        if (willBeDark) {
-          // 关灯：旧的亮屏像光线收回台灯一样缩回按钮圆心，底下露出曜石黑
-          activeThemeAnim = doc.documentElement.animate(
-            { clipPath: [fullCircle, startCircle] },
-            {
-              duration: 480,
-              easing: "cubic-bezier(0.32, 0.04, 0.2, 1)",
-              pseudoElement: "::view-transition-old(root)",
-              fill: "both",
-            },
-          );
-        } else {
-          // 开灯：暖白新画布从按钮圆心向外一圈照亮全屏
-          activeThemeAnim = doc.documentElement.animate(
-            { clipPath: [startCircle, fullCircle] },
-            {
-              duration: 520,
-              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-              pseudoElement: "::view-transition-new(root)",
-              fill: "both",
-            },
-          );
-        }
-      })
-      .catch(() => {
-        clearThemeTransitionState();
-      });
-
-    void transition.finished.finally(() => {
-      clearThemeTransitionState();
-      themeModeTrigger.value?.focus({ preventScroll: true });
-    });
-  } catch {
-    clearThemeTransitionState();
-    commit();
-    themeModeTrigger.value?.focus({ preventScroll: true });
-  }
-}
-
-watch(themeMenuOpen, (open) => {
-  if (!open) return;
-  void nextTick(() => {
-    const activeBtn = themeMenuWrap.value?.querySelector<HTMLButtonElement>(
-      `[data-test="landing-theme-mode-${mode.value}"]`,
-    );
-    activeBtn?.focus?.({ preventScroll: true });
-  });
-});
-
-function onListboxKeydown(event: KeyboardEvent) {
-  if (!themeMenuOpen.value || event.isComposing || event.keyCode === 229) return;
-  const buttons = Array.from(
-    themeMenuWrap.value?.querySelectorAll<HTMLButtonElement>('[data-test^="landing-theme-mode-"]') ?? [],
-  );
-  if (!buttons.length) return;
-  const activeEl = document.activeElement as HTMLElement | null;
-  const currentIdx = buttons.findIndex((btn) => btn === activeEl);
-  let nextIdx = -1;
-  if (event.key === "ArrowDown") {
-    nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % buttons.length;
-  } else if (event.key === "ArrowUp") {
-    nextIdx = currentIdx < 0 ? buttons.length - 1 : (currentIdx - 1 + buttons.length) % buttons.length;
-  } else if (event.key === "Home") {
-    nextIdx = 0;
-  } else if (event.key === "End") {
-    nextIdx = buttons.length - 1;
-  }
-  if (nextIdx >= 0) {
-    event.preventDefault();
-    buttons[nextIdx]?.focus?.({ preventScroll: true });
-  }
-}
-
-function onDocumentPointerDown(event: Event) {
-  if (!themeMenuOpen.value) return;
-  const target = event.target as Node | null;
-  if (target && themeMenuWrap.value?.contains(target)) return;
-  themeMenuOpen.value = false;
-}
-
-function onThemeMenuKeydown(event: KeyboardEvent) {
-  if (!themeMenuOpen.value || event.isComposing || event.keyCode === 229) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    themeMenuOpen.value = false;
-    themeModeTrigger.value?.focus({ preventScroll: true });
-  }
-}
-
-// ===== 显影点阵微光（方案 A）：单 rAF 阻尼跟随鼠标，只更新 CSS 变量零重渲染 =====
-let glowRafId: number | null = null;
-let pointerInsidePage = false;
-let hasCursorInit = false;
-let lastClientX = 0;
-let lastClientY = 0;
-let cursorTargetX = -999;
-let cursorTargetY = -999;
-let cursorCurrentX = -999;
-let cursorCurrentY = -999;
-let cursorTargetOpacity = 0;
-let cursorCurrentOpacity = 0;
-
-function supportsFineHoverPointer(): boolean {
-  if (typeof window === "undefined") return false;
-  if (reduced.value) return false;
-  if (typeof window.matchMedia !== "function") return true;
-  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-}
-
-function stopCursorGlowLoop() {
-  if (glowRafId !== null && typeof window !== "undefined") {
-    cancelAnimationFrame(glowRafId);
-    glowRafId = null;
-  }
-}
-
-function applyCursorGlowVars(x: number, y: number, opacity: number) {
-  const el = cursorGlowRef.value;
-  if (!el) return;
-  el.style.setProperty("--vp-mx", `${x.toFixed(1)}px`);
-  el.style.setProperty("--vp-my", `${y.toFixed(1)}px`);
-  el.style.setProperty("--vp-mo", opacity.toFixed(3));
-}
-
-function tickCursorGlow() {
-  glowRafId = null;
-  if (!cursorGlowRef.value || reduced.value) {
-    applyCursorGlowVars(-999, -999, 0);
-    return;
-  }
-  const dx = cursorTargetX - cursorCurrentX;
-  const dy = cursorTargetY - cursorCurrentY;
-  const dop = cursorTargetOpacity - cursorCurrentOpacity;
-
-  cursorCurrentX += dx * 0.16;
-  cursorCurrentY += dy * 0.16;
-  cursorCurrentOpacity += dop * 0.14;
-
-  const settled = Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(dop) < 0.008;
-  if (settled) {
-    cursorCurrentX = cursorTargetX;
-    cursorCurrentY = cursorTargetY;
-    cursorCurrentOpacity = cursorTargetOpacity;
-    applyCursorGlowVars(cursorCurrentX, cursorCurrentY, cursorCurrentOpacity);
-    return;
-  }
-
-  applyCursorGlowVars(cursorCurrentX, cursorCurrentY, cursorCurrentOpacity);
-  glowRafId = requestAnimationFrame(tickCursorGlow);
-}
-
-function scheduleCursorGlowTick() {
-  if (glowRafId !== null || typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
-    return;
-  }
-  glowRafId = requestAnimationFrame(tickCursorGlow);
-}
-
-function syncCursorTargetFromClient(clientX: number, clientY: number) {
-  const root = pageRootRef.value;
-  if (!root) return;
-  const rect = root.getBoundingClientRect();
-  cursorTargetX = clientX - rect.left;
-  cursorTargetY = clientY - rect.top;
-  if (!hasCursorInit) {
-    cursorCurrentX = cursorTargetX;
-    cursorCurrentY = cursorTargetY;
-    hasCursorInit = true;
-  }
-}
-
-function onPagePointerMove(event: PointerEvent) {
-  if (event.pointerType && event.pointerType !== "mouse") return;
-  if (!supportsFineHoverPointer()) return;
-  pointerInsidePage = true;
-  lastClientX = event.clientX;
-  lastClientY = event.clientY;
-  syncCursorTargetFromClient(lastClientX, lastClientY);
-  cursorTargetOpacity = 1;
-  scheduleCursorGlowTick();
-}
-
-function onPagePointerLeave() {
-  pointerInsidePage = false;
-  cursorTargetOpacity = 0;
-  scheduleCursorGlowTick();
-}
+// ===== 显影点阵微光（复用共享 Composable） =====
+const {
+  onPointerMove: onPagePointerMove,
+  onPointerLeave: onPagePointerLeave,
+  syncOnScroll: syncCursorGlowOnScroll,
+  stop: stopCursorGlowLoop,
+  supportsFineHoverPointer,
+} = useCursorSpotlight(pageRootRef, cursorGlowRef);
 
 // 底部深松石绿收尾卡内翡翠极光跟随（仅更新卡片自身 CSS 变量）
 function onBottomCtaPointerMove(event: PointerEvent) {
@@ -504,10 +206,7 @@ function onWindowScroll() {
   if (typeof window === "undefined") return;
   isScrolled.value = window.scrollY > 12;
   // 页面滚动时若鼠标仍停留在纸面内，同步更新相对纸面坐标，让点阵微光自然贴合指针位置
-  if (pointerInsidePage && supportsFineHoverPointer()) {
-    syncCursorTargetFromClient(lastClientX, lastClientY);
-    scheduleCursorGlowTick();
-  }
+  syncCursorGlowOnScroll();
 }
 
 // ===== 顶栏 Scrollspy 章节感知 =====
@@ -516,9 +215,7 @@ let scrollspyObserver: IntersectionObserver | null = null;
 onMounted(() => {
   trackEvent("landing_view");
   onWindowScroll();
-  if (typeof document !== "undefined") {
-    document.addEventListener("pointerdown", onDocumentPointerDown);
-    window.addEventListener("keydown", onThemeMenuKeydown);
+  if (typeof window !== "undefined") {
     window.addEventListener("scroll", onWindowScroll, { passive: true });
   }
   if (typeof window !== "undefined" && typeof window.IntersectionObserver === "function") {
@@ -560,18 +257,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopTour();
   stopCursorGlowLoop();
-  if (themePulseTimer !== null) {
-    clearTimeout(themePulseTimer);
-    themePulseTimer = null;
-  }
-  clearThemeTransitionState();
   if (scrollspyObserver) {
     scrollspyObserver.disconnect();
     scrollspyObserver = null;
   }
-  if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", onDocumentPointerDown);
-    window.removeEventListener("keydown", onThemeMenuKeydown);
+  if (typeof window !== "undefined") {
     window.removeEventListener("scroll", onWindowScroll);
   }
 });
@@ -729,59 +419,7 @@ function onBottomCtaSubmit() {
           </a>
 
           <!-- 单一三态主题模式选择胶囊：浅色 / 深色 / 跟随系统 -->
-          <div ref="themeMenuWrap" class="relative">
-            <button
-              ref="themeModeTrigger"
-              type="button"
-              data-test="landing-theme-mode-select"
-              aria-haspopup="listbox"
-              :aria-expanded="themeMenuOpen"
-              :aria-label="`主题模式：${themeModeLabel}`"
-              :title="`主题模式：${themeModeLabel}`"
-              class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-[#E5E7EB] bg-white/85 px-2 text-[11px] font-medium text-[#4B5563] transition-[border-color,color,box-shadow] duration-200 hover:border-[#0F4C3A]/30 hover:text-[#111827] dark:border-white/[0.1] dark:bg-[#14171C] dark:text-[#B4BAC5] dark:hover:border-white/[0.2] dark:hover:text-[#F7F8F8]"
-              :class="themeSwitchPulse ? 'ring-2 ring-[#10B981]/45 dark:ring-[#6E95FF]/55' : ''"
-              @click="themeMenuOpen = !themeMenuOpen"
-            >
-              <Monitor v-if="mode === 'system'" :size="13" aria-hidden="true" />
-              <Moon v-else-if="mode === 'dark'" :size="13" aria-hidden="true" />
-              <Sun v-else :size="13" aria-hidden="true" />
-              <span class="hidden sm:inline">{{ themeModeLabel }}</span>
-              <ChevronDown :size="11" aria-hidden="true" />
-            </button>
-
-            <Transition name="vp-fade-micro">
-              <ul
-                v-if="themeMenuOpen"
-                key="landing-theme-menu"
-                role="listbox"
-                aria-label="选择主题模式"
-                class="absolute right-0 top-full z-40 mt-1.5 w-32 rounded-lg border border-[#E5E7EB] bg-white p-1 text-[#111827] shadow-raised dark:border-white/[0.12] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_40px_-12px_rgba(0,0,0,0.85)]"
-                @keydown="onListboxKeydown"
-              >
-                <li
-                  v-for="option in THEME_OPTIONS"
-                  :key="option.value"
-                  role="option"
-                  :aria-selected="mode === option.value"
-                >
-                  <button
-                    type="button"
-                    :data-test="`landing-theme-mode-${option.value}`"
-                    class="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors"
-                    :class="
-                      mode === option.value
-                        ? 'bg-[#0F4C3A]/10 font-medium text-[#0F4C3A] dark:bg-white/[0.09] dark:text-[#F7F8F8]'
-                        : 'text-[#111827] hover:bg-black/5 dark:text-[#B4BAC5] dark:hover:bg-white/[0.06] dark:hover:text-[#F7F8F8]'
-                    "
-                    @click="selectThemeMode(option.value)"
-                  >
-                    <span>{{ option.label }}</span>
-                    <Check v-if="mode === option.value" :size="12" aria-hidden="true" />
-                  </button>
-                </li>
-              </ul>
-            </Transition>
-          </div>
+          <ThemeModeMenu test-prefix="landing-theme-mode" />
 
           <template v-if="isAuthenticated">
             <RouterLink
@@ -1195,64 +833,6 @@ function onBottomCtaSubmit() {
 </template>
 
 <style>
-.vp-paper-grid {
-  background-image: radial-gradient(rgba(15, 76, 58, 0.085) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-.dark .vp-paper-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-}
-
-/* 方案 A：显影点阵微光（浅色翠绿点阵 / 深色 Linear 冷银白+靛蓝精密微点阵） */
-.vp-cursor-spotlight::before,
-.vp-cursor-spotlight::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: var(--vp-mo, 0);
-}
-
-.vp-cursor-spotlight::before {
-  background-image: radial-gradient(rgba(16, 185, 129, 0.52) 1.35px, transparent 1.35px);
-  background-size: 24px 24px;
-  -webkit-mask-image: radial-gradient(
-    310px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
-    rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.48) 46%,
-    transparent 100%
-  );
-  mask-image: radial-gradient(
-    310px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
-    rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.48) 46%,
-    transparent 100%
-  );
-}
-
-.vp-cursor-spotlight::after {
-  background: radial-gradient(
-    340px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
-    rgba(16, 185, 129, 0.075) 0%,
-    rgba(16, 185, 129, 0.025) 45%,
-    transparent 74%
-  );
-}
-
-.dark .vp-cursor-spotlight::before {
-  background-image: radial-gradient(rgba(186, 208, 255, 0.56) 1.3px, transparent 1.3px);
-}
-
-.dark .vp-cursor-spotlight::after {
-  background: radial-gradient(
-    360px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
-    rgba(110, 149, 255, 0.13) 0%,
-    rgba(255, 255, 255, 0.032) 44%,
-    transparent 74%
-  );
-}
-
 /* 底部收尾卡内跟随微光（浅色翡翠极光 / 深色 Linear 靛蓝金属反光） */
 .vp-cta-aurora {
   opacity: var(--cta-mo, 0);
@@ -1312,7 +892,6 @@ function onBottomCtaSubmit() {
 }
 
 @media (prefers-reduced-motion: reduce), (hover: none) {
-  .vp-cursor-spotlight,
   .vp-cta-aurora {
     display: none;
   }
@@ -1343,34 +922,5 @@ function onBottomCtaSubmit() {
     animation: none;
     transform: translateY(2px);
   }
-}
-
-/* 开关灯光圈波纹（Circular Lamp Reveal）：仅在落地页主动触发主题切换期间挂到 html，零副作用 */
-html[data-vp-theme-transition] *,
-html[data-vp-theme-transition] *::before,
-html[data-vp-theme-transition] *::after {
-  transition-duration: 0s !important;
-}
-
-html[data-vp-theme-transition]::view-transition-old(root),
-html[data-vp-theme-transition]::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-html[data-vp-theme-transition="to-light"]::view-transition-old(root) {
-  z-index: 1;
-}
-
-html[data-vp-theme-transition="to-light"]::view-transition-new(root) {
-  z-index: 9999;
-}
-
-html[data-vp-theme-transition="to-dark"]::view-transition-new(root) {
-  z-index: 1;
-}
-
-html[data-vp-theme-transition="to-dark"]::view-transition-old(root) {
-  z-index: 9999;
 }
 </style>

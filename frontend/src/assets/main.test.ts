@@ -49,4 +49,18 @@ describe("assets/main.css 全局 Token 与 GPU 动画规则", () => {
     expect(reduceIdx).toBeGreaterThan(-1);
     expect(mainCss).toMatch(/\.funnel-particles\s*\{\s*display:\s*none;/);
   });
+
+  it("声明 color-scheme 并把 autofill 覆写置于 @layer 外，防止深色自动填充发白及重影", () => {
+    const rootBlock = mainCss.match(/:root\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const darkBlock = mainCss.match(/\.dark\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(rootBlock).toContain("color-scheme: light;");
+    expect(darkBlock).toContain("color-scheme: dark;");
+
+    const baseLayerBlock = mainCss.match(/@layer base\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(baseLayerBlock).not.toContain("-webkit-autofill");
+
+    expect(mainCss).toContain("box-shadow: 0 0 0 1000px var(--background) inset !important;");
+    expect(mainCss).toContain("-webkit-text-fill-color: var(--foreground) !important;");
+    expect(mainCss).toContain("::-ms-reveal");
+  });
 });

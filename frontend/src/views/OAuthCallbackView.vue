@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { Loader2 } from "lucide-vue-next";
 
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
+import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { trackEvent } from "@/api/growth";
 import { useAuthStore } from "@/stores/auth";
 
@@ -30,7 +31,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex min-h-dvh items-center justify-center bg-background px-4">
+  <div class="relative flex min-h-dvh items-center justify-center bg-background px-4 pt-16 pb-10 sm:pt-10">
+    <div class="absolute top-4 right-4 z-20 sm:top-6 sm:right-8">
+      <ThemeModeMenu test-prefix="auth-theme-mode" />
+    </div>
     <div class="w-full max-w-md rounded-lg border border-border bg-card p-6 text-center">
       <template v-if="!errorMessage">
         <Loader2 class="mx-auto size-6 animate-spin text-[#0F4C3A] dark:text-primary motion-reduce:animate-none" aria-hidden="true" />

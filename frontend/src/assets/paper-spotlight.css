@@ -1,0 +1,67 @@
+/* ============================================================
+   共享纸背点阵与鼠标阻尼显影微光样式（LandingView / AuthBrandPanel 共用）
+   ============================================================ */
+
+.vp-paper-grid {
+  background-image: radial-gradient(rgba(15, 76, 58, 0.085) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .vp-paper-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+}
+
+/* 显影点阵微光（浅色翠绿点阵 / 深色 Linear 冷银白+靛蓝精密微点阵） */
+.vp-cursor-spotlight::before,
+.vp-cursor-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--vp-mo, 0);
+}
+
+.vp-cursor-spotlight::before {
+  background-image: radial-gradient(rgba(16, 185, 129, 0.52) 1.35px, transparent 1.35px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(
+    310px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.48) 46%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    310px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.48) 46%,
+    transparent 100%
+  );
+}
+
+.vp-cursor-spotlight::after {
+  background: radial-gradient(
+    340px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
+    rgba(16, 185, 129, 0.075) 0%,
+    rgba(16, 185, 129, 0.025) 45%,
+    transparent 74%
+  );
+}
+
+.dark .vp-cursor-spotlight::before {
+  background-image: radial-gradient(rgba(186, 208, 255, 0.56) 1.3px, transparent 1.3px);
+}
+
+.dark .vp-cursor-spotlight::after {
+  background: radial-gradient(
+    360px circle at var(--vp-mx, -999px) var(--vp-my, -999px),
+    rgba(110, 149, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.032) 44%,
+    transparent 74%
+  );
+}
+
+@media (prefers-reduced-motion: reduce), (hover: none) {
+  .vp-cursor-spotlight {
+    display: none;
+  }
+}
