@@ -110,6 +110,11 @@ const verificationTitle = computed(() => {
   const v = verificationCounts.value;
   return `四态核验（共 ${verificationTotal.value} 条）：核验通过 ${v.verified}、部分匹配 ${v.partial}、存疑拦截 ${v.dubious}、未核验 ${v.unverified}`;
 });
+// 示范稿只展示 2 条节选题录，需显式区分「引文条数」与「PRISMA 纳入文献篇数」两种口径（Issue #213）
+const referencesScopeNote = computed(
+  () =>
+    `示范稿节选展示 ${DEMO_CITATIONS.length} 条题录；完整示范任务核验 ${verificationTotal.value} 条引文（核验通过 ${verificationCounts.value.verified}、部分匹配 ${verificationCounts.value.partial}），PRISMA 纳入 ${DEMO_FULL_REPORT.includedCount} 篇文献——引文条数与文献篇数为不同口径。`,
+);
 
 const previewSections = computed(() => DEMO_FULL_REPORT.sections.slice(0, 2));
 const hiddenSections = computed(() => DEMO_FULL_REPORT.sections.slice(2));
@@ -459,7 +464,7 @@ onBeforeUnmount(() => {
               </p>
             </div>
             <div class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]">
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">PRISMA 最终纳入</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">PRISMA 最终纳入（文献）</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-[#93B4FF]">
                 {{ DEMO_FULL_REPORT.includedCount }} 篇
               </p>
@@ -468,7 +473,7 @@ onBeforeUnmount(() => {
               class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]"
               :title="verificationTitle"
             >
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">严格核验通过</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">严格核验通过（引文）</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-emerald-300">
                 {{ verificationCounts.verified }} / {{ verificationTotal }} 条
               </p>
@@ -477,7 +482,7 @@ onBeforeUnmount(() => {
               class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]"
               :title="verificationTitle"
             >
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">部分匹配 / 存疑拦截</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">部分匹配 / 存疑拦截（引文）</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#111827] tabular-nums dark:text-[#F7F8F8]">
                 {{ verificationCounts.partial }} / {{ verificationCounts.dubious }} 条
               </p>
@@ -522,7 +527,7 @@ onBeforeUnmount(() => {
                 class="group/exp inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[#0F4C3A]/25 bg-white px-4 text-xs font-semibold text-[#0F4C3A] shadow-[0_6px_18px_-8px_rgba(15,76,58,0.28)] transition-colors hover:bg-[#EBFBF5] dark:border-white/[0.14] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_24px_-8px_rgba(0,0,0,0.85)] dark:hover:border-white/[0.24] dark:hover:bg-[#1B1F27]"
                 @click="isExpanded = true"
               >
-                <span>原地展开完整 4 节综述正文与全部题录</span>
+                <span>原地展开完整 4 节综述正文与节选题录</span>
                 <svg
                   viewBox="0 0 12 12"
                   fill="none"
@@ -541,7 +546,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 展开态：基于 0fr ↔ 1fr 连续平滑拉长展示第 2、3 节正文与全部题录 -->
+          <!-- 展开态：基于 0fr ↔ 1fr 连续平滑拉长展示第 2、3 节正文与节选题录 -->
           <AnimatedCollapse :open="isExpanded">
             <div data-test="manuscript-expanded-body" class="mt-2">
               <div
@@ -559,16 +564,25 @@ onBeforeUnmount(() => {
                 </template>
               </div>
 
-              <!-- 页内完整题录清单 -->
+              <!-- 页内节选题录清单 -->
               <div class="mt-6 border-t border-[#E5E7EB]/90 pt-5 dark:border-white/[0.08]">
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h4 class="text-sm font-semibold text-[#111827] dark:text-[#F7F8F8]">
-                    参考文献（{{ currentCslLabel }}）
+                  <h4
+                    data-test="demo-references-heading"
+                    class="text-sm font-semibold text-[#111827] dark:text-[#F7F8F8]"
+                  >
+                    参考文献（{{ currentCslLabel }} · 节选展示）
                   </h4>
                   <span class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">
                     可在右侧切换 GB/T 7714-2025 / APA 7th / IEEE / Nature 实时重排
                   </span>
                 </div>
+                <p
+                  data-test="demo-references-scope"
+                  class="mb-3 rounded-lg border border-[#E5E7EB]/80 bg-[#FAF9F6] px-3 py-2 text-[11px] leading-relaxed text-[#6B7280] dark:border-white/[0.06] dark:bg-[#14171C] dark:text-[#8A8F98]"
+                >
+                  {{ referencesScopeNote }}
+                </p>
                 <ol class="list-none space-y-2.5 pl-0 text-xs">
                   <li
                     v-for="item in DEMO_CITATIONS"

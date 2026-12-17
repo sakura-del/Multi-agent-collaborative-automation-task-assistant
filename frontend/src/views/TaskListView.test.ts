@@ -577,6 +577,9 @@ describe("M3 任务列表 UX 与动效收口", () => {
     ]);
 
     expect(wrapper.find('[data-test="filter-needs-me"]').text()).toContain("待我处理");
+    expect(wrapper.find('[data-test="filter-needs-me"]').attributes("title")).toContain(
+      "含待确认规划、待人工与已暂停",
+    );
     expect(wrapper.findAll('[data-test="stat-needs-me"]')).toHaveLength(1);
     expect(wrapper.findAll('[data-test="stat-total"]')).toHaveLength(1);
   });

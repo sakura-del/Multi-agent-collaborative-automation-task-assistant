@@ -177,6 +177,10 @@ describe("AdminConsoleView", () => {
       123456..toLocaleString("zh-CN")
     );
     expect(wrapper.get('[data-test="admin-kpi-byok"]').text()).toBe("22.2%");
+    // Issue #213：「待处理任务」与个人页「待我处理」同名不同口径，改为显式说明
+    expect(wrapper.text()).toContain("待人工处理");
+    expect(wrapper.text()).toContain("待确认规划 + 待人工（不含已暂停）");
+    expect(wrapper.text()).not.toContain("待处理任务");
   });
 
   it("任务表展示所有者/状态/模型与分页总数", async () => {
