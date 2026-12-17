@@ -309,14 +309,14 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         :aria-label="
           props.collapsed
             ? item.badge && item.badge > 0
-              ? `${item.label}（${item.badge} 项待处理）`
+              ? `${item.label}（${item.badge} 项待我处理）`
               : item.label
             : undefined
         "
         :title="
           props.collapsed
             ? item.badge && item.badge > 0
-              ? `${item.label}（${item.badge} 项待处理）`
+              ? `${item.label}（${item.badge} 项待我处理）`
               : item.label
             : undefined
         "

@@ -167,6 +167,11 @@ describe("LandingView（三合一滚动浮现与页内成稿落地页）", () =>
     expect(reportPanel.text()).toContain("部分匹配 / 存疑拦截");
     expect(reportPanel.text()).toContain("16 / 18 条");
     expect(reportPanel.text()).toContain("2 / 0 条");
+    // Issue #213：引文核验条数与 PRISMA 纳入文献篇数分开口径，节选题录显式标注
+    expect(reportPanel.text()).toContain("严格核验通过（引文）");
+    expect(reportPanel.text()).toContain("部分匹配 / 存疑拦截（引文）");
+    expect(reportPanel.text()).toContain("PRISMA 最终纳入（文献）");
+    expect(wrapper.get('[data-test="manuscript-expand-toggle"]').text()).toContain("节选题录");
 
     // 默认折叠态仅渲染前 2 节，不渲染展开容器
     expect(wrapper.find('[data-test="manuscript-expanded-body"]').exists()).toBe(false);
@@ -183,6 +188,16 @@ describe("LandingView（三合一滚动浮现与页内成稿落地页）", () =>
     const expandedBody = wrapper.get('[data-test="manuscript-expanded-body"]');
     expect(expandedBody.text()).toContain("2. 多智能体 PRISMA 2020 筛选架构");
     expect(expandedBody.text()).toContain("3. 证据绑定与跨库引文核验");
+    expect(expandedBody.get('[data-test="demo-references-heading"]').text()).toContain("节选展示");
+    expect(expandedBody.get('[data-test="demo-references-scope"]').text()).toContain(
+      "示范稿节选展示 2 条题录",
+    );
+    expect(expandedBody.get('[data-test="demo-references-scope"]').text()).toContain(
+      "完整示范任务核验 18 条引文",
+    );
+    expect(expandedBody.get('[data-test="demo-references-scope"]').text()).toContain(
+      "PRISMA 纳入 18 篇文献",
+    );
 
     // 切换 CSL 到 APA 7th（在点击 [2] 前先验证 [1] 的 APA 输出）并测试一键复制反馈
     await wrapper.get('[data-test="demo-csl-pill-apa"]').trigger("click");

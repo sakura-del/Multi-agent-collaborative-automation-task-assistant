@@ -438,9 +438,9 @@ onMounted(async () => {
       />
       <StatCard
         v-if="overview"
-        label="待处理任务"
+        label="待人工处理"
         :value="formatNumber(overview.tasks.pending_action)"
-        hint="待确认规划 + 待人工"
+        hint="待确认规划 + 待人工（不含已暂停）"
         value-testid="admin-kpi-pending"
       />
       <StatCard

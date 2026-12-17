@@ -466,7 +466,7 @@ const FILTERS = [
     label: "待我处理",
     key: "needs_me",
     statTestid: "stat-needs-me",
-    hint: "等待你确认规划、介入校验或恢复的任务",
+    hint: "等待你确认规划、介入校验或恢复的任务（含待确认规划、待人工与已暂停）",
   },
   {
     value: "active",
