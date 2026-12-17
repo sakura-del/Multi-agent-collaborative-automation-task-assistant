@@ -99,13 +99,13 @@ test.describe("公开页（Issue #26）", () => {
     }
 
     await page.goto("/demo");
+    await expect(page).toHaveURL(/\/#stage-manuscript$/);
     await expect(page.locator('[data-test="demo-report-title"]')).toBeVisible();
-    await page.locator('[data-test="demo-page-marker-2"]').click();
+    await page.locator('[data-test="demo-panel-report"] button[data-cite="2"]').click();
     await expect(page.locator('[data-test="demo-page-verifier"]')).toContainText("10.1016/j.jbi.2025.104612");
 
-    // 矩阵视角的百分比口径与报告 / PRISMA 一致（Issue #101）
-    await page.locator('[data-test="demo-tab-matrix"]').click();
-    await expect(page.locator('[data-test="demo-panel-matrix"]')).toContainText("68.2%");
+    // 矩阵舞台的百分比口径与报告 / PRISMA 一致（Issue #101）
+    await expect(page.locator("#stage-matrix")).toContainText("68.2%");
 
     await page.goto("/privacy");
     await expect(page.locator('[data-test="privacy-title"]')).toBeVisible();

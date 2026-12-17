@@ -11,7 +11,6 @@ const AppLayout = () => import("@/layouts/AppLayout.vue");
 const AccountSettingsView = () => import("@/views/AccountSettingsView.vue");
 const AdminByokView = () => import("@/views/AdminByokView.vue");
 const AdminConsoleView = () => import("@/views/AdminConsoleView.vue");
-const DemoReviewView = () => import("@/views/DemoReviewView.vue");
 const DesignTimelineView = () => import("@/views/DesignTimelineView.vue");
 const ApiKeyView = () => import("@/views/ApiKeyView.vue");
 const PlanView = () => import("@/views/PlanView.vue");
@@ -47,6 +46,17 @@ export const router = createRouter({
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) {
       return savedPosition;
+    }
+    if (to.hash) {
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      return {
+        el: to.hash,
+        top: 72,
+        behavior: prefersReduced ? "auto" : "smooth",
+      };
     }
     if (to.path === from.path) {
       return false;
@@ -88,17 +98,18 @@ export const router = createRouter({
       component: LoginView,
       meta: { public: true },
     },
+    // 独立 /demo 页退役，统一由落地页 #stage-manuscript 承载；按登录态决定落到 / 或 /landing，
+    // 防止已登录用户访问 /demo 时被 beforeEach 拦截踢回 /tasks
     {
       path: "/demo",
       name: "demo",
-      component: DemoReviewView,
-      meta: {
-        public: true,
-        indexable: true,
-        title: "在线演示 · VeriPaper",
-        description:
-          "无需注册在线体验 VeriPaper 综述工作流：任务规划、证据池、四态引用核验与 Markdown/DOCX 成稿导出。",
+      redirect: () => {
+        const auth = useAuthStore();
+        const hasToken = Boolean(getAccessToken() || getRefreshToken());
+        const targetName = auth.authenticated || hasToken ? "landing-preview" : "landing";
+        return { name: targetName, hash: "#stage-manuscript" };
       },
+      meta: { public: true },
     },
     {
       path: "/privacy",

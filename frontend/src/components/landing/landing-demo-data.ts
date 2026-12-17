@@ -18,9 +18,13 @@ export interface DemoScreeningPaper {
 
 export interface DemoMatrixRow {
   id: string;
+  authorYear: string;
   title: string;
   year: number;
   source: "arXiv" | "PubMed" | "OpenAlex" | "Semantic Scholar";
+  confidenceStars: 4 | 5;
+  confidenceTag: string;
+  breakoutNote: string;
   method: { text: string; quote: string; section: string };
   sample: { text: string; quote: string; section: string };
   finding: { text: string; quote: string; section: string };
@@ -83,19 +87,30 @@ export const DEMO_SCREENING_PAPERS: DemoScreeningPaper[] = [
   },
 ];
 
-export const DEMO_AGENT_STAGES = [
-  { id: "planner", label: "Planner 拆解提纲", status: "done" as const },
-  { id: "executor", label: "Executor 多源提取", status: "done" as const },
-  { id: "reviewer", label: "Reviewer 交叉审稿中", status: "active" as const },
-  { id: "validator", label: "Validator 引文核验", status: "pending" as const },
-];
+export const DEMO_PRISMA_COUNTS = {
+  searched: 1248,
+  deduped: 892,
+  screened: 64,
+  baseIncludedOffset: 16,
+} as const;
+
+export const DEMO_SOURCE_PILLS = [
+  { id: "arxiv", label: "arXiv" },
+  { id: "pubmed", label: "PubMed" },
+  { id: "openalex", label: "OpenAlex" },
+  { id: "cnki", label: "CNKI · 万方" },
+] as const;
 
 export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
   {
     id: "m1",
+    authorYear: "Lin et al., 2025 (ACL)",
     title: "Faithfulness & Citation Grounding in RAG Synthesis",
     year: 2025,
     source: "arXiv",
+    confidenceStars: 5,
+    confidenceTag: "98.8% 核心实证",
+    breakoutNote: "双阶段混合检索与句级证据对齐 · 锚定原文 Section 5.1, Table 3 核验指标",
     method: {
       text: "双阶段检索 + 句级证据对齐验证器",
       quote: "We introduce a two-stage hybrid retriever paired with a sentence-level entailment verifier that binds every synthesized claim to explicit source spans.",
@@ -109,7 +124,7 @@ export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
     finding: {
       text: "幻觉引用率由 18.6% 降至 1.2%",
       quote: "Enforcing post-hoc Crossref verification alongside span grounding reduced unverified or fabricated citations from 18.6% down to 1.2%.",
-      section: "Section 5.1 · Main Results",
+      section: "Section 5.1, Table 3",
     },
     limitation: {
       text: "未覆盖非英文区域性期刊元数据",
@@ -119,9 +134,13 @@ export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
   },
   {
     id: "m2",
+    authorYear: "Zhou et al., 2025 (JBI)",
     title: "Multi-Agent Deliberation for PRISMA 2020 Screening",
     year: 2025,
     source: "PubMed",
+    confidenceStars: 5,
+    confidenceTag: "97.4% 核心实证",
+    breakoutNote: "多智能体审议与主动排序机制 · 锚定原文 Section 3.3 采样公式与表 2 数据",
     method: {
       text: "三角色辩论初筛 + 主动学习排序",
       quote: "Three specialized screening agents independently assess inclusion criteria before resolving boundary cases via structured deliberation.",
@@ -135,7 +154,7 @@ export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
     finding: {
       text: "达到 97.4% 召回率，节省 68.2% 审阅工时",
       quote: "At the 95% recall target, human workload decreased by 68.2% while achieving an empirical recall of 97.4%.",
-      section: "Results · Screening Efficiency",
+      section: "Results · Section 3.3",
     },
     limitation: {
       text: "全文 PDF 复杂表格解析偶发漏检",
@@ -145,9 +164,13 @@ export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
   },
   {
     id: "m3",
+    authorYear: "Chen et al., 2024 (Sci.)",
     title: "Cross-Database Scholarly Metadata Reconciliation",
     year: 2024,
     source: "OpenAlex",
+    confidenceStars: 4,
+    confidenceTag: "99.1% 题录核验",
+    breakoutNote: "跨库 DOI 规范化与语义近似去重 · 锚定原文 Section 4.2 消歧精度与溯源链",
     method: {
       text: "DOI 规范化 + 标题语义近似去重",
       quote: "Candidate records are canonicalized via DOI normalization followed by title-author trigram and dense embedding deduplication.",
@@ -216,13 +239,29 @@ export const DEMO_CITATIONS: DemoCitation[] = [
 ];
 
 export const TRUST_SOURCES = [
-  "arXiv",
-  "PubMed",
-  "OpenAlex",
-  "Semantic Scholar",
-  "Crossref",
-  "PRISMA 2020",
-  "CSL 1.0",
+  { id: "arxiv", label: "arXiv" },
+  { id: "pubmed", label: "PubMed" },
+  { id: "openalex", label: "OpenAlex" },
+  { id: "semantic-scholar", label: "Semantic Scholar" },
+  { id: "crossref", label: "Crossref" },
+  { id: "cnki", label: "CNKI 中国知网" },
+  { id: "prisma", label: "PRISMA 2020" },
+  { id: "gbt7714", label: "GB/T 7714-2025 · CSL 1.0" },
+] as const;
+
+export const DEMO_TOPIC_PRESETS = [
+  {
+    shortLabel: "RAG 引文忠实度",
+    topic: "检索增强生成（RAG）在学术文献综述中的引文忠实度与核验机制",
+  },
+  {
+    shortLabel: "多模态医学影像综述",
+    topic: "多模态视觉语言模型在临床医学影像辅助诊断中的系统综述",
+  },
+  {
+    shortLabel: "中文大模型对齐评测",
+    topic: "中文大语言模型事实性对齐与幻觉检测基准研究进展",
+  },
 ] as const;
 
 export interface DemoFullReport {

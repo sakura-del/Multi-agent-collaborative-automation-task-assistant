@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 
+import { ACCESS_TOKEN_KEY } from "@/api/client";
 import { router } from "@/router";
 
 describe("router 权限边界（Issue #62）", () => {
@@ -53,5 +54,36 @@ describe("router 权限边界（Issue #62）", () => {
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
       "noindex,follow",
     );
+  });
+
+  it("/demo 按登录态兼容重定向至落地页 #stage-manuscript（未登录走 /，已登录走 /landing）", async () => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+
+    await router.push("/demo");
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe("landing");
+    expect(router.currentRoute.value.hash).toBe("#stage-manuscript");
+
+    // 模拟已持有访问令牌的登录态：访问 /demo 应落到 /landing#stage-manuscript 而非被拦截回 /tasks
+    localStorage.setItem(ACCESS_TOKEN_KEY, "fake.jwt.token");
+    await router.push("/demo");
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe("landing-preview");
+    expect(router.currentRoute.value.hash).toBe("#stage-manuscript");
+    localStorage.clear();
+  });
+
+  it("scrollBehavior 支持 hash 锚点偏移滚动（预留 sticky 顶栏高度 72px）", () => {
+    const sb = router.options.scrollBehavior;
+    expect(sb).toBeTypeOf("function");
+    type RouteArg = Parameters<NonNullable<typeof sb>>[0];
+    const asRoute = (path: string) => router.resolve(path) as unknown as RouteArg;
+    const result = sb?.(asRoute("/#stage-manuscript"), asRoute("/"), null);
+    expect(result).toMatchObject({
+      el: "#stage-manuscript",
+      top: 72,
+    });
+    expect(["smooth", "auto"]).toContain((result as { behavior?: string }).behavior);
   });
 });

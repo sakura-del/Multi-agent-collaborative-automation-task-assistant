@@ -287,12 +287,13 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
     // 一次跑完能拿到全部不达标项（否则修一项要重跑一遍 3 视口 × 2 主题）。
     const contrastFailures: string[] = [];
 
-    // 先检查公开页与落地页真实主题按钮切换（三态 + system）
+    // 先检查公开页与落地页单一三态主题按钮切换（light / dark / system）
     await clearAuthSession(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/landing", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('[data-test="landing-theme-toggle"]')).toBeVisible({ timeout: 20_000 });
-    await page.locator('[data-test="landing-theme-toggle"]').click();
+    await expect(page.locator('[data-test="landing-theme-mode-select"]')).toBeVisible({ timeout: 20_000 });
+    await page.locator('[data-test="landing-theme-mode-select"]').click();
+    await page.locator('[data-test="landing-theme-mode-dark"]').click();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(true);
