@@ -275,14 +275,19 @@ describe("LandingView（三合一滚动浮现与页内成稿落地页）", () =>
     expect(localStorage.getItem("vp:theme")).toBe("light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
 
-    // 验证支持 View Transitions API 时触发开关灯光圈波纹并在动画结束后清理 html 属性
-    const animateSpy = vi.fn();
+    // 验证支持 View Transitions API 时连续双向切换均触发光圈波纹并在 finished 后 cancel 清理句柄，避免 fill:"both" 污染下次旧帧
+    const cancelSpy = vi.fn();
+    const animateSpy = vi.fn((_keyframes: unknown, _options?: KeyframeAnimationOptions) => ({
+      cancel: cancelSpy,
+    }));
     const origAnimate = document.documentElement.animate;
     const origStartVt = (document as unknown as { startViewTransition?: unknown }).startViewTransition;
     document.documentElement.animate = animateSpy as unknown as typeof document.documentElement.animate;
-    (document as unknown as { startViewTransition?: unknown }).startViewTransition = (cb: () => void) => {
-      cb();
-      return { ready: Promise.resolve(), finished: Promise.resolve() };
+    (document as unknown as { startViewTransition?: unknown }).startViewTransition = (
+      cb: () => void | Promise<void>,
+    ) => {
+      const done = Promise.resolve(cb());
+      return { ready: done, finished: done };
     };
     try {
       await modeTrigger.trigger("click");
@@ -291,6 +296,18 @@ describe("LandingView（三合一滚动浮现与页内成稿落地页）", () =>
       await flushPromises();
       expect(document.documentElement.classList.contains("dark")).toBe(true);
       expect(animateSpy).toHaveBeenCalledTimes(1);
+      expect(animateSpy.mock.calls[0]?.[1]).toMatchObject({ pseudoElement: "::view-transition-old(root)" });
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(document.documentElement.hasAttribute("data-vp-theme-transition")).toBe(false);
+
+      await modeTrigger.trigger("click");
+      await flushPromises();
+      await wrapper.get('[data-test="landing-theme-mode-light"]').trigger("click");
+      await flushPromises();
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      expect(animateSpy).toHaveBeenCalledTimes(2);
+      expect(animateSpy.mock.calls[1]?.[1]).toMatchObject({ pseudoElement: "::view-transition-new(root)" });
+      expect(cancelSpy).toHaveBeenCalledTimes(2);
       expect(document.documentElement.hasAttribute("data-vp-theme-transition")).toBe(false);
     } finally {
       document.documentElement.animate = origAnimate;

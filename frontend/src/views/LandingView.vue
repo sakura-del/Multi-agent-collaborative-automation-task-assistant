@@ -205,6 +205,21 @@ const themeModeLabel = computed(() => {
 });
 
 let themePulseTimer: ReturnType<typeof setTimeout> | null = null;
+let activeThemeAnim: Animation | null = null;
+
+function clearThemeTransitionState() {
+  if (activeThemeAnim) {
+    try {
+      activeThemeAnim.cancel();
+    } catch {
+      // 忽略已销毁动画句柄
+    }
+    activeThemeAnim = null;
+  }
+  if (typeof document !== "undefined") {
+    document.documentElement.removeAttribute("data-vp-theme-transition");
+  }
+}
 
 function resolveTargetDark(next: ThemeMode): boolean {
   if (next === "dark") return true;
@@ -229,6 +244,7 @@ function triggerThemeSwitchPulse() {
  * 开关灯光圈波纹（Circular Lamp Reveal）：
  * - 开灯（深→浅）：从主题按钮圆心向全屏绽放暖白灯光（new 层 0 → maxR）
  * - 关灯（浅→深）：暖白灯光从全屏向主题按钮圆心收拢熄灭（old 层 maxR → 0），露出曜石黑夜幕
+ * - 动画结束或卸载时立即 cancel WAAPI 句柄，防止 fill: "both" 残留污染下一次切换的旧帧快照
  * - 不支持 View Transitions API 或 prefers-reduced-motion 时直接同步切换，零卡顿、零副作用
  */
 function selectThemeMode(next: ThemeMode) {
@@ -253,6 +269,8 @@ function selectThemeMode(next: ThemeMode) {
     return;
   }
 
+  clearThemeTransitionState();
+
   const triggerRect = themeModeTrigger.value?.getBoundingClientRect();
   const cx = triggerRect ? triggerRect.left + triggerRect.width * 0.5 : window.innerWidth - 160;
   const cy = triggerRect ? triggerRect.top + triggerRect.height * 0.5 : 28;
@@ -266,8 +284,9 @@ function selectThemeMode(next: ThemeMode) {
   triggerThemeSwitchPulse();
 
   try {
-    const transition = doc.startViewTransition(() => {
+    const transition = doc.startViewTransition(async () => {
       commit();
+      await nextTick();
     });
 
     void transition.ready
@@ -276,7 +295,7 @@ function selectThemeMode(next: ThemeMode) {
         const fullCircle = `circle(${endRadius.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
         if (willBeDark) {
           // 关灯：旧的亮屏像光线收回台灯一样缩回按钮圆心，底下露出曜石黑
-          doc.documentElement.animate(
+          activeThemeAnim = doc.documentElement.animate(
             { clipPath: [fullCircle, startCircle] },
             {
               duration: 480,
@@ -287,7 +306,7 @@ function selectThemeMode(next: ThemeMode) {
           );
         } else {
           // 开灯：暖白新画布从按钮圆心向外一圈照亮全屏
-          doc.documentElement.animate(
+          activeThemeAnim = doc.documentElement.animate(
             { clipPath: [startCircle, fullCircle] },
             {
               duration: 520,
@@ -299,15 +318,15 @@ function selectThemeMode(next: ThemeMode) {
         }
       })
       .catch(() => {
-        doc.documentElement.removeAttribute("data-vp-theme-transition");
+        clearThemeTransitionState();
       });
 
     void transition.finished.finally(() => {
-      doc.documentElement.removeAttribute("data-vp-theme-transition");
+      clearThemeTransitionState();
       themeModeTrigger.value?.focus({ preventScroll: true });
     });
   } catch {
-    doc.documentElement.removeAttribute("data-vp-theme-transition");
+    clearThemeTransitionState();
     commit();
     themeModeTrigger.value?.focus({ preventScroll: true });
   }
@@ -545,9 +564,7 @@ onBeforeUnmount(() => {
     clearTimeout(themePulseTimer);
     themePulseTimer = null;
   }
-  if (typeof document !== "undefined") {
-    document.documentElement.removeAttribute("data-vp-theme-transition");
-  }
+  clearThemeTransitionState();
   if (scrollspyObserver) {
     scrollspyObserver.disconnect();
     scrollspyObserver = null;
@@ -1329,6 +1346,12 @@ function onBottomCtaSubmit() {
 }
 
 /* 开关灯光圈波纹（Circular Lamp Reveal）：仅在落地页主动触发主题切换期间挂到 html，零副作用 */
+html[data-vp-theme-transition] *,
+html[data-vp-theme-transition] *::before,
+html[data-vp-theme-transition] *::after {
+  transition-duration: 0s !important;
+}
+
 html[data-vp-theme-transition]::view-transition-old(root),
 html[data-vp-theme-transition]::view-transition-new(root) {
   animation: none;
