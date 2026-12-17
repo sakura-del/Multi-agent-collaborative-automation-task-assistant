@@ -1,0 +1,79 @@
+name: 无障碍问题
+description: 报告键盘、屏幕阅读器、对比度、缩放或减少动态效果相关的问题
+title: "[Accessibility] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢你帮助我们改进无障碍体验。提交前请搜索已有 Issue，确认没有重复。
+        涉及安全漏洞的内容请按 [SECURITY.md](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/blob/main/SECURITY.md) 私下报告。
+  - type: checkboxes
+    id: precheck
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索现有 Issue，确认没有重复报告
+          required: true
+        - label: 我确认内容中不包含密钥、口令、真实生产主机地址或用户隐私数据
+          required: true
+  - type: input
+    id: page
+    attributes:
+      label: 页面或组件
+      description: 例如：首页、任务详情页结果区、时间轴图表
+      placeholder: /tasks/<id>?tab=result
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述
+      description: 发生了什么？为什么影响了你的使用？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 使用 ... 打开 ...
+        2. 使用键盘 / 屏幕阅读器 ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 交互方式 / 辅助技术
+      options:
+        - 键盘操作
+        - 屏幕阅读器
+        - 缩放与对比度
+        - 减少动态效果
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: assistive-tech
+    attributes:
+      label: 具体辅助技术或设置
+      placeholder: "例如 NVDA 2024.4 / Chrome 131、系统缩放 200%、prefers-reduced-motion: reduce"
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望的无障碍行为
+      description: 你期望怎样操作或读到什么信息？如能对应 WCAG 条款可一并注明。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本或提交
+      placeholder: v0.7.1 · 52377da
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息
+      description: 可提供脱敏后的截图、录屏或日志。请遮盖敏感信息。

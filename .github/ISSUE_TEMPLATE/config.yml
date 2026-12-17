@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞报告（请勿公开提交）
+    url: https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/blob/main/SECURITY.md
+    about: 查看 SECURITY.md，通过 GitHub 私密漏洞报告或邮件联系维护者。
+  - name: 文档总索引
+    url: https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/blob/main/docs/README.md
+    about: 使用、部署与实验复现文档入口。
