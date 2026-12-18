@@ -10,6 +10,7 @@ import {
   type ChatMessage,
   type ChatToolCall,
 } from "@/api/conversations";
+import { t } from "@/i18n";
 import { toastError } from "@/lib/toast";
 
 /**
@@ -168,7 +169,7 @@ export const useChatStore = defineStore("chat", () => {
       conversations.value = await conversationApi.list();
       listLoaded.value = true;
     } catch (err) {
-      listError.value = (err as Error).message || "加载会话列表失败";
+      listError.value = (err as Error).message || t("common.chat.storeErrors.loadListFailed");
     } finally {
       listLoading.value = false;
     }
@@ -191,7 +192,7 @@ export const useChatStore = defineStore("chat", () => {
       activeLeafId.value = snapshot.leaf_id ?? latestLeafOf(snapshot.messages);
     } catch (err) {
       if (seq !== openReqSeq) return;
-      error.value = (err as Error).message || "加载会话失败";
+      error.value = (err as Error).message || t("common.chat.storeErrors.loadConvFailed");
       lastFailedOpenId.value = conversationId;
       detail.value = null;
     } finally {
@@ -213,7 +214,7 @@ export const useChatStore = defineStore("chat", () => {
       listLoaded.value = true;
       return created.id;
     } catch (err) {
-      error.value = (err as Error).message || "创建会话失败";
+      error.value = (err as Error).message || t("common.chat.storeErrors.createFailed");
       return null;
     } finally {
       creating.value = false;
@@ -240,7 +241,7 @@ export const useChatStore = defineStore("chat", () => {
       if (detail.value?.id === conversationId && prevDetailTitle !== undefined) {
         detail.value.title = prevDetailTitle;
       }
-      toastError((err as Error).message || "重命名会话失败");
+      toastError((err as Error).message || t("common.chat.storeErrors.renameFailed"));
       return false;
     }
   }
@@ -270,7 +271,7 @@ export const useChatStore = defineStore("chat", () => {
         detail.value = wasActiveDetail;
         activeLeafId.value = prevLeaf;
       }
-      toastError((err as Error).message || "归档会话失败");
+      toastError((err as Error).message || t("common.chat.storeErrors.archiveFailed"));
       return false;
     }
   }
@@ -381,7 +382,7 @@ export const useChatStore = defineStore("chat", () => {
           activeLeafId.value = prevLeafId;
         }
       }
-      error.value = (err as Error).message || "发送失败，请重试";
+      error.value = (err as Error).message || t("common.chat.storeErrors.sendFailed");
       return false;
     } finally {
       sending.value = false;
@@ -429,11 +430,11 @@ export const useChatStore = defineStore("chat", () => {
 
   function formatStreamError(raw: string, errorName?: string): string {
     const text = raw.trim();
-    if (errorName === "StreamIdleTimeoutError" || /长时间无响应|idle timeout/i.test(text)) {
-      return "流式连接长时间无响应，请稍后重试或刷新查看";
+    if (errorName === "StreamIdleTimeoutError" || /长时间无响应|idle timeout/i.test(text)) { // i18n-ignore
+      return t("common.chat.storeErrors.streamIdleTimeout");
     }
     if (!text || /network error|failed to fetch|load failed|connection closed/i.test(text)) {
-      return "流式连接中断，请稍后重试或刷新查看";
+      return t("common.chat.storeErrors.streamInterrupted");
     }
     return text;
   }
@@ -497,7 +498,9 @@ export const useChatStore = defineStore("chat", () => {
         onToolWait: (data) => {
           const record = streamingTools.value.find((item) => item.id === data.id);
           if (record) {
-            record.result_preview = `等待任务状态变化…已等 ${data.waited_seconds}s`;
+            record.result_preview = t("common.chat.storeErrors.toolWaitProgress", {
+              seconds: data.waited_seconds,
+            });
           }
         },
         onToolApproval: (data) => {
@@ -540,7 +543,8 @@ export const useChatStore = defineStore("chat", () => {
       const name = (err as Error)?.name;
       if (name !== "AbortError") {
         streamFailedName = name;
-        streamFailedMessage = (err as Error)?.message || "流式生成中断";
+        streamFailedMessage =
+          (err as Error)?.message || t("common.chat.storeErrors.streamInterruptedShort");
       }
     });
 
@@ -583,7 +587,7 @@ export const useChatStore = defineStore("chat", () => {
           error.value =
             recovered?.error ||
             formatStreamError(
-              streamFailedMessage ?? "流式连接中断，请稍后重试或刷新查看",
+              streamFailedMessage ?? t("common.chat.storeErrors.streamInterrupted"),
               streamFailedName,
             );
         }
@@ -629,7 +633,7 @@ export const useChatStore = defineStore("chat", () => {
       }
       void loadConversations();
     } catch (err) {
-      const message = (err as Error).message || "工具执行失败，请重试";
+      const message = (err as Error).message || t("common.chat.storeErrors.toolExecFailed");
       error.value = message;
       toastError(message);
       return;
@@ -704,7 +708,7 @@ export const useChatStore = defineStore("chat", () => {
           if (detail.value?.id === conversationId && activeLeafId.value === leaf) {
             activeLeafId.value = prevLeaf;
           }
-          toastError("分支切换同步失败，已恢复原分支");
+          toastError(t("common.chat.storeErrors.branchSyncFailed"));
         });
     }
   }

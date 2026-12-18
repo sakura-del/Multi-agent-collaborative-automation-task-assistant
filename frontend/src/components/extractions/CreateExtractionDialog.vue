@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useReducedMotion } from "motion-v";
 import { ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-vue-next";
 
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import MotionDialog from "@/components/ui/dialog/MotionDialog.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { EXTRACTION_TEMPLATES, type ExtractionColumnSpec } from "@/config/extraction-presets";
+import { getExtractionTemplates, type ExtractionColumnSpec } from "@/config/extraction-presets";
 import { deriveExtractionKey } from "@/utils/extraction-key";
 
 export interface ExtractionCandidateSource {
@@ -45,10 +46,12 @@ const emit = defineEmits<{
   created: [table: ExtractionTableOut];
 }>();
 
+const { t } = useI18n();
 const reducedMotion = useReducedMotion();
+const extractionTemplates = computed(() => getExtractionTemplates());
 const dialogBodyRef = ref<HTMLElement | null>(null);
 const title = ref("");
-const selectedTemplateId = ref<string>(EXTRACTION_TEMPLATES[0].id);
+const selectedTemplateId = ref<string>(extractionTemplates.value[0].id);
 const columns = ref<DraftColumn[]>([]);
 const showAdvancedKeys = ref(false);
 const titleInvalid = ref(false);
@@ -61,7 +64,8 @@ const hasAbstractOnlySources = computed(() =>
 );
 
 function applyTemplate(templateId: string) {
-  const tpl = EXTRACTION_TEMPLATES.find((item) => item.id === templateId) ?? EXTRACTION_TEMPLATES[0];
+  const templates = extractionTemplates.value;
+  const tpl = templates.find((item) => item.id === templateId) ?? templates[0];
   selectedTemplateId.value = tpl.id;
   columns.value = tpl.columns.map((col) => ({ ...col, keyDirty: true }));
   columnErrors.value = [];
@@ -76,8 +80,8 @@ watch(
     showAdvancedKeys.value = false;
     title.value =
       props.defaultTitle?.trim() ||
-      `论文对比抽取表（${props.sources.length} 篇）`;
-    applyTemplate(EXTRACTION_TEMPLATES[0].id);
+      t("research.extraction.dialog.defaultTitle", { count: props.sources.length });
+    applyTemplate(extractionTemplates.value[0].id);
   },
   { immediate: true },
 );
@@ -126,7 +130,7 @@ function onColPromptInput(idx: number, val: string | number) {
 function addBlankColumn() {
   if (columns.value.length >= 12) return;
   const nextIndex = columns.value.length + 1;
-  const label = `自定义字段 ${nextIndex}`;
+  const label = t("research.extraction.dialog.customColLabel", { index: nextIndex });
   const key = deriveExtractionKey(
     label,
     columns.value.map((c) => c.key),
@@ -134,7 +138,7 @@ function addBlankColumn() {
   columns.value.push({
     key,
     label,
-    prompt: "提取论文中与该字段相关的明确表述与数值",
+    prompt: t("research.extraction.dialog.customColPrompt"),
     keyDirty: false,
   });
 }
@@ -168,12 +172,12 @@ async function handleSubmit() {
   const trimmedTitle = title.value.trim();
   if (!trimmedTitle) {
     titleInvalid.value = true;
-    error.value = "请填写抽取表标题";
+    error.value = t("research.extraction.dialog.titleRequired");
     await focusFirstInvalidControl(false);
     return;
   }
   if (!props.sources.length) {
-    error.value = "请至少选择一篇论文";
+    error.value = t("research.extraction.dialog.sourceRequired");
     return;
   }
 
@@ -197,12 +201,12 @@ async function handleSubmit() {
       columnErrors.value[i] = { label: labelBad, key: keyBad, prompt: promptBad };
       if (!firstErrorMessage) {
         if (labelBad || promptBad) {
-          firstErrorMessage = `请完善第 ${i + 1} 列的展示名称与抽取指令`;
+          firstErrorMessage = t("research.extraction.dialog.colRequired", { index: i + 1 });
         } else if (seenKeys.has(key)) {
-          firstErrorMessage = `存在重复列标识：${key}`;
+          firstErrorMessage = t("research.extraction.dialog.duplicateKey", { key });
           needExpandKeys = true;
         } else {
-          firstErrorMessage = `列标识「${col.key}」须以小写字母开头，仅含小写字母、数字与下划线`;
+          firstErrorMessage = t("research.extraction.dialog.invalidKey", { key: col.key });
           needExpandKeys = true;
         }
       }
@@ -233,7 +237,7 @@ async function handleSubmit() {
     });
     emit("created", created);
   } catch (err) {
-    error.value = (err as Error).message || "创建抽取表失败";
+    error.value = (err as Error).message || t("research.extraction.createFailed");
   } finally {
     submitting.value = false;
   }
@@ -243,23 +247,23 @@ async function handleSubmit() {
 <template>
   <MotionDialog
     :open="props.open"
-    aria-label="新建论文抽取表"
+    :aria-label="t('research.extraction.dialog.dialogTitle')"
     class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden p-0"
     data-test="create-extraction-dialog"
     @update:open="(v) => { if (!v) emit('close'); }"
   >
     <header class="flex items-center justify-between border-b border-border px-5 py-3.5">
       <div>
-        <h2 class="text-sm font-semibold text-foreground">新建论文抽取表</h2>
+        <h2 class="text-sm font-semibold text-foreground">{{ t("research.extraction.dialog.dialogTitle") }}</h2>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          已选 {{ sources.length }} 篇文献，可套用模板或自定义列指令
+          {{ t("research.extraction.dialog.dialogSubtitle", { count: sources.length }) }}
         </p>
       </div>
       <Button
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="关闭弹窗"
+        :aria-label="t('research.extraction.dialog.closeAria')"
         @click="emit('close')"
       >
         <X :size="16" />
@@ -272,7 +276,7 @@ async function handleSubmit() {
         variant="warning"
         data-test="extraction-abstract-warning"
       >
-        外部检索文献仅基于摘要抽取，未提及字段将标为未报告
+        {{ t("research.extraction.dialog.abstractWarning") }}
       </Alert>
 
       <Alert v-if="error" variant="destructive" data-test="extraction-create-error">
@@ -280,23 +284,23 @@ async function handleSubmit() {
       </Alert>
 
       <div class="grid gap-1.5">
-        <Label for="extraction-title-input" class="text-xs">表名</Label>
+        <Label for="extraction-title-input" class="text-xs">{{ t("research.extraction.dialog.titleLabel") }}</Label>
         <Input
           id="extraction-title-input"
           v-model="title"
           data-test="extraction-title-input"
           :aria-invalid="titleInvalid ? 'true' : undefined"
-          placeholder="例如：多智能体 RAG 评测对比"
+          :placeholder="t('research.extraction.dialog.titlePlaceholder')"
           @input="titleInvalid = false"
         />
       </div>
 
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-medium text-foreground">快速套用预设列模板</span>
+          <span class="text-xs font-medium text-foreground">{{ t("research.extraction.dialog.applyPreset") }}</span>
           <div class="flex flex-wrap gap-1.5">
             <Button
-              v-for="tpl in EXTRACTION_TEMPLATES"
+              v-for="tpl in extractionTemplates"
               :key="tpl.id"
               type="button"
               size="sm"
@@ -320,7 +324,7 @@ async function handleSubmit() {
           >
             <ChevronUp v-if="showAdvancedKeys" :size="13" aria-hidden="true" />
             <ChevronDown v-else :size="13" aria-hidden="true" />
-            <span>自定义技术标识（默认自动生成）</span>
+            <span>{{ t("research.extraction.dialog.advancedKeysToggle") }}</span>
           </Button>
         </div>
 
@@ -334,17 +338,17 @@ async function handleSubmit() {
               <Input
                 :model-value="col.label"
                 :aria-invalid="columnErrors[idx]?.label ? 'true' : undefined"
-                placeholder="列名（如样本量）"
+                :placeholder="t('research.extraction.dialog.colLabelPlaceholder')"
                 class="h-8 text-xs"
-                :aria-label="`第 ${idx + 1} 列名称`"
+                :aria-label="t('research.extraction.dialog.colLabelAria', { index: idx + 1 })"
                 @update:model-value="(val) => onColLabelInput(idx, val)"
               />
               <Input
                 :model-value="col.prompt"
                 :aria-invalid="columnErrors[idx]?.prompt ? 'true' : undefined"
-                placeholder="抽取指令（要求模型提取什么）"
+                :placeholder="t('research.extraction.dialog.colPromptPlaceholder')"
                 class="h-8 text-xs"
-                :aria-label="`第 ${idx + 1} 列抽取指令`"
+                :aria-label="t('research.extraction.dialog.colPromptAria', { index: idx + 1 })"
                 @update:model-value="(val) => onColPromptInput(idx, val)"
               />
               <Button
@@ -352,7 +356,7 @@ async function handleSubmit() {
                 variant="ghost"
                 size="icon-sm"
                 :disabled="columns.length <= 1"
-                aria-label="删除列"
+                :aria-label="t('research.extraction.dialog.removeColAria')"
                 @click="removeColumn(idx)"
               >
                 <Trash2 :size="14" />
@@ -361,13 +365,13 @@ async function handleSubmit() {
 
             <AnimatedCollapse :open="showAdvancedKeys" :keep-mounted="true">
               <div class="grid gap-1 sm:max-w-xs">
-                <Label class="text-[11px] text-muted-foreground">技术标识（key）</Label>
+                <Label class="text-[11px] text-muted-foreground">{{ t("research.extraction.dialog.colKeyLabel") }}</Label>
                 <Input
                   :model-value="col.key"
                   :aria-invalid="columnErrors[idx]?.key ? 'true' : undefined"
-                  placeholder="key（如 sample_size）"
+                  :placeholder="t('research.extraction.dialog.colKeyPlaceholder')"
                   class="h-8 font-mono text-xs"
-                  :aria-label="`第 ${idx + 1} 列标识`"
+                  :aria-label="t('research.extraction.dialog.colKeyAria', { index: idx + 1 })"
                   @update:model-value="(val) => onColKeyInput(idx, val)"
                 />
               </div>
@@ -384,13 +388,13 @@ async function handleSubmit() {
           @click="addBlankColumn"
         >
           <Plus :size="13" aria-hidden="true" />
-          添加列（{{ columns.length }}/12）
+          {{ t("research.extraction.dialog.addColumnBtn", { count: columns.length }) }}
         </Button>
       </div>
     </div>
 
     <footer class="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-      <Button type="button" variant="outline" size="sm" @click="emit('close')">取消</Button>
+      <Button type="button" variant="outline" size="sm" @click="emit('close')">{{ t("common.actions.cancel") }}</Button>
       <Button
         type="button"
         size="sm"
@@ -398,7 +402,7 @@ async function handleSubmit() {
         data-test="extraction-create-submit"
         @click="handleSubmit"
       >
-        {{ submitting ? "创建中…" : "创建并开始抽取" }}
+        {{ submitting ? t("research.extraction.creating") : t("research.extraction.dialog.submitBtn") }}
       </Button>
     </footer>
   </MotionDialog>

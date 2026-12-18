@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, Copy, Plus, Users } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
@@ -90,17 +91,16 @@ function setInviteRole(workspaceId: string, role: string) {
   };
 }
 
-const ROLE_LABELS: Record<WorkspaceRole, string> = {
-  owner: "拥有者",
-  admin: "管理员",
-  member: "成员",
-  viewer: "只读",
-};
+const { t } = useI18n();
 
-const WORKSPACE_INVITE_ROLE_OPTIONS: readonly SelectOption[] = [
-  { value: "member", label: "成员" },
-  { value: "viewer", label: "只读（导师）" },
-];
+function roleLabel(role: WorkspaceRole): string {
+  return t(`settings.workspaces.roles.${role}`);
+}
+
+const workspaceInviteRoleOptions = computed<SelectOption[]>(() => [
+  { value: "member", label: t("settings.workspaces.roles.member") },
+  { value: "viewer", label: t("settings.workspaces.roles.viewerMentor") },
+]);
 
 const ROLE_TONE: Record<WorkspaceRole, NonNullable<BadgeVariants["variant"]>> = {
   owner: "default",
@@ -122,7 +122,7 @@ async function refresh() {
   try {
     workspaces.value = await listWorkspaces();
   } catch (err) {
-    error.value = (err as Error).message || "工作区加载失败";
+    error.value = (err as Error).message || t("settings.workspaces.errors.loadFailed");
   } finally {
     loading.value = false;
     loaded.value = true;
@@ -167,7 +167,7 @@ function onSlugInput() {
 
 async function submitCreate() {
   if (!newName.value.trim() || !newSlug.value.trim()) {
-    error.value = "请填写团队名与标识";
+    error.value = t("settings.workspaces.errors.nameSlugRequired");
     return;
   }
   creating.value = true;
@@ -178,7 +178,7 @@ async function submitCreate() {
       slug: newSlug.value.trim(),
       seat_limit: newSeatLimit.value,
     });
-    const msg = `已创建「${workspace.name}」`;
+    const msg = t("settings.workspaces.toast.created", { name: workspace.name });
     success.value = msg;
     toastSuccess(msg);
     showCreate.value = false;
@@ -188,7 +188,7 @@ async function submitCreate() {
     slugTouched.value = false;
     await refresh();
   } catch (err) {
-    error.value = (err as Error).message || "创建失败";
+    error.value = (err as Error).message || t("settings.workspaces.errors.createFailed");
   } finally {
     creating.value = false;
   }
@@ -197,20 +197,20 @@ async function submitCreate() {
 async function submitJoin() {
   const code = inviteCode.value.trim();
   if (!code) {
-    error.value = "请粘贴邀请码";
+    error.value = t("settings.workspaces.errors.inviteCodeRequired");
     return;
   }
   joining.value = true;
   error.value = null;
   try {
     const workspace = await acceptInvite(code);
-    const msg = `已加入「${workspace.name}」`;
+    const msg = t("settings.workspaces.toast.joined", { name: workspace.name });
     success.value = msg;
     toastSuccess(msg);
     inviteCode.value = "";
     await refresh();
   } catch (err) {
-    error.value = (err as Error).message || "加入失败";
+    error.value = (err as Error).message || t("settings.workspaces.errors.joinFailed");
   } finally {
     joining.value = false;
   }
@@ -231,7 +231,7 @@ async function generateInvite(workspaceId: string, role: "member" | "viewer" = "
       expiresAt: invite.expires_at ?? null,
     };
   } catch (err) {
-    error.value = (err as Error).message || "生成邀请码失败";
+    error.value = (err as Error).message || t("settings.workspaces.errors.generateInviteFailed");
   }
 }
 
@@ -242,10 +242,10 @@ async function copyCode() {
   try {
     await navigator.clipboard.writeText(generatedInvite.value.code);
     copied.value = true;
-    toastSuccess("已复制邀请码");
+    toastSuccess(t("settings.workspaces.toast.copiedInvite"));
   } catch {
     // 剪贴板被拒（非 HTTPS / 无权限）：码已经显示在页面上，用户可以手动选中复制
-    error.value = "复制失败，请手动选中邀请码复制";
+    error.value = t("settings.workspaces.errors.copyFailed");
   }
 }
 
@@ -253,8 +253,8 @@ async function copyCode() {
 function seatText(workspace: Workspace): string {
   const full = workspace.seat_used >= workspace.seat_limit;
   return full
-    ? `席位已满 ${workspace.seat_used}/${workspace.seat_limit}`
-    : `席位 ${workspace.seat_used}/${workspace.seat_limit}`;
+    ? t("settings.workspaces.seatTextFull", { used: workspace.seat_used, limit: workspace.seat_limit })
+    : t("settings.workspaces.seatTextNormal", { used: workspace.seat_used, limit: workspace.seat_limit });
 }
 
 /** 席位是否已满（已满时不能生成邀请码 —— 生成了也兑不了）。 */
@@ -289,13 +289,13 @@ const summary = computed(() => {
 <template>
   <section>
     <PageHeader
-      eyebrow="团队工作区"
-      title="团队"
-      description="团队工作区内的任务对所有成员可见；导师可作为「只读」成员查看并批注。"
+      :eyebrow="t('settings.workspaces.eyebrow')"
+      :title="t('settings.workspaces.pageTitle')"
+      :description="t('settings.workspaces.description')"
     >
       <Button variant="secondary" size="sm" @click="showCreate = !showCreate">
         <Plus />
-        创建团队
+        {{ t("settings.workspaces.createBtn") }}
       </Button>
     </PageHeader>
 
@@ -315,12 +315,12 @@ const summary = computed(() => {
       class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3"
     >
       <div class="rounded-lg border border-border bg-card p-3">
-        <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">团队</p>
+        <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{{ t("settings.workspaces.summary.teams") }}</p>
         <p class="mt-1 text-2xl font-semibold text-foreground tabular-nums">{{ summary.teams }}</p>
       </div>
       <div class="rounded-lg border border-border bg-card p-3">
         <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          席位占用
+          {{ t("settings.workspaces.summary.seatsUsed") }}
         </p>
         <p class="mt-1 text-2xl font-semibold text-foreground tabular-nums">
           {{ summary.seatsUsed }}
@@ -334,7 +334,7 @@ const summary = computed(() => {
         ]"
       >
         <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          席位已满
+          {{ t("settings.workspaces.summary.seatsFull") }}
         </p>
         <p
           :class="[
@@ -343,7 +343,7 @@ const summary = computed(() => {
           ]"
         >
           {{ summary.fullTeams }}
-          <span class="text-sm font-normal text-muted-foreground">个团队</span>
+          <span class="text-sm font-normal text-muted-foreground">{{ t("settings.workspaces.summary.teamsUnit") }}</span>
         </p>
       </div>
     </div>
@@ -366,33 +366,33 @@ const summary = computed(() => {
       >
         <div class="grid gap-2 sm:grid-cols-3">
           <div>
-            <Label for="ws-name">团队名</Label>
+            <Label for="ws-name">{{ t("settings.workspaces.createForm.nameLabel") }}</Label>
             <Input
               id="ws-name"
               v-model="newName"
-              placeholder="例如：张三课题组"
+              :placeholder="t('settings.workspaces.createForm.namePlaceholder')"
             />
           </div>
           <div>
-            <Label for="ws-slug">标识（URL 用）</Label>
+            <Label for="ws-slug">{{ t("settings.workspaces.createForm.slugLabel") }}</Label>
             <Input
               id="ws-slug"
               v-model="newSlug"
-              placeholder="zhangsan-lab"
+              :placeholder="t('settings.workspaces.createForm.slugPlaceholder')"
               @input="onSlugInput"
             />
           </div>
           <div>
-            <Label for="ws-seat">席位上限</Label>
+            <Label for="ws-seat">{{ t("settings.workspaces.createForm.seatLimitLabel") }}</Label>
             <Input id="ws-seat" v-model.number="newSeatLimit" type="number" min="1" max="500" />
           </div>
         </div>
         <div class="mt-2 flex gap-1.5">
           <Button type="submit" size="sm" :disabled="creating">
-            {{ creating ? "创建中…" : "创建" }}
+            {{ creating ? t("settings.workspaces.createForm.submitting") : t("settings.workspaces.createForm.submit") }}
           </Button>
           <Button type="button" variant="ghost" size="sm" @click="showCreate = false">
-            取消
+            {{ t("settings.workspaces.createForm.cancel") }}
           </Button>
         </div>
       </form>
@@ -404,11 +404,11 @@ const summary = computed(() => {
       @submit.prevent="submitJoin"
     >
       <div class="min-w-56 flex-1">
-        <Label for="ws-invite">有邀请码？粘贴加入</Label>
+        <Label for="ws-invite">{{ t("settings.workspaces.joinForm.label") }}</Label>
         <Input
           id="ws-invite"
           v-model="inviteCode"
-          placeholder="邀请码（一次性）"
+          :placeholder="t('settings.workspaces.joinForm.placeholder')"
           data-test="workspace-invite-input"
         />
       </div>
@@ -419,7 +419,7 @@ const summary = computed(() => {
         :disabled="joining"
         data-test="workspace-invite-submit"
       >
-        {{ joining ? "加入中…" : "加入" }}
+        {{ joining ? t("settings.workspaces.joinForm.submitting") : t("settings.workspaces.joinForm.submit") }}
       </Button>
     </form>
 
@@ -438,8 +438,8 @@ const summary = computed(() => {
     <EmptyState
       v-else-if="loaded && !loading && isEmpty && !error"
       data-test="workspaces-empty"
-      title="还没有加入任何团队"
-      description="创建一个团队并邀请同学，或粘贴导师给的邀请码加入。"
+      :title="t('settings.workspaces.emptyTitle')"
+      :description="t('settings.workspaces.emptyDesc')"
     />
 
     <ul v-else-if="!isEmpty" class="grid gap-2 sm:grid-cols-2">
@@ -464,7 +464,7 @@ const summary = computed(() => {
             :variant="ROLE_TONE[workspace.my_role]"
             class="shrink-0 whitespace-nowrap"
           >
-            {{ ROLE_LABELS[workspace.my_role] }}
+            {{ roleLabel(workspace.my_role) }}
           </Badge>
         </div>
         <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -473,7 +473,7 @@ const summary = computed(() => {
             {{ seatText(workspace) }}
           </span>
           <Badge v-if="workspace.seat_used >= workspace.seat_limit" variant="warning">
-            需扩容
+            {{ t("settings.workspaces.needExpandBadge") }}
           </Badge>
         </div>
         <!-- 席位进度条：席位是计费单位，「还剩几个」比纯数字更快看出来 -->
@@ -483,7 +483,7 @@ const summary = computed(() => {
           :aria-valuenow="workspace.seat_used"
           aria-valuemin="0"
           :aria-valuemax="workspace.seat_limit"
-          :aria-label="`${workspace.name} 席位占用`"
+          :aria-label="t('settings.workspaces.seatBarAria', { name: workspace.name })"
         >
           <div
             :data-test="`workspace-seat-bar-${workspace.workspace_id}`"
@@ -500,9 +500,9 @@ const summary = computed(() => {
           <template v-if="workspace.my_role === 'owner' || workspace.my_role === 'admin'">
             <Select
               :model-value="inviteRoleFor(workspace.workspace_id)"
-              :options="WORKSPACE_INVITE_ROLE_OPTIONS"
+              :options="workspaceInviteRoleOptions"
               :test-id="`workspace-invite-role-${workspace.workspace_id}`"
-              aria-label="受邀者角色"
+              :aria-label="t('settings.workspaces.inviteRoleAria')"
               :disabled="isSeatFull(workspace)"
               size="sm"
               class="min-w-[110px]"
@@ -512,17 +512,17 @@ const summary = computed(() => {
               variant="secondary"
               size="sm"
               :disabled="isSeatFull(workspace)"
-              :title="isSeatFull(workspace) ? '席位已满，扩容后才能邀请' : '生成一次性邀请码'"
+              :title="isSeatFull(workspace) ? t('settings.workspaces.inviteFullTitle') : t('settings.workspaces.inviteAvailableTitle')"
               @click="generateInvite(workspace.workspace_id, inviteRoleFor(workspace.workspace_id))"
             >
-              生成邀请码
+              {{ t("settings.workspaces.generateInviteBtn") }}
             </Button>
           </template>
           <RouterLink
             :to="{ name: 'workspace-detail', params: { id: workspace.workspace_id } }"
             :class="buttonVariants({ variant: 'ghost', size: 'sm' })"
           >
-            管理成员
+            {{ t("settings.workspaces.manageMembersBtn") }}
           </RouterLink>
         </div>
 
@@ -533,17 +533,17 @@ const summary = computed(() => {
           data-test="workspace-new-invite"
         >
           <p class="text-xs text-primary">
-            「{{ generatedInvite.workspaceName || workspace.name }}」邀请码（只显示这一次，请立即复制发给对方）
+            {{ t("settings.workspaces.inviteCardTitle", { name: generatedInvite.workspaceName || workspace.name }) }}
           </p>
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <code class="rounded bg-card px-2 py-1 text-sm">{{ generatedInvite.code }}</code>
-            <Badge variant="outline">{{ ROLE_LABELS[generatedInvite.role as WorkspaceRole] }}</Badge>
+            <Badge variant="outline">{{ roleLabel(generatedInvite.role as WorkspaceRole) }}</Badge>
             <span v-if="generatedInvite.expiresAt" class="text-xs text-muted-foreground tabular-nums">
-              有效期至 {{ formatDateTime(generatedInvite.expiresAt) }}
+              {{ t("settings.workspaces.expiresAt", { time: formatDateTime(generatedInvite.expiresAt) }) }}
             </span>
             <Button variant="ghost" size="sm" @click="copyCode">
               <Copy />
-              {{ copied ? "已复制" : "复制" }}
+              {{ copied ? t("settings.workspaces.copied") : t("settings.workspaces.copy") }}
             </Button>
           </div>
         </div>

@@ -7,6 +7,7 @@
  * - 低频素材、协作账户与管理员后台统一收进「更多」分组浮层。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   CircleEllipsis,
@@ -35,6 +36,7 @@ import {
   releaseScrollLock,
   removeOverlay,
 } from "@/lib/overlay";
+import LocaleSwitcher from "@/components/common/LocaleSwitcher.vue";
 import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { formatShortcut } from "@/utils/platform";
 
@@ -58,6 +60,7 @@ const emit = defineEmits<{
   (event: "logout"): void;
 }>();
 
+const { t } = useI18n();
 const reduced = useReducedMotion();
 
 // ===== X 式「更多」浮层控制 =====
@@ -220,7 +223,9 @@ const width = computed(() => (props.collapsed ? "4rem" : "16rem"));
 
 const appVersion = typeof __APP_VERSION__ === "undefined" ? "dev" : __APP_VERSION__;
 const appCommitSha = typeof __APP_COMMIT_SHA__ === "undefined" ? "dev" : __APP_COMMIT_SHA__;
-const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
+const versionTitle = computed(() =>
+  t("common.brand.versionTitle", { version: appVersion, sha: appCommitSha }),
+);
 </script>
 
 <template>
@@ -240,8 +245,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         v-if="props.collapsed"
         type="button"
         data-test="nav-expand"
-        aria-label="展开侧栏"
-        title="展开侧栏"
+        :aria-label="t('common.nav.sidebar.expand')"
+        :title="t('common.nav.sidebar.expand')"
         class="group/brand relative mx-auto size-9 shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('update:collapsed', false)"
       >
@@ -268,8 +273,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         <button
           type="button"
           data-test="open-command-palette"
-          aria-label="打开命令面板"
-          :title="`命令面板 (${formatShortcut('K')})`"
+          :aria-label="t('common.nav.sidebar.openCommand')"
+          :title="t('common.nav.sidebar.commandShortcut', { shortcut: formatShortcut('K') })"
           class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           @click="emit('openCommand')"
         >
@@ -278,8 +283,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         <button
           type="button"
           data-test="nav-collapse"
-          aria-label="收起侧栏"
-          :title="`收起侧栏 (${formatShortcut('B')})`"
+          :aria-label="t('common.nav.sidebar.collapse')"
+          :title="t('common.nav.sidebar.collapseShortcut', { shortcut: formatShortcut('B') })"
           class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           @click="emit('update:collapsed', true)"
         >
@@ -293,8 +298,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       <button
         type="button"
         data-test="open-command-palette"
-        aria-label="打开命令面板"
-        :title="`命令面板 (${formatShortcut('K')})`"
+        :aria-label="t('common.nav.sidebar.openCommand')"
+        :title="t('common.nav.sidebar.commandShortcut', { shortcut: formatShortcut('K') })"
         class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('openCommand')"
       >
@@ -303,7 +308,10 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
     </div>
 
     <!-- 高频 5 + 1 主轨菜单区（保持 overflow-visible 以免裁切 X 式浮层） -->
-    <nav class="app-nav__links flex min-w-0 flex-1 flex-col gap-1 px-3 py-2" aria-label="主导航">
+    <nav
+      class="app-nav__links flex min-w-0 flex-1 flex-col gap-1 px-3 py-2"
+      :aria-label="t('common.nav.sidebar.navAria')"
+    >
       <RouterLink
         v-for="item in props.leaves"
         :key="item.name"
@@ -312,14 +320,14 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         :aria-label="
           props.collapsed
             ? item.badge && item.badge > 0
-              ? `${item.label}（${item.badge} 项待我处理）`
+              ? t('common.nav.sidebar.taskBadge', { label: item.label, count: item.badge })
               : item.label
             : undefined
         "
         :title="
           props.collapsed
             ? item.badge && item.badge > 0
-              ? `${item.label}（${item.badge} 项待我处理）`
+              ? t('common.nav.sidebar.taskBadge', { label: item.label, count: item.badge })
               : item.label
             : undefined
         "
@@ -362,15 +370,15 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           :aria-label="
             props.collapsed
               ? activeMoreItem
-                ? `更多（当前：${activeMoreItem.label}）`
-                : '更多'
+                ? t('common.nav.sidebar.moreActiveAria', { label: activeMoreItem.label })
+                : t('common.nav.sidebar.moreShort')
               : undefined
           "
           :title="
             props.collapsed
               ? activeMoreItem
-                ? `更多（${activeMoreItem.label}）`
-                : '更多'
+                ? t('common.nav.sidebar.moreActiveTitle', { label: activeMoreItem.label })
+                : t('common.nav.sidebar.moreShort')
               : undefined
           "
           class="relative flex min-h-10 w-full cursor-pointer items-center gap-3 overflow-hidden rounded-lg px-3 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
@@ -388,7 +396,9 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             aria-hidden="true"
             class="absolute top-2 right-2.5 size-1.5 rounded-full bg-primary"
           />
-          <span v-if="!props.collapsed" class="truncate whitespace-nowrap">更多</span>
+          <span v-if="!props.collapsed" class="truncate whitespace-nowrap">{{
+            t("common.nav.sidebar.moreShort")
+          }}</span>
           <span
             v-if="!props.collapsed && activeMoreItem"
             class="ml-auto max-w-[92px] truncate rounded-md bg-background/70 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground"
@@ -402,7 +412,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             v-if="moreOpen"
             data-test="nav-more-popover"
             role="menu"
-            aria-label="更多功能"
+            :aria-label="t('common.nav.sidebar.more')"
             class="absolute z-50 max-h-[min(68vh,460px)] overflow-y-auto rounded-2xl border border-border-strong bg-popover p-2 text-popover-foreground shadow-raised"
             :class="
               props.collapsed
@@ -447,7 +457,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       </div>
     </nav>
 
-    <!-- 底部工具区：意见反馈 + 无框纯图标主题切换 -->
+    <!-- 底部工具区：意见反馈 + 语言切换 + 无框纯图标主题切换 -->
     <div
       v-if="!props.collapsed"
       class="flex items-center gap-1 px-3 pb-2"
@@ -459,20 +469,22 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         @click="emit('openFeedback')"
       >
         <MessageSquarePlus :size="16" aria-hidden="true" class="shrink-0" />
-        <span class="truncate">意见反馈</span>
+        <span class="truncate">{{ t("common.nav.sidebar.feedback") }}</span>
       </button>
+      <LocaleSwitcher test-prefix="sidebar-locale" variant="icon" placement="top-end" />
       <ThemeModeMenu test-prefix="sidebar-theme-mode" variant="icon" placement="top-end" />
     </div>
     <div
       v-else
       class="flex flex-col items-center gap-1 px-2 pb-2"
     >
+      <LocaleSwitcher test-prefix="sidebar-locale" variant="icon" placement="top-start" />
       <ThemeModeMenu test-prefix="sidebar-theme-mode" variant="icon" placement="top-start" />
       <button
         type="button"
         data-test="nav-feedback"
-        aria-label="意见反馈"
-        title="意见反馈"
+        :aria-label="t('common.nav.sidebar.feedback')"
+        :title="t('common.nav.sidebar.feedback')"
         class="flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
         @click="emit('openFeedback')"
       >
@@ -489,8 +501,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
         v-if="props.collapsed"
         type="button"
         data-test="nav-avatar"
-        :aria-label="`${props.username} · 展开侧栏`"
-        :title="`${props.username} · 展开侧栏`"
+        :aria-label="t('common.nav.sidebar.avatarExpand', { username: props.username })"
+        :title="t('common.nav.sidebar.avatarExpand', { username: props.username })"
         class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('update:collapsed', false)"
       >
@@ -513,8 +525,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       <button
         v-if="!props.collapsed"
         type="button"
-        aria-label="退出登录"
-        title="退出登录"
+        :aria-label="t('common.nav.sidebar.logout')"
+        :title="t('common.nav.sidebar.logout')"
         class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         @click="emit('logout')"
       >
@@ -543,7 +555,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
       <div v-if="props.mobileOpen" class="fixed inset-0 z-50 md:hidden">
         <Motion
           as="button"
-          aria-label="关闭导航"
+          :aria-label="t('common.nav.sidebar.mobileNavClose')"
           :initial="{ opacity: 0 }"
           :animate="{ opacity: 1 }"
           :exit="{ opacity: 0, transition: { duration: reduced ? DURATION.micro : DURATION.fast, ease: EASE_IN } }"
@@ -556,7 +568,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           :ref="setSheet"
           role="dialog"
           aria-modal="true"
-          aria-label="导航"
+          :aria-label="t('common.nav.sidebar.mobileNavDrawerAria')"
           :initial="{ x: reduced ? 0 : '-100%', opacity: reduced ? 0 : 1 }"
           :animate="{ x: 0, opacity: 1 }"
           :exit="{
@@ -574,12 +586,14 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
           <div class="flex min-h-14 shrink-0 items-center gap-2.5 px-4">
             <img src="/logo.svg" alt="" aria-hidden="true" class="size-8" />
             <div class="min-w-0 flex-1">
-              <p class="text-[15px] font-semibold tracking-tight">VeriPaper</p>
-              <p class="text-[11px] tracking-wide text-muted-foreground">证据驱动的学术综述</p>
+              <p class="text-[15px] font-semibold tracking-tight">{{ t("common.brand.name") }}</p>
+              <p class="text-[11px] tracking-wide text-muted-foreground">
+                {{ t("common.brand.evidenceTagline") }}
+              </p>
             </div>
             <button
               type="button"
-              aria-label="关闭导航"
+              :aria-label="t('common.nav.sidebar.mobileNavClose')"
               class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
               @click="emit('update:mobileOpen', false)"
             >
@@ -591,19 +605,22 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             <button
               type="button"
               data-test="mobile-open-command"
-              :aria-label="`快速搜索 (${formatShortcut('K')})`"
+              :aria-label="t('common.nav.sidebar.mobileQuickSearch', { shortcut: formatShortcut('K') })"
               class="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               @click="openMobileCommand"
             >
               <span class="flex items-center gap-2">
                 <Search :size="14" aria-hidden="true" />
-                <span>打开命令面板…</span>
+                <span>{{ t("common.nav.sidebar.mobileOpenCommand") }}</span>
               </span>
               <kbd class="font-mono text-[10px] text-muted-foreground">{{ formatShortcut("K") }}</kbd>
             </button>
           </div>
 
-          <nav class="app-nav__links flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2" aria-label="移动端导航">
+          <nav
+            class="app-nav__links flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2"
+            :aria-label="t('common.nav.sidebar.mobileNavAria')"
+          >
             <RouterLink
               v-for="item in props.leaves"
               :key="item.name"
@@ -661,8 +678,8 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             <button
               type="button"
               data-test="nav-feedback-mobile"
-              aria-label="意见反馈"
-              title="意见反馈"
+              :aria-label="t('common.nav.sidebar.feedback')"
+              :title="t('common.nav.sidebar.feedback')"
               class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
               @click="
                 closeMobileIfOpen();
@@ -673,7 +690,7 @@ const versionTitle = `VeriPaper v${appVersion} · 提交 ${appCommitSha}`;
             </button>
             <button
               type="button"
-              aria-label="退出登录"
+              :aria-label="t('common.nav.sidebar.logout')"
               class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
               @click="emit('logout')"
             >

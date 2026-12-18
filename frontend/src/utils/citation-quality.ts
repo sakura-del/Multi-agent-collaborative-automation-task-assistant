@@ -6,12 +6,30 @@
  * 比报错更危险。
  */
 import type { QualityFlag, SourceType } from "@/api/types";
+import { isEnglishLocale } from "@/i18n";
 
-export const QUALITY_FLAG_LABELS: Record<QualityFlag, string> = {
+/* i18n-ignore-start */
+const QUALITY_FLAG_LABELS_ZH: Record<QualityFlag, string> = {
   retracted: "已撤稿",
   preprint: "预印本",
   low_citation: "低被引",
 };
+/* i18n-ignore-end */
+
+const QUALITY_FLAG_LABELS_EN: Record<QualityFlag, string> = {
+  retracted: "Retracted",
+  preprint: "Preprint",
+  low_citation: "Low Citations",
+};
+
+export const QUALITY_FLAG_LABELS: Record<QualityFlag, string> = new Proxy(
+  QUALITY_FLAG_LABELS_ZH,
+  {
+    get(_, prop: QualityFlag) {
+      return (isEnglishLocale() ? QUALITY_FLAG_LABELS_EN : QUALITY_FLAG_LABELS_ZH)[prop];
+    },
+  },
+);
 
 const QUALITY_FLAG_VALUES: readonly QualityFlag[] = ["retracted", "preprint", "low_citation"];
 const SOURCE_TYPE_VALUES: readonly SourceType[] = ["peer_reviewed", "preprint", "other"];
@@ -130,8 +148,12 @@ export function decorateCitationMarkers(html: string, options: CitationMarkerOpt
         "citation-marker inline cursor-pointer rounded-[2px] px-0.5 font-semibold transition-colors " +
         (isRetracted ? "bg-destructive/10 text-destructive" : "text-primary hover:bg-primary/10");
       const title = isRetracted
-        ? "该文献已被撤稿：点击查看来源与论断核验"
-        : `查看 [${index}] 的来源与论断核验`;
+        ? isEnglishLocale()
+          ? "Retracted paper: click to inspect source and claim verification"
+          : "该文献已被撤稿：点击查看来源与论断核验" // i18n-ignore
+        : isEnglishLocale()
+          ? `Inspect source & claim verification for [${index}]`
+          : `查看 [${index}] 的来源与论断核验`; // i18n-ignore
       const testAttr = isRetracted
         ? ' data-test="retracted-citation"'
         : ' data-test="citation-marker"';

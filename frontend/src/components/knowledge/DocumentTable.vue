@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { Ellipsis, Loader2, Sparkles, Table2, Trash2 } from "lucide-vue-next";
 
 import DocTypeIcon from "@/components/knowledge/DocTypeIcon.vue";
@@ -47,6 +48,7 @@ const emit = defineEmits<{
   startExtraction: [docId: string];
 }>();
 
+const { t } = useI18n();
 const openMenuId = ref<string | null>(null);
 const confirming = ref<string | null>(null);
 
@@ -76,15 +78,23 @@ interface StatusVisual {
 
 function statusMeta(status: KnowledgeDocument["index_status"]): StatusVisual {
   if (status === "ready") {
-    return { dot: "bg-success", labelClass: "text-muted-foreground", label: "就绪" };
+    return {
+      dot: "bg-success",
+      labelClass: "text-muted-foreground",
+      label: t("knowledge.table.status.ready"),
+    };
   }
   if (status === "failed") {
-    return { dot: "bg-warning", labelClass: "text-warning font-medium", label: "失败" };
+    return {
+      dot: "bg-warning",
+      labelClass: "text-warning font-medium",
+      label: t("knowledge.table.status.failed"),
+    };
   }
   return {
     dot: "bg-primary animate-pulse motion-reduce:animate-none",
     labelClass: "text-primary",
-    label: "索引中",
+    label: t("knowledge.table.status.indexing"),
   };
 }
 
@@ -185,8 +195,12 @@ onBeforeUnmount(() => {
             :data-test="`document-select-${doc.id}`"
             :checked="selectedSet.has(doc.id)"
             :disabled="doc.index_status !== 'ready' || isDeleting(doc.id)"
-            :aria-label="`选择 ${doc.title}`"
-            :title="doc.index_status === 'ready' ? '勾选加入抽取表或新建综述' : '仅已就绪文档可选中'"
+            :aria-label="t('knowledge.table.selectDocAria', { title: doc.title })"
+            :title="
+              doc.index_status === 'ready'
+                ? t('knowledge.table.selectReadyTitleGrid')
+                : t('knowledge.table.selectNotReadyTitleGrid')
+            "
             class="size-4 cursor-pointer rounded accent-primary transition-opacity disabled:cursor-not-allowed disabled:opacity-30"
             :class="
               selectedSet.has(doc.id) || openMenuId === doc.id
@@ -204,8 +218,12 @@ onBeforeUnmount(() => {
               :disabled="isDeleting(doc.id)"
               :aria-expanded="openMenuId === doc.id"
               aria-haspopup="menu"
-              :aria-label="`操作 ${doc.title}`"
-              :title="isDeleting(doc.id) ? '正在移出…' : '更多操作'"
+              :aria-label="t('knowledge.table.actionsAria', { title: doc.title })"
+              :title="
+                isDeleting(doc.id)
+                  ? t('knowledge.table.removingTitle')
+                  : t('knowledge.table.moreActionsTitle')
+              "
               class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border border-transparent text-muted-foreground transition-all hover:border-border hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               :class="
                 openMenuId === doc.id || isDeleting(doc.id)
@@ -241,7 +259,7 @@ onBeforeUnmount(() => {
                       @click="handleStartTask(doc.id)"
                     >
                       <Sparkles :size="13" class="shrink-0 text-primary" aria-hidden="true" />
-                      <span>用此篇发起综述</span>
+                      <span>{{ t("knowledge.table.actions.startTask") }}</span>
                     </button>
                     <button
                       type="button"
@@ -250,7 +268,7 @@ onBeforeUnmount(() => {
                       @click="handleStartExtraction(doc.id)"
                     >
                       <Table2 :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span>加入论文抽取表</span>
+                      <span>{{ t("knowledge.table.actions.addToExtraction") }}</span>
                     </button>
                     <div class="my-1 h-px bg-border/70" />
                   </template>
@@ -263,13 +281,13 @@ onBeforeUnmount(() => {
                     @click="confirming = doc.id"
                   >
                     <Trash2 :size="13" :stroke-width="1.5" aria-hidden="true" />
-                    <span>移出知识库</span>
+                    <span>{{ t("knowledge.table.actions.removeFromKb") }}</span>
                   </button>
                 </template>
 
                 <div v-else class="space-y-2 rounded-lg bg-destructive/6 p-2">
                   <p class="text-[11px] leading-4 text-foreground/90">
-                    确认永久移除该文档及所有索引分块？
+                    {{ t("knowledge.table.deleteMenuConfirmText") }}
                   </p>
                   <div class="flex items-center justify-end gap-1.5">
                     <button
@@ -278,7 +296,7 @@ onBeforeUnmount(() => {
                       class="inline-flex h-6 items-center rounded-md border border-border bg-background px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                       @click="confirming = null"
                     >
-                      取消
+                      {{ t("common.actions.cancel") }}
                     </button>
                     <button
                       type="button"
@@ -286,7 +304,7 @@ onBeforeUnmount(() => {
                       class="inline-flex h-6 items-center rounded-md bg-destructive px-2 text-[11px] font-medium text-destructive-foreground transition-opacity hover:opacity-90"
                       @click="confirmRemove(doc.id)"
                     >
-                      确认移出
+                      {{ t("knowledge.table.deleteMenuConfirmBtn") }}
                     </button>
                   </div>
                 </div>
@@ -316,7 +334,11 @@ onBeforeUnmount(() => {
           v-if="doc.index_status === 'failed'"
           class="line-clamp-2 pt-0.5 text-[11.5px] text-destructive"
         >
-          索引失败{{ doc.failure_reason ? `：${doc.failure_reason}` : "" }}
+          {{
+            doc.failure_reason
+              ? t("knowledge.table.indexFailedWithReason", { reason: doc.failure_reason })
+              : t("knowledge.table.indexFailed")
+          }}
         </p>
       </div>
 
@@ -327,7 +349,9 @@ onBeforeUnmount(() => {
         <div class="flex min-w-0 items-center gap-1.5 truncate">
           <span class="truncate">{{ docSourceLabel(doc.source) }}</span>
           <span aria-hidden="true">·</span>
-          <span class="shrink-0 tabular-nums">{{ doc.chunk_count }} 分块</span>
+          <span class="shrink-0 tabular-nums">{{
+            t("knowledge.table.chunksCount", { count: doc.chunk_count })
+          }}</span>
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
@@ -358,35 +382,39 @@ onBeforeUnmount(() => {
               data-test="document-select-all"
               :checked="allReadySelected"
               :disabled="!readyDocuments.length"
-              aria-label="全选已就绪文档"
+              :aria-label="t('knowledge.table.selectAllAria')"
               class="accent-primary"
               @change="emit('toggleSelectAll')"
             />
           </th>
-          <th scope="col" class="px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">标题</th>
-          <th scope="col" class="w-20 px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">类型</th>
+          <th scope="col" class="px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
+            {{ t("knowledge.table.columns.title") }}
+          </th>
+          <th scope="col" class="w-20 px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
+            {{ t("knowledge.table.columns.type") }}
+          </th>
           <th
             v-if="showSource"
             scope="col"
             data-test="doc-col-source"
             class="w-24 px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground"
           >
-            来源
+            {{ t("knowledge.table.columns.source") }}
           </th>
           <th scope="col" class="w-24 px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
-            索引状态
+            {{ t("knowledge.table.columns.status") }}
           </th>
           <th scope="col" class="w-18 px-3 py-2.5 text-right text-xs font-medium whitespace-nowrap text-muted-foreground">
-            分块
+            {{ t("knowledge.table.columns.chunks") }}
           </th>
           <th
             scope="col"
             class="w-36 px-3 py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground max-lg:hidden"
           >
-            创建时间
+            {{ t("knowledge.table.columns.createdAt") }}
           </th>
           <th scope="col" class="w-12 px-2 py-2.5">
-            <span class="sr-only">操作</span>
+            <span class="sr-only">{{ t("knowledge.table.columns.actions") }}</span>
           </th>
         </tr>
       </thead>
@@ -402,19 +430,23 @@ onBeforeUnmount(() => {
             isDeleting(doc.id) ? 'pointer-events-none opacity-50' : '',
           ]"
         >
-          <td v-if="selectable" class="px-3 py-2.5" data-label="选择">
+          <td v-if="selectable" class="px-3 py-2.5" :data-label="t('knowledge.table.columns.select')">
             <input
               type="checkbox"
               :data-test="`document-select-${doc.id}`"
               :checked="selectedSet.has(doc.id)"
               :disabled="doc.index_status !== 'ready' || isDeleting(doc.id)"
-              :aria-label="`选择 ${doc.title}`"
-              :title="doc.index_status === 'ready' ? '勾选加入论文抽取表' : '仅已就绪文档可加入抽取表'"
+              :aria-label="t('knowledge.table.selectDocAria', { title: doc.title })"
+              :title="
+                doc.index_status === 'ready'
+                  ? t('knowledge.table.selectReadyTitleList')
+                  : t('knowledge.table.selectNotReadyTitleList')
+              "
               class="accent-primary"
               @change="emit('toggleSelect', doc.id)"
             />
           </td>
-          <td class="px-3 py-2.5" data-label="标题">
+          <td class="px-3 py-2.5" :data-label="t('knowledge.table.columns.title')">
             <div class="flex items-center gap-2.5">
               <DocTypeIcon :type="doc.doc_type" size="sm" />
               <div class="min-w-0">
@@ -432,13 +464,17 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </td>
-          <td class="px-3 py-2.5" data-label="类型">
+          <td class="px-3 py-2.5" :data-label="t('knowledge.table.columns.type')">
             <Badge variant="outline">{{ docTypeLabel(doc.doc_type) }}</Badge>
           </td>
-          <td v-if="showSource" class="px-3 py-2.5 whitespace-nowrap text-xs text-muted-foreground" data-label="来源">
+          <td
+            v-if="showSource"
+            class="px-3 py-2.5 whitespace-nowrap text-xs text-muted-foreground"
+            :data-label="t('knowledge.table.columns.source')"
+          >
             {{ docSourceLabel(doc.source) }}
           </td>
-          <td class="px-3 py-2.5" data-label="索引状态">
+          <td class="px-3 py-2.5" :data-label="t('knowledge.table.columns.status')">
             <span class="inline-flex items-center gap-1.5 text-xs" :class="statusMeta(doc.index_status).labelClass">
               <span class="size-1.5 rounded-full" :class="statusMeta(doc.index_status).dot" aria-hidden="true" />
               <span>{{ statusMeta(doc.index_status).label }}</span>
@@ -447,22 +483,26 @@ onBeforeUnmount(() => {
               v-if="doc.index_status === 'failed'"
               class="mt-1 block text-xs text-destructive"
             >
-              索引失败{{ doc.failure_reason ? `：${doc.failure_reason}` : "" }}
+              {{
+                doc.failure_reason
+                  ? t("knowledge.table.indexFailedWithReason", { reason: doc.failure_reason })
+                  : t("knowledge.table.indexFailed")
+              }}
             </span>
           </td>
           <td
             class="px-3 py-2.5 text-right text-muted-foreground tabular-nums"
-            data-label="分块"
+            :data-label="t('knowledge.table.columns.chunks')"
           >
             {{ doc.chunk_count }}
           </td>
           <td
             class="px-3 py-2.5 text-xs whitespace-nowrap text-muted-foreground max-lg:hidden"
-            data-label="创建时间"
+            :data-label="t('knowledge.table.columns.createdAt')"
           >
             {{ formatDateTime(doc.created_at) }}
           </td>
-          <td class="px-2 py-2.5" data-label="操作" data-test="doc-menu-wrap">
+          <td class="px-2 py-2.5" :data-label="t('knowledge.table.columns.actions')" data-test="doc-menu-wrap">
             <div class="relative flex shrink-0 items-center justify-end">
               <button
                 type="button"
@@ -470,8 +510,12 @@ onBeforeUnmount(() => {
                 :disabled="isDeleting(doc.id)"
                 :aria-expanded="openMenuId === doc.id"
                 aria-haspopup="menu"
-                :aria-label="`操作 ${doc.title}`"
-                :title="isDeleting(doc.id) ? '正在移出…' : '更多操作'"
+                :aria-label="t('knowledge.table.actionsAria', { title: doc.title })"
+                :title="
+                  isDeleting(doc.id)
+                    ? t('knowledge.table.removingTitle')
+                    : t('knowledge.table.moreActionsTitle')
+                "
                 class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 :class="
                   openMenuId === doc.id || isDeleting(doc.id)
@@ -511,7 +555,7 @@ onBeforeUnmount(() => {
                         @click="handleStartTask(doc.id)"
                       >
                         <Sparkles :size="13" class="shrink-0 text-primary" aria-hidden="true" />
-                        <span>用此篇发起综述</span>
+                        <span>{{ t("knowledge.table.actions.startTask") }}</span>
                       </button>
                       <button
                         type="button"
@@ -520,7 +564,7 @@ onBeforeUnmount(() => {
                         @click="handleStartExtraction(doc.id)"
                       >
                         <Table2 :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span>加入论文抽取表</span>
+                        <span>{{ t("knowledge.table.actions.addToExtraction") }}</span>
                       </button>
                       <div class="my-1 h-px bg-border/70" />
                     </template>
@@ -533,13 +577,13 @@ onBeforeUnmount(() => {
                       @click="confirming = doc.id"
                     >
                       <Trash2 :size="13" :stroke-width="1.5" aria-hidden="true" />
-                      <span>移出知识库</span>
+                      <span>{{ t("knowledge.table.actions.removeFromKb") }}</span>
                     </button>
                   </template>
 
                   <div v-else class="space-y-2 rounded-lg bg-destructive/6 p-2">
                     <p class="text-[11px] leading-4 text-foreground/90">
-                      确认永久移除该文档及所有索引分块？
+                      {{ t("knowledge.table.deleteMenuConfirmText") }}
                     </p>
                     <div class="flex items-center justify-end gap-1.5">
                       <button
@@ -548,7 +592,7 @@ onBeforeUnmount(() => {
                         class="inline-flex h-6 items-center rounded-md border border-border bg-background px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                         @click="confirming = null"
                       >
-                        取消
+                        {{ t("common.actions.cancel") }}
                       </button>
                       <button
                         type="button"
@@ -556,7 +600,7 @@ onBeforeUnmount(() => {
                         class="inline-flex h-6 items-center rounded-md bg-destructive px-2 text-[11px] font-medium text-destructive-foreground transition-opacity hover:opacity-90"
                         @click="confirmRemove(doc.id)"
                       >
-                        确认移出
+                        {{ t("knowledge.table.deleteMenuConfirmBtn") }}
                       </button>
                     </div>
                   </div>

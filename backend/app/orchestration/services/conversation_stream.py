@@ -26,6 +26,7 @@ from typing import Any
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
+from app.core.i18n import DEFAULT_LOCALE, SupportedLocale
 from app.core.logging import get_logger
 from app.db.models.conversation import Conversation, Message
 from app.llm.models import Message as LLMMessage
@@ -34,11 +35,18 @@ from app.tools.agent import ToolContext, get_tool, invoke_tool, list_tools
 
 logger = get_logger(__name__)
 
-#: 会话系统提示（P0 只做定位与边界声明；工具清单 P1 接入）
+#: 会话系统提示（中/英文双语；P0 只做定位与边界声明；工具清单 P1 接入）
 SYSTEM_PROMPT = (
     "你是 VeriPaper 的研究助理，帮助用户检索文献、生成带引用的文献综述。"
     "回答用简体中文，简洁、有据可依；不确定时直说不确定，不要编造文献。"
     "涉及具体综述任务时，提示用户可以新建任务（左侧「新建任务」或直接说主题）。"
+)
+
+SYSTEM_PROMPT_EN = (
+    "You are VeriPaper's research assistant, helping users search literature and draft evidence-grounded reviews. "
+    "Respond concisely in clear academic English by default (or match the user's message language when explicitly requested), "
+    "and never fabricate citations or sources. "
+    "When the user wants a full systematic synthesis, remind them they can create a new task directly."
 )
 
 #: 单轮上下文回溯上限（沿 parent 链；更早的轮次不进上下文——P1 接会话摘要）
@@ -66,6 +74,26 @@ TOOL_POLICY = (
     "应逐步进行：先提议下一步，拿到结果再决定下一步，不要一次抛出一串操作，"
     "也不要在用户拒绝后重复提议同一个操作。"
 )
+
+TOOL_POLICY_EN = (
+    "\n\nYou may invoke tools to inspect tasks, quotas, the reference library, or the knowledge base, "
+    "search the web, create/cancel tasks, or import references. "
+    "Read-only tools run immediately; write actions require explicit user approval before claiming completion. "
+    "Rely strictly on actual tool outputs and never mention internal tool identifiers "
+    "(e.g. search_web, search_knowledge, create_task), raw JSON arguments, or tool_call_id in replies."
+    "\nAfter the user approves a write action, you automatically receive the execution result to continue the turn; "
+    "propose multi-step workflows one action at a time and do not re-propose a declined action."
+)
+
+
+def system_prompt_for_locale(locale: SupportedLocale, *, use_tools: bool = False) -> str:
+    """根据用户语言返回对应的系统提示词（与工具策略合并进单条 system 消息）。"""
+    base = SYSTEM_PROMPT_EN if locale == "en" else SYSTEM_PROMPT
+    if not use_tools:
+        return base
+    policy = TOOL_POLICY_EN if locale == "en" else TOOL_POLICY
+    return f"{base}{policy}"
+
 
 #: 工具执行 keepalive 间隔（秒）：可等待工具（wait_seconds 轮询）执行期间
 #: 流上没有 delta，Cloudflare 约 100s 空闲会掐断连接——必须周期性发帧。
@@ -117,7 +145,12 @@ def sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-async def build_context(session: Any, message: Message) -> list[LLMMessage]:
+async def build_context(
+    session: Any,
+    message: Message,
+    *,
+    locale: SupportedLocale = DEFAULT_LOCALE,
+) -> list[LLMMessage]:
     """沿 parent 链回溯组装上下文（祖先 → 当前消息的父节点），倒序再翻转。"""
     chain: list[Message] = []
     cursor: uuid.UUID | None = message.parent_id
@@ -129,7 +162,9 @@ async def build_context(session: Any, message: Message) -> list[LLMMessage]:
         cursor = row.parent_id
     chain.reverse()
 
-    llm_messages: list[LLMMessage] = [LLMMessage(role=MessageRole.SYSTEM, content=SYSTEM_PROMPT)]
+    llm_messages: list[LLMMessage] = [
+        LLMMessage(role=MessageRole.SYSTEM, content=system_prompt_for_locale(locale))
+    ]
     for row in chain:
         if not row.content.strip():
             continue
@@ -144,7 +179,12 @@ async def build_context(session: Any, message: Message) -> list[LLMMessage]:
                 f"- {item.get('title', '未命名文档')}（document_id={item.get('document_id', '')}）"
                 for item in attachments
             )
-            content = f"{content}\n\n[本条消息附带的知识库文档]\n{lines}"
+            header = (
+                "[Attached Knowledge Base Documents]"
+                if locale == "en"
+                else "[本条消息附带的知识库文档]"
+            )
+            content = f"{content}\n\n{header}\n{lines}"
         llm_messages.append(
             LLMMessage(
                 role=MessageRole.USER if row.role == "user" else MessageRole.ASSISTANT,
@@ -222,11 +262,13 @@ class ConversationStreamer:
         *,
         tool_context: ToolContext | None = None,
         tools_enabled: bool = False,
+        locale: SupportedLocale = DEFAULT_LOCALE,
     ) -> None:
         self._session_factory = session_factory
         self._llm = llm
         self._tool_context = tool_context
         self._tools_enabled = tools_enabled
+        self._locale: SupportedLocale = locale
 
     def _tool_schemas(self) -> list[ToolSchema]:
         return [
@@ -265,14 +307,14 @@ class ConversationStreamer:
                 return
 
             use_tools = self._tools_enabled and self._tool_context is not None
-            context = await build_context(session, message)
+            context = await build_context(session, message, locale=self._locale)
             if use_tools and context:
                 # ⚠️ 必须**合并**进原系统提示，不能追加第二条 system：
                 # 平台网关（Qwen）只允许 system 出现在最前且不接受第二条，
                 # 否则 400「System message must be at the beginning」。
                 context[0] = LLMMessage(
                     role=MessageRole.SYSTEM,
-                    content=f"{context[0].content or ''}{TOOL_POLICY}",
+                    content=system_prompt_for_locale(self._locale, use_tools=True),
                 )
             tools = self._tool_schemas() if use_tools else None
 

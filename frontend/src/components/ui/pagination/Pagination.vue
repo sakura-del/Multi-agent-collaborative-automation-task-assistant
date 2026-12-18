@@ -8,6 +8,7 @@
  * 3. 省略号悬停/聚焦时 `…` 缩掉、双向箭头浮出，点击一次跳 `jump` 页。
  */
 import { computed, useId } from "vue";
+import { useI18n } from "vue-i18n";
 import { AnimatePresence, LayoutGroup, Motion, useReducedMotion } from "motion-v";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-vue-next";
 
@@ -38,7 +39,7 @@ const props = withDefaults(
     siblings: 1,
     boundaries: 1,
     jump: 5,
-    ariaLabel: "分页",
+    ariaLabel: undefined,
     prevTestid: undefined,
     nextTestid: undefined,
     disabled: false,
@@ -51,8 +52,10 @@ const emit = defineEmits<{
   (event: "change", page: number): void;
 }>();
 
+const { t } = useI18n();
 const reduced = useReducedMotion();
 const groupId = useId();
+const resolvedAriaLabel = computed(() => props.ariaLabel ?? t("common.pagination.ariaLabel"));
 
 /** 所有控件共用：32/36px 高、胶囊圆角、等宽数字、按下 0.94。 */
 const CONTROL =
@@ -83,7 +86,7 @@ function isCurrent(item: number | string): boolean {
 </script>
 
 <template>
-  <nav :aria-label="props.ariaLabel" :class="cn('flex', props.class)">
+  <nav :aria-label="resolvedAriaLabel" :class="cn('flex', props.class)">
     <LayoutGroup :id="groupId">
       <ul class="relative flex items-center gap-0.5 sm:gap-1">
         <li>
@@ -96,7 +99,7 @@ function isCurrent(item: number | string): boolean {
                 'text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
               )
             "
-            aria-label="上一页"
+            :aria-label="t('common.pagination.prevPage')"
             :disabled="props.disabled || current === 1"
             @click="go(current - 1)"
           >
@@ -125,7 +128,9 @@ function isCurrent(item: number | string): boolean {
                 )
               "
               :aria-label="
-                item === 'ellipsis-start' ? `向前 ${props.jump} 页` : `向后 ${props.jump} 页`
+                item === 'ellipsis-start'
+                  ? t('common.pagination.jumpBack', { jump: props.jump })
+                  : t('common.pagination.jumpForward', { jump: props.jump })
               "
               :disabled="props.disabled"
               @click="go(item === 'ellipsis-start' ? current - props.jump : current + props.jump)"
@@ -154,7 +159,7 @@ function isCurrent(item: number | string): boolean {
               type="button"
               :class="cn(CONTROL, 'disabled:pointer-events-none disabled:opacity-60', isCurrent(item) ? 'font-medium text-background' : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')"
               :aria-current="isCurrent(item) ? 'page' : undefined"
-              :aria-label="`第 ${item} 页`"
+              :aria-label="t('common.pagination.pageLabel', { page: item })"
               :disabled="props.disabled"
               @click="go(item)"
             >
@@ -181,7 +186,7 @@ function isCurrent(item: number | string): boolean {
                 'text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
               )
             "
-            aria-label="下一页"
+            :aria-label="t('common.pagination.nextPage')"
             :disabled="props.disabled || current === total"
             @click="go(current + 1)"
           >

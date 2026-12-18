@@ -1223,20 +1223,22 @@ class TaskExecution:
                 refresh.notified = True
                 await session.commit()
 
+            from app.core.i18n import render_refresh_notify_email, resolve_locale
             from app.services.email_sender import get_cached_email_sender
 
             settings = get_settings()
-            link = f"{settings.email.frontend_base_url.rstrip('/')}/tasks/{outcome.task_id}"
-            titles = "\n".join(f"- {title}" for title in outcome.new_titles[:5])
-            body = (
-                f"《{outcome.task_title}》本期新增 {outcome.new_count} 篇文献。\n\n"
-                f"{titles}\n\n"
-                f"完整摘要与新增文献清单：{link}\n\n"
-                "（这是定时重跑的汇报邮件；可在任务详情页关闭排期或改为不发邮件。）"
+            user_locale = resolve_locale(user_locale=getattr(user, "preferred_locale", None))
+            subject, body = render_refresh_notify_email(
+                base_url=settings.email.frontend_base_url,
+                task_id=str(outcome.task_id),
+                task_title=outcome.task_title,
+                new_count=outcome.new_count,
+                new_titles=list(outcome.new_titles[:5]),
+                locale=user_locale,
             )
             await get_cached_email_sender().send(
                 to=email,
-                subject=f"【VeriPaper】《{outcome.task_title}》新增 {outcome.new_count} 篇证据",
+                subject=subject,
                 body=body,
             )
         except Exception as exc:

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   Loader2,
   MessageSquarePlus,
@@ -28,6 +29,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ command: [payload: TaskControl] }>();
+const { t } = useI18n();
 
 const confirmingCancel = ref(false);
 const supplyingInput = ref(false);
@@ -80,7 +82,7 @@ function pauseInsteadOfCancel() {
 function submitSupplyInput() {
   const text = supplyText.value.trim();
   if (!text) {
-    supplyError.value = "请输入要补充的内容";
+    supplyError.value = t("tasks.toolbar.supplyRequiredError");
     return;
   }
   supplyError.value = null;
@@ -112,7 +114,7 @@ function submitSupplyInput() {
         aria-hidden="true"
       />
       <Pause v-else :size="15" aria-hidden="true" />
-      <span>{{ activeCommand === "pause" ? "暂停中…" : "暂停" }}</span>
+      <span>{{ activeCommand === "pause" ? t("tasks.toolbar.pausing") : t("tasks.toolbar.pause") }}</span>
     </Button>
 
     <Button
@@ -131,7 +133,7 @@ function submitSupplyInput() {
         aria-hidden="true"
       />
       <Play v-else :size="15" aria-hidden="true" />
-      <span>{{ activeCommand === "resume" ? "恢复中…" : "恢复" }}</span>
+      <span>{{ activeCommand === "resume" ? t("tasks.toolbar.resuming") : t("tasks.toolbar.resume") }}</span>
     </Button>
 
     <Button
@@ -150,7 +152,7 @@ function submitSupplyInput() {
         aria-hidden="true"
       />
       <RotateCcw v-else :size="15" aria-hidden="true" />
-      <span>{{ activeCommand === "retry_node" ? "重试中…" : "重试节点" }}</span>
+      <span>{{ activeCommand === "retry_node" ? t("tasks.toolbar.retryingNode") : t("tasks.toolbar.retryNode") }}</span>
     </Button>
 
     <Button
@@ -169,7 +171,7 @@ function submitSupplyInput() {
         aria-hidden="true"
       />
       <MessageSquarePlus v-else :size="15" aria-hidden="true" />
-      <span>{{ activeCommand === "supply_input" ? "提交中…" : "补充输入" }}</span>
+      <span>{{ activeCommand === "supply_input" ? t("tasks.toolbar.supplyingInput") : t("tasks.toolbar.supplyInput") }}</span>
     </Button>
 
     <Button
@@ -188,17 +190,17 @@ function submitSupplyInput() {
         aria-hidden="true"
       />
       <Square v-else :size="15" aria-hidden="true" />
-      <span>{{ activeCommand === "cancel" ? "终止中…" : "终止任务" }}</span>
+      <span>{{ activeCommand === "cancel" ? t("tasks.toolbar.cancellingTask") : t("tasks.toolbar.cancelTask") }}</span>
     </Button>
 
     <MotionDialog
       v-model:open="confirmingCancel"
-      title="确认终止当前任务？"
-      aria-label="确认终止当前任务"
+      :title="t('tasks.toolbar.cancelConfirmTitle')"
+      :aria-label="t('tasks.toolbar.cancelConfirmAria')"
       :panel-attrs="{ 'data-test': 'cancel-task-dialog', class: 'p-4' }"
     >
       <p class="text-sm leading-relaxed text-muted-foreground">
-        终止后任务无法恢复，已消耗的检索与生成配额不会退还。
+        {{ t("tasks.toolbar.cancelConfirmDesc") }}
       </p>
       <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
         <Button
@@ -210,7 +212,7 @@ function submitSupplyInput() {
           :disabled="busy"
           @click="pauseInsteadOfCancel"
         >
-          先暂停观察（可恢复）
+          {{ t("tasks.toolbar.pauseInstead") }}
         </Button>
         <Button
           variant="ghost"
@@ -219,7 +221,7 @@ function submitSupplyInput() {
           data-test="control-cancel-abort"
           @click="confirmingCancel = false"
         >
-          取消
+          {{ t("common.actions.cancel") }}
         </Button>
         <Button
           variant="destructive"
@@ -229,26 +231,26 @@ function submitSupplyInput() {
           :disabled="busy"
           @click="confirmCancel"
         >
-          终止任务
+          {{ t("tasks.toolbar.cancelTask") }}
         </Button>
       </div>
     </MotionDialog>
 
     <MotionDialog
       v-model:open="supplyingInput"
-      title="补充任务输入"
-      aria-label="补充任务输入"
+      :title="t('tasks.toolbar.supplyModalTitle')"
+      :aria-label="t('tasks.toolbar.supplyModalAria')"
       initial-focus="#supply-input"
       :panel-attrs="{ 'data-test': 'supply-input-modal', class: 'p-4' }"
     >
       <div class="grid gap-1.5">
-        <Label for="supply-input">补充内容（必填）</Label>
+        <Label for="supply-input">{{ t("tasks.toolbar.supplyLabel") }}</Label>
         <textarea
           id="supply-input"
           v-model="supplyText"
           data-test="supply-input-text"
           rows="3"
-          placeholder="输入需要补充的背景、约束或文献线索（Ctrl/Cmd + Enter 提交）"
+          :placeholder="t('tasks.toolbar.supplyPlaceholder')"
           class="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
           @keydown.ctrl.enter.prevent="submitSupplyInput"
           @keydown.meta.enter.prevent="submitSupplyInput"
@@ -257,7 +259,7 @@ function submitSupplyInput() {
       <ErrorBanner :message="supplyError" class="mt-2" @dismiss="supplyError = null" />
       <div class="mt-3 flex justify-end gap-1.5">
         <Button variant="ghost" size="sm" type="button" @click="supplyingInput = false">
-          取消
+          {{ t("common.actions.cancel") }}
         </Button>
         <Button
           data-test="supply-input-submit"
@@ -265,7 +267,7 @@ function submitSupplyInput() {
           type="button"
           @click="submitSupplyInput"
         >
-          提交
+          {{ t("common.actions.submit") }}
         </Button>
       </div>
     </MotionDialog>

@@ -16,6 +16,7 @@
  * 卡片内容通过 `media` / `meta` slot 注入。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { animate, useMotionValue, useReducedMotion } from "motion-v";
 
 import BeTimelineCard from "./BeTimelineCard.vue";
@@ -80,6 +81,7 @@ defineSlots<{
 }>();
 
 const stageRef = ref<HTMLElement | null>(null);
+const { t } = useI18n();
 const activeIndex = ref(clamp(props.initialIndex, 0, Math.max(0, props.events.length - 1)));
 const scroll = useMotionValue(activeIndex.value);
 const reducedMotion = useReducedMotion();
@@ -335,7 +337,7 @@ const hintId = `be-timeline-hint-${Math.random().toString(36).slice(2, 9)}`;
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
   >
-    <p :id="hintId" class="sr-only">使用左右方向键在事件之间移动。</p>
+    <p :id="hintId" class="sr-only">{{ t("common.motion.timeline.srHint") }}</p>
 
     <template v-if="years">
       <BeTimelineYear

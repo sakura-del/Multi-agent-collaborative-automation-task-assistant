@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { AlertTriangle, Layers, LayoutGrid, List, Plus, Search, Table2, UploadCloud } from "lucide-vue-next";
 
@@ -34,6 +35,9 @@ import { docTypeLabel, needsAttention } from "@/utils/knowledge-display";
 //
 // ⚠️ 契约（E2E `literature-review` 直接操作，不要收起来）：
 // `document-file` / `document-title` / `document-submit` / `document-table`。
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
+const numberLocale = computed(() => (isEn.value ? "en-US" : "zh-CN"));
 const store = useKnowledgeStore();
 const router = inject(routerKey, null);
 const actionError = ref<string | null>(null);
@@ -129,7 +133,7 @@ async function handleRemove(docId: string) {
   try {
     await store.remove(docId);
     selectedDocIds.value = selectedDocIds.value.filter((id) => id !== docId);
-    toastSuccess("已删除文档");
+    toastSuccess(t("knowledge.toast.deleted"));
   } catch (error) {
     actionError.value = (error as Error).message;
   } finally {
@@ -314,21 +318,29 @@ useSearchShortcut('[data-test="kb-search"]');
       >
         <UploadCloud :size="32" class="text-primary" aria-hidden="true" />
         <p class="text-sm font-semibold text-foreground">
-          松开即可导入文件或文件夹
+          {{ t("knowledge.dropOverlay.title") }}
         </p>
         <p class="text-xs text-muted-foreground">
-          自动识别 pdf / docx / md / txt，支持多文件与子目录批量解析；知网 CAJ 请先转 PDF
+          {{ t("knowledge.dropOverlay.desc")
+          }}<template v-if="!isEn">{{ t("knowledge.dropOverlay.cajSuffix") }}</template>
         </p>
       </div>
     </div>
     <!-- 方案 C 页头：精炼标题 + 内联计数 + 视图切换 + 导入主按钮 -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-2xl font-semibold tracking-tight text-foreground">知识库</h1>
+        <h1 class="text-2xl font-semibold tracking-tight text-foreground">
+          {{ t("knowledge.page.title") }}
+        </h1>
         <p data-test="kb-stat-docs" class="mt-1 text-xs text-muted-foreground tabular-nums">
-          {{ totalDocs }} 篇文献 · {{ totalChunks.toLocaleString() }} 证据分块<span v-if="indexingCount > 0">
-            · 另有 {{ indexingCount }} 篇索引中</span
-          >
+          {{
+            t("knowledge.page.statsSummary", {
+              docs: totalDocs,
+              chunks: totalChunks.toLocaleString(numberLocale),
+            })
+          }}<span v-if="indexingCount > 0">{{
+            t("knowledge.page.statsIndexing", { count: indexingCount })
+          }}</span>
         </p>
       </div>
 
@@ -340,13 +352,13 @@ useSearchShortcut('[data-test="kb-search"]');
           @click="router?.push({ name: 'extractions' })"
         >
           <Table2 :size="14" aria-hidden="true" />
-          论文抽取表
+          {{ t("knowledge.page.openExtraction") }}
         </Button>
 
         <div
           data-test="kb-view-switcher"
           role="group"
-          aria-label="切换文献视图"
+          :aria-label="t('knowledge.page.viewSwitcherAria')"
           class="inline-flex h-8 items-center rounded-lg border border-border bg-muted/40 p-0.5"
         >
           <button
@@ -362,7 +374,7 @@ useSearchShortcut('[data-test="kb-search"]');
             @click="setViewMode('grid')"
           >
             <LayoutGrid :size="13" aria-hidden="true" />
-            <span class="hidden sm:inline">卡片</span>
+            <span class="hidden sm:inline">{{ t("knowledge.page.viewGrid") }}</span>
           </button>
           <button
             type="button"
@@ -377,7 +389,7 @@ useSearchShortcut('[data-test="kb-search"]');
             @click="setViewMode('list')"
           >
             <List :size="13" aria-hidden="true" />
-            <span class="hidden sm:inline">列表</span>
+            <span class="hidden sm:inline">{{ t("knowledge.page.viewList") }}</span>
           </button>
         </div>
 
@@ -388,7 +400,7 @@ useSearchShortcut('[data-test="kb-search"]');
           @click="uploadRef?.openFilePicker?.()"
         >
           <Plus :size="14" aria-hidden="true" />
-          导入文献
+          {{ t("knowledge.page.importBtn") }}
         </Button>
       </div>
     </div>
@@ -405,7 +417,12 @@ useSearchShortcut('[data-test="kb-search"]');
 
     <!-- 筛选 + 内联真实索引状态 + 批处理 + 搜索 -->
     <div class="mb-4 flex flex-wrap items-center gap-2">
-      <div v-if="documents.length" class="flex flex-wrap items-center gap-1" role="group" aria-label="按类型筛选">
+      <div
+        v-if="documents.length"
+        class="flex flex-wrap items-center gap-1"
+        role="group"
+        :aria-label="t('knowledge.table.filterByTypeAria')"
+      >
         <Button
           type="button"
           size="sm"
@@ -415,7 +432,7 @@ useSearchShortcut('[data-test="kb-search"]');
           :aria-pressed="typeFilter === 'all'"
           @click="typeFilter = 'all'"
         >
-          <span>全部</span>
+          <span>{{ t("knowledge.table.all") }}</span>
           <span class="ml-1 tabular-nums opacity-75">{{ documents.length }}</span>
         </Button>
         <Button
@@ -439,10 +456,10 @@ useSearchShortcut('[data-test="kb-search"]');
         data-test="kb-index-status"
         :title="
           indexReady
-            ? '向量与分块一致，语义检索可用'
+            ? t('knowledge.indexStatus.readyTitle')
             : isEmptyKnowledgeBase
-              ? '上传文档后自动建立向量索引'
-              : '向量与分块不一致，语义检索可能受影响'
+              ? t('knowledge.indexStatus.emptyTitle')
+              : t('knowledge.indexStatus.mismatchTitle')
         "
         :class="[
           'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium',
@@ -461,10 +478,10 @@ useSearchShortcut('[data-test="kb-search"]');
         <span>
           {{
             indexReady
-              ? "向量索引就绪"
+              ? t("knowledge.indexStatus.ready")
               : isEmptyKnowledgeBase
-                ? "未就绪（暂无文档）"
-                : "未就绪（向量与分块不一致）"
+                ? t("knowledge.indexStatus.empty")
+                : t("knowledge.indexStatus.mismatch")
           }}
         </span>
       </span>
@@ -483,7 +500,7 @@ useSearchShortcut('[data-test="kb-search"]');
         @click="toggleFailedFilter"
       >
         <AlertTriangle :size="12" aria-hidden="true" />
-        <span>需要处理 {{ failedCount }}</span>
+        <span>{{ t("knowledge.metrics.needsAttentionCount", { count: failedCount }) }}</span>
       </button>
 
       <div v-if="documents.length" class="relative ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -495,7 +512,7 @@ useSearchShortcut('[data-test="kb-search"]');
           @click="createTaskFromSelected"
         >
           <Plus :size="13" aria-hidden="true" />
-          新建综述任务（已选 {{ selectedExtractionSources.length }} 篇）
+          {{ t("knowledge.selection.createTask", { count: selectedExtractionSources.length }) }}
         </Button>
         <Button
           v-if="selectedExtractionSources.length > 0"
@@ -506,7 +523,11 @@ useSearchShortcut('[data-test="kb-search"]');
           @click="extractionDialogOpen = true"
         >
           <Table2 :size="13" aria-hidden="true" />
-          新建抽取表（已选 {{ selectedExtractionSources.length }} 篇）
+          {{
+            t("knowledge.selection.createExtraction", {
+              count: selectedExtractionSources.length,
+            })
+          }}
         </Button>
         <div
           v-if="selectedDocIds.length > 0"
@@ -514,7 +535,7 @@ useSearchShortcut('[data-test="kb-search"]');
           class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
         >
           <span v-if="hiddenSelectedCount > 0" data-test="kb-hidden-selected-hint">
-            （含 {{ hiddenSelectedCount }} 篇被当前筛选隐藏）
+            {{ t("knowledge.selection.hiddenCount", { count: hiddenSelectedCount }) }}
           </span>
           <Button
             type="button"
@@ -524,7 +545,7 @@ useSearchShortcut('[data-test="kb-search"]');
             data-test="kb-clear-selection"
             @click="selectedDocIds = []"
           >
-            清空选择
+            {{ t("knowledge.selection.clear") }}
           </Button>
         </div>
 
@@ -538,8 +559,8 @@ useSearchShortcut('[data-test="kb-search"]');
             v-model="keyword"
             data-test="kb-search"
             type="search"
-            placeholder="搜索标题或文件名…（按 / 聚焦）"
-            aria-label="搜索文档"
+            :placeholder="t('knowledge.table.searchPlaceholder')"
+            :aria-label="t('knowledge.table.searchAria')"
             class="h-8 pl-8 text-xs"
           />
         </div>
@@ -560,8 +581,8 @@ useSearchShortcut('[data-test="kb-search"]');
     <EmptyState
       v-else-if="!store.loading && !documents.length"
       testid="knowledge-empty"
-      title="知识库还是空的"
-      description="上传一篇文档（pdf / docx / md / txt）即可用于文献综述的证据检索。"
+      :title="t('knowledge.table.emptyTitle')"
+      :description="t('knowledge.page.emptyDesc')"
     >
       <template #icon>
         <Layers class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
@@ -574,8 +595,8 @@ useSearchShortcut('[data-test="kb-search"]');
       data-test="kb-filtered-empty"
       class="rounded-lg border border-border bg-card px-4 py-10 text-center"
     >
-      <p class="text-sm font-medium">没有符合条件的文档</p>
-      <p class="mt-1 text-xs text-muted-foreground">试试换个关键词，或切回「全部」。</p>
+      <p class="text-sm font-medium">{{ t("knowledge.table.filteredEmptyTitle") }}</p>
+      <p class="mt-1 text-xs text-muted-foreground">{{ t("knowledge.table.filteredEmptyDesc") }}</p>
       <Button
         type="button"
         variant="outline"
@@ -588,7 +609,7 @@ useSearchShortcut('[data-test="kb-search"]');
           keyword = '';
         "
       >
-        清除筛选
+        {{ t("knowledge.table.resetFilters") }}
       </Button>
     </div>
 
@@ -611,7 +632,12 @@ useSearchShortcut('[data-test="kb-search"]');
       class="mt-2 text-xs text-muted-foreground"
       data-test="kb-filter-summary"
     >
-      显示 {{ visibleDocuments.length }} / {{ documents.length }} 篇
+      {{
+        t("knowledge.table.filterSummary", {
+          visible: visibleDocuments.length,
+          total: documents.length,
+        })
+      }}
     </p>
 
     <CreateExtractionDialog

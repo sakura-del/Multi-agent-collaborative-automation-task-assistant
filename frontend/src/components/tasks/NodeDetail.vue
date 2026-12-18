@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { Brain, CircleAlert, Clock3, Repeat2, X } from "lucide-vue-next";
 
 import StatusBadge from "@/components/common/StatusBadge.vue";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { PlanNode, SubtaskSnapshot } from "@/api/types";
 import { formatDateTime } from "@/utils/task-status";
 import { formatDuration } from "@/utils/duration";
+import { getCurrentLocale } from "@/i18n";
 
 // 节点详情侧栏：beUI Trace Waterfall 的 **span 详情面板**复刻
 // （https://asharca.github.io/ui/components/agents/agent-traces/ —— 详情侧栏：
@@ -23,29 +25,44 @@ const props = defineProps<{
 }>();
 
 defineEmits<{ close: [] }>();
+const { t } = useI18n();
 
-const KIND_LABEL: Record<string, string> = {
-  planner: "智能体",
-  search: "文献检索",
-  extract: "模型生成",
-  write: "模型生成",
-  validate: "质量校验",
-  review: "智能体",
-};
+const KNOWN_KINDS = new Set(["planner", "search", "extract", "write", "validate", "review"]);
+
+function kindLabel(type: string | undefined): string {
+  if (!type) return "";
+  return KNOWN_KINDS.has(type) ? t(`tasks.nodeDetail.kinds.${type}`) : type;
+}
 
 const attributes = computed(() => {
-  const list: { label: string; value: string }[] = [
-    { label: "节点标识", value: props.node?.id ?? "" },
-    { label: "节点类型", value: KIND_LABEL[props.node?.type ?? ""] ?? props.node?.type ?? "" },
+  const sep = getCurrentLocale() === "en" ? ", " : "、";
+  const list: { key: string; label: string; value: string }[] = [
+    { key: "nodeId", label: t("tasks.nodeDetail.attrs.nodeId"), value: props.node?.id ?? "" },
     {
-      label: "依赖",
-      value: props.node?.dependencies.length ? props.node.dependencies.join("、") : "无",
+      key: "nodeType",
+      label: t("tasks.nodeDetail.attrs.nodeType"),
+      value: kindLabel(props.node?.type),
     },
-    { label: "重试", value: String(props.subtask?.retry_count ?? 0) },
+    {
+      key: "dependencies",
+      label: t("tasks.nodeDetail.attrs.dependencies"),
+      value: props.node?.dependencies.length
+        ? props.node.dependencies.join(sep)
+        : t("tasks.nodeDetail.attrs.none"),
+    },
+    {
+      key: "retryCount",
+      label: t("tasks.nodeDetail.attrs.retryCount"),
+      value: String(props.subtask?.retry_count ?? 0),
+    },
   ];
   const output = props.subtask?.output;
   if (output && typeof output === "object") {
-    list.push({ label: "输出字段", value: Object.keys(output).join(", ") });
+    list.push({
+      key: "outputFields",
+      label: t("tasks.nodeDetail.attrs.outputFields"),
+      value: Object.keys(output).join(", "),
+    });
   }
   return list.filter((item) => item.value !== "");
 });
@@ -93,7 +110,7 @@ const timing = computed(() => {
             class="inline-flex h-5 items-center gap-1 rounded-full bg-muted px-2 text-[10px] font-medium text-muted-foreground"
           >
             <Brain class="size-3" />
-            {{ KIND_LABEL[props.node.type] ?? props.node.type }}
+            {{ kindLabel(props.node.type) }}
           </span>
         </div>
       </div>
@@ -101,8 +118,8 @@ const timing = computed(() => {
         type="button"
         variant="ghost"
         size="icon-sm"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.actions.close')"
+        :aria-label="t('common.actions.close')"
         @click="$emit('close')"
       >
         <X class="size-3.5" />
@@ -116,7 +133,7 @@ const timing = computed(() => {
           class="mb-1.5 flex items-center gap-1 text-[10px] font-medium tracking-wide text-muted-foreground"
         >
           <Clock3 class="size-3" />
-          执行耗时
+          {{ t("tasks.nodeDetail.timingTitle") }}
         </h3>
         <div class="relative h-2 rounded-full bg-muted/40">
           <span
@@ -126,11 +143,11 @@ const timing = computed(() => {
           />
         </div>
         <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <dt class="text-muted-foreground">开始时间</dt>
+          <dt class="text-muted-foreground">{{ t("tasks.nodeDetail.startedAt") }}</dt>
           <dd class="font-mono tabular-nums">{{ formatDateTime(props.subtask?.started_at) }}</dd>
-          <dt class="text-muted-foreground">结束时间</dt>
+          <dt class="text-muted-foreground">{{ t("tasks.nodeDetail.completedAt") }}</dt>
           <dd class="font-mono tabular-nums">{{ formatDateTime(props.subtask?.completed_at) }}</dd>
-          <dt class="text-muted-foreground">持续时长</dt>
+          <dt class="text-muted-foreground">{{ t("tasks.nodeDetail.duration") }}</dt>
           <dd class="font-mono tabular-nums">
             {{ timing ? formatDuration(timing.durationMs) : "—" }}
           </dd>
@@ -151,17 +168,17 @@ const timing = computed(() => {
       <!-- 属性列表 -->
       <section>
         <h3 class="mb-1.5 text-[10px] font-medium tracking-wide text-muted-foreground">
-          节点属性
+          {{ t("tasks.nodeDetail.attributesTitle") }}
         </h3>
         <dl class="flex flex-col gap-1">
           <div
             v-for="item in attributes"
-            :key="item.label"
+            :key="item.key"
             class="flex items-start justify-between gap-2 rounded-md bg-muted/40 px-2 py-1"
           >
             <dt class="shrink-0 font-mono text-[10px] text-muted-foreground">{{ item.label }}</dt>
             <dd class="min-w-0 break-words text-right text-[11px]" :title="item.value">
-              <Repeat2 v-if="item.label === '重试'" class="mr-0.5 inline size-3" />
+              <Repeat2 v-if="item.key === 'retryCount'" class="mr-0.5 inline size-3" />
               {{ item.value }}
             </dd>
           </div>

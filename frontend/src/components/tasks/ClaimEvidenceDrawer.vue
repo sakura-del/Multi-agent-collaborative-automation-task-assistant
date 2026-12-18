@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { ChevronLeft, ChevronRight, LocateFixed, X } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,8 @@ const emit = defineEmits<{
   selectCitation: [index: number];
   locateInPaper: [index: number];
 }>();
+
+const { t } = useI18n();
 
 const orderedIndices = computed(() => props.availableIndices ?? []);
 const currentPos = computed(() =>
@@ -100,7 +103,7 @@ const renderedClaims = computed(() =>
     :open="props.open"
     side="right"
     width-class="w-[26rem] max-w-full"
-    aria-label="来源核验"
+    :aria-label="t('tasks.claimDrawer.ariaLabel')"
     initial-focus="[data-test='claim-drawer-close']"
     :backdrop-attrs="{ 'data-test': 'claim-drawer' }"
     :panel-attrs="{ class: 'bg-card overflow-y-auto' }"
@@ -109,10 +112,10 @@ const renderedClaims = computed(() =>
     <header class="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
       <div class="min-w-0">
         <p class="text-[9px] font-semibold tracking-[0.16em] text-primary">
-          引用核验
+          {{ t("tasks.claimDrawer.eyebrow") }}
         </p>
         <h2 class="mt-1 truncate text-sm font-semibold">
-          {{ title || `来源核验 · [${index ?? "?"}]` }}
+          {{ title || t("tasks.claimDrawer.defaultTitle", { index: index ?? "?" }) }}
         </h2>
       </div>
       <Button
@@ -120,7 +123,7 @@ const renderedClaims = computed(() =>
         variant="ghost"
         size="icon-sm"
         data-test="claim-drawer-close"
-        aria-label="关闭来源核验"
+        :aria-label="t('tasks.claimDrawer.closeAria')"
         @click="emit('close')"
       >
         <X class="size-4" />
@@ -142,7 +145,7 @@ const renderedClaims = computed(() =>
           @click="goPrevCitation"
         >
           <ChevronLeft class="size-3.5" aria-hidden="true" />
-          <span>上一条</span>
+          <span>{{ t("tasks.claimDrawer.prev") }}</span>
         </Button>
         <span class="px-1.5 text-[11px] text-muted-foreground tabular-nums">
           {{ currentPos + 1 }} / {{ orderedIndices.length }}
@@ -156,7 +159,7 @@ const renderedClaims = computed(() =>
           :disabled="!hasNextCitation"
           @click="goNextCitation"
         >
-          <span>下一条</span>
+          <span>{{ t("tasks.claimDrawer.next") }}</span>
           <ChevronRight class="size-3.5" aria-hidden="true" />
         </Button>
       </div>
@@ -170,7 +173,7 @@ const renderedClaims = computed(() =>
         @click="emit('locateInPaper', effectiveLocateIndex)"
       >
         <LocateFixed class="mr-1 size-3.5" aria-hidden="true" />
-        <span>在正文中定位</span>
+        <span>{{ t("tasks.claimDrawer.locateInPaper") }}</span>
       </Button>
     </div>
 
@@ -181,7 +184,7 @@ const renderedClaims = computed(() =>
               {{
                 subtitle ||
                 entry?.title ||
-                "未找到这条引用的参考文献条目"
+                t("tasks.claimDrawer.missingRefEntry")
               }}
             </p>
             <a
@@ -213,14 +216,14 @@ const renderedClaims = computed(() =>
               v-if="entry?.retraction_reason"
               class="rounded border border-destructive/30 bg-destructive/5 px-2 py-1 text-[11px] leading-relaxed text-destructive"
             >
-              撤稿原因：{{ entry.retraction_reason }}
+              {{ t("tasks.claimDrawer.retractionReason", { reason: entry.retraction_reason }) }}
             </p>
           </section>
 
           <!-- 论断核验 -->
           <section class="flex flex-col gap-3">
             <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">
-              论断核验（{{ renderedClaims.length }}）
+              {{ t("tasks.claimDrawer.claimsHeading", { count: renderedClaims.length }) }}
             </h3>
 
             <p
@@ -228,7 +231,7 @@ const renderedClaims = computed(() =>
               class="rounded border border-dashed border-border px-3 py-4 text-xs leading-relaxed text-muted-foreground"
               data-test="claim-empty"
             >
-              这条引用还没有论断级核验结论（旧任务，或生成时未启用 LLM 核验）。这不代表它已被验证通过。
+              {{ t("tasks.claimDrawer.empty") }}
             </p>
 
             <article
@@ -245,7 +248,9 @@ const renderedClaims = computed(() =>
                 >
                   {{ item.label }}
                 </span>
-                <span class="text-[10px] text-muted-foreground">把握 {{ item.confidence }}%</span>
+                <span class="text-[10px] text-muted-foreground">{{
+                  t("tasks.claimDrawer.confidence", { percent: item.confidence })
+                }}</span>
               </div>
 
               <p class="text-xs leading-relaxed text-foreground" data-test="claim-sentence">
@@ -256,11 +261,11 @@ const renderedClaims = computed(() =>
                 v-if="item.claim.evidence_scope === 'abstract_only'"
                 class="text-[10px] text-warning"
               >
-                仅有题录/摘要，未读全文：摘要未提及的细节只能判「无法核验」。
+                {{ t("tasks.claimDrawer.abstractOnlyHint") }}
               </p>
 
               <p class="text-[11px] leading-relaxed text-muted-foreground" data-test="claim-rationale">
-                {{ item.claim.rationale || "模型未给出理由" }}
+                {{ item.claim.rationale || t("tasks.claimDrawer.noRationale") }}
               </p>
 
               <p
@@ -268,7 +273,7 @@ const renderedClaims = computed(() =>
                 class="rounded bg-muted px-2 py-1.5 text-[11px] leading-relaxed text-foreground"
                 data-test="claim-fix"
               >
-                建议：{{ item.claim.suggested_fix }}
+                {{ t("tasks.claimDrawer.suggestedFix", { fix: item.claim.suggested_fix }) }}
               </p>
 
               <p
@@ -276,11 +281,13 @@ const renderedClaims = computed(() =>
                 class="inline-flex w-fit items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
                 data-test="claim-locator"
               >
-                出处定位：{{ item.locatorLabel }}
+                {{ t("tasks.claimDrawer.locator", { locator: item.locatorLabel }) }}
               </p>
 
               <div v-if="item.passageHtml" class="flex flex-col gap-1">
-                <p class="text-[10px] font-medium tracking-wide text-muted-foreground">原文片段</p>
+                <p class="text-[10px] font-medium tracking-wide text-muted-foreground">
+                  {{ t("tasks.claimDrawer.passageTitle") }}
+                </p>
                 <!-- highlightQuote 内部转义全部文本，只插入固定 class 的 <mark> -->
                 <p
                   class="rounded bg-muted/60 px-2 py-1.5 text-[11px] leading-relaxed"
@@ -288,7 +295,7 @@ const renderedClaims = computed(() =>
                   v-html="item.passageHtml"
                 />
                 <p v-if="item.quoteMissing" class="text-[10px] text-muted-foreground">
-                  未在片段中定位到引文（可能被模型改写，未做高亮）。
+                  {{ t("tasks.claimDrawer.quoteMissing") }}
                 </p>
               </div>
             </article>

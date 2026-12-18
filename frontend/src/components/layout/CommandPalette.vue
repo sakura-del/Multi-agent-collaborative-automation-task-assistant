@@ -10,6 +10,7 @@ import {
   FileInput,
   FileText,
   Gauge,
+  Globe,
   KeyRound,
   Keyboard,
   Library,
@@ -29,6 +30,7 @@ import {
 import { MotionDialog } from "@/components/ui/dialog";
 import { useRegisteredCommands } from "@/composables/useCommandRegistry";
 import { useTheme } from "@/composables/useTheme";
+import { useLocale } from "@/i18n/useLocale";
 import { useAuthStore } from "@/stores/auth";
 import { useChatStore } from "@/stores/chat";
 import { useTaskStore } from "@/stores/tasks";
@@ -64,6 +66,7 @@ const router = useRouter();
 const auth = useAuthStore();
 const registeredCommands = useRegisteredCommands();
 const { isDark, toggleTheme } = useTheme();
+const { isEn, switchLocale, t } = useLocale();
 
 const query = ref("");
 const activeIndex = ref(0);
@@ -79,116 +82,121 @@ function setOptionRef(index: number, el: unknown) {
 }
 
 const commands = computed<CommandItem[]>(() => {
+  const pagesGroup = t("common.nav.commandPalette.groups.pages");
+  const settingsGroup = t("common.nav.commandPalette.groups.settings");
+  const actionsGroup = t("common.nav.commandPalette.groups.actions");
+  const adminGroup = t("common.nav.commandPalette.groups.admin");
+
   const navItems: CommandItem[] = [
     {
       id: "nav-tasks",
-      label: "研究任务",
-      group: "页面跳转",
-      keywords: "tasks list review 任务 综述",
+      label: t("common.nav.commandPalette.items.tasks"),
+      group: pagesGroup,
+      keywords: "tasks list review 任务 综述", // i18n-ignore
       icon: ListChecks,
       run: () => void router.push({ name: "tasks" }),
     },
     {
       id: "nav-chat",
-      label: "AI 助手对话",
-      group: "页面跳转",
-      keywords: "chat ai assistant 对话 助手",
+      label: t("common.nav.commandPalette.items.chat"),
+      group: pagesGroup,
+      keywords: "chat ai assistant 对话 助手", // i18n-ignore
       icon: ListChecks,
       run: () => void router.push({ name: "chat" }),
     },
     {
       id: "nav-knowledge",
-      label: "知识库",
-      group: "页面跳转",
-      keywords: "knowledge docs 知识库 文档",
+      label: t("common.nav.commandPalette.items.knowledge"),
+      group: pagesGroup,
+      keywords: "knowledge docs 知识库 文档", // i18n-ignore
       icon: Library,
       run: () => void router.push({ name: "knowledge" }),
     },
     {
       id: "nav-manuscript-review",
-      label: "草稿预审",
-      group: "页面跳转",
-      keywords: "review manuscript draft audit 草稿 预审 审稿 评审",
+      label: t("common.nav.commandPalette.items.manuscriptReview"),
+      group: pagesGroup,
+      keywords: "review manuscript draft audit 草稿 预审 审稿 评审", // i18n-ignore
       icon: FileText,
       run: () => void router.push({ name: "manuscript-review" }),
     },
     {
       id: "nav-extractions",
-      label: "论文抽取表",
-      group: "页面跳转",
-      keywords: "extractions table csv 抽取 论文抽取表 对比表 表格",
+      label: t("common.nav.commandPalette.items.extractions"),
+      group: pagesGroup,
+      keywords: "extractions table csv matrix 抽取 论文抽取表 对比表 表格", // i18n-ignore
       icon: Table2,
       run: () => void router.push({ name: "extractions" }),
     },
     {
       id: "nav-reference-library",
-      label: "引用库",
-      group: "页面跳转",
-      keywords: "reference library 引用库 文献",
+      label: t("common.nav.commandPalette.items.referenceLibrary"),
+      group: pagesGroup,
+      keywords: "reference library 引用库 文献", // i18n-ignore
       icon: BookMarked,
       run: () => void router.push({ name: "reference-library" }),
     },
     {
       id: "nav-reference-import",
-      label: "导入文献",
-      group: "页面跳转",
-      keywords: "import bib ris doi 导入",
+      label: t("common.nav.commandPalette.items.referenceImport"),
+      group: pagesGroup,
+      keywords: "import bib ris doi 导入", // i18n-ignore
       icon: FileInput,
       run: () => void router.push({ name: "reference-import" }),
     },
     {
       id: "nav-styles",
-      label: "引用样式",
-      group: "页面跳转",
-      keywords: "styles csl gbt 引用样式",
+      label: t("common.nav.commandPalette.items.styles"),
+      group: pagesGroup,
+      keywords: "styles csl gbt citation 引用样式", // i18n-ignore
       icon: Palette,
       run: () => void router.push({ name: "styles" }),
     },
     {
       id: "nav-templates",
-      label: "Word 模板",
-      group: "页面跳转",
-      keywords: "templates docx word 模板",
+      label: t("common.nav.commandPalette.items.templates"),
+      group: pagesGroup,
+      keywords: "templates docx word 模板", // i18n-ignore
       icon: FileText,
       run: () => void router.push({ name: "templates" }),
     },
     {
       id: "nav-workspaces",
-      label: "团队工作区",
-      group: "页面跳转",
-      keywords: "workspaces team 团队 协作",
+      label: t("common.nav.commandPalette.items.workspaces"),
+      group: pagesGroup,
+      keywords: "workspaces team 团队 协作", // i18n-ignore
       icon: Users,
       run: () => void router.push({ name: "workspaces" }),
     },
     {
       id: "nav-observability",
-      label: "用量与健康",
-      group: "页面跳转",
-      keywords: "observability usage metrics 用量 看板",
+      label: t("common.nav.commandPalette.items.observability"),
+      group: pagesGroup,
+      keywords: "observability usage metrics health 用量 看板", // i18n-ignore
       icon: Activity,
       run: () => void router.push({ name: "observability" }),
     },
     {
       id: "nav-models",
-      label: "我的模型（BYOK）",
-      group: "设置",
-      keywords: "models byok llm key 模型",
+      label: t("common.nav.commandPalette.items.models"),
+      group: settingsGroup,
+      keywords: "models byok llm key 模型", // i18n-ignore
       icon: Cpu,
       run: () => void router.push({ name: "models" }),
     },
     {
       id: "nav-api-keys",
-      label: "API Key 管理",
-      group: "设置",
-      keywords: "api keys token 密钥",
+      label: t("common.nav.commandPalette.items.apiKeys"),
+      group: settingsGroup,
+      keywords: "api keys token 密钥", // i18n-ignore
       icon: KeyRound,
       run: () => void router.push({ name: "api-keys" }),
     },
     {
       id: "nav-plan",
-      label: "我的套餐",
-      group: "设置",
-      keywords: "plan billing quota 套餐 配额",
+      label: t("common.nav.commandPalette.items.plan"),
+      group: settingsGroup,
+      keywords: "plan billing quota 套餐 配额", // i18n-ignore
       icon: CreditCard,
       run: () => void router.push({ name: "plan" }),
     },
@@ -201,7 +209,7 @@ const commands = computed<CommandItem[]>(() => {
   const contextItems: CommandItem[] = registeredCommands.value.map((cmd) => ({
     id: cmd.id,
     label: cmd.label,
-    group: cmd.group ?? "当前页操作",
+    group: cmd.group ?? t("common.nav.commandPalette.groups.currentPage"),
     keywords: cmd.keywords ?? cmd.label,
     icon: (cmd.icon as typeof ListChecks) ?? Sparkles,
     shortcut: cmd.shortcut,
@@ -211,9 +219,9 @@ const commands = computed<CommandItem[]>(() => {
   const quickActions: CommandItem[] = [
     {
       id: "action-create-task",
-      label: "新建文献综述任务",
-      group: "快捷操作",
-      keywords: "new create task review 新建 综述 研究",
+      label: t("common.nav.commandPalette.newTask"),
+      group: actionsGroup,
+      keywords: "new create task review literature 新建 综述 研究", // i18n-ignore
       icon: Plus,
       run: () => void router.push({ name: "tasks", query: { action: "create" } }),
     },
@@ -221,9 +229,11 @@ const commands = computed<CommandItem[]>(() => {
       ? [
           {
             id: "action-toggle-ai",
-            label: chatStore.shellOpen ? "收起 AI 助手" : "打开 AI 助手",
-            group: "快捷操作",
-            keywords: "chat ai toggle 助手 对话 唤起",
+            label: chatStore.shellOpen
+              ? t("common.nav.commandPalette.items.toggleAiClose")
+              : t("common.nav.commandPalette.items.toggleAiOpen"),
+            group: actionsGroup,
+            keywords: "chat ai toggle assistant 助手 对话 唤起", // i18n-ignore
             icon: MessageSquare,
             shortcut: formatShortcut("J"),
             run: () => {
@@ -233,9 +243,9 @@ const commands = computed<CommandItem[]>(() => {
           },
           {
             id: "action-new-chat",
-            label: "新建 AI 会话",
-            group: "快捷操作",
-            keywords: "new chat conversation 新建 会话 提问",
+            label: t("common.nav.commandPalette.items.newChat"),
+            group: actionsGroup,
+            keywords: "new chat conversation 新建 会话 提问", // i18n-ignore
             icon: Plus,
             run: () => {
               chatStore.openShell();
@@ -246,25 +256,25 @@ const commands = computed<CommandItem[]>(() => {
       : []),
     {
       id: "action-import-refs",
-      label: "导入文献（BibTeX / RIS）",
-      group: "快捷操作",
-      keywords: "import bib ris 导入 文献",
+      label: t("common.nav.commandPalette.items.importRefs"),
+      group: actionsGroup,
+      keywords: "import bib ris references 导入 文献", // i18n-ignore
       icon: FileInput,
       run: () => void router.push({ name: "reference-import" }),
     },
     {
       id: "action-add-model",
-      label: "添加模型凭据（BYOK）",
-      group: "快捷操作",
-      keywords: "add model byok key 模型 凭据",
+      label: t("common.nav.commandPalette.items.addModel"),
+      group: actionsGroup,
+      keywords: "add model byok key 模型 凭据", // i18n-ignore
       icon: Cpu,
       run: () => void router.push({ name: "models" }),
     },
     {
       id: "action-shortcuts",
-      label: "快捷键速查",
-      group: "快捷操作",
-      keywords: "shortcuts hotkeys help 快捷键 帮助",
+      label: t("common.nav.commandPalette.items.shortcuts"),
+      group: actionsGroup,
+      keywords: "shortcuts hotkeys help 快捷键 帮助", // i18n-ignore
       icon: Keyboard,
       shortcut: "?",
       run: () => emit("openShortcuts"),
@@ -274,8 +284,8 @@ const commands = computed<CommandItem[]>(() => {
   const recentTasks: CommandItem[] = (taskStore?.items ?? []).slice(0, 6).map((task) => ({
     id: `task-${task.task_id}`,
     label: task.title,
-    group: "最近任务",
-    keywords: `task 任务 ${task.title} ${task.status}`,
+    group: t("common.nav.commandPalette.groups.recentTasks"),
+    keywords: `task 任务 ${task.title} ${task.status}`, // i18n-ignore
     icon: ListChecks,
     subtitle: task.status,
     run: () => void router.push(`/tasks/${task.task_id}`),
@@ -284,9 +294,9 @@ const commands = computed<CommandItem[]>(() => {
   const recentChats: CommandItem[] = chatStore
     ? chatStore.conversations.slice(0, 5).map((conv) => ({
         id: `conv-${conv.id}`,
-        label: conv.title || "未命名会话",
-        group: "最近会话",
-        keywords: `chat conversation 会话 ${conv.title}`,
+        label: conv.title || t("common.nav.commandPalette.items.untitledChat"),
+        group: t("common.nav.commandPalette.groups.recentChats"),
+        keywords: `chat conversation 会话 ${conv.title}`, // i18n-ignore
         icon: MessageSquare,
         run: () => {
           chatStore.openShell();
@@ -299,17 +309,17 @@ const commands = computed<CommandItem[]>(() => {
     navItems.push(
       {
         id: "nav-admin-console",
-        label: "后台管理控制台（管理）",
-        group: "管理",
-        keywords: "admin console 后台 控制台",
+        label: t("common.nav.commandPalette.items.adminConsole"),
+        group: adminGroup,
+        keywords: "admin console 后台 控制台", // i18n-ignore
         icon: Gauge,
         run: () => void router.push({ name: "admin-console" }),
       },
       {
         id: "nav-admin-byok",
-        label: "BYOK 渗透率看板（管理）",
-        group: "管理",
-        keywords: "admin byok dashboard 管理",
+        label: t("common.nav.commandPalette.items.adminByok"),
+        group: adminGroup,
+        keywords: "admin byok dashboard analytics 管理", // i18n-ignore
         icon: Gauge,
         run: () => void router.push({ name: "admin-byok" }),
       },
@@ -319,17 +329,27 @@ const commands = computed<CommandItem[]>(() => {
   quickActions.push(
     {
       id: "action-theme",
-      label: isDark.value ? "切换到浅色主题" : "切换到深色主题",
-      group: "快捷操作",
-      keywords: "theme dark light 主题 浅色 深色",
+      label: isDark.value
+        ? t("common.nav.commandPalette.items.themeToLight")
+        : t("common.nav.commandPalette.items.themeToDark"),
+      group: actionsGroup,
+      keywords: "theme dark light 主题 浅色 深色", // i18n-ignore
       icon: isDark.value ? Sun : Moon,
       run: () => toggleTheme(),
     },
     {
+      id: "action-locale",
+      label: t("common.nav.commandPalette.items.switchLanguage"),
+      group: actionsGroup,
+      keywords: "language locale english chinese 简体中文 切换 语言", // i18n-ignore
+      icon: Globe,
+      run: () => void switchLocale(isEn.value ? "zh-CN" : "en"),
+    },
+    {
       id: "action-logout",
-      label: "退出登录",
-      group: "快捷操作",
-      keywords: "logout signout 退出 登出",
+      label: t("common.nav.commandPalette.items.logout"),
+      group: actionsGroup,
+      keywords: "logout signout 退出 登出", // i18n-ignore
       icon: LogOut,
       run: () => emit("logout"),
     },
@@ -357,13 +377,14 @@ const filtered = computed(() => {
 
   const piniaReady = Boolean(getActivePinia());
   const chatStore = piniaReady ? useChatStore() : null;
+  const intentGroup = t("common.nav.commandPalette.groups.intent");
   const intentFallbacks: CommandItem[] = [
     ...(chatStore
       ? [
           {
             id: "intent-ask-ai",
-            label: `向 AI 助手提问：「${rawQuery}」`,
-            group: "意图直达",
+            label: t("common.nav.commandPalette.items.intentAskAi", { query: rawQuery }),
+            group: intentGroup,
             keywords: rawQuery,
             icon: MessageSquare,
             run: () => void chatStore.askInShell(rawQuery),
@@ -372,8 +393,8 @@ const filtered = computed(() => {
       : []),
     {
       id: "intent-create-task",
-      label: `以「${rawQuery}」发起研究任务`,
-      group: "意图直达",
+      label: t("common.nav.commandPalette.items.intentCreateTask", { query: rawQuery }),
+      group: intentGroup,
       keywords: rawQuery,
       icon: Sparkles,
       run: () =>
@@ -490,7 +511,7 @@ function onKeydown(event: KeyboardEvent) {
   <MotionDialog
     :open="props.open"
     data-test="command-palette"
-    aria-label="命令面板"
+    :aria-label="t('common.nav.commandPalette.title')"
     initial-focus="input"
     backdrop-class="items-start bg-foreground/25 px-4 pt-[15vh]"
     class="max-w-lg overflow-hidden border-border-strong bg-popover p-0 text-popover-foreground"
@@ -508,7 +529,7 @@ function onKeydown(event: KeyboardEvent) {
           aria-expanded="true"
           aria-controls="command-palette-listbox"
           :aria-activedescendant="activeOptionId"
-          placeholder="输入页面、任务名称、操作或直接提问（空格可多词匹配）…"
+          :placeholder="t('common.nav.commandPalette.searchPlaceholder')"
           class="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         <kbd class="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
@@ -518,7 +539,7 @@ function onKeydown(event: KeyboardEvent) {
 
       <ul id="command-palette-listbox" class="max-h-72 overflow-y-auto p-1.5" role="listbox">
         <li v-if="filtered.length === 0" class="px-3 py-6 text-center text-xs text-muted-foreground">
-          没有匹配的页面或命令
+          {{ t("common.nav.commandPalette.emptyResult") }}
         </li>
         <template v-for="group in groupedCommands" :key="group.group">
           <li

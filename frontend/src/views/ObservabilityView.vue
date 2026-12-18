@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, onMounted, ref, type PropType } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { Coins, RefreshCw, TriangleAlert } from "lucide-vue-next";
 
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, StatCard } from "@/components/ui/card";
 import { useAnimatedNumber } from "@/composables/useAnimatedNumber";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { getCurrentLocale } from "@/i18n";
 import { toastSuccess } from "@/lib/toast";
 import { getObservabilityOverview } from "@/api/observability";
 import type { ObservabilityOverview } from "@/api/types";
@@ -52,6 +54,7 @@ const loading = ref(false);
 const showSkeleton = useDelayedLoading(loading);
 const error = ref<string | null>(null);
 const router = useRouter();
+const { locale, t } = useI18n();
 
 /**
  * 局部动态 KPI 卡（RECHECK-B4）：仅在 `v-else-if="overview"` 内挂载，
@@ -101,20 +104,26 @@ const STATUS_TONE: Record<string, NonNullable<BadgeVariants["variant"]>> = {
   retrying: "warning",
 };
 
-/** 状态 → 中文（与 StatusBadge 口径一致，但分布里要短标签）。 */
-const STATUS_LABELS: Record<string, string> = {
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已取消",
-  waiting_human: "待人工",
-  waiting_approval: "待确认",
-  running: "执行中",
-  reviewing: "复盘中",
-  planning: "规划中",
-  created: "已创建",
-  paused: "已暂停",
-  retrying: "重试中",
-};
+const KNOWN_STATUS_KEYS = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "waiting_human",
+  "waiting_approval",
+  "running",
+  "reviewing",
+  "planning",
+  "created",
+  "paused",
+  "retrying",
+]);
+
+/** 状态 → 双语文案（与 StatusBadge 口径一致，分布里使用短标签）。 */
+function statusLabel(status: string): string {
+  return KNOWN_STATUS_KEYS.has(status)
+    ? t(`settings.observability.statusLabels.${status}`)
+    : status;
+}
 
 /**
  * 状态分布排序：需要用户行动的状态排最前。
@@ -183,15 +192,16 @@ const STATUS_CHART_COLOR: Record<string, string> = {
   retrying: "var(--warning)",
 };
 
-const statusSegments = computed<DonutSegment[]>(() =>
-  statusBadges.value.map((item) => ({
+const statusSegments = computed<DonutSegment[]>(() => {
+  void locale.value;
+  return statusBadges.value.map((item) => ({
     id: item.status,
-    label: STATUS_LABELS[item.status] ?? item.status,
+    label: statusLabel(item.status),
     value: item.count,
     color: STATUS_CHART_COLOR[item.status] ?? "var(--muted-foreground)",
-    hint: `${item.count} 个`,
-  })),
-);
+    hint: t("settings.observability.statusChart.segmentHint", { count: item.count }),
+  }));
+});
 
 const recentTokenBars = computed<BarTrendItem[]>(() =>
   (overview.value?.recent ?? [])
@@ -249,17 +259,20 @@ const recordedTaskCount = computed(() => overview.value?.tokens.recorded_task_co
 
 /** token 千分位（看板上这些数字动辄几十万，不分组读不出来）。 */
 function formatTokens(value: number): string {
-  return value.toLocaleString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return value.toLocaleString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 
 /** 秒 → 人类可读（<60s 用秒，否则用「X 分 Y 秒」）。 */
 function formatDuration(seconds: number): string {
   if (seconds < 60) {
-    return `${seconds} 秒`;
+    return t("settings.observability.duration.seconds", { s: seconds });
   }
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return rest ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`;
+  return rest
+    ? t("settings.observability.duration.minutesSeconds", { m: minutes, s: rest })
+    : t("settings.observability.duration.minutes", { m: minutes });
 }
 
 /** 任务 ID 太长，看板只显示前 8 位（完整 id 在任务详情页看）。 */
@@ -281,10 +294,10 @@ async function refresh(manual = false) {
   try {
     overview.value = await getObservabilityOverview();
     if (manual) {
-      toastSuccess("已更新用量数据");
+      toastSuccess(t("settings.observability.refreshedToast"));
     }
   } catch (err) {
-    error.value = (err as Error).message || "用量数据加载失败";
+    error.value = (err as Error).message || t("settings.observability.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -294,9 +307,9 @@ async function refresh(manual = false) {
 <template>
   <section>
     <PageHeader
-      eyebrow="用量与健康"
-      title="用量与健康"
-      description="你的任务成功率与 token 消耗。成功率 = 已完成 /（已完成 + 失败）；待人工与已取消不计入。数据由服务端统计，只包含你自己的任务。"
+      :eyebrow="t('settings.observability.eyebrow')"
+      :title="t('settings.observability.pageTitle')"
+      :description="t('settings.observability.description')"
     >
       <Button
         variant="outline"
@@ -310,14 +323,14 @@ async function refresh(manual = false) {
           :class="loading ? 'animate-spin motion-reduce:animate-none' : ''"
           aria-hidden="true"
         />
-        {{ loading ? "刷新中…" : "刷新" }}
+        {{ loading ? t("settings.observability.refreshing") : t("settings.observability.refresh") }}
       </Button>
     </PageHeader>
 
     <ErrorBanner :message="error" testid="observability-error" @dismiss="error = null" />
 
     <!-- 延迟骨架屏：匹配 4 卡 KPI + 双栏图表结构，防 0~180ms 闪空态 -->
-    <div v-if="showSkeleton && !overview" class="space-y-4" aria-busy="true" aria-label="加载中">
+    <div v-if="showSkeleton && !overview" class="space-y-4" aria-busy="true" :aria-label="t('settings.observability.loadingAria')">
       <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div
           v-for="idx in 4"
@@ -337,22 +350,22 @@ async function refresh(manual = false) {
     <EmptyState
       v-else-if="!loading && !showSkeleton && isEmpty && !error"
       data-test="observability-empty"
-      title="还没有任务数据"
-      description="创建一个任务后，这里会显示任务成功率与 token 用量统计。"
+      :title="t('settings.observability.emptyTitle')"
+      :description="t('settings.observability.emptyDesc')"
     />
 
     <template v-else-if="overview">
       <!-- 概览：四项。成功率带分母，token 带口径说明 —— 孤零零的数字无法核对。 -->
       <div class="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <AnimatedStatCard
-          label="任务总数"
+          :label="t('settings.observability.kpi.totalTasks')"
           :numeric-value="overview.tasks.total"
           :formatter="(n) => Math.round(n)"
           value-testid="observability-total"
         />
 
         <AnimatedStatCard
-          label="成功率"
+          :label="t('settings.observability.kpi.successRate')"
           :numeric-value="successRatePercent"
           :formatter="(n) => (hasSuccessRate ? n.toFixed(1) + '%' : '—')"
           value-testid="observability-success-rate"
@@ -363,9 +376,9 @@ async function refresh(manual = false) {
               class="mt-0.5 text-[11px] text-muted-foreground"
               data-test="observability-success-denominator"
             >
-              已完成 {{ successCount }} / {{ terminalCount }} 个系统完结任务<template
+              {{ t("settings.observability.kpi.denominator", { success: successCount, terminal: terminalCount }) }}<template
                 v-if="overview.tasks.waiting_human > 0"
-              >（另有 {{ overview.tasks.waiting_human }} 个待人工，不计入成功率）</template>
+              >{{ t("settings.observability.kpi.waitingHumanHint", { count: overview.tasks.waiting_human }) }}</template>
             </p>
           </template>
         </AnimatedStatCard>
@@ -377,7 +390,7 @@ async function refresh(manual = false) {
         >
           <template #label>
             <span class="flex items-center gap-1">
-              <Coins :size="11" aria-hidden="true" /> 累计 token
+              <Coins :size="11" aria-hidden="true" /> {{ t("settings.observability.kpi.totalTokens") }}
             </span>
           </template>
           <!-- 0 不等于「没消耗」：修复前的任务用量没落库。必须说清楚。 -->
@@ -388,24 +401,24 @@ async function refresh(manual = false) {
               data-test="observability-token-hint"
             >
               <TriangleAlert :size="11" class="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>历史任务未记录用量，仅新任务开始统计</span>
+              <span>{{ t("settings.observability.kpi.historyMissing") }}</span>
             </p>
             <p
               v-else-if="recordedTaskCount > 0"
               class="mt-0.5 text-[11px] text-muted-foreground"
               data-test="observability-token-hint"
             >
-              {{ recordedTaskCount }} 个任务有用量记录
+              {{ t("settings.observability.kpi.recordedTasks", { count: recordedTaskCount }) }}
             </p>
           </template>
         </AnimatedStatCard>
 
         <AnimatedStatCard
-          label="平均每任务 token"
+          :label="t('settings.observability.kpi.avgTokens')"
           :numeric-value="overview.tokens.avg_per_task"
           :formatter="(n) => formatTokens(Math.round(n))"
           value-testid="observability-token-avg"
-          hint="仅统计有用量记录的任务"
+          :hint="t('settings.observability.kpi.avgTokensHint')"
         />
       </div>
 
@@ -413,9 +426,9 @@ async function refresh(manual = false) {
       <div class="mb-4 grid gap-4 lg:grid-cols-2">
         <Card as="section" size="compact" class="gap-3 px-3.5 py-3">
           <div class="flex items-baseline justify-between gap-2">
-            <h2 class="text-sm font-medium">状态分布</h2>
+            <h2 class="text-sm font-medium">{{ t("settings.observability.statusChart.title") }}</h2>
             <p class="text-[11px] text-muted-foreground" data-test="observability-status-sum">
-              合计 {{ statusSum }} / 共 {{ overview.tasks.total }} 个
+              {{ t("settings.observability.statusChart.sum", { sum: statusSum, total: overview.tasks.total }) }}
             </p>
           </div>
           <SegmentedBar :segments="statusSegments" />
@@ -423,7 +436,7 @@ async function refresh(manual = false) {
             v-if="statusSegments.length"
             :segments="statusSegments"
             :center-value="successRateText"
-            center-label="完结成功率"
+            :center-label="t('settings.observability.statusChart.donutCenterLabel')"
             :show-legend="false"
           />
           <div class="flex flex-wrap gap-1.5 border-t border-border pt-2.5" data-test="observability-statuses">
@@ -439,28 +452,28 @@ async function refresh(manual = false) {
                 :style="{ backgroundColor: STATUS_CHART_COLOR[item.status] ?? 'var(--muted-foreground)' }"
                 aria-hidden="true"
               />
-              {{ STATUS_LABELS[item.status] ?? item.status }} {{ item.count }}
+              {{ statusLabel(item.status) }} {{ item.count }}
             </Badge>
             <span v-if="statusBadges.length === 0" class="text-sm text-muted-foreground">
-              暂无状态数据
+              {{ t("settings.observability.statusChart.noData") }}
             </span>
           </div>
         </Card>
 
         <Card as="section" size="compact" class="gap-3 px-3.5 py-3">
           <div class="flex items-baseline justify-between gap-2">
-            <h2 class="text-sm font-medium">最近任务 Token 消耗</h2>
-            <span class="text-[11px] text-muted-foreground">点击柱子直达详情</span>
+            <h2 class="text-sm font-medium">{{ t("settings.observability.recentChart.title") }}</h2>
+            <span class="text-[11px] text-muted-foreground">{{ t("settings.observability.recentChart.hint") }}</span>
           </div>
           <BarTrendChart
             v-if="recentTokenBars.some((b) => b.total > 0)"
             :items="recentTokenBars"
-            total-label="Token 消耗"
+            :total-label="t('settings.observability.recentChart.totalLabel')"
             clickable
             @select="openTask"
           />
           <div v-else class="flex flex-1 items-center justify-center py-8 text-xs text-muted-foreground">
-            最近任务暂无 Token 消耗记录
+            {{ t("settings.observability.recentChart.empty") }}
           </div>
         </Card>
       </div>
@@ -471,7 +484,7 @@ async function refresh(manual = false) {
         as="section"
         class="gap-0 overflow-hidden py-0"
       >
-        <h2 class="border-b border-border px-3 py-2 text-sm font-medium">最近任务</h2>
+        <h2 class="border-b border-border px-3 py-2 text-sm font-medium">{{ t("settings.observability.recentList.title") }}</h2>
         <ul class="divide-y divide-border">
           <li v-for="row in overview.recent" :key="row.task_id">
             <!-- 用 <button> 而不是给 <li> 加 @click：**键盘可达是无障碍硬要求**
@@ -491,7 +504,7 @@ async function refresh(manual = false) {
                     class="block truncate text-sm font-medium text-foreground"
                     :title="row.title"
                   >
-                    {{ row.title || `任务 ${shortId(row.task_id)}` }}
+                    {{ row.title || t("settings.observability.recentList.fallbackTitle", { id: shortId(row.task_id) }) }}
                   </span>
                   <span
                     class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground"
@@ -502,7 +515,7 @@ async function refresh(manual = false) {
                 </span>
               </span>
               <span class="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
-                <span class="tabular-nums">{{ formatTokens(row.used_tokens) }} token</span>
+                <span class="tabular-nums">{{ t("settings.observability.recentList.tokensUnit", { tokens: formatTokens(row.used_tokens) }) }}</span>
                 <span class="tabular-nums">{{ formatDuration(row.duration_seconds) }}</span>
               </span>
             </button>

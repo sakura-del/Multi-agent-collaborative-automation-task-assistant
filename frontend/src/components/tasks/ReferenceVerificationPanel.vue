@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { ShieldCheck } from "lucide-vue-next";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,15 +10,6 @@ import type {
   ReferenceVerificationSummary,
   VerificationStatus,
 } from "@/api/types";
-
-/** 五态标签必须与后端 `_VERDICT_LABELS` / 导出报告 `## 引用核验` 口径一致 */
-const VERDICT_LABELS: Record<VerificationStatus, string> = {
-  verified: "已验证",
-  metadata_mismatch: "元数据不符",
-  not_found: "未找到",
-  unverified: "未核验",
-  cn_source_unverified: "中文源·未核验",
-};
 
 /**
  * 判定态 → Badge 语义变体。
@@ -49,8 +41,10 @@ const props = withDefaults(
   { entries: () => [] },
 );
 
+const { t } = useI18n();
+
 function verdictLabel(status: VerificationStatus | null): string {
-  return status ? VERDICT_LABELS[status] : "";
+  return status ? t(`tasks.verification.verdicts.${status}`) : "";
 }
 
 /**
@@ -61,28 +55,28 @@ function verdictLabel(status: VerificationStatus | null): string {
  */
 function retractionLabel(value: boolean | null | undefined): string {
   if (value === true) {
-    return "已撤稿";
+    return t("tasks.verification.retraction.retracted");
   }
   if (value === false) {
-    return "未标记撤稿";
+    return t("tasks.verification.retraction.notFlagged");
   }
-  return "撤稿状态未知";
+  return t("tasks.verification.retraction.unknown");
 }
 
 function retractionTitle(value: boolean | null | undefined): string {
   if (value === true) {
-    return "该文献在检索库中已被标记为撤稿";
+    return t("tasks.verification.retraction.retractedTitle");
   }
   if (value === false) {
-    return "仅表示当前检索库暂无撤稿记录，不代表绝对安全";
+    return t("tasks.verification.retraction.notFlaggedTitle");
   }
-  return "尚未获取到撤稿元数据";
+  return t("tasks.verification.retraction.unknownTitle");
 }
 
 const counts = computed(() =>
   VERDICT_ORDER.map((verdict) => ({
     verdict,
-    label: VERDICT_LABELS[verdict],
+    label: verdictLabel(verdict),
     count: props.summary?.[verdict] ?? 0,
     tone: VERDICT_TONE[verdict],
   })),
@@ -100,7 +94,9 @@ const interceptedLabel = computed(() => {
   if (!summary) {
     return "";
   }
-  return summary.intercepted ? `拦截：开启（已剔除 ${summary.dropped} 条）` : "拦截：关闭";
+  return summary.intercepted
+    ? t("tasks.verification.interceptedOn", { dropped: summary.dropped })
+    : t("tasks.verification.interceptedOff");
 });
 
 /**
@@ -115,16 +111,31 @@ const qualityCounts = computed(() => {
     return [];
   }
   return [
-    { flag: "retracted", label: "已撤稿", count: summary.retracted ?? 0, tone: "destructive" as const },
-    { flag: "preprint", label: "预印本", count: summary.preprint ?? 0, tone: "warning" as const },
-    { flag: "low_citation", label: "低被引", count: summary.low_citation ?? 0, tone: "muted" as const },
+    {
+      flag: "retracted",
+      label: t("tasks.verification.quality.retracted"),
+      count: summary.retracted ?? 0,
+      tone: "destructive" as const,
+    },
+    {
+      flag: "preprint",
+      label: t("tasks.verification.quality.preprint"),
+      count: summary.preprint ?? 0,
+      tone: "warning" as const,
+    },
+    {
+      flag: "low_citation",
+      label: t("tasks.verification.quality.low_citation"),
+      count: summary.low_citation ?? 0,
+      tone: "muted" as const,
+    },
   ].filter((item) => item.count > 0);
 });
 </script>
 
 <template>
   <section class="flex flex-col gap-2" data-test="verification-panel">
-    <h3 class="text-sm font-medium">引用核验</h3>
+    <h3 class="text-sm font-medium">{{ t("tasks.verification.title") }}</h3>
 
     <template v-if="props.summary">
       <ul class="flex flex-wrap gap-1.5" data-test="verification-summary">
@@ -140,8 +151,8 @@ const qualityCounts = computed(() => {
         </li>
         <!-- 中文源跳过态只在 >0 时展示：旧任务/纯英文任务不应看到这枚徽标 -->
         <li v-if="cnSourceCount > 0" data-test="verification-count-cn_source_unverified">
-          <Badge variant="muted" title="中文题录/万方详情页不在 CrossRef/OpenAlex 覆盖范围，已跳过外部核验">
-            {{ VERDICT_LABELS.cn_source_unverified }}
+          <Badge variant="muted" :title="t('tasks.verification.cnSourceTitle')">
+            {{ verdictLabel("cn_source_unverified") }}
             <strong class="ml-1 tabular-nums">{{ cnSourceCount }}</strong>
           </Badge>
         </li>
@@ -155,7 +166,7 @@ const qualityCounts = computed(() => {
         class="text-xs text-muted-foreground tabular-nums"
         data-test="verification-cached"
       >
-        缓存命中 {{ props.summary.cached_hits }} 条
+        {{ t("tasks.verification.cachedHits", { count: props.summary.cached_hits }) }}
       </p>
 
       <!-- 来源质量只统计被标记的项；全为 0（含旧报告无该字段）时整行不出现。 -->
@@ -186,7 +197,10 @@ const qualityCounts = computed(() => {
           :title="entry.title"
           :aria-label="
             entry.verification_status
-              ? `${entry.title}：${verdictLabel(entry.verification_status)}`
+              ? t('tasks.verification.entryAria', {
+                  title: entry.title,
+                  verdict: verdictLabel(entry.verification_status),
+                })
               : entry.title
           "
         >
@@ -211,7 +225,7 @@ const qualityCounts = computed(() => {
         </li>
       </ol>
       <p class="text-[11px] leading-relaxed text-muted-foreground">
-        注：「未标记撤稿」仅表示当前检索库暂无撤稿记录，不代表绝对安全；「撤稿状态未知」表示尚未获取到撤稿元数据。
+        {{ t("tasks.verification.retractionFootnote") }}
       </p>
     </template>
 
@@ -223,10 +237,9 @@ const qualityCounts = computed(() => {
     >
       <ShieldCheck class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div>
-        <p class="text-sm font-medium">本次任务未做外部引用核验</p>
+        <p class="text-sm font-medium">{{ t("tasks.verification.emptyTitle") }}</p>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          未开启「核验引用」开关，或该任务为离线演示任务（离线默认零外呼以保证可复现），
-          因此未与 CrossRef/OpenAlex 比对。
+          {{ t("tasks.verification.emptyDesc") }}
         </p>
       </div>
     </div>

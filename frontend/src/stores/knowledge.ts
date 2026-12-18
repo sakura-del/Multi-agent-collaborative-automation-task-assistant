@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { defineStore } from "pinia";
 
 import { knowledgeApi } from "@/api/knowledge";
+import { t } from "@/i18n";
 import type { ChunkStrategy, KnowledgeDocument, KnowledgeStats } from "@/api/types";
 
 // 知识库状态：文档列表 + 统计 + 上传进度（视图不直接调用 Axios）
@@ -24,7 +25,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       if (listResult.status === "fulfilled") {
         documents.value = listResult.value.documents;
       } else {
-        error.value = (listResult.reason as Error)?.message || "知识库文档加载失败";
+        error.value = (listResult.reason as Error)?.message || t("knowledge.errors.loadFailed");
         throw listResult.reason;
       }
       // 统计接口独立失败不连坐文档列表（视图层对 total_docs 等有文档列表长度兜底）
@@ -122,7 +123,11 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
           options?.onItemDone?.(current.id, true);
         } catch (caught) {
           failed += 1;
-          options?.onItemDone?.(current.id, false, (caught as Error).message || "上传失败");
+          options?.onItemDone?.(
+            current.id,
+            false,
+            (caught as Error).message || t("knowledge.upload.errors.uploadFailed"),
+          );
         } finally {
           uploadProgress.value = Math.round(((succeeded + failed) / items.length) * 100);
         }

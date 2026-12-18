@@ -1,4 +1,5 @@
 import api from "./client";
+import { getCurrentLocale, t } from "@/i18n";
 import type { ReferenceImportFormat, ReferenceImportResponse } from "./types";
 
 // 参考文献导入 API（Phase 1 P1-E 端点接线）：
@@ -27,7 +28,7 @@ export async function importReferences(
     { validateStatus: (status) => status < 400 || status === 400 }
   );
   if (response.status === 400) {
-    throw new Error(importRejectionDetail(response.data) ?? "导入失败（400）");
+    throw new Error(importRejectionDetail(response.data) ?? t("tasks.api.importFailed"));
   }
   return response.data;
 }
@@ -48,7 +49,7 @@ export function importRejectionDetail(data: unknown): string | null {
     const reasons = detail
       .map((item) => (item && typeof item === "object" ? (item as { msg?: unknown }).msg : item))
       .filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-    return reasons.length ? reasons.join("；") : null;
+    return reasons.length ? reasons.join(getCurrentLocale() === "en" ? "; " : "；") : null;
   }
   return null;
 }

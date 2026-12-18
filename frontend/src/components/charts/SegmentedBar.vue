@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 
 export interface SegmentedItem {
   id: string;
@@ -11,6 +12,8 @@ export interface SegmentedItem {
 const props = defineProps<{
   segments: SegmentedItem[];
 }>();
+
+const { t } = useI18n();
 
 const total = computed(() =>
   props.segments.reduce((sum, item) => sum + Math.max(0, item.value), 0),
@@ -33,14 +36,14 @@ const normalized = computed(() => {
     <div
       class="flex h-2.5 w-full overflow-hidden rounded-full bg-muted"
       role="img"
-      aria-label="分布比例条"
+      :aria-label="t('research.charts.segmentedAria')"
     >
       <div
         v-for="seg in normalized"
         :key="seg.id"
         class="h-full border-r border-background/80 last:border-r-0 transition-opacity duration-300 motion-reduce:transition-none"
         :style="{ width: seg.width, backgroundColor: seg.color }"
-        :title="`${seg.label}：${seg.value}（${seg.percent}%）`"
+        :title="t('research.charts.segmentedTitle', { label: seg.label, value: seg.value, percent: seg.percent })"
       />
     </div>
   </div>

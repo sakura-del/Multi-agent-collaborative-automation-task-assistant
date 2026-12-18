@@ -1,4 +1,5 @@
 import type { KnowledgeDocument } from "@/api/types";
+import { isEnglishLocale } from "@/i18n";
 
 /**
  * 知识库页的展示逻辑（2026-10-23 重设计）。
@@ -69,16 +70,23 @@ export function needsAttention(doc: KnowledgeDocument): boolean {
   return doc.index_status === "failed";
 }
 
-const SOURCE_LABELS: Record<string, string> = {
+/* i18n-ignore-start */
+const SOURCE_LABELS_ZH: Record<string, string> = {
   fulltext_oa: "OA 全文",
   upload: "本地上传",
 };
+/* i18n-ignore-end */
+const SOURCE_LABELS_EN: Record<string, string> = {
+  fulltext_oa: "Open Access",
+  upload: "Uploaded",
+};
 
-/** 映射后端来源枚举为自然中文（保留未知枚举如 arxiv 原样展示）。 */
+/** 映射后端来源枚举为自然展示文案（保留未知枚举如 arxiv 原样展示）。 */
 export function docSourceLabel(source?: string | null): string {
+  const isEn = isEnglishLocale();
   const raw = (source ?? "").trim();
-  if (!raw) return "本地上传";
-  return SOURCE_LABELS[raw.toLowerCase()] ?? raw;
+  if (!raw) return isEn ? "Uploaded" : "本地上传"; // i18n-ignore
+  return (isEn ? SOURCE_LABELS_EN : SOURCE_LABELS_ZH)[raw.toLowerCase()] ?? raw;
 }
 
 /** 格式化为卡片底栏短日期（本年显示 MM/DD，跨年补全年份）。 */

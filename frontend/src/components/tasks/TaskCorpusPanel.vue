@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   ChevronDown,
   ClipboardCopy,
@@ -92,12 +93,13 @@ const emit = defineEmits<{
   (event: "confirmed"): void;
 }>();
 
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 const knowledge = useKnowledgeStore();
 
-/** 全文上传接受的格式（与知识库上传页保持一致；知网 CAJ 需先转 PDF） */
+/** 全文上传接受的格式（与知识库上传页保持一致；中文模式提示知网 CAJ 需先转 PDF） */
 const ACCEPTED = [".pdf", ".docx", ".md", ".markdown", ".txt"] as const;
 const MAX_BYTES = 30 * 1024 * 1024;
-const CAJ_HINT = "知网 CAJ 格式暂不支持，请先在官网下载 PDF 再上传";
 /** 题录导入接受的扩展名（按扩展名决定解析格式，其余交给后端 auto 探测） */
 const IMPORT_ACCEPT = ".ris,.net,.bib,.txt";
 /** 后端 `CorpusAddRequest.items` 上限 100：超过时分批提交，避免 422 */
@@ -171,7 +173,7 @@ const cnkiOptions = computed<CnkiQueryOption[]>(() =>
 const primaryCnkiQuery = computed<CnkiQueryOption | null>(() => cnkiOptions.value[0] ?? null);
 
 function cnkiFieldLabel(field: CnkiQueryOption["field"]): string {
-  return field === "TKA" ? "篇关摘" : "主题";
+  return field === "TKA" ? t("tasks.corpus.cnkiFieldTka") : t("tasks.corpus.cnkiFieldSu");
 }
 
 /** 未被暂存移除的条目 */
@@ -257,30 +259,40 @@ const confirmAbstractIds = computed(() =>
 
 /** 确认按钮禁用原因（空字符串 = 可确认） */
 const confirmDisabledReason = computed(() => {
-  if (!corpus.value) return "语料清单尚未加载完成";
-  if (items.value.length === 0) return "请先导入题录：在知网/维普导出 .ris 或 .net 文件后导入";
-  if (uploading.value) return "正在上传全文，请稍候再确认";
-  if (confirming.value) return "正在锁定语料…";
+  if (!corpus.value) return t("tasks.corpus.disabledReasons.loading");
+  if (items.value.length === 0) {
+    return isEn.value
+      ? t("tasks.corpus.disabledReasons.emptyGeneric")
+      : t("tasks.corpus.disabledReasons.emptyCn");
+  }
+  if (uploading.value) return t("tasks.corpus.disabledReasons.uploading");
+  if (confirming.value) return t("tasks.corpus.disabledReasons.confirming");
   if (pendingCount.value > 0) {
-    return `还有 ${pendingCount.value} 篇待传 PDF：请上传 PDF、改为仅用摘要或移除后再确认`;
+    return t("tasks.corpus.disabledReasons.pending", { count: pendingCount.value });
   }
   if (fulltextCount.value + abstractCount.value === 0) {
-    return "至少需要 1 篇已配对全文或仅用摘要的文献";
+    return t("tasks.corpus.disabledReasons.needOne");
   }
   return "";
 });
 
 const confirmEnabled = computed(() => confirmDisabledReason.value === "");
 
-const confirmLabel = computed(
-  () =>
-    `文献已齐（共 ${fulltextCount.value} 篇全文 + ${abstractCount.value} 篇摘要），开始撰写报告`,
+const confirmLabel = computed(() =>
+  t("tasks.corpus.confirmLabel", {
+    fulltext: fulltextCount.value,
+    abstract: abstractCount.value,
+  }),
 );
 
-const summaryLabel = computed(() => {
-  const total = corpus.value?.total ?? 0;
-  return `共 ${total} 篇 · 待传 ${pendingCount.value} · 全文 ${fulltextCount.value} · 摘要 ${abstractCount.value}`;
-});
+const summaryLabel = computed(() =>
+  t("tasks.corpus.summaryLabel", {
+    total: corpus.value?.total ?? 0,
+    pending: pendingCount.value,
+    fulltext: fulltextCount.value,
+    abstract: abstractCount.value,
+  }),
+);
 
 // ===== 数据加载 =====
 
@@ -298,7 +310,7 @@ async function loadCorpus() {
     corpus.value = data;
     pruneStaged(data);
   } catch (error) {
-    loadError.value = (error as Error).message || "语料清单加载失败";
+    loadError.value = (error as Error).message || t("tasks.corpus.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -323,7 +335,7 @@ onMounted(() => {
 async function copyText(text: string, successMessage: string) {
   const value = text.trim();
   if (!value) {
-    toastInfo("暂无可复制内容");
+    toastInfo(t("tasks.corpus.noCopyContent"));
     return;
   }
   try {
@@ -333,37 +345,37 @@ async function copyText(text: string, successMessage: string) {
     await navigator.clipboard.writeText(value);
     toastSuccess(successMessage);
   } catch {
-    toastInfo(`无法访问剪贴板，请手动复制：${value}`);
+    toastInfo(t("tasks.corpus.clipboardFallback", { value }));
   }
 }
 
 function copyTaskId() {
-  void copyText(props.taskId, "任务 ID 已复制，可粘贴到剪藏插件");
+  void copyText(props.taskId, t("tasks.corpus.taskIdCopied"));
 }
 
 function copyCnkiTerm(term: string) {
-  void copyText(term, `检索词已复制：${term}（可直接粘贴到知网/维普/WebVPN 检索框）`);
+  void copyText(term, t("tasks.corpus.cnkiTermCopied", { term }));
 }
 
 function copySearchTerms(option?: CnkiQueryOption) {
   if (!searchTerms.value.length) {
-    toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
+    toastInfo(t("tasks.corpus.noKeywordsToast"));
     return;
   }
   const query = option ?? primaryCnkiQuery.value;
   if (!query) {
-    toastInfo("当前没有可用的知网检索式，请回到创建页补充检索关键词");
+    toastInfo(t("tasks.corpus.noCnkiQueryToast"));
     return;
   }
   void copyText(
     query.expression,
-    `知网检索式已复制：${query.expression}（${query.label}；知网规则：运算符前后留空格，含空格/特殊符号的词已加半角引号）`,
+    t("tasks.corpus.cnkiExprCopied", { expr: query.expression, label: query.label }),
   );
 }
 
 /**
  * 待下载清单题名（排除暂存移除项、去空、去重保序）。
- * 用户常需要把题名逐条/整批粘贴到知网、维普或校园网 WebVPN 检索下载 PDF，
+ * 用户常需要把题名逐条/整批粘贴到文献检索站点下载 PDF，
  * 比在页面里逐条手抄省事。
  */
 function downloadableTitles(): string[] {
@@ -381,17 +393,22 @@ function downloadableTitles(): string[] {
 function copyAllTitles() {
   const titles = downloadableTitles();
   if (!titles.length) {
-    toastInfo("清单里还没有可复制的题名");
+    toastInfo(t("tasks.corpus.noTitlesToCopy"));
     return;
   }
   void copyText(
     titles.join("\n"),
-    `已复制 ${titles.length} 条题名（每行一条），可粘贴到知网/维普/WebVPN 逐条检索下载 PDF`,
+    isEn.value
+      ? t("tasks.corpus.allTitlesCopiedGeneric", { count: titles.length })
+      : t("tasks.corpus.allTitlesCopiedCn", { count: titles.length }),
   );
 }
 
 function copyItemTitle(item: CorpusItem) {
-  void copyText(item.title, "题名已复制，可粘贴到 WebVPN/知网检索下载 PDF");
+  void copyText(
+    item.title,
+    isEn.value ? t("tasks.corpus.itemTitleCopiedGeneric") : t("tasks.corpus.itemTitleCopiedCn"),
+  );
 }
 
 /**
@@ -402,17 +419,20 @@ function copyItemTitle(item: CorpusItem) {
  */
 function openCnkiSearch(option?: CnkiQueryOption) {
   if (!searchTerms.value.length) {
-    toastInfo("任务创建时没有关键词，请回到创建页补充检索关键词");
+    toastInfo(t("tasks.corpus.noKeywordsToast"));
     return;
   }
   const query = option ?? primaryCnkiQuery.value;
   if (!query) {
-    toastInfo("当前没有可用的知网检索式，请回到创建页补充检索关键词");
+    toastInfo(t("tasks.corpus.noCnkiQueryToast"));
     return;
   }
   window.open(cnkiUrl(query), "_blank", "noopener,noreferrer");
   toastInfo(
-    `已按知网规则打开${cnkiFieldLabel(query.field)}检索：${query.expression}；校园网代理用户在代理站粘贴同一检索式`,
+    t("tasks.corpus.cnkiOpenedToast", {
+      field: cnkiFieldLabel(query.field),
+      expr: query.expression,
+    }),
   );
 }
 
@@ -461,7 +481,7 @@ async function importFiles(files: File[]) {
 
   for (const file of files) {
     if (file.size > MAX_IMPORT_FILE_BYTES) {
-      failures.push(`${file.name}：文件过大（题录文件通常只有几十 KB）`);
+      failures.push(t("tasks.corpus.fileTooLargeError", { name: file.name }));
       continue;
     }
     try {
@@ -481,12 +501,20 @@ async function importFiles(files: File[]) {
         collected.push(mapped);
       }
     } catch (error) {
-      failures.push(`${file.name}：${(error as Error).message || "解析失败"}`);
+      failures.push(
+        t("tasks.corpus.fileFailedItem", {
+          name: file.name,
+          reason: (error as Error).message || t("tasks.corpus.parseFailedFallback"),
+        }),
+      );
     }
   }
 
+  const sep = isEn.value ? "; " : "；";
   if (collected.length === 0) {
-    importError.value = failures.length ? failures.join("；") : "未从文件中解析出题录";
+    importError.value = failures.length
+      ? failures.join(sep)
+      : t("tasks.corpus.noParsedItems");
     importing.value = false;
     return;
   }
@@ -503,12 +531,12 @@ async function importFiles(files: File[]) {
       corpus.value = data;
       pruneStaged(data);
     }
-    const parts = [`已导入 ${collected.length} 条题录`];
-    if (failures.length) parts.push(`${failures.length} 个文件解析失败`);
-    if ((data?.total ?? 0) < collected.length) parts.push("重复条目已自动跳过");
-    importNotice.value = parts.join("；");
+    const parts = [t("tasks.corpus.importedCount", { count: collected.length })];
+    if (failures.length) parts.push(t("tasks.corpus.importFailedFiles", { count: failures.length }));
+    if ((data?.total ?? 0) < collected.length) parts.push(t("tasks.corpus.importDeduped"));
+    importNotice.value = parts.join(sep);
   } catch (error) {
-    importError.value = (error as Error).message || "导入题录失败";
+    importError.value = (error as Error).message || t("tasks.corpus.importFailed");
   } finally {
     importing.value = false;
   }
@@ -563,18 +591,23 @@ function extensionOf(fileName: string): string {
 /** 上传完成后自动配对（配对失败只提示，不回滚已上传文档） */
 async function matchUploadedDocuments(documentIds: string[]) {
   if (!documentIds.length) return;
+  const sep = isEn.value ? "; " : "；";
   try {
     const result = await taskApi.matchTaskCorpusDocs(props.taskId, documentIds, {});
     await loadCorpus();
-    const parts = [`已上传 ${documentIds.length} 个文档`];
+    const parts = [t("tasks.corpus.matchedUploadedCount", { count: documentIds.length })];
     const fulltext = corpus.value?.fulltext_ready ?? 0;
-    parts.push(`当前 ${fulltext} 条语料已关联全文`);
+    parts.push(t("tasks.corpus.matchedFulltextCount", { count: fulltext }));
     if (result.unmatched_document_ids.length > 0) {
-      parts.push(`${result.unmatched_document_ids.length} 个文档未匹配到题录，可在清单里手动关联`);
+      parts.push(
+        t("tasks.corpus.matchedUnmatchedCount", { count: result.unmatched_document_ids.length }),
+      );
     }
-    uploadNotice.value = parts.join("；");
+    uploadNotice.value = parts.join(sep);
   } catch (error) {
-    uploadError.value = `文档已上传，但自动配对失败：${(error as Error).message || "未知错误"}`;
+    uploadError.value = t("tasks.corpus.matchFailed", {
+      reason: (error as Error).message || t("tasks.corpus.unknownError"),
+    });
   }
 }
 
@@ -585,15 +618,17 @@ async function uploadFiles(rawFiles: File[]) {
 
   const remainingSlots = Math.max(1, MAX_BATCH_FILES - uploadedDocs.value.length);
   const { valid, skipped } = filterSupportedFiles(rawFiles, ACCEPTED, MAX_BYTES, remainingSlots);
-  // 知网 CAJ 是最常见的「看起来能传其实不行」格式：换成明确指引而不是笼统的「格式不支持」
+  // 中文模式下知网 CAJ 替换为明确指引；英文模式不展示 CAJ 专属说明
   skippedFiles.value = skipped.map((item) =>
-    extensionOf(item.name) === ".caj" ? { ...item, reason: CAJ_HINT } : item,
+    !isEn.value && extensionOf(item.name) === ".caj"
+      ? { ...item, reason: t("tasks.corpus.cajHint") }
+      : item,
   );
 
   if (valid.length === 0) {
     uploadError.value = skippedFiles.value.length
-      ? `已忽略 ${skippedFiles.value.length} 个不支持或超限的文件`
-      : "没有可上传的文件";
+      ? t("tasks.corpus.skippedCountError", { count: skippedFiles.value.length })
+      : t("tasks.corpus.noUploadableFiles");
     return;
   }
 
@@ -616,7 +651,12 @@ async function uploadFiles(rawFiles: File[]) {
       });
       accepted.push({ id: doc.id, title: doc.title || title, indexStatus: doc.index_status });
     } catch (error) {
-      failures.push(`${file.name}：${(error as Error).message || "上传失败"}`);
+      failures.push(
+        t("tasks.corpus.fileFailedItem", {
+          name: file.name,
+          reason: (error as Error).message || t("tasks.corpus.uploadFailedFallback"),
+        }),
+      );
     }
     uploadProgress.value = Math.round(((index + 1) / valid.length) * 100);
   }
@@ -628,7 +668,7 @@ async function uploadFiles(rawFiles: File[]) {
     indexingDone.value = 0;
     indexingTotal.value = accepted.length;
     uploadProgress.value = 0;
-    uploadNotice.value = `已上传 ${accepted.length} 个文件，正在后台解析并建立索引…（大 PDF 可能需要几分钟）`;
+    uploadNotice.value = t("tasks.corpus.indexingBackgroundNotice", { count: accepted.length });
     const settled = await Promise.allSettled(
       accepted.map(async (doc) => {
         try {
@@ -657,7 +697,10 @@ async function uploadFiles(rawFiles: File[]) {
         uploaded.push(outcome.value);
       } else {
         failures.push(
-          `${accepted[index].title}：${outcome.reason?.message || "解析失败"}`,
+          t("tasks.corpus.fileFailedItem", {
+            name: accepted[index].title,
+            reason: outcome.reason?.message || t("tasks.corpus.parseFailedFallback"),
+          }),
         );
       }
     });
@@ -667,13 +710,15 @@ async function uploadFiles(rawFiles: File[]) {
     const known = new Set(uploaded.map((doc) => doc.id));
     uploadedDocs.value = [...uploaded, ...uploadedDocs.value.filter((doc) => !known.has(doc.id))];
     await ensureKnowledgeDocuments();
-    uploadNotice.value = `已上传并解析完成 ${uploaded.length} 篇${failures.length ? `，${failures.length} 篇失败` : ""}`;
+    uploadNotice.value =
+      t("tasks.corpus.uploadedDoneNotice", { count: uploaded.length }) +
+      (failures.length ? t("tasks.corpus.uploadedFailedSuffix", { count: failures.length }) : "");
   }
 
   uploading.value = false;
 
   if (failures.length > 0) {
-    uploadError.value = failures.join("；");
+    uploadError.value = failures.join(isEn.value ? "; " : "；");
   }
   if (uploaded.length > 0) {
     await matchUploadedDocuments(uploaded.map((doc) => doc.id));
@@ -689,21 +734,27 @@ function statusMeta(item: CorpusItem): {
 } {
   if (bindingItemId.value === item.item_id) {
     return {
-      label: bindingDocTitle.value ? `关联中（${bindingDocTitle.value}）` : "关联中…",
+      label: bindingDocTitle.value
+        ? t("tasks.corpus.status.bindingWithTitle", { title: bindingDocTitle.value })
+        : t("tasks.corpus.status.binding"),
       variant: "secondary",
     };
   }
-  if (removedIds.value.has(item.item_id)) return { label: "已移除", variant: "muted" };
-  if (item.status === "fulltext_ready") return { label: "✓ 全文就绪", variant: "success" };
-  if (item.status === "abstract_only" || abstractIds.value.has(item.item_id)) {
-    return { label: "仅用摘要", variant: "secondary" };
+  if (removedIds.value.has(item.item_id)) {
+    return { label: t("tasks.corpus.status.removed"), variant: "muted" };
   }
-  return { label: "待传 PDF", variant: "warning" };
+  if (item.status === "fulltext_ready") {
+    return { label: t("tasks.corpus.status.fulltextReady"), variant: "success" };
+  }
+  if (item.status === "abstract_only" || abstractIds.value.has(item.item_id)) {
+    return { label: t("tasks.corpus.status.abstractOnly"), variant: "secondary" };
+  }
+  return { label: t("tasks.corpus.status.pendingPdf"), variant: "warning" };
 }
 
 function authorsLabel(item: CorpusItem): string {
   const authors = item.authors?.filter((author) => author.trim()) ?? [];
-  return authors.length ? authors.join(", ") : "作者未录入";
+  return authors.length ? authors.join(", ") : t("tasks.corpus.authorsEmpty");
 }
 
 function canMarkAbstract(item: CorpusItem): boolean {
@@ -713,7 +764,7 @@ function canMarkAbstract(item: CorpusItem): boolean {
 function markAbstract(item: CorpusItem) {
   if (!canMarkAbstract(item)) return;
   abstractIds.value = new Set([...abstractIds.value, item.item_id]);
-  toastInfo(`《${item.title}》将在确认时按「仅摘要」锁定`);
+  toastInfo(t("tasks.corpus.markedAbstractToast", { title: item.title }));
 }
 
 function undoAbstract(item: CorpusItem) {
@@ -744,9 +795,9 @@ async function onBindDocument(item: CorpusItem, documentId: string) {
       [item.item_id]: documentId,
     });
     await loadCorpus();
-    toastSuccess(`《${item.title}》已关联 PDF`);
+    toastSuccess(t("tasks.corpus.boundSuccessToast", { title: item.title }));
   } catch (error) {
-    bindingError.value = (error as Error).message || "关联 PDF 失败";
+    bindingError.value = (error as Error).message || t("tasks.corpus.boundFailed");
   } finally {
     bindingItemId.value = null;
     bindingDocTitle.value = "";
@@ -763,10 +814,10 @@ async function confirmCorpus() {
     await taskApi.confirmTaskCorpus(props.taskId, confirmAbstractIds.value, [
       ...removedIds.value,
     ]);
-    toastSuccess("语料已锁定，开始生成规划");
+    toastSuccess(t("tasks.corpus.confirmedToast"));
     emit("confirmed");
   } catch (error) {
-    confirmError.value = (error as Error).message || "确认锁定语料失败";
+    confirmError.value = (error as Error).message || t("tasks.corpus.confirmFailed");
   } finally {
     confirming.value = false;
   }
@@ -778,9 +829,9 @@ async function confirmCorpus() {
     <CardHeader>
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div class="min-w-0">
-          <CardTitle>收集文献语料</CardTitle>
+          <CardTitle>{{ t("tasks.corpus.title") }}</CardTitle>
           <CardDescription class="mt-0.5">
-            本任务选择自主收集文献：先在知网/维普挑选文献并上传 PDF，语料锁定后才开始撰写，系统不会自动外呼检索。
+            {{ isEn ? t("tasks.corpus.descGeneric") : t("tasks.corpus.descCn") }}
           </CardDescription>
         </div>
         <Badge variant="warning" data-test="corpus-summary">{{ summaryLabel }}</Badge>
@@ -800,13 +851,13 @@ async function confirmCorpus() {
               aria-hidden="true"
               >1</span
             >
-            <span>导入待选文献题录</span>
+            <span>{{ t("tasks.corpus.step1Title") }}</span>
             <span
               v-if="step1Collapsed && items.length > 0"
               data-test="corpus-step1-summary"
               class="rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-normal text-success tabular-nums"
             >
-              已完成 · 已导入 {{ items.length }} 条题录
+              {{ t("tasks.corpus.step1Done", { count: items.length }) }}
             </span>
           </div>
           <Button
@@ -819,7 +870,7 @@ async function confirmCorpus() {
             :aria-expanded="!step1Collapsed"
             @click="step1Collapsed = !step1Collapsed"
           >
-            <span>{{ step1Collapsed ? "继续导入 / 展开" : "收起检索指引" }}</span>
+            <span>{{ step1Collapsed ? t("tasks.corpus.step1Expand") : t("tasks.corpus.step1Collapse") }}</span>
             <ChevronDown
               :size="13"
               aria-hidden="true"
@@ -839,9 +890,10 @@ async function confirmCorpus() {
             @click="copyTaskId"
           >
             <ClipboardCopy :size="14" aria-hidden="true" />
-            <span>复制任务 ID</span>
+            <span>{{ t("tasks.corpus.copyTaskId") }}</span>
           </Button>
           <Button
+            v-if="!isEn"
             type="button"
             variant="outline"
             size="sm"
@@ -850,9 +902,10 @@ async function confirmCorpus() {
             @click="copySearchTerms()"
           >
             <Search :size="14" aria-hidden="true" />
-            <span>复制知网检索式</span>
+            <span>{{ t("tasks.corpus.copySearchTerms") }}</span>
           </Button>
           <Button
+            v-if="!isEn"
             type="button"
             variant="outline"
             size="sm"
@@ -861,7 +914,7 @@ async function confirmCorpus() {
             @click="openCnkiSearch()"
           >
             <ExternalLink :size="14" aria-hidden="true" />
-            <span>在知网检索</span>
+            <span>{{ t("tasks.corpus.openSearch") }}</span>
           </Button>
           <Button
             type="button"
@@ -873,7 +926,7 @@ async function confirmCorpus() {
           >
             <Loader2 v-if="importing" class="animate-spin motion-reduce:animate-none" :size="14" aria-hidden="true" />
             <FileUp v-else :size="14" aria-hidden="true" />
-            <span>{{ importing ? "正在解析题录…" : "导入 .ris / .net 题录" }}</span>
+            <span>{{ importing ? t("tasks.corpus.importing") : t("tasks.corpus.importPick") }}</span>
           </Button>
           <input
             ref="importInput"
@@ -886,29 +939,29 @@ async function confirmCorpus() {
           />
         </div>
         <div
-          v-if="searchTerms.length"
+          v-if="!isEn && searchTerms.length"
           class="flex flex-wrap items-center gap-1.5 text-xs leading-5 text-muted-foreground"
           data-test="corpus-search-terms"
         >
-          <span>知网检索词（来自任务关键词）：</span>
+          <span>{{ t("tasks.corpus.searchTermsLabel") }}</span>
           <button
             v-for="term in searchTerms"
             :key="term"
             type="button"
             class="rounded-full border border-border bg-background px-2 py-0.5 text-foreground transition-colors hover:bg-muted"
             :data-test="`corpus-search-term-${term}`"
-            :title="`点击复制「${term}」`"
-            @click="void copyText(term, `检索词已复制：${term}`)"
+            :title="t('tasks.corpus.clickCopyTitle', { term })"
+            @click="void copyText(term, t('tasks.corpus.termCopiedSimple', { term }))"
           >
             {{ term }}
           </button>
         </div>
         <div
-          v-if="cnkiOptions.length"
+          v-if="!isEn && cnkiOptions.length"
           class="grid gap-1.5 text-xs leading-5 text-muted-foreground"
           data-test="corpus-cnki-expression"
         >
-          <p>知网检索式（按命中精度从高到低，可分别打开/复制）：</p>
+          <p>{{ t("tasks.corpus.cnkiExprHeading") }}</p>
           <div
             v-for="option in cnkiOptions"
             :key="option.id"
@@ -927,7 +980,7 @@ async function confirmCorpus() {
                 @click="openCnkiSearch(option)"
               >
                 <ExternalLink :size="12" aria-hidden="true" />
-                <span>在知网检索</span>
+                <span>{{ t("tasks.corpus.openSearch") }}</span>
               </Button>
               <Button
                 type="button"
@@ -938,7 +991,7 @@ async function confirmCorpus() {
                 @click="copySearchTerms(option)"
               >
                 <ClipboardCopy :size="12" aria-hidden="true" />
-                <span>复制检索式</span>
+                <span>{{ t("tasks.corpus.cnkiCopyExpr") }}</span>
               </Button>
             </div>
             <div
@@ -946,14 +999,14 @@ async function confirmCorpus() {
               class="flex flex-wrap items-center gap-1"
               :data-test="`corpus-cnki-terms-${option.id}`"
             >
-              <span class="text-[11px] text-muted-foreground">词条（点击复制）：</span>
+              <span class="text-[11px] text-muted-foreground">{{ t("tasks.corpus.cnkiTermsLabel") }}</span>
               <button
                 v-for="(word, index) in option.terms"
                 :key="`${option.id}-${word}`"
                 type="button"
                 class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-foreground transition-colors hover:bg-muted"
                 :data-test="`corpus-cnki-term-${option.id}-${index}`"
-                :title="`复制检索词：${word}`"
+                :title="t('tasks.corpus.cnkiCopyWordTitle', { word })"
                 @click="copyCnkiTerm(word)"
               >
                 {{ word }}
@@ -962,10 +1015,7 @@ async function confirmCorpus() {
           </div>
         </div>
         <p class="text-xs leading-5 text-muted-foreground">
-          任务 ID 可粘贴到剪藏插件；在知网/维普用上方检索式勾选文献 → 剪藏插件「发送到任务清单」，
-          或导出 `.ris`（EndNote）/`.net`（NoteExpress）题录导入，生成下方待上传清单。
-          知网规则：多词用 `+`（或）/`*`（与）连接、运算符前后留空格，含空格或特殊符号的词需半角引号；
-          「在知网检索」已按此构造（关键词含 STM32 等技术锚点时自动用篇关摘组合检索，否则用主题或运算）。
+          {{ isEn ? t("tasks.corpus.step1GuideGeneric") : t("tasks.corpus.step1GuideCn") }}
         </p>
         <p
           v-if="importNotice"
@@ -991,7 +1041,7 @@ async function confirmCorpus() {
             aria-hidden="true"
             >2</span
           >
-          <span>上传全文 PDF</span>
+          <span>{{ t("tasks.corpus.step2Title") }}</span>
         </div>
         <div
           data-test="corpus-dropzone"
@@ -1007,8 +1057,8 @@ async function confirmCorpus() {
             <p data-test="corpus-upload-phase" class="text-xs text-muted-foreground tabular-nums">
               {{
                 uploadPhase === "indexing"
-                  ? `正在解析并建立索引（已完成 ${indexingDone} / ${indexingTotal} 篇）…`
-                  : `正在传输文件（${uploadProgress}%）…`
+                  ? t("tasks.corpus.indexingProgress", { done: indexingDone, total: indexingTotal })
+                  : t("tasks.corpus.uploadProgress", { percent: uploadProgress })
               }}
             </p>
             <div
@@ -1024,7 +1074,7 @@ async function confirmCorpus() {
           </template>
           <template v-else>
             <p class="text-xs text-muted-foreground">
-              把整夹 PDF 拖到这里，或手动选择文件；上传后自动与题录配对。
+              {{ t("tasks.corpus.dropzoneHint") }}
             </p>
             <div class="flex flex-wrap items-center justify-center gap-2">
               <Button
@@ -1035,7 +1085,7 @@ async function confirmCorpus() {
                 @click="openFilePicker"
               >
                 <Upload :size="14" aria-hidden="true" />
-                <span>选择 PDF</span>
+                <span>{{ t("tasks.corpus.pickPdf") }}</span>
               </Button>
               <Button
                 type="button"
@@ -1045,11 +1095,11 @@ async function confirmCorpus() {
                 @click="openFolderPicker"
               >
                 <FolderUp :size="14" aria-hidden="true" />
-                <span>选择整个文件夹</span>
+                <span>{{ t("tasks.corpus.pickFolder") }}</span>
               </Button>
             </div>
             <p class="text-[11px] text-muted-foreground">
-              支持 pdf / docx / md / txt，单篇 ≤ 30 MB，一次最多 {{ MAX_BATCH_FILES }} 个
+              {{ t("tasks.corpus.uploadLimitHint", { max: MAX_BATCH_FILES }) }}
             </p>
           </template>
           <input
@@ -1085,7 +1135,7 @@ async function confirmCorpus() {
             :key="file.name"
             class="text-xs leading-5 text-muted-foreground"
           >
-            已忽略 {{ file.name }}：{{ file.reason }}
+            {{ t("tasks.corpus.skippedLine", { name: file.name, reason: file.reason }) }}
           </li>
         </ul>
         <ErrorBanner v-if="uploadError" testid="corpus-upload-error" :message="uploadError" />
@@ -1096,12 +1146,12 @@ async function confirmCorpus() {
       <section class="grid gap-2" data-test="corpus-step-list">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
-            <h4 class="text-sm font-medium text-foreground">待选文献清单</h4>
+            <h4 class="text-sm font-medium text-foreground">{{ t("tasks.corpus.listTitle") }}</h4>
             <div
               v-if="pendingCount > 0 || listFilter === 'pending_pdf'"
               class="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs"
               role="group"
-              aria-label="按待传状态筛选"
+              :aria-label="t('tasks.corpus.filterAria')"
             >
               <button
                 type="button"
@@ -1111,7 +1161,7 @@ async function confirmCorpus() {
                 :class="listFilter === 'all' ? 'bg-background font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
                 @click="listFilter = 'all'"
               >
-                全部 ({{ items.length }})
+                {{ t("tasks.corpus.filterAll", { count: items.length }) }}
               </button>
               <button
                 type="button"
@@ -1121,13 +1171,13 @@ async function confirmCorpus() {
                 :class="listFilter === 'pending_pdf' ? 'bg-background font-medium text-warning' : 'text-muted-foreground hover:text-foreground'"
                 @click="listFilter = 'pending_pdf'"
               >
-                待传 PDF ({{ pendingCount }})
+                {{ t("tasks.corpus.filterPending", { count: pendingCount }) }}
               </button>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span v-if="removedCount > 0" class="text-xs text-muted-foreground">
-              已暂存移除 {{ removedCount }} 篇（确认时生效）
+              {{ t("tasks.corpus.removedStagedHint", { count: removedCount }) }}
             </span>
             <Button
               v-if="keptItems.length"
@@ -1135,23 +1185,23 @@ async function confirmCorpus() {
               variant="outline"
               size="sm"
               data-test="corpus-copy-all-titles"
-              title="复制待下载题名（每行一条），可粘贴到知网/维普/WebVPN 检索下载 PDF"
+              :title="isEn ? t('tasks.corpus.copyAllTitlesTitleGeneric') : t('tasks.corpus.copyAllTitlesTitleCn')"
               @click="copyAllTitles"
             >
               <ClipboardCopy :size="14" aria-hidden="true" />
-              <span>复制全部题名</span>
+              <span>{{ t("tasks.corpus.copyAllTitles") }}</span>
             </Button>
           </div>
         </div>
 
         <p v-if="loading" data-test="corpus-loading" class="text-xs text-muted-foreground">
-          正在加载语料清单…
+          {{ t("tasks.corpus.loadingList") }}
         </p>
         <div v-else-if="loadError" class="grid justify-items-start gap-2">
           <ErrorBanner testid="corpus-load-error" :message="loadError" />
           <Button type="button" variant="outline" size="sm" data-test="corpus-retry" @click="loadCorpus">
             <RefreshCw :size="14" aria-hidden="true" />
-            <span>重新加载</span>
+            <span>{{ t("tasks.corpus.reload") }}</span>
           </Button>
         </div>
         <p
@@ -1159,30 +1209,30 @@ async function confirmCorpus() {
           data-test="corpus-empty"
           class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
         >
-          清单还是空的：先在知网/维普挑选文献，导出 `.ris` 或 `.net` 题录后点上方「导入题录」。
+          {{ isEn ? t("tasks.corpus.emptyGeneric") : t("tasks.corpus.emptyCn") }}
         </p>
         <div
           v-else-if="filteredListItems.length === 0"
           data-test="corpus-filter-empty"
           class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
         >
-          <span>当前没有待传 PDF 的文献了。</span>
+          <span>{{ t("tasks.corpus.filterEmptyText") }}</span>
           <button
             type="button"
             class="ml-1 text-primary underline underline-offset-2"
             @click="listFilter = 'all'"
           >
-            查看全部 ({{ items.length }})
+            {{ t("tasks.corpus.viewAll", { count: items.length }) }}
           </button>
         </div>
         <div v-else class="overflow-x-auto">
           <table class="w-full min-w-[42rem] border-collapse text-left text-sm">
             <thead>
               <tr class="border-b border-border text-xs text-muted-foreground">
-                <th class="py-2 pr-3 font-medium">题名</th>
-                <th class="w-32 py-2 pr-3 font-medium">作者 / 年份</th>
-                <th class="w-24 py-2 pr-3 font-medium">状态</th>
-                <th class="py-2 font-medium">操作</th>
+                <th class="py-2 pr-3 font-medium">{{ t("tasks.corpus.columns.title") }}</th>
+                <th class="w-32 py-2 pr-3 font-medium">{{ t("tasks.corpus.columns.authorsYear") }}</th>
+                <th class="w-24 py-2 pr-3 font-medium">{{ t("tasks.corpus.columns.status") }}</th>
+                <th class="py-2 font-medium">{{ t("tasks.corpus.columns.actions") }}</th>
               </tr>
             </thead>
             <tbody>
@@ -1212,7 +1262,7 @@ async function confirmCorpus() {
                       size="sm"
                       class="h-6 shrink-0 px-1"
                       :data-test="`corpus-copy-title-${item.item_id}`"
-                      title="复制题名，便于粘贴到 WebVPN/知网检索下载 PDF"
+                      :title="isEn ? t('tasks.corpus.copyItemTitleGeneric') : t('tasks.corpus.copyItemTitleCn')"
                       @click="copyItemTitle(item)"
                     >
                       <ClipboardCopy :size="12" aria-hidden="true" />
@@ -1226,7 +1276,7 @@ async function confirmCorpus() {
                     class="mt-0.5 text-xs text-muted-foreground"
                     data-test="corpus-bound-doc"
                   >
-                    已关联：{{ item.doc_title }}
+                    {{ t("tasks.corpus.boundDoc", { title: item.doc_title }) }}
                   </p>
                 </td>
                 <td class="py-2 pr-3 text-xs text-muted-foreground">
@@ -1255,18 +1305,26 @@ async function confirmCorpus() {
                       @click="undoRemove(item)"
                     >
                       <Undo2 :size="14" aria-hidden="true" />
-                      <span>撤销移除</span>
+                      <span>{{ t("tasks.corpus.undoRemove") }}</span>
                     </Button>
                     <div v-else class="flex flex-wrap items-center gap-1">
                       <Select
                         v-if="item.status === 'pending_pdf' && !abstractIds.has(item.item_id)"
                         model-value=""
                         :options="corpusBindOptions"
-                        :placeholder="bindingItemId === item.item_id ? '关联中…' : '手动关联 PDF…'"
+                        :placeholder="
+                          bindingItemId === item.item_id
+                            ? t('tasks.corpus.status.binding')
+                            : t('tasks.corpus.bindPlaceholder')
+                        "
                         :test-id="`corpus-bind-${item.item_id}`"
                         :disabled="bindingItemId === item.item_id || docOptions.length === 0"
-                        :title="docOptions.length === 0 ? '先上传 PDF 后才能手动关联' : '手动关联到刚上传的 PDF'"
-                        aria-label="手动关联 PDF"
+                        :title="
+                          docOptions.length === 0
+                            ? t('tasks.corpus.bindDisabledTitle')
+                            : t('tasks.corpus.bindTitle')
+                        "
+                        :aria-label="t('tasks.corpus.bindAria')"
                         size="sm"
                         align="right"
                         :placement="index >= filteredListItems.length - 2 && filteredListItems.length > 2 ? 'top' : 'bottom'"
@@ -1283,7 +1341,7 @@ async function confirmCorpus() {
                         @click="undoAbstract(item)"
                       >
                         <Undo2 :size="14" aria-hidden="true" />
-                        <span>改回待传</span>
+                        <span>{{ t("tasks.corpus.undoAbstract") }}</span>
                       </Button>
                       <Button
                         v-else-if="item.status !== 'abstract_only'"
@@ -1292,10 +1350,14 @@ async function confirmCorpus() {
                         size="sm"
                         data-test="corpus-mark-abstract"
                         :disabled="!canMarkAbstract(item)"
-                        :title="canMarkAbstract(item) ? '按题录摘要作为证据（强度较弱）' : '该条目没有摘要，无法仅用摘要'"
+                        :title="
+                          canMarkAbstract(item)
+                            ? t('tasks.corpus.markAbstractTitle')
+                            : t('tasks.corpus.markAbstractDisabledTitle')
+                        "
                         @click="markAbstract(item)"
                       >
-                        <span>改仅用摘要</span>
+                        <span>{{ t("tasks.corpus.markAbstract") }}</span>
                       </Button>
                       <Button
                         type="button"
@@ -1305,7 +1367,7 @@ async function confirmCorpus() {
                         @click="removeItem(item)"
                       >
                         <Trash2 :size="14" aria-hidden="true" />
-                        <span>移除</span>
+                        <span>{{ t("tasks.corpus.remove") }}</span>
                       </Button>
                     </div>
                   </div>
@@ -1320,7 +1382,13 @@ async function confirmCorpus() {
     <CardFooter class="flex-col items-stretch gap-2 border-t border-border">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs text-muted-foreground">
-          全文 {{ fulltextCount }} 篇 · 仅用摘要 {{ abstractCount }} 篇 · 待传 {{ pendingCount }} 篇
+          {{
+            t("tasks.corpus.footerStats", {
+              fulltext: fulltextCount,
+              abstract: abstractCount,
+              pending: pendingCount,
+            })
+          }}
         </p>
         <Button
           type="button"
@@ -1336,7 +1404,7 @@ async function confirmCorpus() {
             aria-hidden="true"
           />
           <PackageCheck v-else :size="14" aria-hidden="true" />
-          <span>{{ confirming ? "正在锁定语料…" : confirmLabel }}</span>
+          <span>{{ confirming ? t("tasks.corpus.confirming") : confirmLabel }}</span>
         </Button>
       </div>
       <p

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { Loader2, Search } from "lucide-vue-next";
 
 import type {
@@ -25,32 +26,36 @@ const emit = defineEmits<{
   fillGap: [questionIndex: number, query: string | null];
 }>();
 
-const COLUMNS: ReadonlyArray<{
-  bucket: EvidenceStrengthBucket;
-  label: string;
-  tone: string;
-}> = [
+const { t } = useI18n();
+
+const columns = computed<
+  ReadonlyArray<{
+    bucket: EvidenceStrengthBucket;
+    label: string;
+    tone: string;
+  }>
+>(() => [
   {
     bucket: "strong",
-    label: "强支持",
+    label: t("tasks.evidenceMatrix.columns.strong"),
     tone: "border-success/30 bg-success/10 text-success",
   },
   {
     bucket: "weak_or_caveat",
-    label: "弱支持 / 存疑",
+    label: t("tasks.evidenceMatrix.columns.weak_or_caveat"),
     tone: "border-warning/30 bg-warning/10 text-warning",
   },
   {
     bucket: "conflicting",
-    label: "冲突",
+    label: t("tasks.evidenceMatrix.columns.conflicting"),
     tone: "border-destructive/30 bg-destructive/8 text-destructive",
   },
   {
     bucket: "gap",
-    label: "空白 / 无法核验",
+    label: t("tasks.evidenceMatrix.columns.gap"),
     tone: "border-border bg-muted/40 text-muted-foreground",
   },
-];
+]);
 
 const cellIndex = computed(() => {
   const map = new Map<string, EvidenceMatrixCell>();
@@ -98,10 +103,10 @@ function canFillGap(cell: EvidenceMatrixCell): boolean {
       <thead>
         <tr class="border-b border-border bg-muted/30">
           <th class="w-[28%] px-3.5 py-2.5 font-medium text-foreground">
-            研究子问题
+            {{ t("tasks.evidenceMatrix.questionCol") }}
           </th>
           <th
-            v-for="col in COLUMNS"
+            v-for="col in columns"
             :key="col.bucket"
             class="w-[18%] px-3 py-2.5 font-medium text-foreground"
           >
@@ -123,7 +128,7 @@ function canFillGap(cell: EvidenceMatrixCell): boolean {
             <span>{{ question }}</span>
           </td>
           <td
-            v-for="col in COLUMNS"
+            v-for="col in columns"
             :key="col.bucket"
             class="px-2.5 py-2.5"
           >
@@ -145,10 +150,18 @@ function canFillGap(cell: EvidenceMatrixCell): boolean {
               >
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-semibold tabular-nums">
-                    {{ getCell(qIdx, col.bucket).claim_ids.length }} 条论断
+                    {{
+                      t("tasks.evidenceMatrix.claimsCount", {
+                        count: getCell(qIdx, col.bucket).claim_ids.length,
+                      })
+                    }}
                   </span>
                   <span class="text-[11px] opacity-80 tabular-nums">
-                    · {{ getCell(qIdx, col.bucket).ref_indices.length }} 篇文献
+                    {{
+                      t("tasks.evidenceMatrix.refsCount", {
+                        count: getCell(qIdx, col.bucket).ref_indices.length,
+                      })
+                    }}
                   </span>
                 </div>
                 <span
@@ -156,7 +169,7 @@ function canFillGap(cell: EvidenceMatrixCell): boolean {
                   :data-test="`matrix-metadata-badge-${qIdx}-${col.bucket}`"
                   class="inline-flex items-center rounded-full border border-current/25 bg-background/60 px-1.5 py-0.5 text-[10px] font-medium"
                 >
-                  仅题录
+                  {{ t("tasks.evidenceMatrix.metadataBadge") }}
                 </span>
                 <p
                   v-if="getCell(qIdx, col.bucket).summary"
@@ -190,7 +203,9 @@ function canFillGap(cell: EvidenceMatrixCell): boolean {
                 />
                 <Search v-else class="size-3" aria-hidden="true" />
                 <span>{{
-                  props.fillingIndex === qIdx ? "补检索中…" : "一键补检索"
+                  props.fillingIndex === qIdx
+                    ? t("tasks.evidenceMatrix.fillingGap")
+                    : t("tasks.evidenceMatrix.fillGap")
                 }}</span>
               </button>
             </div>

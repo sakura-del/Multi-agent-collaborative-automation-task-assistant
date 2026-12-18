@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import DOMPurify from "dompurify";
@@ -49,6 +50,8 @@ import { cleanAbstractLatex } from "@/utils/latex-text";
  * `screening-priority-rank-<id>`。
  */
 const props = defineProps<{ taskId: string }>();
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 const router = inject(routerKey, null);
 const reducedMotion = useReducedMotion();
 const { isDark } = useTheme();
@@ -84,12 +87,12 @@ const excludeReasonErrorId = ref<string | null>(null);
 const rollbackFlashId = ref<string | null>(null);
 const priorityStale = ref(false);
 const stageFilter = ref("");
-const STAGE_FILTER_OPTIONS: readonly SelectOption[] = [
-  { value: "", label: "全部阶段" },
-  { value: "title_abstract", label: "标题/摘要" },
-  { value: "fulltext", label: "全文" },
-  { value: "included", label: "已纳入" },
-];
+const stageFilterOptions = computed<readonly SelectOption[]>(() => [
+  { value: "", label: t("research.screening.stages.all") },
+  { value: "title_abstract", label: t("research.screening.stages.title_abstract") },
+  { value: "fulltext", label: t("research.screening.stages.fulltext") },
+  { value: "included", label: t("research.screening.stages.included") },
+]);
 const expandedAbstractIds = ref<Set<string>>(new Set());
 
 function isAbstractExpanded(recordId: string): boolean {
@@ -193,7 +196,7 @@ async function openExtractionFromIncluded() {
         ? records.value.filter((item) => item.current_stage === "included")
         : await listScreeningRecords(props.taskId, "included");
     if (!includedList.length) {
-      error.value = "当前任务暂无已纳入（included）文献，无法生成抽取表";
+      error.value = t("research.screening.noIncludedForExtraction");
       return;
     }
     extractionSources.value = includedList.map((item) => ({
@@ -203,7 +206,7 @@ async function openExtractionFromIncluded() {
     }));
     extractionDialogOpen.value = true;
   } catch (err) {
-    error.value = (err as Error).message || "加载已纳入文献失败";
+    error.value = (err as Error).message || t("research.screening.loadIncludedFailed");
   } finally {
     loadingIncluded.value = false;
   }
@@ -231,11 +234,11 @@ const funnelStages = computed<FunnelStageInput[]>(() => {
   const counts = prisma.value;
   if (!counts) return [];
   return [
-    { id: "identified", label: "识别", value: counts.identified_total },
-    { id: "deduped", label: "去重后", value: counts.records_screened },
-    { id: "title_abstract", label: "标题/摘要", value: counts.title_abstract.screened },
-    { id: "fulltext", label: "全文评估", value: counts.fulltext.assessed },
-    { id: "included", label: "纳入", value: counts.included },
+    { id: "identified", label: t("research.screening.funnelStages.identified"), value: counts.identified_total },
+    { id: "deduped", label: t("research.screening.funnelStages.deduped"), value: counts.records_screened },
+    { id: "title_abstract", label: t("research.screening.funnelStages.title_abstract"), value: counts.title_abstract.screened },
+    { id: "fulltext", label: t("research.screening.funnelStages.fulltext"), value: counts.fulltext.assessed },
+    { id: "included", label: t("research.screening.funnelStages.included"), value: counts.included },
   ];
 });
 
@@ -245,11 +248,11 @@ const priority = ref<ScreeningPriority | null>(null);
 const priorityLoading = ref(false);
 const priorityError = ref<string | null>(null);
 
-const STAGE_LABELS: Record<string, string> = {
-  title_abstract: "标题/摘要",
-  fulltext: "全文",
-  included: "已纳入",
-};
+const stageLabels = computed<Record<string, string>>(() => ({
+  title_abstract: t("research.screening.stages.title_abstract"),
+  fulltext: t("research.screening.stages.fulltext"),
+  included: t("research.screening.stages.included"),
+}));
 
 /** 业务阶段 → Badge 语义变体（与 StatusBadge 的口径一致）。 */
 const STAGE_TONE: Record<string, NonNullable<BadgeVariants["variant"]>> = {
@@ -260,9 +263,12 @@ const STAGE_TONE: Record<string, NonNullable<BadgeVariants["variant"]>> = {
 
 const hint = computed(() => {
   if (!records.value.length) {
-    return "还没有候选记录。先在任务里执行检索，结果会自动进入筛选队列。";
+    return t("research.screening.emptyHintNoRecords");
   }
-  return `${records.value.length} 条候选记录 · 已纳入 ${prisma.value?.included ?? 0} 条`;
+  return t("research.screening.hintSummary", {
+    total: records.value.length,
+    included: prisma.value?.included ?? 0,
+  });
 });
 
 /** 推荐名次表：record_id → rank。只用于展示「推荐优先 #n」，不参与纳入/排除。 */
@@ -324,16 +330,17 @@ function canDecide(record: ScreeningRecord): boolean {
   return record.current_verdict !== "exclude";
 }
 
-const STANDARD_EXCLUDE_REASONS = [
-  "主题不相关",
-  "研究设计不符",
-  "人群/对象不符",
-  "无全文可用",
-  "重复文献",
-] as const;
+const standardExcludeReasons = computed<string[]>(() => [
+  t("research.screening.standardExcludeReasons.0"),
+  t("research.screening.standardExcludeReasons.1"),
+  t("research.screening.standardExcludeReasons.2"),
+  t("research.screening.standardExcludeReasons.3"),
+  t("research.screening.standardExcludeReasons.4"),
+]);
 
 const excludeReasonChips = computed<string[]>(() => {
-  const seen = new Set<string>(STANDARD_EXCLUDE_REASONS);
+  const defaults = standardExcludeReasons.value;
+  const seen = new Set<string>(defaults);
   const historyReasons: string[] = [];
   for (const rec of records.value) {
     const r = rec.current_exclusion_reason?.trim();
@@ -343,7 +350,7 @@ const excludeReasonChips = computed<string[]>(() => {
       if (historyReasons.length >= 6) break;
     }
   }
-  return [...STANDARD_EXCLUDE_REASONS, ...historyReasons];
+  return [...defaults, ...historyReasons];
 });
 
 function applyExcludeChip(recordId: string, reason: string) {
@@ -543,9 +550,9 @@ async function copyMermaidSource() {
       mermaidCopyTimer = null;
       mermaidCopied.value = false;
     }, 1800);
-    toastSuccess("已复制 Mermaid 源码");
+    toastSuccess(t("research.screening.mermaidCopyToast"));
   } catch {
-    toastError("复制失败，请手动选中源码复制");
+    toastError(t("research.screening.mermaidCopyFailed"));
   }
 }
 
@@ -563,7 +570,7 @@ async function loadPriority() {
     priority.value = await getScreeningPriority(props.taskId);
     priorityStale.value = false;
   } catch (err) {
-    priorityError.value = (err as Error).message || "主动排序加载失败";
+    priorityError.value = (err as Error).message || t("research.screening.priorityLoadFailed");
     priority.value = null;
   } finally {
     priorityLoading.value = false;
@@ -604,7 +611,7 @@ async function refresh() {
   try {
     const [nextRecords, nextPrisma] = await Promise.all([
       listScreeningRecords(props.taskId, stageFilter.value || undefined),
-      getPrismaCounts(props.taskId),
+      isEn.value ? getPrismaCounts(props.taskId, "en") : getPrismaCounts(props.taskId),
     ]);
     records.value = nextRecords;
     prisma.value = nextPrisma;
@@ -612,7 +619,7 @@ async function refresh() {
       await loadPriority();
     }
   } catch (err) {
-    error.value = (err as Error).message || "筛选数据加载失败";
+    error.value = (err as Error).message || t("research.screening.loadFailed");
   } finally {
     loading.value = false;
     loaded.value = true;
@@ -623,7 +630,7 @@ async function handleInclude(record: ScreeningRecord) {
   await submitDecision(
     record,
     { stage: stageFor(record), verdict: "include" },
-    `已纳入「${record.title}」`,
+    t("research.screening.includeSuccess", { title: record.title }),
   );
 }
 
@@ -631,7 +638,7 @@ function handleMaybe(record: ScreeningRecord) {
   void submitDecision(
     record,
     { stage: stageFor(record), verdict: "maybe" },
-    `待定「${record.title}」`,
+    t("research.screening.maybeSuccess", { title: record.title }),
   );
 }
 
@@ -664,7 +671,7 @@ function onExcludeInputKeydown(record: ScreeningRecord, event: KeyboardEvent) {
 async function submitExclude(record: ScreeningRecord) {
   // 排除必须给理由（PRISMA 2020 要求报告排除理由分类）：前端先拦，避免无意义往返
   if (!excludeReason.value.trim()) {
-    error.value = "排除必须填写理由";
+    error.value = t("research.screening.excludeReasonRequired");
     excludeReasonErrorId.value = record.record_id;
     await nextTick();
     const inputEl = sectionRef.value?.querySelector<HTMLElement>(
@@ -690,7 +697,7 @@ async function submitExclude(record: ScreeningRecord) {
       verdict: "exclude",
       exclusion_reason: reason,
     },
-    `已排除「${record.title}」`,
+    t("research.screening.excludeSuccess", { title: record.title }),
   );
 }
 
@@ -736,7 +743,9 @@ async function submitDecision(
       priorityStale.value = true;
     }
     try {
-      const nextPrisma = await getPrismaCounts(props.taskId);
+      const nextPrisma = isEn.value
+        ? await getPrismaCounts(props.taskId, "en")
+        : await getPrismaCounts(props.taskId);
       prisma.value = nextPrisma;
     } catch {
       // PRISMA 计数静默刷新失败不回滚已落库决策
@@ -746,7 +755,7 @@ async function submitDecision(
     record.current_verdict = snapshot.current_verdict;
     record.current_exclusion_reason = snapshot.current_exclusion_reason;
     triggerRollbackFlash(record.record_id);
-    const msg = (err as Error).message || "操作失败";
+    const msg = (err as Error).message || t("research.screening.decisionFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -792,7 +801,9 @@ async function handleUndo() {
       await refresh();
     } else {
       try {
-        const nextPrisma = await getPrismaCounts(props.taskId);
+        const nextPrisma = isEn.value
+          ? await getPrismaCounts(props.taskId, "en")
+          : await getPrismaCounts(props.taskId);
         prisma.value = nextPrisma;
       } catch {
         // 计数刷新失败不回滚已成功的后端撤回
@@ -801,7 +812,7 @@ async function handleUndo() {
         priorityStale.value = true;
       }
     }
-    setSuccessBanner(`已撤回「${target.title}」的筛选`, null, 3000);
+    setSuccessBanner(t("research.screening.undoSuccess", { title: target.title }), null, 3000);
   } catch (err) {
     if (localRecord && beforeUndo) {
       localRecord.current_stage = beforeUndo.current_stage;
@@ -811,7 +822,7 @@ async function handleUndo() {
     }
     undoTarget.value = null;
     setSuccessBanner(null);
-    const msg = (err as Error).message || "撤回筛选失败";
+    const msg = (err as Error).message || t("research.screening.undoFailed");
     await refresh();
     error.value = msg;
     toastError(msg);
@@ -824,7 +835,7 @@ async function handleUndo() {
 
 <template>
   <section ref="sectionRef">
-    <PageHeader eyebrow="PRISMA 筛选" title="PRISMA 筛选" :description="hint">
+    <PageHeader :eyebrow="t('research.screening.eyebrow')" :title="t('research.screening.pageTitle')" :description="hint">
       <Button
         variant="ghost"
         size="sm"
@@ -833,7 +844,7 @@ async function handleUndo() {
         @click="goBackToTask"
       >
         <ArrowLeft :size="14" aria-hidden="true" />
-        <span>返回任务详情</span>
+        <span>{{ t("research.screening.backToTaskDetail") }}</span>
       </Button>
     </PageHeader>
 
@@ -859,20 +870,20 @@ async function handleUndo() {
         :disabled="undoing"
         @click="handleUndo"
       >
-        {{ undoing ? "撤回中…" : "撤回" }}
+        {{ undoing ? t("research.screening.undoing") : t("research.screening.undo") }}
       </Button>
     </div>
 
     <!-- 筛选工具栏：阶段过滤 + 智能排序同一行紧凑收纳 -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
       <div class="flex flex-wrap items-center gap-2">
-        <Label class="sr-only" for="screening-stage-filter">按阶段过滤</Label>
+        <Label class="sr-only" for="screening-stage-filter">{{ t("research.screening.stageFilterLabel") }}</Label>
         <Select
           id="screening-stage-filter"
           v-model="stageFilter"
-          :options="STAGE_FILTER_OPTIONS"
+          :options="stageFilterOptions"
           test-id="screening-stage-filter"
-          aria-label="按阶段过滤"
+          :aria-label="t('research.screening.stageFilterLabel')"
           size="sm"
           class="min-w-[118px]"
           @change="handleStageChange()"
@@ -888,7 +899,7 @@ async function handleUndo() {
           @click="togglePriority"
         >
           <Sparkles :size="13" aria-hidden="true" />
-          智能排序：{{ priorityEnabled ? "开" : "关" }}
+          {{ priorityEnabled ? t("research.screening.priorityOn") : t("research.screening.priorityOff") }}
         </Button>
 
         <Button
@@ -901,15 +912,19 @@ async function handleUndo() {
           @click="openExtractionFromIncluded"
         >
           <Table2 :size="13" aria-hidden="true" />
-          {{ loadingIncluded ? "加载中…" : `生成数据抽取表（已纳入 ${includedCount} 篇）` }}
+          {{
+            loadingIncluded
+              ? t("research.screening.loadingIncluded")
+              : t("research.screening.createExtractionWithCount", { count: includedCount })
+          }}
         </Button>
       </div>
       <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        <span>按标题/摘要排序，不自动纳入或排除</span>
+        <span>{{ t("research.screening.priorityHint") }}</span>
         <span
           data-test="screening-shortcut-hint"
           class="hidden rounded border border-border bg-background/70 px-2 py-0.5 font-mono text-[11px] sm:inline-block"
-          title="快捷键：J/K 切换 · I 纳入 · M 待定 · E 排除 · Space 摘要 · Z 撤回"
+          :title="t('research.screening.shortcutHintTitle')"
         >
           J/K · I/M/E · Space · Z
         </span>
@@ -923,7 +938,7 @@ async function handleUndo() {
       data-test="screening-priority-status"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span v-if="priorityLoading">正在计算优先级…</span>
+        <span v-if="priorityLoading">{{ t("research.screening.priorityLoading") }}</span>
         <span v-else-if="priorityError">{{ priorityError }}</span>
         <span v-else-if="priority">{{ priority.message }}</span>
         <Button
@@ -935,7 +950,7 @@ async function handleUndo() {
           :disabled="priorityLoading"
           @click="loadPriority"
         >
-          推荐顺序已更新，点击重排
+          {{ t("research.screening.priorityReorder") }}
         </Button>
       </div>
     </Alert>
@@ -958,11 +973,11 @@ async function handleUndo() {
         <EmptyState
           v-else-if="loaded && !loading && !records.length"
           testid="screening-empty"
-          :title="stageFilter ? '当前阶段暂无候选记录' : '还没有候选记录'"
+          :title="stageFilter ? t('research.screening.emptyTitle') : t('research.screening.emptyNoRecordsTitle')"
           :description="
             stageFilter
-              ? '切换阶段筛选条件即可查看其他候选文献。'
-              : '先在任务里执行检索，检索结果会作为快照进入筛选队列；跨源重复已在落库时去除。'
+              ? t('research.screening.emptyStageDesc')
+              : t('research.screening.emptyNoRecordsDesc')
           "
         >
           <Button
@@ -973,7 +988,7 @@ async function handleUndo() {
             data-test="screening-reset-stage"
             @click="stageFilter = ''; void handleStageChange()"
           >
-            查看全部阶段
+            {{ t("research.screening.viewAllStages") }}
           </Button>
         </EmptyState>
 
@@ -998,32 +1013,36 @@ async function handleUndo() {
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="text-sm font-medium text-foreground">{{ cleanAbstractLatex(record.title) }}</span>
                   <Badge :variant="STAGE_TONE[record.current_stage] ?? 'muted'">
-                    {{ STAGE_LABELS[record.current_stage] ?? record.current_stage }}
+                    {{ stageLabels[record.current_stage] ?? record.current_stage }}
                   </Badge>
                   <Badge
                     v-if="priorityRanks.get(record.record_id)"
                     variant="success"
                     :data-test="`screening-priority-rank-${record.record_id}`"
                   >
-                    推荐优先 #{{ priorityRanks.get(record.record_id) }}
+                    {{ t("research.screening.priorityRankBadge", { rank: priorityRanks.get(record.record_id) ?? "" }) }}
                   </Badge>
                   <Badge
                     v-if="record.current_verdict === 'exclude'"
                     variant="destructive"
                     :data-test="`screening-excluded-badge-${record.record_id}`"
                   >
-                    已排除{{ record.current_exclusion_reason ? `：${record.current_exclusion_reason}` : "" }}
+                    {{
+                      record.current_exclusion_reason
+                        ? t("research.screening.excludedBadgeWithReason", { reason: record.current_exclusion_reason })
+                        : t("research.screening.excludedBadge")
+                    }}
                   </Badge>
                   <Badge
                     v-else-if="record.current_verdict === 'maybe'"
                     variant="warning"
                     :data-test="`screening-maybe-badge-${record.record_id}`"
                   >
-                    待定
+                    {{ t("research.screening.maybeBadge") }}
                   </Badge>
                 </div>
                 <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>{{ record.authors.join("；") || "（无作者）" }}</span>
+                  <span>{{ record.authors.join(isEn ? "; " : "；") || t("research.screening.noAuthors") }}</span>
                   <code class="rounded bg-muted px-1 py-0.5 text-[11px]">
                     {{ record.source_id.includes(":") ? record.source_id : `${record.source}:${record.source_id}` }}
                   </code>
@@ -1045,7 +1064,7 @@ async function handleUndo() {
                   @click="handleInclude(record)"
                 >
                   <Check :size="14" aria-hidden="true" />
-                  <span>纳入</span>
+                  <span>{{ t("research.screening.include") }}</span>
                 </Button>
                 <Button
                   variant="secondary"
@@ -1056,7 +1075,7 @@ async function handleUndo() {
                   @click="handleMaybe(record)"
                 >
                   <MinusCircle :size="14" aria-hidden="true" />
-                  <span>待定</span>
+                  <span>{{ t("research.screening.maybe") }}</span>
                 </Button>
                 <Button
                   variant="outline"
@@ -1067,7 +1086,7 @@ async function handleUndo() {
                   @click="openExclude(record)"
                 >
                   <CircleX :size="14" aria-hidden="true" />
-                  <span>排除</span>
+                  <span>{{ t("research.screening.exclude") }}</span>
                 </Button>
               </div>
             </div>
@@ -1090,7 +1109,7 @@ async function handleUndo() {
                 class="mt-1 text-[11px] font-medium text-primary underline underline-offset-2 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 @click="toggleAbstract(record.record_id)"
               >
-                {{ isAbstractExpanded(record.record_id) ? "收起摘要" : "展开全文" }}
+                {{ isAbstractExpanded(record.record_id) ? t("research.screening.collapseAbstract") : t("research.screening.expandAbstract") }}
               </button>
             </div>
 
@@ -1103,14 +1122,14 @@ async function handleUndo() {
                 :data-test="`screening-exclude-form-${record.record_id}`"
               >
                 <div class="grid min-w-56 flex-1 gap-1.5">
-                  <Label :for="`screening-exclude-reason-${record.record_id}`" class="text-xs">排除理由（必填）</Label>
+                  <Label :for="`screening-exclude-reason-${record.record_id}`" class="text-xs">{{ t("research.screening.excludeReasonLabel") }}</Label>
                   <Input
                     :id="`screening-exclude-reason-${record.record_id}`"
                     v-model="excludeReason"
                     :data-test="`screening-exclude-reason-${record.record_id}`"
                     :aria-invalid="excludeReasonErrorId === record.record_id ? 'true' : undefined"
                     type="text"
-                    placeholder="如：不相关 / 无全文 / 人群不符"
+                    :placeholder="t('research.screening.excludeReasonPlaceholder')"
                     @input="excludeReasonErrorId === record.record_id && (excludeReasonErrorId = null)"
                     @keydown="onExcludeInputKeydown(record, $event)"
                   />
@@ -1138,7 +1157,7 @@ async function handleUndo() {
                   type="button"
                   @click="cancelExclude"
                 >
-                  取消
+                  {{ t("common.actions.cancel") }}
                 </Button>
                 <Button
                   size="sm"
@@ -1146,7 +1165,7 @@ async function handleUndo() {
                   type="button"
                   @click="submitExclude(record)"
                 >
-                  确认排除
+                  {{ t("research.screening.confirmExclude") }}
                 </Button>
               </div>
             </AnimatedCollapse>
@@ -1160,9 +1179,9 @@ async function handleUndo() {
           v-if="hasPrismaData"
           data-test="screening-prisma"
           :stages="funnelStages"
-          title="筛选漏斗"
-          unit="条"
-          :period-label="`共 ${prisma.identified_total} 条识别记录`"
+          :title="t('research.screening.funnelTitle')"
+          :unit="t('research.screening.funnelUnit')"
+          :period-label="t('research.screening.funnelPeriod', { count: prisma.identified_total })"
         />
 
         <p
@@ -1170,12 +1189,12 @@ async function handleUndo() {
           class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
           data-test="screening-corpus-locked-note"
         >
-          本任务为自主锁定语料：{{ prisma.corpus_locked_total ?? 0 }} 篇文献已直接纳入，未经检索与 PRISMA 筛选流程。
+          {{ t("research.screening.corpusLockedNote", { count: prisma.corpus_locked_total ?? 0 }) }}
         </p>
 
         <div v-if="prisma.mermaid" class="rounded-lg border border-border bg-card p-3">
           <div class="mb-2 flex items-center justify-between gap-2">
-            <h2 class="text-xs font-semibold tracking-tight text-foreground">PRISMA 流程图</h2>
+            <h2 class="text-xs font-semibold tracking-tight text-foreground">{{ t("research.screening.mermaidTitle") }}</h2>
             <Button
               variant="ghost"
               size="sm"
@@ -1196,7 +1215,7 @@ async function handleUndo() {
                 >
                   <Check v-if="mermaidCopied" :size="12" class="text-success" aria-hidden="true" />
                   <Copy v-else :size="12" aria-hidden="true" />
-                  <span>{{ mermaidCopied ? "已复制" : "复制源码" }}</span>
+                  <span>{{ mermaidCopied ? t("research.screening.mermaidCopied") : t("research.screening.mermaidCopySource") }}</span>
                 </Motion>
               </AnimatePresence>
             </Button>
@@ -1209,7 +1228,7 @@ async function handleUndo() {
             v-html="mermaidSvg"
           />
           <p v-else-if="mermaidRenderError" class="mb-2 text-[11px] text-muted-foreground">
-            流程图预览暂不可用，可复制下方 Mermaid 源码在论文工具中渲染。
+            {{ t("research.screening.mermaidRenderError") }}
           </p>
 
           <details
@@ -1219,7 +1238,7 @@ async function handleUndo() {
           >
             <summary class="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground select-none hover:text-foreground">
               <Code2 :size="12" aria-hidden="true" />
-              <span>{{ mermaidSvg ? "查看 Mermaid 源码" : "Mermaid 源码" }}</span>
+              <span>{{ mermaidSvg ? t("research.screening.mermaidViewSource") : t("research.screening.mermaidSourceTitle") }}</span>
             </summary>
             <pre
               class="max-h-48 overflow-auto rounded-md bg-muted/50 p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground"
@@ -1235,7 +1254,7 @@ async function handleUndo() {
       :open="extractionDialogOpen"
       :sources="extractionSources"
       :task-id="props.taskId"
-      :default-title="`PRISMA 纳入文献抽取表（${extractionSources.length} 篇）`"
+      :default-title="t('research.screening.defaultExtractionTitle', { count: extractionSources.length })"
       @close="extractionDialogOpen = false"
       @created="handleExtractionCreated"
     />

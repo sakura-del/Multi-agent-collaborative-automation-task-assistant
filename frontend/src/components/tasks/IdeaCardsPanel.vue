@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Lightbulb, Loader2, Sparkles } from "lucide-vue-next";
 
 import { taskApi, type IdeaCard } from "@/api/tasks";
@@ -25,6 +26,8 @@ const emit = defineEmits<{
   openCitation: [refId: string];
 }>();
 
+const { t, locale } = useI18n();
+
 const cards = ref<IdeaCard[]>([]);
 const loading = ref(true);
 const generating = ref(false);
@@ -35,8 +38,8 @@ let loadSeq = 0;
 
 const hasCards = computed(() => cards.value.length > 0);
 const buttonLabel = computed(() => {
-  if (generating.value) return "生成中…";
-  return hasCards.value ? "重新生成" : "生成选题构思";
+  if (generating.value) return t("tasks.ideaCards.generating");
+  return hasCards.value ? t("tasks.ideaCards.regenerate") : t("tasks.ideaCards.generate");
 });
 
 async function loadCards(): Promise<void> {
@@ -81,7 +84,11 @@ async function generate(): Promise<void> {
     if (targetTaskId !== props.taskId) return;
     cards.value = response.cards;
     generatedAt.value = response.generated_at ?? null;
-    toastSuccess(response.cards.length ? "已生成选题构思卡片" : "暂未生成有效卡片");
+    toastSuccess(
+      response.cards.length
+        ? t("tasks.ideaCards.generatedToast")
+        : t("tasks.ideaCards.emptyGeneratedToast"),
+    );
   } catch (error) {
     if (targetTaskId !== props.taskId) return;
     // 思考型模型单次生成可达 60–90s，可能被网关（如 Cloudflare 100s 上限）
@@ -93,7 +100,7 @@ async function generate(): Promise<void> {
       if (cached.cards.length > 0) {
         cards.value = cached.cards;
         generatedAt.value = cached.generated_at ?? null;
-        toastSuccess("生成完成，已加载最新选题构思卡片");
+        toastSuccess(t("tasks.ideaCards.loadedCachedToast"));
         return;
       }
     } catch {
@@ -101,7 +108,7 @@ async function generate(): Promise<void> {
     }
     if (targetTaskId !== props.taskId) return;
     errorMessage.value =
-      error instanceof Error && error.message ? error.message : "选题构思卡片生成失败，请稍后重试";
+      error instanceof Error && error.message ? error.message : t("tasks.ideaCards.generateFailed");
     toastError(errorMessage.value);
   } finally {
     if (targetTaskId === props.taskId) {
@@ -116,12 +123,12 @@ function locatorText(card: IdeaCard): string {
     if (locator.page_start) {
       parts.push(
         locator.page_end && locator.page_end !== locator.page_start
-          ? `第 ${locator.page_start}–${locator.page_end} 页`
-          : `第 ${locator.page_start} 页`,
+          ? t("tasks.ideaCards.pageRange", { start: locator.page_start, end: locator.page_end })
+          : t("tasks.ideaCards.pageSingle", { start: locator.page_start }),
       );
     }
     if (locator.section_title) parts.push(locator.section_title);
-    if (locator.table_ref) parts.push(`表 ${locator.table_ref}`);
+    if (locator.table_ref) parts.push(t("tasks.ideaCards.tableRef", { ref: locator.table_ref }));
   }
   return parts.join(" · ");
 }
@@ -132,8 +139,8 @@ function locatorText(card: IdeaCard): string {
     <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Lightbulb class="h-4 w-4 text-warning" aria-hidden="true" />
-        <h3 class="text-sm font-medium">选题构思卡片</h3>
-        <span class="text-[9px] tracking-wider text-muted-foreground">空白矩阵 → 创新点</span>
+        <h3 class="text-sm font-medium">{{ t("tasks.ideaCards.title") }}</h3>
+        <span class="text-[9px] tracking-wider text-muted-foreground">{{ t("tasks.ideaCards.subtitle") }}</span>
       </div>
       <Button
         size="sm"
@@ -153,11 +160,11 @@ function locatorText(card: IdeaCard): string {
       v-if="loading"
       role="status"
       aria-busy="true"
-      aria-label="正在读取选题构思"
+      :aria-label="t('tasks.ideaCards.loadingAria')"
       class="grid gap-3 @2xl:grid-cols-2"
       data-test="idea-cards-loading"
     >
-      <span class="sr-only">正在读取选题构思…</span>
+      <span class="sr-only">{{ t("tasks.ideaCards.loadingSr") }}</span>
       <div
         v-for="idx in 2"
         :key="`idea-skeleton-${idx}`"
@@ -189,13 +196,16 @@ function locatorText(card: IdeaCard): string {
       class="text-xs leading-5 text-muted-foreground"
       data-test="idea-cards-empty"
     >
-      还没有选题构思。点击「生成选题构思」，将从研究空白矩阵、抽取阶段的机制/边界/共识与参考文献中，
-      提炼 3–5 个可落地、可追溯的研究选题。
+      {{ t("tasks.ideaCards.empty") }}
     </p>
 
     <template v-else>
       <p v-if="generatedAt" class="mb-3 text-[11px] text-muted-foreground tabular-nums">
-        生成于 {{ new Date(generatedAt).toLocaleString() }}
+        {{
+          t("tasks.ideaCards.generatedAt", {
+            time: new Date(generatedAt).toLocaleString(locale === "en" ? "en-US" : "zh-CN"),
+          })
+        }}
       </p>
       <ul class="grid gap-3 @2xl:grid-cols-2" data-test="idea-cards-list">
         <li
@@ -214,7 +224,7 @@ function locatorText(card: IdeaCard): string {
                   v-for="refId in card.cited_ref_ids"
                   :key="refId"
                   type="button"
-                  :title="`核验来源 [${refId}]`"
+                  :title="t('tasks.ideaCards.verifySourceTitle', { refId })"
                   class="cursor-pointer rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   data-test="idea-card-ref"
                   @click="emit('openCitation', refId)"
@@ -225,29 +235,29 @@ function locatorText(card: IdeaCard): string {
             </div>
             <dl class="flex flex-col gap-1.5 text-xs leading-5">
               <div>
-                <dt class="inline font-medium text-muted-foreground">痛点：</dt>
+                <dt class="inline font-medium text-muted-foreground">{{ t("tasks.ideaCards.problemLabel") }}</dt>
                 <dd class="inline" data-test="idea-card-problem">{{ card.problem }}</dd>
               </div>
               <div>
-                <dt class="inline font-medium text-muted-foreground">洞见：</dt>
+                <dt class="inline font-medium text-muted-foreground">{{ t("tasks.ideaCards.insightLabel") }}</dt>
                 <dd class="inline" data-test="idea-card-insight">{{ card.insight }}</dd>
               </div>
               <div>
-                <dt class="inline font-medium text-muted-foreground">拟方案：</dt>
+                <dt class="inline font-medium text-muted-foreground">{{ t("tasks.ideaCards.mechanismLabel") }}</dt>
                 <dd class="inline" data-test="idea-card-mechanism">{{ card.proposed_mechanism }}</dd>
               </div>
               <div>
-                <dt class="inline font-medium text-muted-foreground">验证思路：</dt>
+                <dt class="inline font-medium text-muted-foreground">{{ t("tasks.ideaCards.validationLabel") }}</dt>
                 <dd class="inline" data-test="idea-card-validation">{{ card.validation_plan }}</dd>
               </div>
             </dl>
             <p v-if="locatorText(card)" class="mt-2 text-[11px] text-muted-foreground tabular-nums">
-              出处定位：{{ locatorText(card) }}
+              {{ t("tasks.ideaCards.locatorLabel", { locator: locatorText(card) }) }}
             </p>
           </div>
           <div class="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-border/60 pt-2.5">
             <p v-if="card.novelty_rationale" class="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
-              新颖性：{{ card.novelty_rationale }}
+              {{ t("tasks.ideaCards.noveltyLabel", { text: card.novelty_rationale }) }}
             </p>
             <Button
               size="sm"
@@ -256,7 +266,7 @@ function locatorText(card: IdeaCard): string {
               data-test="use-idea-card-proposal-btn"
               @click="emit('useCard', card)"
             >
-              以此选题生成开题报告
+              {{ t("tasks.ideaCards.useCardBtn") }}
             </Button>
           </div>
         </li>

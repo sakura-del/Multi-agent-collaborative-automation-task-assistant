@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { ChevronRight, Clock, List, Loader2, Plus, Search, Sparkles, X } from "lucide-vue-next";
 
@@ -53,6 +54,8 @@ const store = useTaskStore();
 const knowledge = useKnowledgeStore();
 const router = useRouter();
 const route = useRoute();
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 
 /**
  * Phase 2：结果页「生成开题报告」跳转参数。
@@ -230,7 +233,7 @@ async function refresh(page = 1, query = keyword.value) {
       store.loadCounts(query),
     ]);
     if (listResult.status === "rejected") {
-      errorMessage.value = (listResult.reason as Error)?.message || "任务列表加载失败";
+      errorMessage.value = (listResult.reason as Error)?.message || t("tasks.list.loadError");
     }
   } finally {
     loaded.value = true;
@@ -332,22 +335,22 @@ async function handleRunDemoTask() {
   trackEvent("demo_task_clicked");
   try {
     const created = await store.create({
-      topic: "检索增强生成（RAG）在学术文献综述中的引文忠实度研究（示例）",
+      topic: t("tasks.list.demoTopic"),
       keywords: ["retrieval-augmented generation", "citation grounding", "literature review"],
       workflow_preset: "literature_review",
       max_documents: 5,
       offline_dataset: true,
       verify_references: false,
       is_demo: true,
-      output_language: "zh",
-      citation_style: "gbt7714",
+      output_language: isEn.value ? "en" : "zh",
+      citation_style: isEn.value ? "apa" : "gbt7714",
     });
     trackEvent("task_created", { is_demo: true });
     auth.dismissWelcome();
     await router.push({ name: "task-detail", params: { taskId: created.task_id } });
   } catch (error) {
     const hint = describeTaskCreateError(error);
-    errorMessage.value = hint.message || "示例任务创建失败，请重试";
+    errorMessage.value = hint.message || t("tasks.list.demoFailed");
     errorByokHint.value = hint.suggestByok;
   } finally {
     demoRunning.value = false;
@@ -365,14 +368,9 @@ function openTask(taskId: string) {
  * - 图标靠形状区分终态（✓/✕/⊖），视觉更干净，但读屏软件读不出 SVG 语义；
  * - 既有 E2E（m2-result-preview）按行文本含「已完成」来定位已完成任务。
  */
-const TERMINAL_LABELS: Record<string, string> = {
-  completed: "已完成",
-  failed: "已失败",
-  cancelled: "已取消",
-};
-
+const KNOWN_TERMINAL = new Set(["completed", "failed", "cancelled"]);
 function terminalLabel(status: string): string {
-  return TERMINAL_LABELS[status] ?? status;
+  return KNOWN_TERMINAL.has(status) ? t(`tasks.list.terminal.${status}`) : status;
 }
 
 // 终态文字恢复可见后，色调必须仍按语义区分；用完整类名查表，避免 Tailwind 扫描丢失。
@@ -388,19 +386,19 @@ function terminalToneClass(status: string): string {
 
 // ===== 时间线（beUI 风格，最近 8 个任务）=====
 
-const TIMELINE_STATUS_LABELS: Record<string, string> = {
-  created: "已创建",
-  planning: "规划中",
-  waiting_approval: "待确认",
-  running: "执行中",
-  retrying: "重试中",
-  paused: "已暂停",
-  reviewing: "复盘中",
-  waiting_human: "待人工",
-  completed: "已完成",
-  failed: "已失败",
-  cancelled: "已取消",
-};
+const KNOWN_TIMELINE_STATUS = new Set([
+  "created",
+  "planning",
+  "waiting_approval",
+  "running",
+  "retrying",
+  "paused",
+  "reviewing",
+  "waiting_human",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 /** 完整类名查表，避免 Tailwind 扫描丢失（同 TERMINAL_TONE_CLASS 的做法）。 */
 const TIMELINE_TONE_CLASS: Record<string, string> = {
@@ -418,7 +416,7 @@ const TIMELINE_TONE_CLASS: Record<string, string> = {
 };
 
 function timelineStatusLabel(status: string): string {
-  return TIMELINE_STATUS_LABELS[status] ?? status;
+  return KNOWN_TIMELINE_STATUS.has(status) ? t(`tasks.list.timelineStatus.${status}`) : status;
 }
 
 function timelineToneClass(status: string): string {
@@ -453,43 +451,43 @@ const counts = computed(() => store.counts);
 
 // 四个分组必须覆盖全部状态：全部 == 待我处理 + 进行中 + 已完成 + 失败/取消。
 // 「失败/取消」单独成组，否则总数与分组之和永远差一截、且这些任务无法筛出（Issue #188）。
-const FILTERS = [
+const filters = computed(() => [
   {
-    value: "all",
-    label: "全部",
-    key: "all",
+    value: "all" as const,
+    label: t("tasks.list.filters.all.label"),
+    key: "all" as const,
     statTestid: "stat-total",
-    hint: "全部状态（= 待我处理 + 进行中 + 已完成 + 失败/取消）",
+    hint: t("tasks.list.filters.all.hint"),
   },
   {
-    value: "needs-me",
-    label: "待我处理",
-    key: "needs_me",
+    value: "needs-me" as const,
+    label: t("tasks.list.filters.needsMe.label"),
+    key: "needs_me" as const,
     statTestid: "stat-needs-me",
-    hint: "等待你确认规划、介入校验或恢复的任务（含待确认规划、待人工与已暂停）",
+    hint: t("tasks.list.filters.needsMe.hint"),
   },
   {
-    value: "active",
-    label: "进行中",
-    key: "active",
+    value: "active" as const,
+    label: t("tasks.list.filters.active.label"),
+    key: "active" as const,
     statTestid: "stat-active",
-    hint: "系统正在自动推进、无需你操作的任务",
+    hint: t("tasks.list.filters.active.hint"),
   },
   {
-    value: "done",
-    label: "已完成",
-    key: "done",
+    value: "done" as const,
+    label: t("tasks.list.filters.done.label"),
+    key: "done" as const,
     statTestid: "stat-done",
-    hint: "已成功产出综述的任务",
+    hint: t("tasks.list.filters.done.hint"),
   },
   {
-    value: "ended",
-    label: "失败/取消",
-    key: "ended",
+    value: "ended" as const,
+    label: t("tasks.list.filters.ended.label"),
+    key: "ended" as const,
     statTestid: "stat-ended",
-    hint: "执行失败或被你终止的任务",
+    hint: t("tasks.list.filters.ended.hint"),
   },
-] as const;
+]);
 
 // ===== 筛选 + 搜索 =====
 
@@ -611,15 +609,15 @@ onBeforeUnmount(() => {
   <section>
     <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
-        <h1 class="text-lg font-semibold tracking-tight text-foreground">研究任务</h1>
-        <p class="mt-0.5 text-xs text-muted-foreground">检索、核验与综述生成任务队列</p>
+        <h1 class="text-lg font-semibold tracking-tight text-foreground">{{ t("tasks.list.title") }}</h1>
+        <p class="mt-0.5 text-xs text-muted-foreground">{{ t("tasks.list.queueSubtitle") }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <div
           v-if="timelineTasks.length && store.listPage === 1"
           class="inline-flex rounded-md border border-border bg-muted/60 p-0.5"
           role="group"
-          aria-label="切换任务视图"
+          :aria-label="t('tasks.list.viewSwitchAria')"
         >
           <button
             type="button"
@@ -634,7 +632,7 @@ onBeforeUnmount(() => {
             @click="viewMode = 'list'"
           >
             <List :size="13" aria-hidden="true" />
-            <span>列表</span>
+            <span>{{ t("tasks.list.viewList") }}</span>
           </button>
           <button
             type="button"
@@ -649,12 +647,12 @@ onBeforeUnmount(() => {
             @click="viewMode = 'timeline'"
           >
             <Clock :size="13" aria-hidden="true" />
-            <span>时间线</span>
+            <span>{{ t("tasks.list.viewTimeline") }}</span>
           </button>
         </div>
         <Button size="sm" data-test="new-task" @click="toggleCreateForm">
           <Plus :size="14" aria-hidden="true" />
-          <span>新建任务</span>
+          <span>{{ t("tasks.list.newTask") }}</span>
         </Button>
       </div>
     </header>
@@ -669,10 +667,10 @@ onBeforeUnmount(() => {
     >
       <div class="min-w-0 space-y-0.5">
         <p class="font-semibold text-foreground">
-          欢迎加入 VeriPaper！已为您开启免费体验版（每月 3 篇平台综述额度）
+          {{ t("tasks.list.welcomeTitle") }}
         </p>
         <p class="text-muted-foreground">
-          首次使用可先点击下方「一键运行示例任务」，约 1 分钟即可体验完整流程（不扣您的免费篇数），或直接点击右上角「新建任务」输入您的研究课题。
+          {{ t("tasks.list.welcomeDesc") }}
         </p>
       </div>
       <div class="flex shrink-0 items-center gap-2">
@@ -685,12 +683,12 @@ onBeforeUnmount(() => {
           @click="handleRunDemoTask"
         >
           <Sparkles :size="13" aria-hidden="true" />
-          <span>{{ demoRunning ? "正在启动示例…" : "一键跑示例" }}</span>
+          <span>{{ demoRunning ? t("tasks.list.welcomeStartingDemo") : t("tasks.list.welcomeRunDemo") }}</span>
         </Button>
         <button
           type="button"
           data-test="welcome-dismiss"
-          aria-label="关闭欢迎引导"
+          :aria-label="t('tasks.list.welcomeDismissAria')"
           class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           @click="auth.dismissWelcome()"
         >
@@ -701,7 +699,7 @@ onBeforeUnmount(() => {
 
     <MotionDialog
       v-model:open="showForm"
-      title="新建研究任务"
+      :title="t('tasks.create.dialogTitle')"
       initial-focus='[data-test="topic"]'
       backdrop-class="bg-black/60 p-3 backdrop-blur-[2px] sm:p-6"
       class="max-w-[680px] overflow-hidden rounded-2xl border border-border-strong/90 bg-card p-0 shadow-raised dark:border-white/[0.11] dark:bg-[#12151C] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_28px_70px_-14px_rgba(0,0,0,0.85)]"
@@ -732,7 +730,7 @@ onBeforeUnmount(() => {
       class="mb-5 rounded-lg border border-border bg-card p-2"
     >
       <p class="px-3 pt-1 pb-1 text-xs text-muted-foreground">
-        最近 {{ timelineTasks.length }} 个任务 · 点击卡片打开，拖拽 / 滚轮 / ←→ 浏览
+        {{ t("tasks.list.timelineSummary", { count: timelineTasks.length }) }}
       </p>
       <BeTimeline
         :events="
@@ -744,7 +742,7 @@ onBeforeUnmount(() => {
         "
         :height="400"
         :item-width="320"
-        aria-label="最近任务时间线"
+        :aria-label="t('tasks.list.timelineAria')"
         @activate="openTask"
       >
         <template #media="{ event }">
@@ -760,7 +758,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div>
-              <p class="text-[11px] font-medium tracking-wide uppercase opacity-80">研究任务</p>
+              <p class="text-[11px] font-medium tracking-wide uppercase opacity-80">{{ t("tasks.list.timelineCardType") }}</p>
               <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-foreground/10">
                 <div
                   class="h-full w-full origin-left rounded-full"
@@ -786,9 +784,9 @@ onBeforeUnmount(() => {
       data-test="task-toolbar"
       class="mb-4 flex flex-wrap items-center gap-2"
     >
-      <div class="flex flex-wrap gap-1" role="group" aria-label="按状态筛选">
+      <div class="flex flex-wrap gap-1" role="group" :aria-label="t('tasks.list.filterAria')">
         <button
-          v-for="option in FILTERS"
+          v-for="option in filters"
           :key="option.value"
           type="button"
           :data-test="`filter-${option.value}`"
@@ -823,10 +821,14 @@ onBeforeUnmount(() => {
           @click="filter = filter === 'needs-me' ? 'all' : 'needs-me'"
         >
           <span class="font-medium">
-            {{ counts.needs_me > 0 ? `${counts.needs_me} 项等待你的判断` : "暂无等待你的判断" }}
+            {{
+              counts.needs_me > 0
+                ? t("tasks.list.attentionPending", { count: counts.needs_me })
+                : t("tasks.list.attentionNone")
+            }}
           </span>
           <span v-if="counts.needs_me > 0" class="opacity-80">
-            {{ filter === "needs-me" ? "查看全部" : "查看" }} →
+            {{ filter === "needs-me" ? t("tasks.list.attentionViewAll") : t("tasks.list.attentionView") }} →
           </span>
         </button>
 
@@ -840,8 +842,8 @@ onBeforeUnmount(() => {
             v-model="keyword"
             data-test="task-search"
             type="search"
-            placeholder="搜索标题…（按 / 聚焦）"
-            aria-label="搜索任务标题"
+            :placeholder="t('tasks.list.searchInputPlaceholder')"
+            :aria-label="t('tasks.list.searchAria')"
             class="h-8 pl-8 text-xs"
           />
         </div>
@@ -870,8 +872,8 @@ onBeforeUnmount(() => {
     <EmptyState
       v-else-if="loaded && !store.listLoading && !showSkeleton && !store.items.length && !isFiltered"
       testid="empty-state"
-      title="还没有任务"
-      description="点击一键运行内置示例任务，1 分钟内体验 PRISMA 初筛与带引用综述成稿（首次免扣免费额度）；或新建您的研究课题。"
+      :title="t('tasks.list.emptyStateTitle')"
+      :description="t('tasks.list.emptyStateDesc')"
     >
       <template #icon>
         <Sparkles class="mb-1 size-6 text-primary" aria-hidden="true" />
@@ -889,7 +891,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
           <Sparkles v-else :size="14" aria-hidden="true" />
-          <span>{{ demoRunning ? "正在启动示例…" : "一键运行示例任务（约 1 分钟出效果）" }}</span>
+          <span>{{ demoRunning ? t("tasks.list.welcomeStartingDemo") : t("tasks.list.runDemoFull") }}</span>
         </Button>
         <Button
           size="sm"
@@ -898,7 +900,7 @@ onBeforeUnmount(() => {
           @click="toggleCreateForm"
         >
           <Plus :size="14" aria-hidden="true" />
-          <span>输入自己的课题</span>
+          <span>{{ t("tasks.list.emptyNewTask") }}</span>
         </Button>
       </div>
     </EmptyState>
@@ -909,12 +911,12 @@ onBeforeUnmount(() => {
       data-test="filtered-empty"
       class="rounded-lg border border-border bg-card px-4 py-10 text-center"
     >
-      <p class="text-sm font-medium">没有符合条件的任务</p>
+      <p class="text-sm font-medium">{{ t("tasks.list.filteredEmptyTitle") }}</p>
       <p class="mt-1 text-xs text-muted-foreground">
         {{
           filter === "needs-me"
-            ? "当前没有需要你处理的任务，可以切回「全部」看看。"
-            : "试试换个关键词，或切回「全部」。"
+            ? t("tasks.list.filteredEmptyNeedsMe")
+            : t("tasks.list.filteredEmptyDefault")
         }}
       </p>
       <Button
@@ -927,7 +929,7 @@ onBeforeUnmount(() => {
           keyword = '';
         "
       >
-        清除筛选
+        {{ t("tasks.list.resetFilters") }}
       </Button>
     </div>
 
@@ -939,18 +941,18 @@ onBeforeUnmount(() => {
       <table class="w-full border-collapse text-[13px] max-md:block">
         <thead class="max-md:hidden">
           <tr class="border-b border-border bg-muted/35 text-left">
-            <th scope="col" class="px-3 py-1.5 text-[11px] font-medium text-muted-foreground">标题</th>
+            <th scope="col" class="px-3 py-1.5 text-[11px] font-medium text-muted-foreground">{{ t("tasks.list.columns.title") }}</th>
             <th scope="col" class="w-28 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
-              状态
+              {{ t("tasks.list.columns.status") }}
             </th>
             <th
               scope="col"
               class="w-36 px-3 py-1.5 text-[11px] font-medium text-muted-foreground max-lg:hidden"
             >
-              更新时间
+              {{ t("tasks.list.columns.updatedAt") }}
             </th>
             <th scope="col" class="w-16 px-2 py-1.5">
-              <span class="sr-only">进入</span>
+              <span class="sr-only">{{ t("tasks.list.columns.enter") }}</span>
             </th>
           </tr>
         </thead>
@@ -972,7 +974,7 @@ onBeforeUnmount(() => {
             <!-- 标题：主题（主）+ 括号标记（次，灰字小号） -->
             <td
               class="px-3 py-2.5 max-md:block max-md:px-0 max-md:pt-0 max-md:pb-1"
-              data-label="标题"
+              :data-label="t('tasks.list.columns.title')"
             >
               <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span
@@ -997,7 +999,7 @@ onBeforeUnmount(() => {
             <td
               class="px-3 py-2.5 max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:px-0 max-md:py-1"
             >
-              <span class="hidden text-xs text-muted-foreground max-md:inline">状态</span>
+              <span class="hidden text-xs text-muted-foreground max-md:inline">{{ t("tasks.list.columns.status") }}</span>
               <span class="inline-flex items-center gap-1.5">
                 <span
                   v-if="isTerminal(row.task.status)"
@@ -1018,7 +1020,7 @@ onBeforeUnmount(() => {
 
             <td
               class="px-3 py-2.5 text-xs text-muted-foreground max-lg:hidden"
-              data-label="更新时间"
+              :data-label="t('tasks.list.columns.updatedAt')"
             >
               {{ formatDateTime(row.task.updated_at ?? row.task.created_at) }}
             </td>
@@ -1049,8 +1051,8 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="inline-flex size-10 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground group-hover:text-foreground"
-                  aria-label="打开"
-                  :title="`打开：${row.task.title}`"
+                  :aria-label="t('tasks.list.openBtn')"
+                  :title="t('tasks.list.openTitle', { title: row.task.title })"
                   @click.stop="openTask(row.task.task_id)"
                 >
                   <ChevronRight :size="15" aria-hidden="true" />
@@ -1068,12 +1070,18 @@ onBeforeUnmount(() => {
       class="mt-4 flex flex-wrap items-center justify-between gap-2"
     >
       <span class="text-xs text-muted-foreground" data-test="task-page-summary">
-        共 {{ store.listTotal }} 个任务 · 第 {{ store.listPage }} / {{ totalPages }} 页
+        {{
+          t("tasks.list.pageSummary", {
+            total: store.listTotal,
+            page: store.listPage,
+            pages: totalPages,
+          })
+        }}
       </span>
       <Pagination
         :model-value="store.listPage"
         :total-pages="totalPages"
-        aria-label="任务分页"
+        :aria-label="t('tasks.list.paginationAria')"
         @update:model-value="onPageChange"
       />
     </div>

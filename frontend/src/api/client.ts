@@ -1,6 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 
 import { resolveApiBase } from "@/config/endpoint";
+import { getCurrentLocale, isEnglishLocale, t } from "@/i18n";
 
 import type { TokenOut } from "./types";
 
@@ -83,35 +84,50 @@ export interface ApiError extends Error {
 
 const MAX_DETAIL_DEPTH = 3;
 
-const HTTP_STATUS_MESSAGES: Record<number, string> = {
-  400: "请求参数有误",
-  401: "登录状态已失效，请重新登录",
-  403: "没有权限执行该操作",
-  404: "请求的资源不存在",
-  408: "请求超时，请稍后重试",
-  422: "提交的数据格式或校验未通过",
-  429: "操作过于频繁，请稍后再试",
-  500: "服务暂时不可用，请稍后重试",
-  502: "服务暂时不可用，请稍后重试",
-  503: "服务暂时不可用，请稍后重试",
-  504: "服务暂时不可用，请稍后重试",
+const KNOWN_ERROR_CODE_KEYS: Record<string, string> = {
+  INTERNAL_ERROR: "common.errors.codes.INTERNAL_ERROR",
+  NOT_FOUND: "common.errors.codes.NOT_FOUND",
+  UNAUTHORIZED: "common.errors.codes.UNAUTHORIZED",
+  FORBIDDEN: "common.errors.codes.FORBIDDEN",
+  EMAIL_NOT_VERIFIED: "common.errors.codes.EMAIL_NOT_VERIFIED",
+  CAPTCHA_FAILED: "common.errors.codes.CAPTCHA_FAILED",
+  VALIDATION_ERROR: "common.errors.codes.VALIDATION_ERROR",
+  CONFLICT: "common.errors.codes.CONFLICT",
+  LLM_ERROR: "common.errors.codes.LLM_ERROR",
+  UPSTREAM_ERROR: "common.errors.codes.UPSTREAM_ERROR",
+  UPSTREAM_TEMPORARY: "common.errors.codes.UPSTREAM_TEMPORARY",
+  RATE_LIMITED: "common.errors.codes.RATE_LIMITED",
 };
+
+const KNOWN_STATUS_KEYS = new Set([400, 401, 403, 404, 408, 422, 429, 500, 502, 503, 504]);
+
+function containsCjk(text: string): boolean {
+  return /[\u4e00-\u9fff]/.test(text);
+}
 
 function mapHttpStatusToMessage(status?: number): string | null {
   if (typeof status !== "number") return null;
-  if (status in HTTP_STATUS_MESSAGES) {
-    return HTTP_STATUS_MESSAGES[status];
+  if (KNOWN_STATUS_KEYS.has(status)) {
+    return t(`common.errors.status.${status}`);
   }
   if (status >= 400) {
-    return `请求失败（HTTP ${status}）`;
+    return t("common.errors.httpStatusFallback", { status });
   }
   return null;
 }
 
-function resolveFallbackMessage(rawMessage: string, status?: number): string {
+function resolveFallbackMessage(rawMessage: string, status?: number, errorCode?: string): string {
   const trimmed = rawMessage.trim();
+  // 英文界面下若后端尚未翻译某条非关键 detail（含中文）且有明确错误码或状态码，则优先回落规范英文错误提示
+  if (isEnglishLocale() && (!trimmed || containsCjk(trimmed))) {
+    if (errorCode && errorCode in KNOWN_ERROR_CODE_KEYS) {
+      return t(KNOWN_ERROR_CODE_KEYS[errorCode]!);
+    }
+    const statusMsg = mapHttpStatusToMessage(status);
+    if (statusMsg) return statusMsg;
+  }
   if (!trimmed || /^Request failed with status code \d+/i.test(trimmed)) {
-    return mapHttpStatusToMessage(status) ?? "请求失败，请稍后重试";
+    return mapHttpStatusToMessage(status) ?? t("common.errors.genericFallback");
   }
   return trimmed;
 }
@@ -140,11 +156,11 @@ function extractDetailMessage(detail: unknown, depth = 0): string | null {
       const rawMsg = typeof item.msg === "string" ? item.msg.trim() : "";
       let cleanMsg = rawMsg.replace(/^Value error,\s*/i, "").trim();
       if (cleanMsg.toLowerCase() === "field required" || item.type === "missing") {
-        cleanMsg = "该字段为必填项";
+        cleanMsg = t("common.errors.fieldRequired");
       }
-      if (field && cleanMsg) return `${field}：${cleanMsg}`;
+      if (field && cleanMsg) return isEnglishLocale() ? `${field}: ${cleanMsg}` : `${field}：${cleanMsg}`;
       if (cleanMsg) return cleanMsg;
-      if (field) return `${field} 参数校验失败`;
+      if (field) return t("common.errors.fieldInvalid", { field });
     }
     return extractDetailMessage(first, depth + 1);
   }
@@ -171,7 +187,7 @@ function extractDetailMessage(detail: unknown, depth = 0): string | null {
  */
 export function normalizeError(error: unknown): ApiError {
   if (axios.isCancel(error) || (error instanceof AxiosError && error.code === "ERR_CANCELED")) {
-    const canceled = new Error("请求已取消") as ApiError & { __CANCEL__?: boolean };
+    const canceled = new Error(t("common.errors.canceled")) as ApiError & { __CANCEL__?: boolean };
     canceled.name = "CanceledError";
     canceled.code = "ERR_CANCELED";
     canceled.__CANCEL__ = true;
@@ -179,7 +195,7 @@ export function normalizeError(error: unknown): ApiError {
   }
   if (error instanceof AxiosError) {
     if (error.code === "ECONNABORTED" || error.message.toLowerCase().includes("timeout")) {
-      return new Error("请求超时，请稍后重试") as ApiError;
+      return new Error(t("common.errors.timeout")) as ApiError;
     }
 
     const status = error.response?.status;
@@ -187,16 +203,14 @@ export function normalizeError(error: unknown): ApiError {
       status === undefined &&
       (error.code === "ERR_NETWORK" || error.message.trim().toLowerCase() === "network error")
     ) {
-      return new Error(
-        "网络连接中断，未能收到服务端响应；若正在上传大文件或本地文件正被占用，请关闭占用程序并刷新页面确认是否已入库后重试",
-      ) as ApiError;
+      return new Error(t("common.errors.network")) as ApiError;
     }
 
     const rawData = error.response?.data;
     if (typeof rawData === "string") {
       const trimmed = rawData.trim();
       const message =
-        trimmed.length > 0 && !/^\s*</.test(trimmed)
+        trimmed.length > 0 && !/^\s*</.test(trimmed) && !(isEnglishLocale() && containsCjk(trimmed))
           ? trimmed
           : resolveFallbackMessage(error.message, status);
       const apiError = new Error(message) as ApiError;
@@ -211,6 +225,7 @@ export function normalizeError(error: unknown): ApiError {
       details?: Record<string, unknown>;
     };
 
+    const errorCode = typeof data.error_code === "string" ? data.error_code : undefined;
     const primaryMessage =
       typeof data.message === "string" && data.message.trim().length > 0
         ? data.message.trim()
@@ -219,11 +234,12 @@ export function normalizeError(error: unknown): ApiError {
     const resolvedMessage = resolveFallbackMessage(
       primaryMessage ?? fallbackDetail ?? error.message,
       status,
+      errorCode,
     );
 
     const apiError = new Error(resolvedMessage) as ApiError;
     apiError.status = status;
-    if (typeof data.error_code === "string") apiError.code = data.error_code;
+    if (errorCode) apiError.code = errorCode;
     if (data.details && typeof data.details === "object") apiError.details = data.details;
     return apiError;
   }
@@ -233,7 +249,7 @@ export function normalizeError(error: unknown): ApiError {
 async function rotateTokens(): Promise<string> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) {
-    throw new Error("缺少 refresh_token，请重新登录");
+    throw new Error(t("common.errors.missingRefreshToken"));
   }
   const { data } = await refreshClient.post<TokenOut>("/auth/refresh", {
     refresh_token: refreshToken,
@@ -254,6 +270,7 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  config.headers["Accept-Language"] = getCurrentLocale();
   return config;
 });
 

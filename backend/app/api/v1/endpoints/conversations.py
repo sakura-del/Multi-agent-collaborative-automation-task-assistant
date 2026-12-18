@@ -34,7 +34,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +48,7 @@ from app.api.v1.endpoints.tasks import (
 )
 from app.core.config import get_settings
 from app.core.exceptions import AppException, ValidationException
+from app.core.i18n import resolve_locale
 from app.db.models.conversation import Conversation, Message
 from app.db.models.knowledge import KnowledgeDoc
 from app.db.models.user import User
@@ -533,6 +534,7 @@ async def stop_message(
 async def stream_message(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,
+    request: Request,
     current_user: CurrentUserDep,
     db: DbDep,
     execution: ExecutionDep,
@@ -571,11 +573,16 @@ async def stream_message(
         if tools
         else None
     )
+    locale = resolve_locale(
+        request.headers.get("accept-language"),
+        getattr(current_user, "preferred_locale", None),
+    )
     streamer = ConversationStreamer(
         AsyncSessionLocal,
         llm,
         tool_context=tool_context,
         tools_enabled=tools,
+        locale=locale,
     )
     return StreamingResponse(
         streamer.stream(conversation_id, message_id, resume=resume),

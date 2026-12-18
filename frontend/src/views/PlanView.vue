@@ -31,6 +31,7 @@
  * 前端会静默显示旧值。这些字段后端 `Plan` 表本来就有，只是之前没返回。
  */
 import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { useReducedMotion } from "motion-v";
 import { ArrowUpRight, Check, Download, X } from "lucide-vue-next";
 import DonutChart, { type DonutSegment } from "@/components/charts/DonutChart.vue";
@@ -51,9 +52,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
+import { getCurrentLocale } from "@/i18n";
 import { toastSuccess } from "@/lib/toast";
 
 const reduced = useReducedMotion();
+const { locale, t } = useI18n();
 
 const usage = ref<BillingUsage | null>(null);
 const plans = ref<BillingPlan[]>([]);
@@ -82,13 +85,14 @@ function formatLocalDate(value: string): string {
   if (Number.isNaN(parsed.getTime())) {
     return "—";
   }
-  return parsed.toLocaleDateString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return parsed.toLocaleDateString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 
 async function submitRedeem() {
   const code = redeemCode.value.trim();
   if (!code) {
-    redeemError.value = "请输入兑换码";
+    redeemError.value = t("settings.plan.redeem.errRequired");
     return;
   }
   redeeming.value = true;
@@ -100,11 +104,11 @@ async function submitRedeem() {
       planName: result.plan_name,
       periodEnd: result.period_end,
     };
-    toastSuccess(`兑换成功：${result.plan_name} 已生效`);
+    toastSuccess(t("settings.plan.redeem.toastSuccess", { planName: result.plan_name }));
     // 兑换会改变套餐与用量口径，刷新整页数据；失败只影响本次反馈，不阻塞其它卡片。
     await load();
   } catch (err) {
-    redeemError.value = (err as ApiError)?.message || "兑换失败，请稍后重试";
+    redeemError.value = (err as ApiError)?.message || t("settings.plan.redeem.errFailed");
   } finally {
     redeeming.value = false;
   }
@@ -118,8 +122,12 @@ function requestPlanUpgrade(targetPlan: BillingPlan) {
 const upgradePrefillContent = computed(() => {
   const target = upgradeTargetPlan.value;
   if (!target) return "";
-  const currentName = usage.value?.plan_name ?? "当前套餐";
-  return `申请将当前套餐（${currentName}）升级为「${target.name}」（${formatPrice(target.price_cents)}），请协助开通。`;
+  const currentName = usage.value?.plan_name ?? t("settings.plan.plansList.currentPlanFallback");
+  return t("settings.plan.plansList.upgradePrefill", {
+    current: currentName,
+    target: target.name,
+    price: formatPrice(target.price_cents),
+  });
 });
 
 /** 不限篇数的哨兵值（与后端 `UNLIMITED_REVIEWS` 对齐）。 */
@@ -163,31 +171,37 @@ const entitlements = computed(() => {
   return [
     {
       key: "team",
-      label: "团队协作",
+      label: t("settings.plan.entitlements.team"),
       enabled: Boolean(current.allow_team),
-      detail: current.allow_team ? "支持" : "不支持",
+      detail: current.allow_team
+        ? t("settings.plan.entitlements.supported")
+        : t("settings.plan.entitlements.unsupported"),
     },
     {
       key: "api",
-      label: "开放 API",
+      label: t("settings.plan.entitlements.api"),
       enabled: Boolean(current.allow_api_access),
-      detail: current.allow_api_access ? "支持" : "不支持",
+      detail: current.allow_api_access
+        ? t("settings.plan.entitlements.supported")
+        : t("settings.plan.entitlements.unsupported"),
     },
     {
       key: "workspaces",
-      label: "工作区",
+      label: t("settings.plan.entitlements.workspaces"),
       enabled: (current.max_workspaces ?? 0) > 0,
       detail:
-        (current.max_workspaces ?? 0) > 0 ? `${current.max_workspaces} 个` : "不可用",
+        (current.max_workspaces ?? 0) > 0
+          ? t("settings.plan.entitlements.workspaceCount", { n: current.max_workspaces ?? 0 })
+          : t("settings.plan.entitlements.unavailable"),
     },
     {
       key: "seats",
-      label: "席位",
+      label: t("settings.plan.entitlements.seats"),
       enabled: (current.max_seats_per_workspace ?? 0) > 0,
       detail:
         (current.max_seats_per_workspace ?? 0) > 0
-          ? `${current.max_seats_per_workspace} 席/工作区`
-          : "不可用",
+          ? t("settings.plan.entitlements.seatsPerWorkspace", { n: current.max_seats_per_workspace ?? 0 })
+          : t("settings.plan.entitlements.unavailable"),
     },
   ];
 });
@@ -196,13 +210,15 @@ const entitlements = computed(() => {
 const periodEndText = computed(() => {
   const value = usage.value?.period_end;
   if (!value) {
-    return "免费档（无到期日）";
+    return t("settings.plan.periodEndFree");
   }
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     return "—";
   }
-  return `${parsed.toLocaleDateString("zh-CN")} 到期`;
+  const activeLocale = locale.value || getCurrentLocale();
+  const formatted = parsed.toLocaleDateString(activeLocale === "en" ? "en-US" : "zh-CN");
+  return t("settings.plan.periodEndAt", { date: formatted });
 });
 
 /**
@@ -225,7 +241,8 @@ const byokPercent = computed(() => {
 });
 
 function formatTokens(tokens: number): string {
-  return tokens.toLocaleString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return tokens.toLocaleString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 
 /**
@@ -235,7 +252,7 @@ function formatTokens(tokens: number): string {
  */
 function formatUsd(value: string | null | undefined): string {
   if (value === null || value === undefined) {
-    return "未收录单价";
+    return t("settings.plan.cost.unpriced");
   }
   const amount = Number(value);
   if (!Number.isFinite(amount)) {
@@ -265,9 +282,9 @@ async function exportUsage() {
     anchor.download = `veripaper-usage-${current.period_key}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
-    toastSuccess("已导出用量账单 CSV");
+    toastSuccess(t("settings.plan.modelUsage.exportedToast"));
   } catch (err) {
-    error.value = (err as Error).message || "导出失败";
+    error.value = (err as Error).message || t("settings.plan.modelUsage.exportFailed");
   } finally {
     exporting.value = false;
   }
@@ -275,7 +292,7 @@ async function exportUsage() {
 
 /** 分 → 元。免费档显示「免费」。 */
 function formatPrice(cents: number | undefined): string {
-  if (!cents) return "免费";
+  if (!cents) return t("settings.plan.freePrice");
   const yuan = cents / 100;
   return Number.isInteger(yuan) ? `¥${yuan}` : `¥${yuan.toFixed(2)}`;
 }
@@ -286,14 +303,14 @@ const modelUsageSegments = computed<DonutSegment[]>(() => {
   return [
     {
       id: "platform",
-      label: "平台模型",
+      label: t("settings.plan.modelUsage.platformLabel"),
       value: m.platform.tokens,
       color: "var(--primary)",
       hint: `${formatTokens(m.platform.tokens)} (${platformPercent.value}%)`,
     },
     {
       id: "byok",
-      label: "我的模型",
+      label: t("settings.plan.modelUsage.byokLabel"),
       value: m.byok.tokens,
       color: "var(--success)",
       hint: `${formatTokens(m.byok.tokens)} (${byokPercent.value}%)`,
@@ -302,11 +319,15 @@ const modelUsageSegments = computed<DonutSegment[]>(() => {
 });
 
 function formatReviews(reviews: number): string {
-  return reviews === UNLIMITED ? "不限" : `${reviews} 篇/月`;
+  return reviews === UNLIMITED
+    ? t("settings.plan.unlimited")
+    : t("settings.plan.reviewsPerMonth", { n: reviews });
 }
 
 function formatWorkspaces(count: number): string {
-  return count > 0 ? `${count} 个工作区` : "不含团队";
+  return count > 0
+    ? t("settings.plan.plansList.workspacesCount", { n: count })
+    : t("settings.plan.plansList.noTeam");
 }
 
 /** 滚动到套餐对比区（升级引导的落地动作）。 */
@@ -355,8 +376,8 @@ async function load(): Promise<void> {
 
     // 错误消息：优先报用量（用户更关心「我这个月还能不能跑」）
     const failures = [
-      usageResult.status === "rejected" ? "套餐用量" : null,
-      plansResult.status === "rejected" ? "套餐列表" : null,
+      usageResult.status === "rejected" ? t("settings.plan.errors.usageLabel") : null,
+      plansResult.status === "rejected" ? t("settings.plan.errors.plansLabel") : null,
     ].filter(Boolean);
     if (failures.length) {
       const reason =
@@ -366,7 +387,10 @@ async function load(): Promise<void> {
             ? plansResult.reason
             : null;
       const detail = reason instanceof Error ? reason.message : "";
-      error.value = `${failures.join(" 与 ")}加载失败${detail ? `：${detail}` : ""}`;
+      const items = failures.join(t("settings.plan.errors.joiner"));
+      error.value = detail
+        ? t("settings.plan.errors.loadFailedWithDetail", { items, detail })
+        : t("settings.plan.errors.loadFailed", { items });
     }
   } finally {
     loading.value = false;
@@ -379,9 +403,9 @@ onMounted(load);
 <template>
   <div class="space-y-6">
     <PageHeader
-      eyebrow="订阅与额度"
-      title="我的套餐"
-      description="当前套餐、本月用量与可选套餐对比。"
+      :eyebrow="t('settings.plan.eyebrow')"
+      :title="t('settings.plan.title')"
+      :description="t('settings.plan.description')"
     />
 
     <ErrorBanner
@@ -399,7 +423,7 @@ onMounted(load);
       aria-busy="true"
       class="space-y-6"
     >
-      <span class="sr-only">正在加载套餐信息…</span>
+      <span class="sr-only">{{ t("settings.plan.loadingSr") }}</span>
       <div class="h-56 animate-pulse rounded-lg border border-border bg-muted/40 motion-reduce:animate-none" />
       <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div
@@ -416,7 +440,7 @@ onMounted(load);
         <CardHeader>
           <CardTitle class="flex flex-wrap items-center gap-2 text-base">
             <span>{{ usage.plan_name }}</span>
-            <Badge variant="success">当前套餐</Badge>
+            <Badge variant="success">{{ t("settings.plan.currentBadge") }}</Badge>
             <span class="text-sm font-normal text-muted-foreground">
               {{ formatPrice(usage.price_cents) }}
             </span>
@@ -428,19 +452,19 @@ onMounted(load);
             <div class="flex flex-wrap items-baseline gap-2 text-sm">
               <span class="text-2xl font-semibold tabular-nums">{{ usage.reviews_used }}</span>
               <span class="text-muted-foreground">
-                / {{ isUnlimited ? "不限" : usage.monthly_reviews }} 篇
+                / {{ isUnlimited ? t("settings.plan.unlimited") : usage.monthly_reviews }}{{ t("settings.plan.reviewsUnit") }}
               </span>
               <span
                 v-if="!isUnlimited"
                 :class="['text-muted-foreground', isExhausted ? 'text-warning' : '']"
               >
-                （本月剩余 {{ usage.reviews_remaining }} 篇）
+                {{ t("settings.plan.remaining", { n: usage.reviews_remaining }) }}
               </span>
               <span
                 data-test="plan-period-key"
                 class="ml-auto text-xs text-muted-foreground tabular-nums"
               >
-                用量周期 {{ usage.period_key }}
+                {{ t("settings.plan.periodKey", { key: usage.period_key }) }}
               </span>
             </div>
 
@@ -499,10 +523,10 @@ onMounted(load);
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span data-test="plan-period-end">{{ periodEndText }}</span>
             <span v-if="usage.max_documents_per_task">
-              平台模型单次上限 {{ usage.max_documents_per_task }} 篇文献
+              {{ t("settings.plan.maxDocsPerTask", { n: usage.max_documents_per_task }) }}
             </span>
             <span v-if="usage.seats_purchased">
-              已购 {{ usage.seats_purchased }} 席位
+              {{ t("settings.plan.seatsPurchased", { n: usage.seats_purchased }) }}
             </span>
           </div>
 
@@ -513,7 +537,7 @@ onMounted(load);
             class="flex flex-wrap items-center gap-2 rounded-md border border-warning/30 bg-warning/8 px-3 py-2"
           >
             <p class="text-sm text-foreground">
-              本月额度已用完。升级套餐可立即继续，或等 {{ usage.period_key }} 周期结束后自动重置。
+              {{ t("settings.plan.exhaustedHint", { key: usage.period_key }) }}
             </p>
             <Button
               type="button"
@@ -522,7 +546,7 @@ onMounted(load);
               class="bg-foreground text-background hover:bg-foreground/90 focus:outline-solid focus:outline-2 focus:outline-ring focus:outline-offset-2 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
               @click="scrollToPlans"
             >
-              查看可升级套餐
+              {{ t("settings.plan.viewPlansBtn") }}
               <ArrowUpRight :size="12" aria-hidden="true" />
             </Button>
           </div>
@@ -532,24 +556,24 @@ onMounted(load);
       <EmptyState
         v-else-if="!error"
         testid="plan-empty"
-        title="暂无套餐信息"
-        description="请先登录后查看套餐。"
+        :title="t('settings.plan.emptyTitle')"
+        :description="t('settings.plan.emptyDesc')"
       />
 
       <!-- 兑换码自助升级（Issue #167 Phase A）：不依赖在线支付，管理员先售卖/发放兑换码 -->
       <Card v-if="!loading" class="rounded-lg" data-test="plan-redeem">
         <CardHeader>
           <CardTitle class="flex flex-wrap items-baseline justify-between gap-2 text-base">
-            <span>兑换码升级</span>
+            <span>{{ t("settings.plan.redeem.title") }}</span>
             <span class="text-xs font-normal text-muted-foreground">
-              已购买兑换码可在此自助开通，无需等待人工审核
+              {{ t("settings.plan.redeem.subtitle") }}
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-2">
           <form class="flex flex-wrap items-start gap-2" @submit.prevent="submitRedeem">
             <div class="min-w-0 flex-1">
-              <label for="redeem-code" class="sr-only">兑换码</label>
+              <label for="redeem-code" class="sr-only">{{ t("settings.plan.redeem.inputLabel") }}</label>
               <input
                 id="redeem-code"
                 v-model="redeemCode"
@@ -557,7 +581,7 @@ onMounted(load);
                 type="text"
                 autocomplete="off"
                 spellcheck="false"
-                placeholder="输入兑换码，例如 VP-XXXX-XXXX-XXXX"
+                :placeholder="t('settings.plan.redeem.placeholder')"
                 class="h-8 w-full rounded-md border border-border bg-background px-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
                 :disabled="redeeming"
               />
@@ -568,7 +592,7 @@ onMounted(load);
               data-test="redeem-code-submit"
               :disabled="redeeming || !redeemCode.trim()"
             >
-              {{ redeeming ? "兑换中…" : "兑换" }}
+              {{ redeeming ? t("settings.plan.redeem.submitting") : t("settings.plan.redeem.submit") }}
             </Button>
           </form>
           <p v-if="redeemError" data-test="redeem-code-error" class="text-xs text-destructive">
@@ -579,11 +603,10 @@ onMounted(load);
             data-test="redeem-code-success"
             class="text-xs text-success"
           >
-            兑换成功：{{ lastRedeemed.planName }}，有效期至
-            {{ formatLocalDate(lastRedeemed.periodEnd) }}。
+            {{ t("settings.plan.redeem.successLine", { planName: lastRedeemed.planName, date: formatLocalDate(lastRedeemed.periodEnd) }) }}
           </p>
           <p class="text-xs text-muted-foreground">
-            还没有兑换码？请联系管理员购买（当前暂无在线支付渠道），兑换成功后套餐权益立即生效。
+            {{ t("settings.plan.redeem.hint") }}
           </p>
         </CardContent>
       </Card>
@@ -592,10 +615,10 @@ onMounted(load);
       <Card v-if="usage && modelUsage" class="rounded-lg" data-test="plan-model-usage">
         <CardHeader>
           <CardTitle class="flex flex-wrap items-baseline justify-between gap-2 text-base">
-            <span>模型用量（本月）</span>
+            <span>{{ t("settings.plan.modelUsage.title") }}</span>
             <div class="ml-auto flex flex-wrap items-center gap-2">
               <span class="text-xs font-normal text-muted-foreground">
-                按任务创建时的模型来源统计 · {{ modelUsage.period_key }}
+                {{ t("settings.plan.modelUsage.subtitle", { key: modelUsage.period_key }) }}
               </span>
               <Button
                 variant="secondary"
@@ -605,7 +628,7 @@ onMounted(load);
                 @click="exportUsage"
               >
                 <Download />
-                {{ exporting ? "导出中…" : "导出 CSV" }}
+                {{ exporting ? t("settings.plan.modelUsage.exporting") : t("settings.plan.modelUsage.exportCsv") }}
               </Button>
             </div>
           </CardTitle>
@@ -616,20 +639,20 @@ onMounted(load);
               data-test="model-usage-platform"
               class="rounded-md border border-border px-2.5 py-2"
             >
-              <p class="text-[11px] text-muted-foreground">平台模型</p>
+              <p class="text-[11px] text-muted-foreground">{{ t("settings.plan.modelUsage.platformLabel") }}</p>
               <p class="mt-0.5 text-sm font-medium tabular-nums">
                 {{ formatTokens(modelUsage.platform.tokens) }} tokens
                 <span class="font-normal text-muted-foreground">
-                  · {{ modelUsage.platform.tasks }} 个任务
+                  {{ t("settings.plan.modelUsage.tasksCount", { n: modelUsage.platform.tasks }) }}
                 </span>
               </p>
             </div>
             <div data-test="model-usage-byok" class="rounded-md border border-border px-2.5 py-2">
-              <p class="text-[11px] text-muted-foreground">我的模型</p>
+              <p class="text-[11px] text-muted-foreground">{{ t("settings.plan.modelUsage.byokLabel") }}</p>
               <p class="mt-0.5 text-sm font-medium tabular-nums">
                 {{ formatTokens(modelUsage.byok.tokens) }} tokens
                 <span class="font-normal text-muted-foreground">
-                  · {{ modelUsage.byok.tasks }} 个任务
+                  {{ t("settings.plan.modelUsage.tasksCount", { n: modelUsage.byok.tasks }) }}
                 </span>
               </p>
             </div>
@@ -639,7 +662,7 @@ onMounted(load);
             v-if="modelTotalTokens > 0"
             class="flex h-2 w-full overflow-hidden rounded-full bg-muted"
             role="img"
-            :aria-label="`平台模型 ${platformPercent}%，自带模型 ${byokPercent}%`"
+            :aria-label="t('settings.plan.modelUsage.ariaLabel', { platform: platformPercent, byok: byokPercent })"
           >
             <div
               data-test="model-usage-platform-bar"
@@ -658,14 +681,13 @@ onMounted(load);
             class="border-t border-border pt-3"
             :segments="modelUsageSegments"
             :center-value="formatTokens(modelTotalTokens)"
-            center-label="本月总 Token"
+            :center-label="t('settings.plan.modelUsage.donutCenterLabel')"
             :size="112"
             :stroke-width="12"
           />
 
           <p class="text-xs text-muted-foreground">
-            合计 {{ formatTokens(modelTotalTokens) }} tokens / {{ modelUsage.total.tasks }}
-            个任务。自带模型的消耗不占平台 token 配额。
+            {{ t("settings.plan.modelUsage.summary", { tokens: formatTokens(modelTotalTokens), tasks: modelUsage.total.tasks }) }}
           </p>
         </CardContent>
       </Card>
@@ -675,11 +697,11 @@ onMounted(load);
         <CardHeader>
           <CardTitle class="flex flex-wrap items-baseline justify-between gap-2 text-base">
             <span class="flex items-center gap-2">
-              模型成本估算
-              <Badge variant="outline">估算</Badge>
+              {{ t("settings.plan.cost.title") }}
+              <Badge variant="outline">{{ t("settings.plan.cost.badge") }}</Badge>
             </span>
             <span class="text-xs font-normal text-muted-foreground">
-              USD · 公开标价 / 100 万 token · {{ cost.period_key }}
+              {{ t("settings.plan.cost.subtitle", { key: cost.period_key }) }}
             </span>
           </CardTitle>
         </CardHeader>
@@ -688,17 +710,17 @@ onMounted(load);
             <span data-test="cost-total" class="text-2xl font-semibold tabular-nums">
               {{ formatUsd(cost.total_cost) }}
             </span>
-            <span class="text-xs text-muted-foreground">已收录单价部分合计</span>
+            <span class="text-xs text-muted-foreground">{{ t("settings.plan.cost.pricedTotalHint") }}</span>
           </div>
 
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
-                  <th class="py-1.5 pr-3 font-medium">模型</th>
-                  <th class="py-1.5 pr-3 font-medium">来源</th>
-                  <th class="py-1.5 pr-3 text-right font-medium">Tokens</th>
-                  <th class="py-1.5 text-right font-medium">估算成本</th>
+                  <th class="py-1.5 pr-3 font-medium">{{ t("settings.plan.cost.colModel") }}</th>
+                  <th class="py-1.5 pr-3 font-medium">{{ t("settings.plan.cost.colSource") }}</th>
+                  <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.plan.cost.colTokens") }}</th>
+                  <th class="py-1.5 text-right font-medium">{{ t("settings.plan.cost.colCost") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -708,11 +730,11 @@ onMounted(load);
                   :data-test="`cost-row-${row.provider}-${row.model}`"
                   class="border-b border-border/60 last:border-0"
                 >
-                  <td class="py-1.5 pr-3 font-medium">{{ row.model || "未知模型" }}</td>
+                  <td class="py-1.5 pr-3 font-medium">{{ row.model || t("settings.plan.cost.unknownModel") }}</td>
                   <td class="py-1.5 pr-3 text-muted-foreground">
-                    {{ row.is_byok ? "我的模型" : "平台模型" }}
+                    {{ row.is_byok ? t("settings.plan.cost.byokSource") : t("settings.plan.cost.platformSource") }}
                     <span v-if="row.model_source === 'platform_default'" class="text-[11px]">
-                      （按默认模型估）
+                      {{ t("settings.plan.cost.defaultModelEstimate") }}
                     </span>
                   </td>
                   <td class="py-1.5 pr-3 text-right tabular-nums">
@@ -730,13 +752,12 @@ onMounted(load);
           </div>
 
           <p v-if="cost.unpriced_tokens > 0" data-test="cost-unpriced" class="text-xs text-warning">
-            {{ formatTokens(cost.unpriced_tokens) }} tokens 的模型未收录单价，未计入合计。
+            {{ t("settings.plan.cost.unpricedNotice", { tokens: formatTokens(cost.unpriced_tokens) }) }}
           </p>
           <p class="text-xs text-muted-foreground">
-            按厂商公开标价估算，不含折扣、缓存命中与批处理优惠，也不含汇率换算。
+            {{ t("settings.plan.cost.disclaimer") }}
             <span v-if="cost.split_estimated_tokens > 0">
-              其中 {{ formatTokens(cost.split_estimated_tokens) }} tokens
-              的输入/输出拆分按比例估算。
+              {{ t("settings.plan.cost.splitEstimated", { tokens: formatTokens(cost.split_estimated_tokens) }) }}
             </span>
           </p>
         </CardContent>
@@ -745,9 +766,9 @@ onMounted(load);
       <!-- 套餐对比区 -->
       <section ref="plansSection" class="space-y-3">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 class="text-base font-medium">可选套餐</h2>
+          <h2 class="text-base font-medium">{{ t("settings.plan.plansList.title") }}</h2>
           <p class="text-xs text-muted-foreground">
-            当前为手工开通（暂无在线支付）；如需升级请联系管理员开通。
+            {{ t("settings.plan.plansList.subtitle") }}
           </p>
         </div>
 
@@ -762,7 +783,7 @@ onMounted(load);
             <CardHeader>
               <CardTitle class="flex items-center justify-between text-base">
                 {{ item.name }}
-                <Badge v-if="usage?.plan_id === item.plan_id" variant="success">当前</Badge>
+                <Badge v-if="usage?.plan_id === item.plan_id" variant="success">{{ t("settings.plan.currentCardBadge") }}</Badge>
               </CardTitle>
             </CardHeader>
             <CardContent class="space-y-2 text-sm">
@@ -786,8 +807,8 @@ onMounted(load);
                 />
                 {{
                   item.max_seats_per_workspace > 0
-                    ? `${item.max_seats_per_workspace} 席/工作区`
-                    : "不含席位"
+                    ? t("settings.plan.plansList.seatsPerWorkspace", { n: item.max_seats_per_workspace })
+                    : t("settings.plan.plansList.noSeats")
                 }}
               </p>
               <p class="flex items-center gap-1 text-muted-foreground">
@@ -797,7 +818,7 @@ onMounted(load);
                   :class="item.allow_api_access ? 'text-success' : 'text-muted-foreground'"
                   aria-hidden="true"
                 />
-                开放 API：{{ item.allow_api_access ? "支持" : "不支持" }}
+                {{ t("settings.plan.plansList.apiPrefix") }}{{ item.allow_api_access ? t("settings.plan.entitlements.supported") : t("settings.plan.entitlements.unsupported") }}
               </p>
               <p v-if="item.description" class="pt-1 text-xs text-muted-foreground">
                 {{ item.description }}
@@ -814,7 +835,7 @@ onMounted(load);
                   :data-test="`plan-apply-upgrade-${item.plan_id}`"
                   @click="requestPlanUpgrade(item)"
                 >
-                  申请升级此套餐
+                  {{ t("settings.plan.plansList.applyUpgrade") }}
                 </Button>
               </div>
             </CardContent>
@@ -827,8 +848,8 @@ onMounted(load);
       v-model:open="upgradeDialogOpen"
       initial-category="question"
       :initial-content="upgradePrefillContent"
-      dialog-title="申请升级套餐"
-      dialog-description="当前为人工审核开通，提交后开发者将按您的账号邮箱核对并协助变更档位。"
+      :dialog-title="t('settings.plan.upgradeDialog.title')"
+      :dialog-description="t('settings.plan.upgradeDialog.description')"
     />
   </div>
 </template>

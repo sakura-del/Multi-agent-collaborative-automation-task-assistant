@@ -29,6 +29,7 @@
  * 需要改冷门字段时删了重导更直接。
  */
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { CircleCheck, FileInput, Pencil, Plus, Search, X } from "lucide-vue-next";
 
@@ -59,6 +60,8 @@ import {
 import type { LibraryItemOut, LibrarySummaryOut } from "@/api/types";
 
 const router = inject(routerKey, null);
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 const items = ref<LibraryItemOut[]>([]);
 const summary = ref<LibrarySummaryOut | null>(null);
 const loading = ref(false);
@@ -80,12 +83,9 @@ const savingEdit = ref(false);
 
 const hint = computed(() => {
   if (!summary.value || summary.value.total === 0) {
-    return "把 BibTeX / RIS 导入后保存到这里，创建任务时就能只用这些文献。";
+    return t("research.library.hintEmpty");
   }
-  return (
-    `共 ${summary.value.total} 条文献，全部可作任务文献源。` +
-    `创建任务时选择「我的引用库」即可只使用这些文献（不外呼检索）。`
-  );
+  return t("research.library.hintCount", { total: summary.value.total });
 });
 
 onMounted(() => {
@@ -148,7 +148,7 @@ async function refresh(target = page.value) {
     items.value = listResult.value.items;
     filteredTotal.value = listResult.value.total;
   } else {
-    loadError.value = (listResult.reason as Error).message || "引用库加载失败";
+    loadError.value = (listResult.reason as Error).message || t("research.library.loadFailed");
   }
   if (summaryResult.status === "fulfilled") {
     summary.value = summaryResult.value;
@@ -256,20 +256,20 @@ function removeItemWithUndo(item: LibraryItemOut) {
     },
     onUndo: () => {
       restoreItem(item, index, prevSummary, prevFilteredTotal);
-      successMessage.value = `已撤回删除「${label}」`;
+      successMessage.value = t("research.library.undoDeleteSuccess", { label });
     },
     onCommitError: (error) => {
       restoreItem(item, index, prevSummary, prevFilteredTotal);
-      const msg = (error as Error).message || "删除失败";
+      const msg = (error as Error).message || t("research.library.deleteFailed");
       actionError.value = msg;
       toastError(msg);
     },
   });
 
-  toastInfo(`已删除「${label}」`, {
+  toastInfo(t("research.library.deletedToast", { label }), {
     duration: 5000,
     action: {
-      label: "撤回",
+      label: t("research.screening.undo"),
       onClick: () => {
         handle.undo();
       },
@@ -283,13 +283,13 @@ async function confirmClear() {
   successMessage.value = null;
   try {
     const result = await clearLibrary();
-    const msg = `已清空引用库（${result.deleted} 条）`;
+    const msg = t("research.library.clearedMsg", { count: result.deleted });
     successMessage.value = msg;
     toastSuccess(msg);
     confirmingClear.value = false;
     await refresh();
   } catch (error) {
-    actionError.value = (error as Error).message || "清空失败";
+    actionError.value = (error as Error).message || t("research.library.clearFailed");
   } finally {
     clearing.value = false;
   }
@@ -332,7 +332,7 @@ async function saveEdit(item: LibraryItemOut) {
   const yearNumber = yearText === "" ? null : Number(yearText);
   if (yearNumber !== item.year) {
     if (yearNumber !== null && (!Number.isInteger(yearNumber) || yearNumber < 1000 || yearNumber > 2200)) {
-      const msg = "年份需为 1000–2200 之间的整数";
+      const msg = t("research.library.yearRangeError");
       actionError.value = msg;
       editError.value = msg;
       return;
@@ -361,9 +361,9 @@ async function saveEdit(item: LibraryItemOut) {
         row.item_id === updated.item_id ? updated : row,
       );
     }
-    const msg = `已更新「${title || item.ref_id}」`;
+    const msg = t("research.library.updatedMsg", { label: title || item.ref_id });
     successMessage.value = msg;
-    toastSuccess("已更新文献信息");
+    toastSuccess(t("research.library.updatedToast"));
     editingId.value = null;
     editError.value = null;
     getLibrarySummary()
@@ -373,7 +373,7 @@ async function saveEdit(item: LibraryItemOut) {
       .catch(() => undefined);
   } catch (error) {
     // 后端会重新跑准入检查（把年份改空 → 400），原因就近与顶部同时展示
-    const msg = (error as Error).message || "保存失败";
+    const msg = (error as Error).message || t("research.library.saveFailed");
     actionError.value = msg;
     editError.value = msg;
   } finally {
@@ -387,8 +387,8 @@ async function saveEdit(item: LibraryItemOut) {
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <PageHeader
         class="mb-0"
-        eyebrow="引用库"
-        title="引用库"
+        :eyebrow="t('research.library.eyebrow')"
+        :title="t('research.library.pageTitle')"
         :description="hint"
         description-testid="library-hint"
       />
@@ -400,7 +400,7 @@ async function saveEdit(item: LibraryItemOut) {
           @click="router?.push('/references/import')"
         >
           <FileInput :size="14" aria-hidden="true" />
-          导入文献
+          {{ t("research.library.importAction") }}
         </Button>
         <Button
           v-if="summary && summary.usable_as_source > 0"
@@ -409,7 +409,7 @@ async function saveEdit(item: LibraryItemOut) {
           @click="router?.push({ name: 'tasks', query: { action: 'create', source: 'library' } })"
         >
           <Plus :size="14" aria-hidden="true" />
-          用引用库新建综述
+          {{ t("research.library.createTaskAction") }}
         </Button>
       </div>
     </div>
@@ -444,8 +444,7 @@ async function saveEdit(item: LibraryItemOut) {
     <div v-if="summary" class="mb-3 space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs text-muted-foreground" data-test="library-summary">
-          共 <strong>{{ summary.total }}</strong> 条 · 可作文献源
-          <strong>{{ summary.usable_as_source }}</strong> 条
+          {{ t("research.library.summaryTotalPrefix") }}<strong>{{ summary.total }}</strong>{{ t("research.library.summaryTotalSuffix") }}<strong>{{ summary.usable_as_source }}</strong>{{ t("research.library.summaryUsableSuffix") }}
         </p>
         <div v-if="summary.total > 0 && !confirmingClear" class="flex items-center gap-2">
           <Button
@@ -454,7 +453,7 @@ async function saveEdit(item: LibraryItemOut) {
             data-test="library-clear"
             @click="confirmingClear = true"
           >
-            清空引用库
+            {{ t("research.library.clearLibraryBtn") }}
           </Button>
         </div>
       </div>
@@ -462,9 +461,9 @@ async function saveEdit(item: LibraryItemOut) {
       <ConfirmBar
         v-if="summary.total > 0 && confirmingClear"
         class="w-full"
-        :title="`确认清空全部 ${summary.total} 条文献？`"
-        consequence="清空后将永久删除引用库内所有文献条目，后续任务将无法引用，不可恢复。"
-        confirm-label="确认清空"
+        :title="t('research.library.clearConfirmTitle', { total: summary.total })"
+        :consequence="t('research.library.clearConfirmConsequence')"
+        :confirm-label="t('research.library.clearConfirmBtn')"
         :loading="clearing"
         confirm-testid="library-clear-confirm"
         cancel-testid="library-clear-cancel"
@@ -490,8 +489,8 @@ async function saveEdit(item: LibraryItemOut) {
           v-model="searchQuery"
           data-test="library-search"
           type="search"
-          placeholder="搜索题名 / 作者 / DOI / 期刊…（按 / 聚焦）"
-          aria-label="搜索引用库"
+          :placeholder="t('research.library.searchPlaceholder')"
+          :aria-label="t('research.library.searchAria')"
           class="h-8 pl-8 text-xs"
         />
       </div>
@@ -501,13 +500,13 @@ async function saveEdit(item: LibraryItemOut) {
         type="text"
         inputmode="numeric"
         maxlength="4"
-        placeholder="年份（如 2024）"
-        aria-label="按年份筛选"
+        :placeholder="t('research.library.yearPlaceholder')"
+        :aria-label="t('research.library.yearAria')"
         :aria-invalid="yearFilterInvalid ? 'true' : undefined"
         class="h-8 w-32 text-xs"
       />
       <Button type="submit" variant="outline" size="sm" data-test="library-filter-submit">
-        筛选
+        {{ t("research.library.filterBtn") }}
       </Button>
       <Button
         v-if="hasActiveFilter"
@@ -518,7 +517,7 @@ async function saveEdit(item: LibraryItemOut) {
         @click="resetFilter"
       >
         <X :size="13" aria-hidden="true" />
-        清除
+        {{ t("research.library.clearFilterBtn") }}
       </Button>
       <span
         v-if="yearFilterInvalid"
@@ -526,10 +525,10 @@ async function saveEdit(item: LibraryItemOut) {
         role="alert"
         class="text-xs text-destructive"
       >
-        请输入 4 位数字年份（如 2024）
+        {{ t("research.library.yearInvalid") }}
       </span>
       <span v-else-if="hasActiveFilter && filteredTotal !== null" class="text-xs text-muted-foreground tabular-nums">
-        匹配 {{ filteredTotal }} 条
+        {{ t("research.library.filteredCount", { count: filteredTotal }) }}
       </span>
     </form>
 
@@ -549,8 +548,8 @@ async function saveEdit(item: LibraryItemOut) {
       data-test="library-filtered-empty"
       class="rounded-lg border border-border bg-card px-4 py-8 text-center"
     >
-      <p class="text-sm font-medium">没有符合条件的文献</p>
-      <p class="mt-1 text-xs text-muted-foreground">试试更换关键词或清空年份筛选。</p>
+      <p class="text-sm font-medium">{{ t("research.library.filteredEmptyTitle") }}</p>
+      <p class="mt-1 text-xs text-muted-foreground">{{ t("research.library.filteredEmptyDesc") }}</p>
       <Button
         variant="outline"
         size="sm"
@@ -558,14 +557,14 @@ async function saveEdit(item: LibraryItemOut) {
         data-test="library-filtered-empty-reset"
         @click="resetFilter"
       >
-        清除筛选
+        {{ t("research.library.clearFiltersBtn") }}
       </Button>
     </div>
     <EmptyState
       v-else-if="!loading && !items.length"
       testid="library-empty"
-      title="引用库还是空的"
-      description="去「导入文献」页粘贴 BibTeX / RIS，解析后点「保存到引用库」即可。"
+      :title="t('research.library.emptyTitle')"
+      :description="t('research.library.emptyPageDesc')"
     />
 
     <ul v-else-if="items.length" class="space-y-2">
@@ -584,9 +583,9 @@ async function saveEdit(item: LibraryItemOut) {
       >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-sm font-medium">{{ item.title || "（无标题）" }}</div>
+            <div class="text-sm font-medium">{{ item.title || t("research.library.untitled") }}</div>
             <div class="mt-0.5 text-xs text-muted-foreground">
-              {{ item.authors.length ? item.authors.join("；") : "（无作者）" }}
+              {{ item.authors.length ? item.authors.join(isEn ? "; " : "；") : t("research.library.noAuthors") }}
             </div>
             <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <Badge variant="muted">{{ enumLabel(CSL_TYPE_LABELS, item.type) }}</Badge>
@@ -601,8 +600,8 @@ async function saveEdit(item: LibraryItemOut) {
               size="icon-sm"
               :data-test="`library-edit-${item.item_id}`"
               :disabled="editingId === item.item_id"
-              :title="`编辑 ${item.title || item.ref_id}`"
-              :aria-label="`编辑 ${item.title || item.ref_id}`"
+              :title="t('research.library.editTitleAria', { name: item.title || item.ref_id })"
+              :aria-label="t('research.library.editTitleAria', { name: item.title || item.ref_id })"
               @click="startEdit(item)"
             >
               <Pencil :size="15" />
@@ -611,8 +610,8 @@ async function saveEdit(item: LibraryItemOut) {
               size="sm"
               :icon-size="15"
               :data-test="`library-delete-${item.item_id}`"
-              :title="`删除 ${item.title || item.ref_id}`"
-              :aria-label="`删除 ${item.title || item.ref_id}`"
+              :title="t('research.library.deleteTitleAria', { name: item.title || item.ref_id })"
+              :aria-label="t('research.library.deleteTitleAria', { name: item.title || item.ref_id })"
               @click="removeItemWithUndo(item)"
             />
           </div>
@@ -628,7 +627,7 @@ async function saveEdit(item: LibraryItemOut) {
         >
           <button type="submit" class="hidden" aria-hidden="true" tabindex="-1" />
           <label class="block text-xs">
-            <span class="text-muted-foreground">题名</span>
+            <span class="text-muted-foreground">{{ t("research.library.editFieldTitle") }}</span>
             <Input
               v-model="editTitle"
               :data-test="`library-edit-title-${item.item_id}`"
@@ -637,7 +636,7 @@ async function saveEdit(item: LibraryItemOut) {
           </label>
           <div class="grid grid-cols-2 gap-2">
             <label class="block text-xs">
-              <span class="text-muted-foreground">年份（留空将无法作为文献源）</span>
+              <span class="text-muted-foreground">{{ t("research.library.editFieldYear") }}</span>
               <Input
                 v-model="editYear"
                 :data-test="`library-edit-year-${item.item_id}`"
@@ -646,7 +645,7 @@ async function saveEdit(item: LibraryItemOut) {
               />
             </label>
             <label class="block text-xs">
-              <span class="text-muted-foreground">期刊 / 会议</span>
+              <span class="text-muted-foreground">{{ t("research.library.editFieldVenue") }}</span>
               <Input
                 v-model="editContainerTitle"
                 :data-test="`library-edit-container-${item.item_id}`"
@@ -670,7 +669,7 @@ async function saveEdit(item: LibraryItemOut) {
               :disabled="savingEdit"
               @click="saveEdit(item)"
             >
-              {{ savingEdit ? "保存中…" : "保存" }}
+              {{ savingEdit ? t("common.actions.saving") : t("common.actions.save") }}
             </Button>
             <Button
               type="button"
@@ -679,7 +678,7 @@ async function saveEdit(item: LibraryItemOut) {
               :data-test="`library-edit-cancel-${item.item_id}`"
               @click="cancelEdit"
             >
-              取消
+              {{ t("common.actions.cancel") }}
             </Button>
           </div>
         </form>
@@ -691,13 +690,13 @@ async function saveEdit(item: LibraryItemOut) {
       class="mt-3 flex flex-wrap items-center justify-between gap-2"
     >
       <span class="text-xs text-muted-foreground" data-test="library-page-summary">
-        共 {{ effectiveTotal }} 条 · 第 {{ page }} / {{ totalPages }} 页
+        {{ t("research.library.pageSummary", { total: effectiveTotal, page, totalPages }) }}
       </span>
       <Pagination
         :model-value="page"
         :total-pages="totalPages"
         :disabled="loading"
-        aria-label="引用库分页"
+        :aria-label="t('research.library.paginationAria')"
         @update:model-value="handlePageChange"
       />
     </div>

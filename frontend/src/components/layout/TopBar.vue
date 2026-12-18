@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { getActivePinia } from "pinia";
 import { ArrowLeft, PanelLeftOpen, Search } from "lucide-vue-next";
 
+import LocaleSwitcher from "@/components/common/LocaleSwitcher.vue";
 import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { useTaskStore } from "@/stores/tasks";
 
@@ -23,6 +25,7 @@ const emit = defineEmits<{
   (event: "openCommand"): void;
 }>();
 
+const { t } = useI18n();
 const route = useRoute();
 const taskStore = getActivePinia() ? useTaskStore() : null;
 
@@ -50,7 +53,7 @@ const backTarget = computed<BackTarget | null>(() => {
 
   if (name === "task-detail") {
     return {
-      label: "返回研究任务",
+      label: t("common.nav.topbar.backToTasks"),
       to: { name: "tasks" },
       currentTitle: matchedTitle ? clipTitle(matchedTitle) : undefined,
     };
@@ -58,23 +61,43 @@ const backTarget = computed<BackTarget | null>(() => {
   if (name === "task-screening") {
     return taskId
       ? {
-          label: "返回任务详情",
+          label: t("common.nav.topbar.backToTaskDetail"),
           to: { name: "task-detail", params: { taskId } },
-          currentTitle: "PRISMA 筛选",
+          currentTitle: t("common.nav.topbar.prismaScreening"),
         }
-      : { label: "返回研究任务", to: { name: "tasks" }, currentTitle: "PRISMA 筛选" };
+      : {
+          label: t("common.nav.topbar.backToTasks"),
+          to: { name: "tasks" },
+          currentTitle: t("common.nav.topbar.prismaScreening"),
+        };
   }
   if (name === "extractions") {
-    return { label: "返回知识库", to: { name: "knowledge" }, currentTitle: "论文抽取表" };
+    return {
+      label: t("common.nav.topbar.backToKnowledge"),
+      to: { name: "knowledge" },
+      currentTitle: t("common.nav.topbar.extractions"),
+    };
   }
   if (name === "workspace-detail") {
-    return { label: "返回团队", to: { name: "workspaces" }, currentTitle: "工作区详情" };
+    return {
+      label: t("common.nav.topbar.backToWorkspaces"),
+      to: { name: "workspaces" },
+      currentTitle: t("common.nav.topbar.workspaceDetail"),
+    };
   }
   if (name === "admin-byok") {
-    return { label: "返回后台控制台", to: { name: "admin-console" }, currentTitle: "BYOK 看板" };
+    return {
+      label: t("common.nav.topbar.backToAdmin"),
+      to: { name: "admin-console" },
+      currentTitle: t("common.nav.topbar.adminByok"),
+    };
   }
   if (name === "account-verify") {
-    return { label: "返回账号设置", to: { name: "account-settings" }, currentTitle: "邮箱验证" };
+    return {
+      label: t("common.nav.topbar.backToAccount"),
+      to: { name: "account-settings" },
+      currentTitle: t("common.nav.topbar.emailVerify"),
+    };
   }
   return null;
 });
@@ -91,14 +114,18 @@ const backTarget = computed<BackTarget | null>(() => {
         v-if="props.showMobileTrigger"
         type="button"
         data-test="nav-mobile-trigger"
-        aria-label="打开导航"
+        :aria-label="t('common.nav.sidebar.openNavTrigger')"
         class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
         @click="emit('openMobile')"
       >
         <PanelLeftOpen :size="16" aria-hidden="true" />
       </button>
 
-      <nav v-if="backTarget" aria-label="返回导航" class="flex min-w-0 items-center gap-2 text-xs">
+      <nav
+        v-if="backTarget"
+        :aria-label="t('common.nav.topbar.backNavAria')"
+        class="flex min-w-0 items-center gap-2 text-xs"
+      >
         <RouterLink
           :to="backTarget.to"
           data-test="topbar-back"
@@ -121,14 +148,15 @@ const backTarget = computed<BackTarget | null>(() => {
       <button
         type="button"
         data-test="mobile-topbar-command"
-        aria-label="打开命令面板"
+        :aria-label="t('common.nav.sidebar.openCommand')"
         class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('openCommand')"
       >
         <Search :size="16" aria-hidden="true" />
       </button>
 
-      <!-- 移动端沿用无边框纯图标开关灯主题切换菜单 -->
+      <!-- 移动端沿用无边框纯图标语言切换与开关灯主题切换菜单 -->
+      <LocaleSwitcher test-prefix="topbar-locale" variant="icon" placement="bottom-end" />
       <ThemeModeMenu test-prefix="mobile-theme-mode" variant="icon" placement="bottom-end" />
     </div>
   </header>

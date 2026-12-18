@@ -17,6 +17,7 @@
  * 看起来像「漏斗坏了」。现在 0 数据直接给空态，把「没数据」和「全是 0%」分开。
  */
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { useReducedMotion } from "motion-v";
 
 import { cn } from "@/lib/utils";
@@ -33,8 +34,12 @@ const props = withDefaults(
     unit?: string;
     class?: string;
   }>(),
-  { title: "筛选漏斗", periodLabel: "", unit: "条" },
+  { periodLabel: "" },
 );
+
+const { t, locale } = useI18n();
+const titleText = computed(() => props.title ?? t("research.charts.funnelTitle"));
+const unitText = computed(() => props.unit ?? t("research.charts.funnelUnit"));
 
 const WIDTH = 200;
 const SEGMENT_HEIGHT = 48;
@@ -108,9 +113,12 @@ function formatCompact(value: number): string {
   return `${(value / 1000).toFixed(1)}K`;
 }
 
-const summary = computed(() =>
-  rows.value.map((row) => `${row.label} ${row.value}${props.unit}`).join("，"),
-);
+const summary = computed(() => {
+  const unitSuffix = locale.value === "en" ? ` ${unitText.value}` : unitText.value;
+  return rows.value
+    .map((row) => `${row.label} ${row.value}${unitSuffix}`)
+    .join(t("research.charts.listSeparator"));
+});
 </script>
 
 <template>
@@ -123,7 +131,7 @@ const summary = computed(() =>
 
     <div class="relative rounded-xl border border-border bg-background p-4">
       <header class="mb-3 flex items-baseline justify-between gap-2">
-        <h3 class="text-sm font-medium">{{ props.title }}</h3>
+        <h3 class="text-sm font-medium">{{ titleText }}</h3>
         <span v-if="props.periodLabel" class="text-[11px] text-muted-foreground">
           {{ props.periodLabel }}
         </span>
@@ -134,9 +142,9 @@ const summary = computed(() =>
         v-if="!hasData"
         class="flex min-h-32 flex-col items-center justify-center gap-1 text-center"
       >
-        <p class="text-sm font-medium">还没有筛选数据</p>
+        <p class="text-sm font-medium">{{ t("research.charts.funnelEmptyTitle") }}</p>
         <p class="text-xs text-muted-foreground">
-          先执行检索并录入纳入/排除决定，这里会按 PRISMA 阶段展示漏斗。
+          {{ t("research.charts.funnelEmptyDesc") }}
         </p>
       </div>
 
@@ -147,7 +155,7 @@ const summary = computed(() =>
             :viewBox="`0 0 ${WIDTH} ${height}`"
             class="h-auto w-full"
             role="img"
-            :aria-label="`${props.title}：${summary}`"
+            :aria-label="t('research.charts.funnelAria', { title: titleText, summary })"
           >
             <g v-for="(row, index) in rows" :key="row.id">
               <path
@@ -159,7 +167,7 @@ const summary = computed(() =>
                 stroke-width="7"
                 stroke-linejoin="round"
               >
-                <title>{{ row.label }}：{{ row.value }} {{ props.unit }}</title>
+                <title>{{ t("research.charts.funnelStageTooltip", { label: row.label, value: row.value, unit: unitText }) }}</title>
               </path>
             </g>
             <!-- 顶部高亮边：原版的「入口」就是这条线 -->
@@ -199,7 +207,7 @@ const summary = computed(() =>
 
         <!-- 阶段列表：所有数字都在这里，图形只是辅助 -->
         <div class="min-w-0 flex-1">
-          <ol class="space-y-1.5" :aria-label="`筛选阶段（${props.unit}）`">
+          <ol class="space-y-1.5" :aria-label="t('research.charts.funnelListAria', { unit: unitText })">
             <li
               v-for="(row, index) in rows"
               :key="row.id"
@@ -218,7 +226,7 @@ const summary = computed(() =>
               </span>
               <span
                 class="w-12 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground"
-                :title="index === 0 ? undefined : `相对上一阶段：${row.stepConversion}%`"
+                :title="index === 0 ? undefined : t('research.charts.funnelStepConversion', { rate: row.stepConversion })"
               >
                 {{ index === 0 ? "—" : `↓${row.stepConversion}%` }}
               </span>
@@ -226,7 +234,7 @@ const summary = computed(() =>
           </ol>
 
           <div class="mt-3 flex items-center justify-between border-t border-border pt-2">
-            <span class="text-xs text-muted-foreground">总体转化（纳入 / 识别）</span>
+            <span class="text-xs text-muted-foreground">{{ t("research.charts.funnelOverall") }}</span>
             <span
               class="rounded-full bg-success/10 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-success"
             >

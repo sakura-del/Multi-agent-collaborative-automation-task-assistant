@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { useIntersectionObserver } from "@vueuse/core";
 import {
@@ -17,16 +18,21 @@ import { Motion } from "motion-v";
 import { trackEvent } from "@/api/growth";
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import { Button } from "@/components/ui/button";
+import type { AppLocale } from "@/i18n";
 import { toastInfo } from "@/lib/toast";
 import { decorateCitationMarkers } from "@/utils/citation-quality";
 
 import {
-  DEMO_CITATIONS,
-  DEMO_CSL_OPTIONS,
-  DEMO_FULL_REPORT,
+  getLandingDemoData,
   type DemoCslStyle,
 } from "./landing-demo-data";
 import { LANDING_SPRING, useLandingMotion } from "./useLandingMotion";
+
+const { t, locale } = useI18n();
+const demoData = computed(() => getLandingDemoData(locale.value as AppLocale));
+const demoCitations = computed(() => demoData.value.citations);
+const demoCslOptions = computed(() => demoData.value.cslOptions);
+const demoFullReport = computed(() => demoData.value.fullReport);
 
 const props = withDefaults(
   defineProps<{
@@ -56,7 +62,9 @@ const gridEl = ref<HTMLElement | null>(null);
 const paperEl = ref<HTMLElement | null>(null);
 const verifierCardEl = ref<HTMLElement | null>(null);
 
-const localCsl = ref<DemoCslStyle>(props.cslStyle ?? "gbt7714");
+const localCsl = ref<DemoCslStyle>(
+  props.cslStyle ?? (locale.value === "en" ? "apa" : "gbt7714"),
+);
 const selectedCsl = computed<DemoCslStyle>({
   get: () => props.cslStyle ?? localCsl.value,
   set: (value: DemoCslStyle) => {
@@ -64,6 +72,13 @@ const selectedCsl = computed<DemoCslStyle>({
     emit("update:cslStyle", value);
   },
 });
+
+watch(
+  () => locale.value,
+  (nextLocale) => {
+    selectedCsl.value = nextLocale === "en" ? "apa" : "gbt7714";
+  },
+);
 
 const exportNotice = ref(false);
 const copied = ref(false);
@@ -94,30 +109,41 @@ const isExpanded = computed({
 });
 
 const activeCitation = computed(
-  () => DEMO_CITATIONS.find((item) => item.index === activeCitationIndex.value) ?? DEMO_CITATIONS[0],
+  () => demoCitations.value.find((item) => item.index === activeCitationIndex.value) ?? demoCitations.value[0],
 );
 
 const currentCslLabel = computed(
-  () => DEMO_CSL_OPTIONS.find((item) => item.value === selectedCsl.value)?.label ?? "GB/T 7714-2025",
+  () => demoCslOptions.value.find((item) => item.value === selectedCsl.value)?.label ?? "GB/T 7714-2025",
 );
 
-const verificationCounts = computed(() => DEMO_FULL_REPORT.verification);
+const verificationCounts = computed(() => demoFullReport.value.verification);
 const verificationTotal = computed(() => {
   const v = verificationCounts.value;
   return v.verified + v.partial + v.dubious + v.unverified;
 });
 const verificationTitle = computed(() => {
   const v = verificationCounts.value;
-  return `四态核验（共 ${verificationTotal.value} 条）：核验通过 ${v.verified}、部分匹配 ${v.partial}、存疑拦截 ${v.dubious}、未核验 ${v.unverified}`;
+  return t("public.landing.manuscript.verificationTitle", {
+    total: verificationTotal.value,
+    verified: v.verified,
+    partial: v.partial,
+    dubious: v.dubious,
+    unverified: v.unverified,
+  });
 });
 // 示范稿只展示 2 条节选题录，需显式区分「引文条数」与「PRISMA 纳入文献篇数」两种口径（Issue #213）
-const referencesScopeNote = computed(
-  () =>
-    `示范稿节选展示 ${DEMO_CITATIONS.length} 条题录；完整示范任务核验 ${verificationTotal.value} 条引文（核验通过 ${verificationCounts.value.verified}、部分匹配 ${verificationCounts.value.partial}），PRISMA 纳入 ${DEMO_FULL_REPORT.includedCount} 篇文献——引文条数与文献篇数为不同口径。`,
+const referencesScopeNote = computed(() =>
+  t("public.landing.manuscript.referencesScopeNote", {
+    shown: demoCitations.value.length,
+    total: verificationTotal.value,
+    verified: verificationCounts.value.verified,
+    partial: verificationCounts.value.partial,
+    included: demoFullReport.value.includedCount,
+  }),
 );
 
-const previewSections = computed(() => DEMO_FULL_REPORT.sections.slice(0, 2));
-const hiddenSections = computed(() => DEMO_FULL_REPORT.sections.slice(2));
+const previewSections = computed(() => demoFullReport.value.sections.slice(0, 2));
+const hiddenSections = computed(() => demoFullReport.value.sections.slice(2));
 const collapsedTeaser = computed(() => hiddenSections.value[0]?.paragraphs[0] ?? "");
 
 const REPORT_CITATION_RE = /(?<!E)\[(\d+)\]/g;
@@ -239,7 +265,7 @@ async function copyCitationText() {
 
 function triggerExportHint() {
   exportNotice.value = true;
-  toastInfo("示范模式仅预览，注册后可上传并导出自定义 .docx 模板");
+  toastInfo(t("public.landing.manuscript.exportToast"));
 }
 
 function trackDemoViewOnce() {
@@ -363,19 +389,19 @@ onBeforeUnmount(() => {
     <!-- 章节眉标（双语学术副标） -->
     <div class="mb-6">
       <p class="font-mono text-[10px] font-semibold tracking-[0.16em] text-[#0F4C3A]/75 uppercase dark:text-[#8A8F98]">
-        VERIFIABLE MANUSCRIPT
+        {{ t("public.landing.manuscript.eyebrow") }}
       </p>
       <div class="mt-1 flex flex-wrap items-center gap-2.5">
         <h2
           id="stage-manuscript-heading"
           class="font-display text-xl font-semibold tracking-tight text-[#111827] tabular-nums sm:text-2xl dark:text-[#F7F8F8]"
         >
-          03 · 实证综述与原文追溯
+          {{ t("public.landing.manuscript.title") }}
         </h2>
         <span
           class="inline-flex items-center rounded-full border border-[#10B981]/30 bg-[#EBFBF5] px-2.5 py-0.5 text-xs font-semibold text-[#0F4C3A] dark:border-[#6E95FF]/30 dark:bg-[#5B8AF5]/12 dark:text-[#A5C0FF]"
         >
-          句级证据绑定
+          {{ t("public.landing.manuscript.heading") }}
         </span>
       </div>
     </div>
@@ -431,8 +457,8 @@ onBeforeUnmount(() => {
           <!-- 学术期刊双细线刊头印记 -->
           <div class="mb-4 border-b-2 border-double border-[#0F4C3A]/20 pb-2.5 dark:border-white/[0.12]">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tracking-[0.14em] text-[#6B7280] uppercase dark:text-[#8A8F98]">
-              <span>VERIPAPER · REVIEW MANUSCRIPT</span>
-              <span class="tabular-nums">P.01 · {{ DEMO_FULL_REPORT.durationText }}</span>
+              <span>{{ t("public.landing.manuscript.headerBadge") }}</span>
+              <span class="tabular-nums">{{ t("public.landing.manuscript.headerPageDuration", { duration: demoFullReport.durationText }) }}</span>
             </div>
           </div>
 
@@ -440,11 +466,11 @@ onBeforeUnmount(() => {
           <div class="flex flex-wrap items-center gap-2 text-[11px] text-[#6B7280] dark:text-[#8A8F98]">
             <span class="inline-flex items-center gap-1 rounded-md bg-[#EBFBF5] px-2 py-0.5 font-semibold text-[#0F4C3A] dark:border dark:border-[#6E95FF]/28 dark:bg-[#5B8AF5]/12 dark:text-[#A5C0FF]">
               <FileText :size="11" aria-hidden="true" />
-              示范任务快照
+              {{ t("public.landing.manuscript.demoSnapshotBadge") }}
             </span>
-            <span class="font-mono">任务 ID: {{ DEMO_FULL_REPORT.taskId }}</span>
+            <span class="font-mono">{{ t("public.landing.manuscript.taskIdPrefix", { id: demoFullReport.taskId }) }}</span>
             <span>·</span>
-            <span>{{ DEMO_FULL_REPORT.model }}</span>
+            <span>{{ demoFullReport.model }}</span>
           </div>
 
           <!-- 综述主标题 -->
@@ -452,39 +478,39 @@ onBeforeUnmount(() => {
             data-test="demo-report-title"
             class="mt-3 font-display text-lg leading-snug font-semibold text-[#111827] sm:text-xl dark:text-[#F7F8F8]"
           >
-            {{ DEMO_FULL_REPORT.title }}
+            {{ demoFullReport.title }}
           </h3>
 
           <!-- 四态核验统计四宫格 -->
           <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <div class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]">
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">多库检索 / 去重</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">{{ t("public.landing.manuscript.statSearched") }}</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#111827] tabular-nums dark:text-[#F7F8F8]">
-                {{ DEMO_FULL_REPORT.searchedCount }} → 892 篇
+                {{ t("public.landing.manuscript.statSearchedVal", { n: demoFullReport.searchedCount }) }}
               </p>
             </div>
             <div class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]">
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">PRISMA 最终纳入（文献）</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">{{ t("public.landing.manuscript.statIncluded") }}</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-[#93B4FF]">
-                {{ DEMO_FULL_REPORT.includedCount }} 篇
+                {{ t("public.landing.manuscript.statIncludedVal", { n: demoFullReport.includedCount }) }}
               </p>
             </div>
             <div
               class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]"
               :title="verificationTitle"
             >
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">严格核验通过（引文）</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">{{ t("public.landing.manuscript.statVerified") }}</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#0F4C3A] tabular-nums dark:text-emerald-300">
-                {{ verificationCounts.verified }} / {{ verificationTotal }} 条
+                {{ t("public.landing.manuscript.statVerifiedVal", { v: verificationCounts.verified, t: verificationTotal }) }}
               </p>
             </div>
             <div
               class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] px-3 py-2 dark:border-white/[0.06] dark:bg-[#14171C]"
               :title="verificationTitle"
             >
-              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">部分匹配 / 存疑拦截（引文）</p>
+              <p class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">{{ t("public.landing.manuscript.statPartial") }}</p>
               <p class="mt-0.5 font-mono text-sm font-semibold text-[#111827] tabular-nums dark:text-[#F7F8F8]">
-                {{ verificationCounts.partial }} / {{ verificationCounts.dubious }} 条
+                {{ t("public.landing.manuscript.statPartialVal", { p: verificationCounts.partial, d: verificationCounts.dubious }) }}
               </p>
             </div>
           </div>
@@ -527,7 +553,7 @@ onBeforeUnmount(() => {
                 class="group/exp inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[#0F4C3A]/25 bg-white px-4 text-xs font-semibold text-[#0F4C3A] shadow-[0_6px_18px_-8px_rgba(15,76,58,0.28)] transition-colors hover:bg-[#EBFBF5] dark:border-white/[0.14] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_24px_-8px_rgba(0,0,0,0.85)] dark:hover:border-white/[0.24] dark:hover:bg-[#1B1F27]"
                 @click="isExpanded = true"
               >
-                <span>原地展开完整 4 节综述正文与节选题录</span>
+                <span>{{ t("public.landing.manuscript.expandFull") }}</span>
                 <svg
                   viewBox="0 0 12 12"
                   fill="none"
@@ -571,10 +597,10 @@ onBeforeUnmount(() => {
                     data-test="demo-references-heading"
                     class="text-sm font-semibold text-[#111827] dark:text-[#F7F8F8]"
                   >
-                    参考文献（{{ currentCslLabel }} · 节选展示）
+                    {{ t("public.landing.manuscript.refsHeading", { csl: currentCslLabel }) }}
                   </h4>
                   <span class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">
-                    可在右侧切换 GB/T 7714-2025 / APA 7th / IEEE / Nature 实时重排
+                    {{ t("public.landing.manuscript.refsCslHint") }}
                   </span>
                 </div>
                 <p
@@ -585,7 +611,7 @@ onBeforeUnmount(() => {
                 </p>
                 <ol class="list-none space-y-2.5 pl-0 text-xs">
                   <li
-                    v-for="item in DEMO_CITATIONS"
+                    v-for="item in demoCitations"
                     :key="item.index"
                     class="rounded-xl border border-[#E5E7EB]/90 bg-[#FAF9F6] p-3 dark:border-white/[0.06] dark:bg-[#14171C]"
                   >
@@ -608,7 +634,7 @@ onBeforeUnmount(() => {
                   class="group/exp inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[#0F4C3A]/25 bg-white px-4 text-xs font-semibold text-[#0F4C3A] transition-colors hover:bg-[#EBFBF5] dark:border-white/[0.14] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:hover:border-white/[0.24] dark:hover:bg-[#1B1F27]"
                   @click="isExpanded = false"
                 >
-                  <span>收起至精选摘要</span>
+                  <span>{{ t("public.landing.manuscript.collapseFull") }}</span>
                   <svg
                     viewBox="0 0 12 12"
                     fill="none"
@@ -631,7 +657,7 @@ onBeforeUnmount(() => {
           <!-- 底部快捷句级角标联动栏（折叠态也能一键切换验证 [1] / [2]） -->
           <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB]/80 pt-3.5 text-xs dark:border-white/[0.07]">
             <span class="text-[#6B7280] dark:text-[#8A8F98]">
-              快速溯源角标：
+              {{ t("public.landing.manuscript.quickMarkers") }}
             </span>
             <div class="flex flex-wrap items-center gap-2">
               <button
@@ -648,7 +674,7 @@ onBeforeUnmount(() => {
                 @mouseenter="selectCitation(1)"
               >
                 <span class="font-semibold">[1]</span>
-                <span>引文忠实度实证</span>
+                <span>{{ t("public.landing.manuscript.quickMarker1") }}</span>
               </button>
 
               <button
@@ -665,7 +691,7 @@ onBeforeUnmount(() => {
                 @mouseenter="selectCitation(2)"
               >
                 <span class="font-semibold">[2]</span>
-                <span>PRISMA 多智能体初筛</span>
+                <span>{{ t("public.landing.manuscript.quickMarker2") }}</span>
               </button>
             </div>
           </div>
@@ -674,7 +700,7 @@ onBeforeUnmount(() => {
         <!-- 右栏：破出稿纸边缘叠放的双浮卡（sticky 随正文阅读伴随） -->
         <aside
           data-test="citation-verifier-panel"
-          aria-label="原文证据与引文格式浮卡"
+          :aria-label="t('public.landing.manuscript.verifierAsideAria')"
           class="relative z-10 space-y-4 lg:sticky lg:top-20 lg:-ml-5"
         >
           <!-- 上浮卡：原文证据与核验详情 -->
@@ -687,7 +713,7 @@ onBeforeUnmount(() => {
               <div class="min-w-0">
                 <p class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F4C3A] dark:text-[#93B4FF]">
                   <ShieldCheck :size="14" aria-hidden="true" />
-                  原文证据与核验详情
+                  {{ t("public.landing.manuscript.evidencePanelTitle") }}
                 </p>
                 <p class="mt-0.5 font-mono text-[11px] text-[#6B7280] dark:text-[#8A8F98]">
                   {{ activeCitation.locator }}
@@ -715,7 +741,7 @@ onBeforeUnmount(() => {
               <div class="rounded-xl border border-[#FDE68A] bg-[#FEF9C3]/45 p-3 dark:border-[#6E95FF]/24 dark:bg-[#5B8AF5]/8">
                 <p class="flex items-center gap-1 text-[11px] font-semibold text-[#92400E] dark:text-[#A5C0FF]">
                   <Quote :size="11" aria-hidden="true" />
-                  原文支撑片段
+                  {{ t("public.landing.manuscript.supportPassageTitle") }}
                 </p>
                 <p class="mt-1.5 leading-relaxed text-[#111827] dark:text-[#F7F8F8]">
                   <mark
@@ -741,7 +767,7 @@ onBeforeUnmount(() => {
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-xs font-semibold text-[#111827] dark:text-[#F7F8F8]">
-                参考文献 · {{ currentCslLabel }}
+                {{ t("public.landing.manuscript.refHeaderPrefix", { csl: currentCslLabel }) }}
               </p>
               <button
                 type="button"
@@ -756,7 +782,7 @@ onBeforeUnmount(() => {
               >
                 <Check v-if="copied" :size="11" class="text-[#10B981] dark:text-emerald-400" aria-hidden="true" />
                 <Copy v-else :size="11" aria-hidden="true" />
-                <span>{{ copied ? "已复制" : "一键复制" }}</span>
+                <span>{{ copied ? t("public.landing.manuscript.copiedCitation") : t("public.landing.manuscript.copyCitation") }}</span>
               </button>
             </div>
 
@@ -764,10 +790,10 @@ onBeforeUnmount(() => {
             <div
               class="mt-3 flex flex-wrap items-center gap-1.5"
               role="group"
-              aria-label="切换参考文献引文格式"
+              :aria-label="t('public.landing.manuscript.cslSwitchAria')"
             >
               <button
-                v-for="opt in DEMO_CSL_OPTIONS"
+                v-for="opt in demoCslOptions"
                 :key="opt.value"
                 type="button"
                 :data-test="`demo-csl-pill-${opt.value}`"
@@ -801,10 +827,10 @@ onBeforeUnmount(() => {
                 @click="triggerExportHint"
               >
                 <Download :size="13" aria-hidden="true" />
-                导出高校 .docx 模板
+                {{ t("public.landing.manuscript.exportDocx") }}
               </button>
               <span class="text-[11px] text-[#6B7280] dark:text-[#8A8F98]">
-                支持 Markdown / Word
+                {{ t("public.landing.manuscript.exportDesc") }}
               </span>
             </div>
 
@@ -815,7 +841,7 @@ onBeforeUnmount(() => {
             >
               <div class="min-w-0 leading-relaxed">
                 <p>
-                  已按 <strong>{{ currentCslLabel }}</strong> 就绪，注册后可上传高校/期刊 Word 模板一键导出。
+                  {{ t("public.landing.manuscript.exportNoticePrefix") }}<strong>{{ currentCslLabel }}</strong>{{ t("public.landing.manuscript.exportNoticeSuffix") }}
                 </p>
                 <button
                   type="button"
@@ -823,7 +849,7 @@ onBeforeUnmount(() => {
                   @click="emit('start')"
                 >
                   <span class="relative">
-                    去免费体验
+                    {{ t("public.landing.manuscript.exportNoticeCta") }}
                     <span
                       aria-hidden="true"
                       class="absolute inset-x-0 -bottom-0.5 h-px origin-left scale-x-0 bg-current transition-transform duration-200 ease-out group-hover/link:scale-x-100 motion-reduce:transition-none"
@@ -849,7 +875,7 @@ onBeforeUnmount(() => {
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="关闭导出提示"
+                :aria-label="t('public.landing.manuscript.exportNoticeCloseAria')"
                 data-test="demo-export-notice-close"
                 class="shrink-0 text-[#0F4C3A] hover:bg-[#0F4C3A]/10 dark:text-[#D5E2FF] dark:hover:bg-white/[0.08]"
                 @click="exportNotice = false"

@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import katex from "katex";
 import { Marked } from "marked";
 
+import { t } from "@/i18n";
 import { renderMarkdown } from "@/utils/markdown";
 
 /**
@@ -250,7 +251,7 @@ export async function renderMermaidBlocks(root: HTMLElement): Promise<void> {
         ? DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } })
         : "";
       if (!cleanSvg.trim()) {
-        throw new Error("Mermaid SVG 消毒失败");
+        throw new Error(t("common.chat.errors.mermaidSanitizeFailed"));
       }
       target.innerHTML = cleanSvg;
       // 纵深兜底：防止个别非标准 DOM（如 happy-dom）中 NodeIterator 提前中断导致残留
@@ -271,7 +272,7 @@ export async function renderMermaidBlocks(root: HTMLElement): Promise<void> {
       // 语法错误：保留原代码块并标注（不静默吞掉用户内容）
       const fallback = document.createElement("p");
       fallback.className = "text-xs text-destructive";
-      fallback.textContent = "Mermaid 图渲染失败（源码见下方代码块）";
+      fallback.textContent = t("common.chat.markdown.mermaidRenderFailed");
       block.parentElement?.before(fallback);
     }
     index += 1;

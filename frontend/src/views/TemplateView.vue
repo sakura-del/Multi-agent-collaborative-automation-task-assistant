@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, Copy, Download, FileText, Loader2, Upload } from "lucide-vue-next";
 
@@ -42,19 +43,21 @@ import type { TemplateOut } from "@/api/types";
 // 第二个缺陷：删除无二次确认（后端会 unlink 磁盘文件），已加确认。
 const ACCEPTED = [".docx"];
 const router = inject(routerKey, null);
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 const guideOpen = ref(false);
 
-const STANDARD_PLACEHOLDERS = [
-  { tag: "{{title}}", desc: "综述标题（必填）" },
-  { tag: "{{abstract}}", desc: "摘要段落（选填）" },
-  { tag: "{{body}}", desc: "综述正文内容（必填，自动继承样式映射）" },
-  { tag: "{{references}}", desc: "CSL 格式化参考文献列表（必填）" },
-] as const;
+const standardPlaceholders = computed(() => [
+  { tag: "{{title}}", desc: t("research.templates.placeholders.title") },
+  { tag: "{{abstract}}", desc: t("research.templates.placeholders.abstract") },
+  { tag: "{{body}}", desc: t("research.templates.placeholders.body") },
+  { tag: "{{references}}", desc: t("research.templates.placeholders.references") },
+]);
 
 async function copyPlaceholderTag(tag: string) {
   try {
     await navigator.clipboard?.writeText?.(tag);
-    toastSuccess(`已复制占位符 ${tag}`);
+    toastSuccess(t("research.templates.copiedTagToast", { tag }));
   } catch {
     // 无剪贴板权限时静默跳过
   }
@@ -88,9 +91,9 @@ const filePicker = ref<{ reset: () => void } | null>(null);
 
 const hint = computed(() => {
   if (!templates.value.length) {
-    return "上传 .docx 模板即可用它渲染综述成稿；模板中的 {{ 占位符 }} 会被自动识别。";
+    return t("research.templates.hintEmpty");
   }
-  return `${templates.value.length} 个模板 · 渲染时参考文献由当前引用样式生成`;
+  return t("research.templates.hintCount", { count: templates.value.length });
 });
 
 onMounted(() => {
@@ -103,7 +106,7 @@ async function refresh() {
   try {
     templates.value = await listTemplates();
   } catch (error) {
-    loadError.value = (error as Error).message || "模板列表加载失败";
+    loadError.value = (error as Error).message || t("research.templates.loadFailed");
   } finally {
     loading.value = false;
     loaded.value = true;
@@ -117,10 +120,10 @@ function extensionOf(name: string): string {
 
 function fileError(file: File | null): string | null {
   if (!file) {
-    return "请先选择模板文件";
+    return t("research.templates.selectFileFirst");
   }
   if (!ACCEPTED.includes(extensionOf(file.name))) {
-    return `仅支持 ${ACCEPTED.join(" / ")} 模板文件（.docm 等宏模板会被拒绝）`;
+    return t("research.templates.unsupportedFile", { exts: ACCEPTED.join(" / ") });
   }
   return null;
 }
@@ -152,17 +155,20 @@ async function handleUpload() {
   try {
     const created = await uploadTemplate(
       selectedFile.value as File,
-      templateName.value.trim() || "未命名模板"
+      templateName.value.trim() || t("research.templates.untitledTemplate")
     );
-    uploadMessage.value = `已上传模板「${created.name}」（识别到 ${created.placeholders.length} 个占位符）`;
-    toastSuccess(`已上传模板「${created.name}」`);
+    uploadMessage.value = t("research.templates.uploadSuccessMsg", {
+      name: created.name,
+      count: created.placeholders.length,
+    });
+    toastSuccess(t("research.templates.uploadSuccessToast", { name: created.name }));
     selectedFile.value = null;
     templateName.value = "";
     filePicker.value?.reset?.();
     await refresh();
   } catch (error) {
     // 后端 400 的 detail（含逐条 reasons）在这里展示
-    uploadError.value = (error as Error).message || "模板上传失败";
+    uploadError.value = (error as Error).message || t("research.templates.uploadFailed");
   } finally {
     uploading.value = false;
   }
@@ -193,7 +199,7 @@ async function handleValidate(template: TemplateOut) {
     const bibliography: string[] = [];
     for (const item of template.placeholders) {
       // 后端 `PlaceholderOut.sample` 有值就用它（模板作者声明的样例更贴切）
-      const sample = item.sample?.trim() || `示例内容（${item.key}）`;
+      const sample = item.sample?.trim() || t("research.templates.sampleText", { key: item.key });
       if (item.key.toLowerCase().includes("ref")) {
         bibliography.push(`[1] ${sample}`);
       } else {
@@ -201,14 +207,14 @@ async function handleValidate(template: TemplateOut) {
       }
     }
     const blob = await renderTemplate(template.template_id, { sections, bibliography });
-    downloadBlob(blob, `${template.name || template.template_id}-校验.docx`);
-    renderMessage.value =
-      `模板「${template.name}」校验通过，已下载填充示例文本的 .docx。` +
-      `该文件仅用于确认版式与占位符是否齐全，不是真实综述成稿；` +
-      `真实成稿请在任务详情页导出（那里使用任务正文与已渲染的参考文献）。`;
-    toastSuccess("模板校验通过，已下载示例文件");
+    downloadBlob(
+      blob,
+      `${template.name || template.template_id}${t("research.templates.validateFilenameSuffix")}`,
+    );
+    renderMessage.value = t("research.templates.validateSuccessMsg", { name: template.name });
+    toastSuccess(t("research.templates.validateSuccessToast"));
   } catch (error) {
-    renderError.value = (error as Error).message || "模板校验失败";
+    renderError.value = (error as Error).message || t("research.templates.validateFailed");
   } finally {
     renderingId.value = null;
   }
@@ -249,11 +255,11 @@ async function confirmDelete(template: TemplateOut) {
   try {
     await deleteTemplate(template.template_id);
     confirmingDeleteId.value = null;
-    uploadMessage.value = `已删除模板「${template.name}」`;
-    toastSuccess("已删除 Word 模板");
+    uploadMessage.value = t("research.templates.deleteSuccessMsg", { name: template.name });
+    toastSuccess(t("research.templates.deleteSuccessToast"));
     await refresh();
   } catch (error) {
-    uploadError.value = (error as Error).message || "模板删除失败";
+    uploadError.value = (error as Error).message || t("research.templates.deleteFailed");
   } finally {
     deletingId.value = null;
   }
@@ -271,13 +277,14 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
   if (!label) {
     return item.key;
   }
-  return label === item.key ? label : `${label}（${item.key}）`;
+  if (label === item.key) return label;
+  return isEn.value ? `${label} (${item.key})` : `${label}（${item.key}）`;
 }
 </script>
 
 <template>
   <section>
-    <PageHeader eyebrow="Word 模板" title="Word 模板" :description="hint" />
+    <PageHeader :eyebrow="t('research.templates.eyebrow')" :title="t('research.templates.pageTitle')" :description="hint" />
 
     <ErrorBanner
       :message="loadError"
@@ -294,30 +301,30 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
       @submit.prevent="handleUpload"
     >
       <div class="grid gap-1.5">
-        <Label for="template-file">模板文件（.docx）</Label>
+        <Label for="template-file">{{ t("research.templates.fileLabel") }}</Label>
         <FilePicker
           id="template-file"
           ref="filePicker"
           data-test="template-file"
           :accept="ACCEPTED.join(',')"
-          placeholder="选择 .docx 文件"
+          :placeholder="t('research.templates.filePlaceholder')"
           @change="onFileChange"
         />
       </div>
       <div class="grid min-w-48 flex-1 gap-1.5">
-        <Label for="template-name">显示名称</Label>
+        <Label for="template-name">{{ t("research.templates.nameLabel") }}</Label>
         <Input
           id="template-name"
           v-model="templateName"
           data-test="template-name"
           type="text"
-          placeholder="如：学院毕业论文模板"
+          :placeholder="t('research.templates.namePlaceholder')"
         />
       </div>
       <Button data-test="template-upload-submit" type="submit" :disabled="uploading">
         <Loader2 v-if="uploading" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <Upload v-else :size="15" aria-hidden="true" />
-        <span>{{ uploading ? "上传中…" : "上传模板" }}</span>
+        <span>{{ uploading ? t("research.templates.uploading") : t("research.templates.uploadAction") }}</span>
       </Button>
     </form>
 
@@ -350,7 +357,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
           data-test="template-goto-tasks"
           @click="goToTasksExport"
         >
-          <span>去任务导出成稿</span>
+          <span>{{ t("research.templates.gotoTasksExport") }}</span>
           <ArrowUpRight :size="13" aria-hidden="true" />
         </Button>
       </div>
@@ -367,7 +374,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
       >
         <span class="flex items-center gap-1.5">
           <BookOpen :size="14" class="text-primary" aria-hidden="true" />
-          <span>如何制作 .docx 模板（标准占位符速查）</span>
+          <span>{{ t("research.templates.guideToggle") }}</span>
         </span>
         <ChevronDown
           :size="14"
@@ -382,12 +389,12 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
           class="space-y-2 border-t border-border px-3.5 py-3 text-xs text-muted-foreground"
         >
           <p>
-            在 Word 中直接输入双大括号占位符（如 <code class="rounded bg-muted px-1" v-text="'{{title}}'" />）并保存为
-            <strong>.docx</strong>（请勿保存为含宏的 <code>.docm</code>，上传会自动拦截）。点击占位符可复制：
+            {{ t("research.templates.guideIntro1") }}<code class="rounded bg-muted px-1" v-text="'{{title}}'" />{{ t("research.templates.guideIntro2") }}
+            <strong>.docx</strong>{{ t("research.templates.guideIntro3") }}<code>.docm</code>{{ t("research.templates.guideIntro4") }}
           </p>
           <div class="grid gap-1.5 sm:grid-cols-2">
             <button
-              v-for="item in STANDARD_PLACEHOLDERS"
+              v-for="item in standardPlaceholders"
               :key="item.tag"
               type="button"
               :data-test="`template-guide-copy-${item.tag.replace(/[{}]/g, '')}`"
@@ -402,7 +409,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
             </button>
           </div>
           <p class="text-[11px]">
-            正文标题请尽量使用 Word 内置「标题 1 / 标题 2」样式，导出时将自动套用学校/期刊的字体与行距规范。
+            {{ t("research.templates.guideHeadingTip") }}
           </p>
         </div>
       </AnimatedCollapse>
@@ -422,8 +429,8 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
     <EmptyState
       v-else-if="loaded && !loading && !templates.length"
       testid="template-empty"
-      title="还没有模板"
-      description="上传一个 .docx 文件，Markdown 成稿就能套用它的版式导出。"
+      :title="t('research.templates.emptyTitle')"
+      :description="t('research.templates.emptyDesc')"
     />
     <template v-else-if="templates.length">
       <!-- 示例标注：用户必须知道「校验」下载的是占位文本，不是真实成稿 -->
@@ -431,9 +438,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
         data-test="template-sample-note"
         class="mb-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
       >
-        「校验模板」会用<strong>示例文本</strong>填充占位符并下载一份 .docx，
-        用于确认版式与占位符是否齐全；<strong>它不是真实综述成稿</strong>。
-        真实成稿请在任务详情页导出（那里使用任务正文与已渲染的参考文献）。
+        {{ t("research.templates.sampleNote1") }}<strong>{{ t("research.templates.sampleNoteSample") }}</strong>{{ t("research.templates.sampleNote2") }}<strong>{{ t("research.templates.sampleNoteNotReal") }}</strong>{{ t("research.templates.sampleNote3") }}
       </p>
 
       <ul class="space-y-2">
@@ -453,9 +458,9 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
                 v-if="template.source === 'builtin'"
                 data-test="template-builtin-badge"
               >
-                内置母版
+                {{ t("research.templates.builtinBadge") }}
               </Badge>
-              <Badge variant="muted">{{ template.placeholders.length }} 个占位符</Badge>
+              <Badge variant="muted">{{ t("research.templates.placeholderCountBadge", { count: template.placeholders.length }) }}</Badge>
             </div>
             <div class="flex shrink-0 items-center gap-1.5">
               <Button
@@ -464,7 +469,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
                 class="shrink-0 whitespace-nowrap"
                 :data-test="`template-render-${template.template_id}`"
                 :disabled="renderingId === template.template_id"
-                title="用示例文本填充并下载，确认模板可用（不是真实成稿）"
+                :title="t('research.templates.validateBtnTitle')"
                 @click="handleValidate(template)"
               >
                 <Loader2
@@ -473,7 +478,7 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
                   aria-hidden="true"
                 />
                 <Download v-else :size="15" aria-hidden="true" />
-                <span>{{ renderingId === template.template_id ? "校验中…" : "校验模板" }}</span>
+                <span>{{ renderingId === template.template_id ? t("research.templates.validating") : t("research.templates.validateBtn") }}</span>
               </Button>
               <DeleteIconButton
                 v-if="template.source !== 'builtin'"
@@ -481,8 +486,8 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
                 :icon-size="15"
                 :data-test="`template-delete-${template.template_id}`"
                 :disabled="deletingId === template.template_id"
-                :title="`删除 ${template.name}`"
-                :aria-label="`删除 ${template.name}`"
+                :title="t('research.templates.deleteAria', { name: template.name })"
+                :aria-label="t('research.templates.deleteAria', { name: template.name })"
                 @click="requestDelete(template)"
               />
             </div>
@@ -492,9 +497,9 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
           <ConfirmBar
             v-if="confirmingDeleteId === template.template_id"
             class="mt-2"
-            :title="`确认删除「${template.name}」？`"
-            consequence="删除后 .docx 文件将从磁盘移除，需要重新上传。"
-            confirm-label="确认删除"
+            :title="t('research.templates.deleteConfirmTitle', { name: template.name })"
+            :consequence="t('research.templates.deleteConfirmConsequence')"
+            :confirm-label="t('research.templates.deleteConfirmBtn')"
             :loading="deletingId === template.template_id"
             :confirm-testid="`template-delete-confirm-${template.template_id}`"
             :cancel-testid="`template-delete-cancel-${template.template_id}`"
@@ -516,8 +521,12 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
           <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <code class="rounded bg-muted px-1 py-0.5">{{ template.template_id }}</code>
             <span>
-              {{ Math.round(template.size / 1024) }} KB ·
-              {{ Object.keys(template.style_map).length }} 个样式映射
+              {{
+                t("research.templates.metaInfo", {
+                  kb: Math.round(template.size / 1024),
+                  styles: Object.keys(template.style_map).length,
+                })
+              }}
             </span>
           </div>
         </Card>

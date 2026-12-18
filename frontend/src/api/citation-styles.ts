@@ -1,4 +1,5 @@
 import api from "./client";
+import { isEnglishLocale, t } from "@/i18n";
 import type { CitationStyleList, CitationStyleOut, CitationStylePreviews } from "./types";
 
 // 引用样式 API（Issue #4 M2 §1.3）：列表 / 预览 / 上传 .csl / 删除自定义
@@ -38,7 +39,7 @@ export async function uploadCitationStyle(file: File): Promise<CitationStyleOut>
     validateStatus: (status) => status < 400 || status === 400,
   });
   if (response.status === 400) {
-    throw new Error(styleRejectionDetail(response.data) ?? "样式上传失败（400）");
+    throw new Error(styleRejectionDetail(response.data) ?? t("research.api.styleUploadFailed"));
   }
   return response.data;
 }
@@ -67,7 +68,7 @@ export function styleRejectionDetail(data: unknown): string | null {
     const reasons = detail
       .map((item) => (item && typeof item === "object" ? (item as { msg?: unknown }).msg : item))
       .filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-    return reasons.length ? reasons.join("；") : null;
+    return reasons.length ? reasons.join(isEnglishLocale() ? "; " : "；") : null;
   }
   return null;
 }

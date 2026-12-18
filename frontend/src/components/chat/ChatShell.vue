@@ -7,6 +7,7 @@ defineOptions({ inheritAttrs: false });
  * 形态/开关记忆在 localStorage（`vp:chat:*`）——切形态不丢会话与草稿。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
@@ -35,7 +36,8 @@ import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import DeleteIconButton from "@/components/common/DeleteIconButton.vue";
 import ChatMessageItem from "@/components/chat/ChatMessageItem.vue";
 import { useDeferredUndo } from "@/composables/useDeferredUndo";
-import { DEFAULT_CHAT_SEED_PROMPTS, usePageContext } from "@/composables/usePageContext";
+import { getDefaultChatSeedPrompts, usePageContext } from "@/composables/usePageContext";
+import { getCurrentLocale } from "@/i18n";
 import { DURATION, EASE_DRAWER, EASE_IN, EASE_OUT } from "@/lib/ease";
 import { isTopOverlay, pushOverlay, removeOverlay } from "@/lib/overlay";
 import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
@@ -57,12 +59,15 @@ const props = withDefaults(
   { variant: "floating" },
 );
 
-const BIBTEX_TEMPLATE = `@article{example2024,
-  title = {请替换为论文标题},
+const { t } = useI18n();
+const BIBTEX_TEMPLATE = computed(
+  () => `@article{example2024,
+  title = {${t("common.chat.bibtexPlaceholder")}},
   author = {Author, A.},
   journal = {Journal Name},
   year = {2024}
-}`;
+}`,
+);
 
 const router = useRouter();
 const route = useRoute();
@@ -76,7 +81,7 @@ const activeContext = computed(() =>
     : null,
 );
 const activeSeedPrompts = computed(
-  () => pageContext.value?.seedPrompts ?? DEFAULT_CHAT_SEED_PROMPTS,
+  () => pageContext.value?.seedPrompts ?? getDefaultChatSeedPrompts(),
 );
 
 const isFull = computed(() => props.variant === "full");
@@ -272,7 +277,7 @@ const lastAssistantModel = computed(() => {
 function startTaskFromChat() {
   const topic = startTaskTopic.value;
   if (!topic) {
-    toastError("先输入一句研究需求，或发送一条消息后再发起任务");
+    toastError(t("common.chat.startTaskEmptyToast"));
     return;
   }
   const docIds = store.attachments.map((item) => item.document_id).filter(Boolean);
@@ -313,22 +318,24 @@ async function addFiles(files: FileList | File[]): Promise<void> {
     const maxAttachments = capabilities.value?.max_attachments ?? DEFAULT_MAX_ATTACHMENTS;
     const maxFileMb = capabilities.value?.max_file_mb ?? DEFAULT_MAX_FILE_MB;
     if (attachments.value.length + uploadingCount.value >= maxAttachments) {
-      attachmentError.value = `最多 ${maxAttachments} 个附件`;
+      attachmentError.value = t("common.chat.errors.maxAttachments", { max: maxAttachments });
       break;
     }
     const lowerName = file.name.toLowerCase();
     if (IMAGE_EXTENSIONS.some((extension) => lowerName.endsWith(extension))) {
       attachmentError.value =
-        capabilities.value?.image_reason ??
-        "当前模型不支持图片输入；请改用文档附件（PDF/DOCX/MD/TXT）";
+        capabilities.value?.image_reason ?? t("common.chat.errors.imageUnsupported");
       continue;
     }
     if (!isSupportedDocument(file.name)) {
-      attachmentError.value = `不支持的文件类型：${file.name}（支持 PDF/DOCX/MD/TXT）`;
+      attachmentError.value = t("common.chat.errors.unsupportedDoc", { name: file.name });
       continue;
     }
     if (file.size > maxFileMb * 1024 * 1024) {
-      attachmentError.value = `文件超过 ${maxFileMb}MB：${file.name}`;
+      attachmentError.value = t("common.chat.errors.fileTooLarge", {
+        max: maxFileMb,
+        name: file.name,
+      });
       continue;
     }
     uploadingCount.value += 1;
@@ -343,7 +350,8 @@ async function addFiles(files: FileList | File[]): Promise<void> {
         title: doc.title,
       });
     } catch (err) {
-      attachmentError.value = (err as Error).message || `上传失败：${file.name}`;
+      attachmentError.value =
+        (err as Error).message || t("common.chat.errors.uploadFailed", { name: file.name });
     } finally {
       uploadingCount.value -= 1;
     }
@@ -407,7 +415,7 @@ function toggleVoice(): void {
   if (!Ctor) return;
   attachmentError.value = null;
   const instance = new Ctor();
-  instance.lang = "zh-CN";
+  instance.lang = getCurrentLocale() === "en" ? "en-US" : "zh-CN";
   instance.interimResults = false;
   instance.continuous = false;
   instance.onresult = (event) => {
@@ -420,7 +428,9 @@ function toggleVoice(): void {
   };
   instance.onerror = (event) => {
     attachmentError.value =
-      event.error === "not-allowed" ? "麦克风权限被拒绝" : "语音识别失败，请重试";
+      event.error === "not-allowed"
+        ? t("common.chat.voicePermissionDenied")
+        : t("common.chat.voiceFailed");
     listening.value = false;
   };
   instance.onend = () => {
@@ -434,7 +444,7 @@ function toggleVoice(): void {
   } catch {
     listening.value = false;
     recognition = null;
-    attachmentError.value = "语音识别启动失败";
+    attachmentError.value = t("common.chat.voiceStartFailed");
   }
 }
 
@@ -503,7 +513,7 @@ async function submit(value: string) {
   const text = value.trim();
   if (!text || isBusy.value) return;
   if (uploadingCount.value > 0) {
-    attachmentError.value = "附件还在上传，请稍候再发送";
+    attachmentError.value = t("common.chat.errors.waitUpload");
     return;
   }
   autoFollow.value = true;
@@ -512,7 +522,7 @@ async function submit(value: string) {
   const pendingAttachments = store.attachments.slice();
   const prefix = activeContext.value?.promptPrefix;
   const outgoingText =
-    prefix && !pendingText.startsWith("[页面上下文：")
+    prefix && !pendingText.startsWith("[页面上下文：") && !pendingText.startsWith("[Page Context:") // i18n-ignore
       ? `${prefix}\n\n${pendingText}`
       : pendingText;
   store.draft = "";
@@ -552,7 +562,7 @@ function onComposerKeydown(event: KeyboardEvent) {
 
 async function handleSeed(seed: { label: string; action: "submit" | "prefill" }) {
   if (seed.action === "prefill") {
-    draft.value = BIBTEX_TEMPLATE;
+    draft.value = BIBTEX_TEMPLATE.value;
     await nextTick();
     textareaEl.value?.focus();
     return;
@@ -634,14 +644,14 @@ function deleteConversationWithUndo(item: ChatConversation) {
     },
     onCommitError: (err) => {
       restoreConversation(item, Math.max(0, index), wasActiveDetail, prevLeaf);
-      toastError((err as Error).message || "删除会话失败");
+      toastError((err as Error).message || t("common.chat.deleteFailed"));
     },
   });
 
-  toastInfo(`已删除会话「${item.title}」`, {
+  toastInfo(t("common.chat.deleteSuccess", { title: item.title }), {
     duration: 5000,
     action: {
-      label: "撤回",
+      label: t("common.actions.undo"),
       onClick: () => {
         handle.undo();
       },
@@ -674,7 +684,7 @@ async function submitRename(item: ChatConversation) {
 
 async function archiveConversation(item: ChatConversation) {
   const ok = await store.archive(item.id);
-  if (ok) toastSuccess("已归档会话");
+  if (ok) toastSuccess(t("common.chat.archiveSuccess"));
 }
 
 function retryLastError() {
@@ -776,8 +786,8 @@ const panelTransition = computed(() => {
         :exit="{ opacity: 0, scale: reduced ? 1 : 0.9 }"
         :transition="{ duration: reduced ? DURATION.micro : DURATION.fast, ease: EASE_OUT }"
         class="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-30 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-raised transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
-        aria-label="打开会话"
-        title="打开会话"
+        :aria-label="t('common.chat.fabLabel')"
+        :title="t('common.chat.fabLabel')"
         @click="open = true"
       >
         <MessageSquare class="size-5" />
@@ -810,7 +820,7 @@ const panelTransition = computed(() => {
           data-test="chat-dropzone"
           class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-primary"
         >
-          松开上传到知识库
+          {{ t("common.chat.dropzoneOverlay") }}
         </div>
 
         <!-- 头部 -->
@@ -821,28 +831,28 @@ const panelTransition = computed(() => {
             type="button"
             data-test="chat-toggle-list"
             class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            aria-label="会话列表"
-            title="历史会话"
+            :aria-label="t('common.chat.listAria')"
+            :title="t('common.chat.historyTitle')"
             @click="showList = !showList"
           >
             <MessageSquare class="size-4" />
           </button>
           <h2 class="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-foreground">
-            {{ store.detail?.title ?? "新会话" }}
+            {{ store.detail?.title ?? t("common.chat.newSession") }}
           </h2>
           <span
             v-if="isStreaming"
             class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-medium text-primary"
           >
             <Loader2 class="size-3 animate-spin motion-reduce:animate-none" />
-            生成中
+            {{ t("common.chat.streamingBadge") }}
           </span>
           <button
             type="button"
             data-test="chat-header-new"
             class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-            aria-label="新建会话"
-            title="开启新会话"
+            :aria-label="t('common.chat.newChatAria')"
+            :title="t('common.chat.newChatTitle')"
             :disabled="store.creating"
             @click="newConversation"
           >
@@ -853,11 +863,11 @@ const panelTransition = computed(() => {
             data-test="chat-start-task"
             :disabled="!startTaskTopic"
             class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            aria-label="基于当前需求发起任务"
+            :aria-label="t('common.chat.startTaskAria')"
             :title="
               startTaskTopic
-                ? `以「${startTaskTopic.slice(0, 24)}」发起任务`
-                : '输入研究需求或发送消息后可发起任务'
+                ? t('common.chat.startTaskTitleWithTopic', { topic: startTaskTopic.slice(0, 24) })
+                : t('common.chat.startTaskTitleEmpty')
             "
             @click="startTaskFromChat"
           >
@@ -868,10 +878,18 @@ const panelTransition = computed(() => {
             data-test="chat-variant-toggle"
             class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             :aria-label="
-              isFull ? '切回右侧面板' : activeVariant === 'dock' ? '切回浮窗' : '展开为右侧面板'
+              isFull
+                ? t('common.chat.toDockFromFull')
+                : activeVariant === 'dock'
+                  ? t('common.chat.toFloatFromDock')
+                  : t('common.chat.toDockFromFloat')
             "
             :title="
-              isFull ? '切回右侧面板' : activeVariant === 'dock' ? '切回浮窗' : '右侧面板模式'
+              isFull
+                ? t('common.chat.toDockFromFull')
+                : activeVariant === 'dock'
+                  ? t('common.chat.toFloatFromDock')
+                  : t('common.chat.toDockTitleFromFloat')
             "
             @click="toDock"
           >
@@ -883,8 +901,8 @@ const panelTransition = computed(() => {
             type="button"
             data-test="chat-fullscreen"
             class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            aria-label="全屏打开"
-            title="全屏打开"
+            :aria-label="t('common.chat.expandFull')"
+            :title="t('common.chat.expandFull')"
             @click="goFullscreen"
           >
             <Maximize2 class="size-3.5" />
@@ -894,8 +912,8 @@ const panelTransition = computed(() => {
             type="button"
             data-test="chat-close"
             class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            aria-label="收起会话"
-            title="收起"
+            :aria-label="t('common.chat.closeChatAria')"
+            :title="t('common.chat.collapseBtn')"
             @click="open = false"
           >
             <X class="size-3.5" />
@@ -913,7 +931,7 @@ const panelTransition = computed(() => {
                 :disabled="store.creating"
                 @click="newConversation"
               >
-                <Plus class="size-3.5" /> 新会话
+                <Plus class="size-3.5" /> {{ t("common.chat.newSession") }}
               </button>
             </div>
             <div
@@ -940,7 +958,7 @@ const panelTransition = computed(() => {
                 class="inline-flex shrink-0 items-center gap-1 rounded border border-destructive/30 px-1.5 py-0.5 text-[10px] font-medium hover:bg-destructive/10"
                 @click="store.loadConversations()"
               >
-                <RotateCcw class="size-2.5" /> 重试
+                <RotateCcw class="size-2.5" /> {{ t("common.actions.retry") }}
               </button>
             </div>
             <ul v-else class="max-h-[min(40vh,16rem)] overflow-y-auto overscroll-contain">
@@ -952,7 +970,7 @@ const panelTransition = computed(() => {
                   data-test="chat-rename-input"
                   type="text"
                   class="min-w-0 flex-1 rounded-md border border-primary bg-background px-2 py-1 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="会话名称"
+                  :aria-label="t('common.chat.renameInputAria')"
                   @keydown.enter.prevent="submitRename(item)"
                   @keydown.esc.prevent="cancelRename"
                   @blur="cancelRename"
@@ -974,8 +992,8 @@ const panelTransition = computed(() => {
                     type="button"
                     data-test="chat-rename-btn"
                     class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
-                    aria-label="重命名会话"
-                    title="重命名"
+                    :aria-label="t('common.chat.renameAria')"
+                    :title="t('common.chat.renameShort')"
                     @click="startRename(item)"
                   >
                     <Pencil class="size-3" />
@@ -984,8 +1002,8 @@ const panelTransition = computed(() => {
                     type="button"
                     data-test="chat-archive-btn"
                     class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
-                    aria-label="归档会话"
-                    title="归档"
+                    :aria-label="t('common.chat.archiveAria')"
+                    :title="t('common.chat.archiveShort')"
                     @click="archiveConversation(item)"
                   >
                     <Archive class="size-3" />
@@ -995,8 +1013,8 @@ const panelTransition = computed(() => {
                     :icon-size="12"
                     data-test="chat-delete-btn"
                     class="opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
-                    aria-label="删除会话"
-                    title="删除会话"
+                    :aria-label="t('common.chat.deleteAria')"
+                    :title="t('common.chat.deleteAria')"
                     @click="deleteConversationWithUndo(item)"
                   />
                 </template>
@@ -1005,7 +1023,7 @@ const panelTransition = computed(() => {
                 v-if="store.listLoaded && !store.listLoading && !store.conversations.length"
                 class="px-2 py-2 text-xs text-muted-foreground"
               >
-                还没有会话，说一句开始吧。
+                {{ t("common.chat.emptyList") }}
               </li>
             </ul>
           </div>
@@ -1042,10 +1060,10 @@ const panelTransition = computed(() => {
                 </div>
                 <div class="space-y-1">
                   <p class="text-[15px] font-semibold tracking-tight text-foreground">
-                    有什么研究问题，直接开口
+                    {{ t("common.chat.heroTitle") }}
                   </p>
                   <p class="max-w-[24rem] text-xs leading-5 text-muted-foreground">
-                    可以直接让我写一篇文献综述（会自动检索、规划并执行），也可以问检索方法、查配额、管理引用库。
+                    {{ t("common.chat.emptySubtitle") }}
                   </p>
                 </div>
                 <div class="mt-1 flex w-full max-w-[24rem] flex-col gap-1.5">
@@ -1103,7 +1121,7 @@ const panelTransition = computed(() => {
                 class="pointer-events-auto rounded-full border border-border-strong bg-popover px-3 py-1 text-[11px] font-medium text-popover-foreground shadow-raised transition-colors hover:bg-muted"
                 @click="scrollToBottom"
               >
-                回到最新 ↓
+                {{ t("common.chat.scrollBottom") }}
               </Motion>
             </div>
           </AnimatePresence>
@@ -1117,7 +1135,7 @@ const panelTransition = computed(() => {
           class="mx-3 mb-1 flex items-center gap-1.5 rounded-md bg-warning/10 px-2.5 py-1 text-[11px] text-warning"
         >
           <Loader2 class="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
-          <span>网络抖动，正在同步最新回复…</span>
+          <span>{{ t("common.chat.streamRecovering") }}</span>
         </p>
 
         <!-- 错误 -->
@@ -1138,13 +1156,13 @@ const panelTransition = computed(() => {
               class="inline-flex items-center gap-0.5 rounded border border-destructive/30 px-1.5 py-0.5 text-[10px] font-medium hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               @click="retryLastError"
             >
-              <RotateCcw class="size-2.5" /> 重试
+              <RotateCcw class="size-2.5" /> {{ t("common.actions.retry") }}
             </button>
             <button
               type="button"
               data-test="chat-error-dismiss"
               class="rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="关闭错误提示"
+              :aria-label="t('common.chat.errorDismissAria')"
               @click="store.error = null"
             >
               <X class="size-3" />
@@ -1181,8 +1199,8 @@ const panelTransition = computed(() => {
                     type="button"
                     data-test="chat-page-context-dismiss"
                     class="shrink-0 rounded p-0.5 text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label="本次不使用页面上下文"
-                    title="本次不附带页面上下文"
+                    :aria-label="t('common.chat.contextDismissAria')"
+                    :title="t('common.chat.contextDismissTitle')"
                     @click="dismissedContextKey = activeContext.key"
                   >
                     <X class="size-3" />
@@ -1202,14 +1220,17 @@ const panelTransition = computed(() => {
                     <button
                       type="button"
                       class="ml-0.5 text-muted-foreground hover:text-destructive"
-                      :aria-label="`移除附件 ${attachment.title}`"
+                      :aria-label="
+                        t('common.chat.removeAttachmentAria', { title: attachment.title })
+                      "
                       @click="removeAttachment(index)"
                     >
                       <X class="size-3" />
                     </button>
                   </span>
                   <span v-if="uploadingCount" class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 上传中 {{ uploadingCount }}
+                    <Loader2 class="size-3 animate-spin motion-reduce:animate-none" />
+                    {{ t("common.chat.uploadingCount", { count: uploadingCount }) }}
                   </span>
                 </div>
 
@@ -1226,7 +1247,7 @@ const panelTransition = computed(() => {
                     type="button"
                     data-test="chat-attachment-error-dismiss"
                     class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label="关闭附件错误提示"
+                    :aria-label="t('common.chat.attachmentErrorDismissAria')"
                     @click="attachmentError = null"
                   >
                     <X class="size-3" />
@@ -1239,7 +1260,7 @@ const panelTransition = computed(() => {
                 ref="textareaEl"
                 v-model="draft"
                 data-test="chat-input"
-                placeholder="向 VeriPaper 提问，或输入研究主题…"
+                :placeholder="t('common.chat.composerPlaceholder')"
                 :disabled="isBusy"
                 class="block max-h-40 min-h-[48px] w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-6 text-foreground placeholder:text-muted-foreground/70 focus:outline-none disabled:opacity-50"
                 spellcheck="false"
@@ -1265,8 +1286,8 @@ const panelTransition = computed(() => {
                     data-test="chat-attach"
                     class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
                     :disabled="isStreaming || uploadingCount > 0"
-                    aria-label="上传附件文档"
-                    title="上传文档到知识库（支持 PDF/DOCX/MD/TXT，也可直接拖入）"
+                    :aria-label="t('common.chat.attachAria')"
+                    :title="t('common.chat.attachTitle')"
                     @click="fileInput?.click()"
                   >
                     <Paperclip class="size-3.5" />
@@ -1283,13 +1304,15 @@ const panelTransition = computed(() => {
                     :aria-pressed="store.toolsEnabled"
                     :title="
                       store.toolsEnabled
-                        ? '工具已开启：可检索文献/查询配额/创建任务（写操作会先请你确认）'
-                        : '工具已关闭：纯聊天模式'
+                        ? t('common.chat.toolsOnTitle')
+                        : t('common.chat.toolsOffTitle')
                     "
                     @click="store.toolsEnabled = !store.toolsEnabled"
                   >
                     <Wrench class="size-3" />
-                    <span>工具{{ store.toolsEnabled ? "开" : "关" }}</span>
+                    <span>{{
+                      store.toolsEnabled ? t("common.chat.toolsOn") : t("common.chat.toolsOff")
+                    }}</span>
                   </button>
                   <button
                     v-if="voiceSupported"
@@ -1303,13 +1326,19 @@ const panelTransition = computed(() => {
                     "
                     :disabled="isStreaming"
                     :aria-pressed="listening"
-                    :aria-label="listening ? '停止语音输入' : '语音输入（语音仅本机识别）'"
-                    :title="listening ? '点击停止语音输入' : '语音输入（语音仅本机识别，不上传音频）'"
+                    :aria-label="
+                      listening ? t('common.chat.voiceStopAria') : t('common.chat.voiceStartAria')
+                    "
+                    :title="
+                      listening
+                        ? t('common.chat.voiceStopTitle')
+                        : t('common.chat.voiceStartTitle')
+                    "
                     @click="toggleVoice"
                   >
                     <MicOff v-if="listening" class="size-3.5" />
                     <Mic v-else class="size-3.5" />
-                    <span class="sr-only">语音仅本机识别</span>
+                    <span class="sr-only">{{ t("common.chat.voiceLocalHint") }}</span>
                   </button>
                 </div>
 
@@ -1317,16 +1346,21 @@ const panelTransition = computed(() => {
                   <span
                     data-test="chat-footer-model"
                     class="max-w-[148px] truncate font-mono text-[10.5px] tabular-nums text-muted-foreground/75"
-                    :title="lastAssistantModel || '平台模型'"
+                    :title="lastAssistantModel || t('common.chat.platformModel')"
                   >
-                    {{ store.detail?.message_count ?? 0 }} 条 · {{ lastAssistantModel || "平台模型" }}
+                    {{
+                      t("common.chat.msgCount", {
+                        count: store.detail?.message_count ?? 0,
+                        model: lastAssistantModel || t("common.chat.platformModel"),
+                      })
+                    }}
                   </span>
                   <button
                     v-if="isStreaming"
                     type="button"
                     data-test="chat-stop"
-                    aria-label="停止生成"
-                    title="停止生成"
+                    :aria-label="t('common.chat.stopAria')"
+                    :title="t('common.chat.stopAria')"
                     class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90"
                     @click="store.stopStream"
                   >
@@ -1336,8 +1370,8 @@ const panelTransition = computed(() => {
                     v-else
                     type="button"
                     data-test="chat-send"
-                    aria-label="发送消息"
-                    title="Enter 发送 · Shift+Enter 换行"
+                    :aria-label="t('common.chat.sendAria')"
+                    :title="t('common.chat.shortcutHint')"
                     :disabled="!hasDraft || isBusy"
                     class="inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     :class="

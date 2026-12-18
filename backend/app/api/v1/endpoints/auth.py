@@ -30,6 +30,7 @@ from app.core.exceptions import (
     UnauthorizedException,
     ValidationException,
 )
+from app.core.i18n import resolve_locale
 from app.core.logging import get_logger
 from app.core.login_throttle import (
     InMemoryLoginThrottle,
@@ -56,6 +57,7 @@ from app.schemas.auth import (
     UserCreate,
     UserLogin,
     UserOut,
+    UserPreferencesUpdate,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -107,6 +109,7 @@ async def register(
         email=payload.email,
         password_hash=hash_password(payload.password),
         role="user",
+        preferred_locale=resolve_locale(request.headers.get("accept-language")),
     )
     try:
         # Repository.create 只 flush，此处统一 commit 提交事务
@@ -122,7 +125,11 @@ async def register(
     # 发信失败也只记 warning，不能让"已成功建号"的用户看到 500。
     from app.api.v1.endpoints.auth_lifecycle import issue_verification_email
 
-    await issue_verification_email(db, user)
+    await issue_verification_email(
+        db,
+        user,
+        locale=resolve_locale(request.headers.get("accept-language"), user.preferred_locale),
+    )
     return user
 
 
@@ -380,4 +387,17 @@ async def get_me(
     current_user: User = Depends(get_current_active_user),
 ) -> User:
     """返回当前 access_token 对应的用户信息。"""
+    return current_user
+
+
+@router.patch("/me/preferences", response_model=UserOut, summary="更新当前用户语言偏好")
+async def update_my_preferences(
+    payload: UserPreferencesUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """持久化用户界面与通知邮件语言偏好（zh-CN / en）。"""
+    current_user.preferred_locale = payload.preferred_locale
+    await db.commit()
+    await db.refresh(current_user)
     return current_user

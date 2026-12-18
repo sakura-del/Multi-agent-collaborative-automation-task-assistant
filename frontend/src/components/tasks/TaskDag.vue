@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 
 import type { PlanNode, SubtaskStatus } from "@/api/types";
 import {
@@ -32,6 +33,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ select: [nodeId: string] }>();
+const { t } = useI18n();
 
 /**
  * 语义色调 → Tailwind 类（DAG 边与节点）。
@@ -156,8 +158,8 @@ function statusOf(nodeId: string): SubtaskStatus | undefined {
   <div class="flex min-w-0 flex-col gap-2" data-test="dag" data-draggable="false" data-connectable="false">
     <div class="flex items-center gap-3">
       <span class="text-xs text-muted-foreground">
-        共 {{ nodes.length }} 个节点
-        <template v-if="isVertical"> · 自适应布局（宽度不足时自动换向）</template>
+        {{ t("tasks.dag.nodeCount", { count: nodes.length }) }}
+        <template v-if="isVertical">{{ t("tasks.dag.adaptiveHint") }}</template>
       </span>
     </div>
 

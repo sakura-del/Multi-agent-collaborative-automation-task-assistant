@@ -6,6 +6,7 @@ export interface UserOut {
   role: string;
   is_active: boolean;
   email_verified_at?: string | null;
+  preferred_locale?: "zh-CN" | "en";
   created_at: string;
 }
 

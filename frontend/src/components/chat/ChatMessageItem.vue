@@ -6,6 +6,7 @@
  * 样式统一挂载在 `main.css` `.chat-markdown`（零 scoped CSS）。
  */
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
@@ -52,44 +53,45 @@ const emit = defineEmits<{
   confirmTool: [messageId: string, approve: boolean];
 }>();
 
+const { t } = useI18n();
 const reduced = useReducedMotion();
 
-const TOOL_LABELS: Record<string, string> = {
-  get_quota: "查询配额",
-  search_web: "联网搜索",
-  search_knowledge: "检索知识库",
-  list_knowledge_documents: "查看知识库",
-  search_references: "检索引用库",
-  import_references: "导入文献",
-  list_tasks: "查看任务",
-  get_task: "查看任务详情",
-  create_task: "创建综述任务",
-  approve_task_plan: "确认规划",
-  cancel_task: "取消任务",
-  retry_task_node: "重试节点",
-};
+const KNOWN_TOOLS = new Set([
+  "get_quota",
+  "search_web",
+  "search_knowledge",
+  "list_knowledge_documents",
+  "search_references",
+  "import_references",
+  "list_tasks",
+  "get_task",
+  "create_task",
+  "approve_task_plan",
+  "cancel_task",
+  "retry_task_node",
+]);
 
 function toolLabel(name: string): string {
-  return TOOL_LABELS[name] ?? name;
+  return KNOWN_TOOLS.has(name) ? t(`common.chat.message.tools.${name}`) : name;
 }
 
-const TOOL_CONSEQUENCES: Record<string, string> = {
-  create_task: "将创建新研究任务并消耗对应模型额度",
-  approve_task_plan: "将锁定当前研究规划并立即启动各节点执行",
-  cancel_task: "将终止当前任务执行且不可恢复",
-  retry_task_node: "将重新执行受阻节点并消耗对应额度",
-  import_references: "将解析并向个人引用库写入题录条目",
-};
+const KNOWN_CONSEQUENCES = new Set([
+  "create_task",
+  "approve_task_plan",
+  "cancel_task",
+  "retry_task_node",
+  "import_references",
+]);
 
-const TOOL_ARG_LABELS: Record<string, string> = {
-  topic: "研究主题",
-  task_id: "目标任务",
-  workflow_preset: "工作流预设",
-  max_documents: "最大文献数",
-  node_id: "节点 ID",
-  query: "检索词",
-  format: "格式",
-};
+const KNOWN_ARG_KEYS = new Set([
+  "topic",
+  "task_id",
+  "workflow_preset",
+  "max_documents",
+  "node_id",
+  "query",
+  "format",
+]);
 
 const pendingToolArgsPreview = computed<Array<{ label: string; value: string }>>(() => {
   const args = props.message.pending_tool?.arguments;
@@ -98,7 +100,7 @@ const pendingToolArgsPreview = computed<Array<{ label: string; value: string }>>
     .filter(([, val]) => val !== null && val !== undefined && val !== "")
     .slice(0, 5)
     .map(([key, val]) => ({
-      label: TOOL_ARG_LABELS[key] ?? key,
+      label: KNOWN_ARG_KEYS.has(key) ? t(`common.chat.message.toolArgs.${key}`) : key,
       value:
         typeof val === "string"
           ? val.length > 80
@@ -110,7 +112,9 @@ const pendingToolArgsPreview = computed<Array<{ label: string; value: string }>>
 
 const pendingToolConsequence = computed(() => {
   const name = props.message.pending_tool?.name ?? "";
-  return TOOL_CONSEQUENCES[name] ?? "将执行写操作并变更任务或素材状态";
+  return KNOWN_CONSEQUENCES.has(name)
+    ? t(`common.chat.message.toolConsequences.${name}`)
+    : t("common.chat.message.defaultConsequence");
 });
 
 const pendingToolRawJson = computed(() => {
@@ -184,7 +188,7 @@ async function copyContent() {
     await navigator.clipboard.writeText(displayContent.value);
     if (isUnmounted) return;
     copied.value = true;
-    toastSuccess("已复制");
+    toastSuccess(t("common.actions.copied"));
     if (copyTimer !== null) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {
       copied.value = false;
@@ -258,7 +262,10 @@ const toolActions = computed<ToolActionCard[]>(() => {
           seenTargets.add(to);
           list.push({
             id: `task-${record.id}`,
-            label: record.name === "create_task" ? "查看任务规划与进度" : "打开任务详情",
+            label:
+              record.name === "create_task"
+                ? t("common.chat.message.actionViewTaskPlan")
+                : t("common.chat.message.actionOpenTask"),
             to,
           });
         }
@@ -269,7 +276,7 @@ const toolActions = computed<ToolActionCard[]>(() => {
         seenTargets.add(to);
         list.push({
           id: `lib-${record.id}`,
-          label: "前往引用库查看",
+          label: t("common.chat.message.actionOpenLibrary"),
           to,
         });
       }
@@ -302,17 +309,21 @@ function navigateAction(to: string) {
         <Sparkles class="size-2.5" />
       </span>
       <span class="font-medium" :class="!isUser ? 'text-foreground/85' : ''">
-        {{ isUser ? "我" : (message.model ?? "VeriPaper 助手") }}
+        {{
+          isUser
+            ? t("common.chat.message.userLabel")
+            : (message.model ?? t("common.chat.message.assistantLabel"))
+        }}
       </span>
       <span
         v-if="message.status === 'interrupted'"
         class="rounded bg-warning/10 px-1 text-[10px] text-warning"
-        >已中断</span
+        >{{ t("common.chat.message.interrupted") }}</span
       >
       <span
         v-else-if="message.status === 'failed'"
         class="rounded bg-destructive/10 px-1 text-[10px] text-destructive"
-        >失败</span
+        >{{ t("common.chat.message.failed") }}</span
       >
     </div>
 
@@ -341,14 +352,14 @@ function navigateAction(to: string) {
             class="rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground"
             @click="submitEdit"
           >
-            重发
+            {{ t("common.chat.message.resend") }}
           </button>
           <button
             type="button"
             class="text-xs text-muted-foreground"
             @click="editing = false"
           >
-            取消
+            {{ t("common.actions.cancel") }}
           </button>
         </div>
       </template>
@@ -363,7 +374,7 @@ function navigateAction(to: string) {
           :open="Boolean(message.pending_tool)"
         >
           <summary class="cursor-pointer select-none text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground">
-            执行过程（{{ toolRecords.length }} 步）
+            {{ t("common.chat.message.executionSteps", { count: toolRecords.length }) }}
           </summary>
           <ul class="mt-1 space-y-1">
             <li
@@ -406,7 +417,7 @@ function navigateAction(to: string) {
           class="mb-2 rounded-lg border border-warning/40 bg-warning/8 px-2.5 py-2"
         >
           <p class="flex items-center gap-1 text-[11px] font-medium text-warning">
-            <ShieldCheck class="size-3.5" /> 需要你确认
+            <ShieldCheck class="size-3.5" /> {{ t("common.chat.message.approvalRequired") }}
           </p>
           <p class="mt-0.5 text-[11px] leading-4 text-muted-foreground">
             {{ message.pending_tool.summary }}
@@ -422,10 +433,12 @@ function navigateAction(to: string) {
             </div>
           </dl>
           <p data-test="chat-tool-consequence" class="mt-1 text-[10px] leading-4 text-warning">
-            操作影响：{{ pendingToolConsequence }}
+            {{ t("common.chat.message.impactLabel", { text: pendingToolConsequence }) }}
           </p>
           <details v-if="pendingToolRawJson" class="mt-1 text-[10px] text-muted-foreground">
-            <summary class="cursor-pointer select-none hover:text-foreground">查看原始参数 JSON</summary>
+            <summary class="cursor-pointer select-none hover:text-foreground">
+              {{ t("common.chat.message.rawArgsJson") }}
+            </summary>
             <pre class="mt-1 max-h-28 overflow-auto rounded bg-muted p-1.5 font-mono text-[10px]">{{ pendingToolRawJson }}</pre>
           </details>
           <div class="mt-1.5 flex items-center gap-1.5">
@@ -441,7 +454,13 @@ function navigateAction(to: string) {
                 class="size-3 animate-spin motion-reduce:animate-none"
               />
               <Wrench v-else class="size-3" />
-              {{ confirmingTool ? `正在执行 ${toolLabel(message.pending_tool.name)}…` : "确认执行" }}
+              {{
+                confirmingTool
+                  ? t("common.chat.message.executingTool", {
+                      tool: toolLabel(message.pending_tool.name),
+                    })
+                  : t("common.chat.toolApprove")
+              }}
             </button>
             <button
               type="button"
@@ -450,7 +469,7 @@ function navigateAction(to: string) {
               :disabled="confirmingTool"
               @click="decideTool(false)"
             >
-              取消
+              {{ t("common.actions.cancel") }}
             </button>
           </div>
         </div>
@@ -489,7 +508,8 @@ function navigateAction(to: string) {
           data-test="chat-thinking-placeholder"
           class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
         >
-          <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 思考中…
+          <Loader2 class="size-3 animate-spin motion-reduce:animate-none" />
+          {{ t("common.chat.message.thinkingPlaceholder") }}
         </p>
         <div
           v-else-if="
@@ -500,17 +520,19 @@ function navigateAction(to: string) {
           data-test="chat-empty-failed"
           class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
         >
-          <span>本次回复未完成</span>
+          <span>{{ t("common.chat.message.emptyFailed") }}</span>
           <button
             type="button"
             data-test="chat-empty-retry"
             class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             @click="emit('retry', message.id)"
           >
-            <RotateCcw class="size-3" /> 重试生成
+            <RotateCcw class="size-3" /> {{ t("common.chat.message.retryGenerate") }}
           </button>
         </div>
-        <p v-else-if="!displayContent" class="text-xs text-muted-foreground">（空）</p>
+        <p v-else-if="!displayContent" class="text-xs text-muted-foreground">
+          {{ t("common.chat.message.emptyContent") }}
+        </p>
 
         <!-- 工具执行成功后的快捷跳转 Action Cards（#148 #6） -->
         <div
@@ -553,7 +575,9 @@ function navigateAction(to: string) {
           data-test="chat-branch-prev"
           class="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 sm:p-0.5"
           :disabled="branch.index <= 1"
-          :aria-label="`上一个分支（${branch.index}/${branch.total}）`"
+          :aria-label="
+            t('common.chat.message.prevBranch', { index: branch.index, total: branch.total })
+          "
           @click="emit('switchBranch', branch.siblings[branch.index - 2] ?? message.id)"
         >
           <ChevronLeft class="size-3.5" />
@@ -566,7 +590,9 @@ function navigateAction(to: string) {
           data-test="chat-branch-next"
           class="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 sm:p-0.5"
           :disabled="branch.index >= branch.total"
-          :aria-label="`下一个分支（${branch.index}/${branch.total}）`"
+          :aria-label="
+            t('common.chat.message.nextBranch', { index: branch.index, total: branch.total })
+          "
           @click="emit('switchBranch', branch.siblings[branch.index] ?? message.id)"
         >
           <ChevronRight class="size-3.5" />
@@ -577,7 +603,7 @@ function navigateAction(to: string) {
         type="button"
         data-test="chat-copy"
         class="rounded p-1 text-muted-foreground hover:text-foreground sm:p-0.5"
-        aria-label="复制"
+        :aria-label="t('common.actions.copy')"
         @click="copyContent"
       >
         <AnimatePresence mode="wait" :initial="false">
@@ -613,7 +639,7 @@ function navigateAction(to: string) {
         type="button"
         data-test="chat-edit"
         class="rounded p-1 text-muted-foreground hover:text-foreground sm:p-0.5"
-        aria-label="编辑重发"
+        :aria-label="t('common.chat.message.editResend')"
         @click="startEdit"
       >
         <Pencil class="size-3.5" />
@@ -624,7 +650,7 @@ function navigateAction(to: string) {
         type="button"
         data-test="chat-retry"
         class="rounded p-1 text-muted-foreground hover:text-foreground sm:p-0.5"
-        aria-label="重新生成"
+        :aria-label="t('common.chat.message.regenerate')"
         @click="emit('retry', message.id)"
       >
         <RotateCcw class="size-3.5" />

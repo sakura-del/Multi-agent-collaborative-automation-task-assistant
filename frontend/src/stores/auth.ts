@@ -4,6 +4,7 @@ import { defineStore } from "pinia";
 import { authApi } from "@/api/auth";
 import { clearTokens, getAccessToken, getRefreshToken, persistTokens } from "@/api/client";
 import type { LoginInput, RegisterInput, UserOut } from "@/api/types";
+import { hasSavedLocalePreference, normalizeLocale, setLocale } from "@/i18n";
 
 const USER_CACHE_KEY = "veripaper_user";
 const WELCOME_BANNER_KEY = "vp:welcome_banner";
@@ -81,6 +82,10 @@ export const useAuthStore = defineStore("auth", () => {
     const me = await authApi.me();
     user.value = me;
     writeCachedUser(me);
+    const serverLocale = normalizeLocale(me.preferred_locale);
+    if (serverLocale && !hasSavedLocalePreference() && import.meta.env.MODE !== "test") {
+      setLocale(serverLocale, { persist: true });
+    }
     return me;
   }
 

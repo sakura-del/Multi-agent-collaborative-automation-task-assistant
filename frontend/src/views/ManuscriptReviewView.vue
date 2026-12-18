@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -40,23 +41,25 @@ import type {
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ".docx,.pdf,.md,.markdown,.txt";
 
-const FINDING_CATEGORY_LABELS: Record<string, string> = {
-  structure: "结构组织",
-  methodology: "研究方法",
-  citation: "引用规范",
-  references: "参考文献",
-  evidence: "证据充分性",
-  clarity: "表达清晰度",
-  logic: "论证逻辑",
-  novelty: "创新性",
-  formatting: "格式规范",
-  completeness: "完整性",
-  language: "语言学术性",
-  other: "其他",
-};
+const { t, locale } = useI18n();
+
+const findingCategoryLabels = computed<Record<string, string>>(() => ({
+  structure: t("research.review.categories.structure"),
+  methodology: t("research.review.categories.methodology"),
+  citation: t("research.review.categories.citation"),
+  references: t("research.review.categories.references"),
+  evidence: t("research.review.categories.evidence"),
+  clarity: t("research.review.categories.clarity"),
+  logic: t("research.review.categories.logic"),
+  novelty: t("research.review.categories.novelty"),
+  formatting: t("research.review.categories.formatting"),
+  completeness: t("research.review.categories.completeness"),
+  language: t("research.review.categories.language"),
+  other: t("research.review.categories.other"),
+}));
 
 function categoryLabel(raw: string): string {
-  return FINDING_CATEGORY_LABELS[raw] ?? raw;
+  return findingCategoryLabels.value[raw] ?? raw;
 }
 
 const reviewElapsedSec = ref(0);
@@ -73,47 +76,58 @@ onBeforeUnmount(() => {
   stopReviewTimer();
 });
 
-const FOCUS_OPTIONS: { value: ManuscriptReviewFocus; label: string; hint: string }[] = [
-  { value: "thesis", label: "学位论文", hint: "按学位论文评阅标准检查章节结构与方法章节" },
-  { value: "journal", label: "期刊投稿", hint: "按期刊审稿标准检查创新性与论证强度" },
-  { value: "general", label: "通用评审", hint: "学术写作通识检查" },
-];
+const focusOptions = computed<{ value: ManuscriptReviewFocus; label: string; hint: string }[]>(() => [
+  {
+    value: "thesis",
+    label: t("research.review.focusOptions.thesis.label"),
+    hint: t("research.review.focusOptions.thesis.hint"),
+  },
+  {
+    value: "journal",
+    label: t("research.review.focusOptions.journal.label"),
+    hint: t("research.review.focusOptions.journal.hint"),
+  },
+  {
+    value: "general",
+    label: t("research.review.focusOptions.general.label"),
+    hint: t("research.review.focusOptions.general.hint"),
+  },
+]);
 
 const SEVERITY_META: Record<
   ManuscriptReviewSeverity,
-  { label: string; description: string; className: string }
+  { label: string; className: string }
 > = {
   critical: {
     label: "Critical",
-    description: "必须修改",
     className: "border-destructive/30 bg-destructive/10 text-destructive",
   },
   major: {
     label: "Major",
-    description: "建议修改",
     className: "border-warning/30 bg-warning/10 text-warning",
   },
   minor: {
     label: "Minor",
-    description: "可选优化",
     className: "border-primary/30 bg-primary/10 text-primary",
   },
 };
 
-const READINESS_META: Record<
-  ManuscriptReviewReport["overall_readiness"],
-  { label: string; className: string }
-> = {
-  ready: { label: "可提交", className: "border-success/30 bg-success/10 text-success" },
+const readinessMeta = computed<
+  Record<ManuscriptReviewReport["overall_readiness"], { label: string; className: string }>
+>(() => ({
+  ready: {
+    label: t("research.review.readiness.ready"),
+    className: "border-success/30 bg-success/10 text-success",
+  },
   minor_revision: {
-    label: "小修后提交",
+    label: t("research.review.readiness.minor_revision"),
     className: "border-warning/30 bg-warning/10 text-warning",
   },
   major_revision: {
-    label: "大修后提交",
+    label: t("research.review.readiness.major_revision"),
     className: "border-destructive/30 bg-destructive/10 text-destructive",
   },
-};
+}));
 
 const file = ref<File | null>(null);
 const focus = ref<ManuscriptReviewFocus>("thesis");
@@ -154,11 +168,11 @@ function pickFile(candidate: File | null | undefined): void {
     lower.endsWith(suffix),
   );
   if (!supported) {
-    error.value = "仅支持 .docx / .pdf / .md / .txt 文件";
+    error.value = t("research.review.unsupportedFile");
     return;
   }
   if (candidate.size > MAX_FILE_BYTES) {
-    error.value = "文件超过 10MB 上限，请压缩或拆分后重试";
+    error.value = t("research.review.fileTooLarge");
     return;
   }
   prefillSource.value = null;
@@ -174,7 +188,7 @@ onMounted(() => {
     sessionStorage.removeItem(MANUSCRIPT_REVIEW_PREFILL_KEY);
     const payload = JSON.parse(raw) as Partial<ManuscriptReviewPrefillPayload>;
     if (!payload.markdown?.trim()) return;
-    const rawTitle = (payload.title || "文献综述").trim() || "文献综述";
+    const rawTitle = (payload.title || t("research.review.defaultPrefillTitle")).trim() || t("research.review.defaultPrefillTitle");
     const safeName = rawTitle.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60);
     const mdFile = new File([payload.markdown], `${safeName}.md`, { type: "text/markdown" });
     pickFile(mdFile);
@@ -214,7 +228,7 @@ function undoClearFile(): void {
   activeSeverity.value = clearedSnapshot.activeSeverity;
   clearedSnapshot = null;
   error.value = null;
-  toastInfo("已撤回，原文件与预审结果已恢复");
+  toastInfo(t("research.review.undoRestored"));
 }
 
 function clearFile(): void {
@@ -231,10 +245,10 @@ function clearFile(): void {
   file.value = null;
   report.value = null;
   error.value = null;
-  toastInfo(hadReport ? "已移除草稿与预审报告" : "已移除已选文件", {
+  toastInfo(hadReport ? t("research.review.removedWithReport") : t("research.review.removedFileOnly"), {
     duration: CLEAR_UNDO_MS,
     action: {
-      label: "撤回",
+      label: t("research.screening.undo"),
       onClick: undoClearFile,
     },
   });
@@ -254,10 +268,10 @@ async function submitReview(): Promise<void> {
   try {
     report.value = await reviewManuscript(file.value, options.value);
     activeSeverity.value = "all";
-    toastSuccess("预审完成，已生成分级修改意见");
+    toastSuccess(t("research.review.reviewSuccessToast"));
   } catch (exc) {
     report.value = null;
-    error.value = extractErrorMessage(exc, "预审失败，请稍后重试");
+    error.value = extractErrorMessage(exc, t("research.review.reviewFailed"));
     toastError(error.value);
   } finally {
     stopReviewTimer();
@@ -281,9 +295,9 @@ async function exportMarkdown(): Promise<void> {
     anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(url);
-    toastSuccess("已导出 Markdown 修改清单");
+    toastSuccess(t("research.review.exportSuccessToast"));
   } catch (exc) {
-    error.value = extractErrorMessage(exc, "导出失败，请稍后重试");
+    error.value = extractErrorMessage(exc, t("research.review.exportFailed"));
     toastError(error.value);
   } finally {
     exporting.value = false;
@@ -295,21 +309,23 @@ async function copyChecklist(): Promise<void> {
     return;
   }
   const lines = [
-    `# 草稿预审修改清单：${report.value.filename}`,
+    t("research.review.checklistHeader", { filename: report.value.filename }),
     "",
     ...report.value.findings.map(
       (item, index) =>
         `${index + 1}. [${item.severity}] ${item.issue}` +
-        (item.suggestion ? `\n   建议：${item.suggestion}` : ""),
+        (item.suggestion
+          ? `\n${t("research.review.checklistSuggestionLine", { suggestion: item.suggestion })}`
+          : ""),
     ),
     "",
     ...report.value.revision_checklist.map((item) => `- [ ] ${item}`),
   ];
   try {
     await navigator.clipboard.writeText(lines.join("\n"));
-    toastSuccess("修改清单已复制到剪贴板");
+    toastSuccess(t("research.review.copySuccessToast"));
   } catch {
-    toastError("复制失败，请检查浏览器剪贴板权限");
+    toastError(t("research.review.copyFailedToast"));
   }
 }
 
@@ -325,7 +341,7 @@ function extractErrorMessage(exc: unknown, fallback: string): string {
 }
 
 function findingLocation(item: ManuscriptReviewFinding): string {
-  return item.location || "全文";
+  return item.location || t("research.review.locationFullText");
 }
 
 const referenceSummary = computed(() => {
@@ -346,8 +362,8 @@ const referenceSummary = computed(() => {
 <template>
   <div class="flex flex-col gap-4">
     <PageHeader
-      title="草稿预审"
-      description="上传自己的论文草稿，获得按 Critical / Major / Minor 分级的同行审稿意见与可执行修改清单。"
+      :title="t('research.review.title')"
+      :description="t('research.review.pageDescription')"
     >
       <Button
         v-if="report"
@@ -356,7 +372,7 @@ const referenceSummary = computed(() => {
         @click="copyChecklist"
       >
         <ClipboardCopy class="mr-1.5 size-4" />
-        复制修改清单
+        {{ t("research.review.copyChecklist") }}
       </Button>
       <Button
         v-if="file"
@@ -366,7 +382,7 @@ const referenceSummary = computed(() => {
       >
         <Loader2 v-if="exporting" class="mr-1.5 size-4 animate-spin motion-reduce:animate-none" />
         <Download v-else class="mr-1.5 size-4" />
-        导出 Markdown
+        {{ t("research.review.exportMarkdown") }}
       </Button>
     </PageHeader>
 
@@ -380,11 +396,11 @@ const referenceSummary = computed(() => {
           >
             <span class="flex items-start gap-1.5 leading-relaxed">
               <FileSearch class="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <span>已从任务《{{ prefillSource.title }}》载入综述正文，点击下方「开始预审」即可评估。</span>
+              <span>{{ t("research.review.prefillBanner", { title: prefillSource.title }) }}</span>
             </span>
             <button
               type="button"
-              aria-label="关闭来源提示"
+              :aria-label="t('research.review.closePrefillAria')"
               class="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
               @click="prefillSource = null"
             >
@@ -408,8 +424,8 @@ const referenceSummary = computed(() => {
               @change="onFileInput"
             />
             <UploadCloud class="size-8 text-muted-foreground" aria-hidden="true" />
-            <p class="text-sm font-medium">拖拽草稿到此处，或点击选择文件</p>
-            <p class="text-xs text-muted-foreground">支持 docx / pdf / md / txt，≤10MB</p>
+            <p class="text-sm font-medium">{{ t("research.review.dropzoneTitle") }}</p>
+            <p class="text-xs text-muted-foreground">{{ t("research.review.dropzoneDesc") }}</p>
             <Button
               type="button"
               variant="outline"
@@ -418,7 +434,7 @@ const referenceSummary = computed(() => {
               data-test="manuscript-pick-file"
               @click="fileInput?.click()"
             >
-              选择文件
+              {{ t("research.review.pickFile") }}
             </Button>
           </div>
 
@@ -437,7 +453,7 @@ const referenceSummary = computed(() => {
             <button
               type="button"
               class="rounded p-1 text-muted-foreground hover:text-foreground"
-              aria-label="移除文件"
+              :aria-label="t('research.review.removeFileAria')"
               data-test="manuscript-clear-file"
               @click="clearFile"
             >
@@ -446,10 +462,10 @@ const referenceSummary = computed(() => {
           </div>
 
           <div class="grid gap-1.5">
-            <span class="text-sm font-medium leading-none">评审口径</span>
+            <span class="text-sm font-medium leading-none">{{ t("research.review.focusLabel") }}</span>
             <div class="inline-flex w-fit gap-1 rounded-lg bg-muted p-1" role="group">
               <button
-                v-for="option in FOCUS_OPTIONS"
+                v-for="option in focusOptions"
                 :key="option.value"
                 type="button"
                 :data-test="`manuscript-focus-${option.value}`"
@@ -466,7 +482,7 @@ const referenceSummary = computed(() => {
               </button>
             </div>
             <p class="text-xs text-muted-foreground">
-              {{ FOCUS_OPTIONS.find((item) => item.value === focus)?.hint }}
+              {{ focusOptions.find((item) => item.value === focus)?.hint }}
             </p>
           </div>
 
@@ -476,7 +492,7 @@ const referenceSummary = computed(() => {
               type="checkbox"
               class="mt-0.5 size-4 rounded border-input accent-primary"
             />
-            <span>书目核验：与 CrossRef/OpenAlex 比对参考文献元数据（最多 30 条，可能增加耗时）</span>
+            <span>{{ t("research.review.verifyReferences") }}</span>
           </label>
 
           <Button
@@ -488,7 +504,11 @@ const referenceSummary = computed(() => {
             <Loader2 v-if="reviewing" class="mr-1.5 size-4 animate-spin motion-reduce:animate-none" />
             <CheckCircle2 v-else class="mr-1.5 size-4" />
             <span class="tabular-nums">
-              {{ reviewing ? `预审中（已等待 ${reviewElapsedSec}s）…` : "开始预审" }}
+              {{
+                reviewing
+                  ? t("research.review.reviewingBtn", { seconds: reviewElapsedSec })
+                  : t("research.review.startReviewBtn")
+              }}
             </span>
           </Button>
 
@@ -503,8 +523,8 @@ const referenceSummary = computed(() => {
           data-test="manuscript-review-loading"
         >
           <div class="flex items-center justify-between text-xs text-muted-foreground">
-            <span>正在执行结构审计、书目核验与审稿人批注…</span>
-            <span data-test="manuscript-elapsed" class="tabular-nums">已等待 {{ reviewElapsedSec }}s</span>
+            <span>{{ t("research.review.loadingBanner") }}</span>
+            <span data-test="manuscript-elapsed" class="tabular-nums">{{ t("research.review.elapsed", { seconds: reviewElapsedSec }) }}</span>
           </div>
           <div class="h-5 w-40 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           <div class="h-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
@@ -517,10 +537,9 @@ const referenceSummary = computed(() => {
           data-test="manuscript-review-empty"
         >
           <FileText class="size-8 text-muted-foreground" aria-hidden="true" />
-          <p class="text-sm font-medium">还没有预审结果</p>
+          <p class="text-sm font-medium">{{ t("research.review.emptyTitle") }}</p>
           <p class="max-w-sm text-sm text-muted-foreground">
-            上传草稿后开始预审：系统会先做确定性检查（引用一致性 / 写作规范 / 书目核验），
-            再调用审稿人模型补充分级修改意见。
+            {{ t("research.review.emptyDesc") }}
           </p>
         </Card>
 
@@ -529,24 +548,29 @@ const referenceSummary = computed(() => {
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <h2 class="text-base font-semibold">总体结论：</h2>
+                  <h2 class="text-base font-semibold">{{ t("research.review.summaryHeading") }}</h2>
                   <Badge
                     class="border"
-                    :class="READINESS_META[report.overall_readiness].className"
+                    :class="readinessMeta[report.overall_readiness].className"
                     data-test="manuscript-readiness"
                   >
-                    {{ READINESS_META[report.overall_readiness].label }}
+                    {{ readinessMeta[report.overall_readiness].label }}
                   </Badge>
                   <Badge v-if="report.llm_degraded" variant="outline" data-test="manuscript-degraded">
-                    审稿人模型降级：仅确定性审计
+                    {{ t("research.review.degradedBadge") }}
                   </Badge>
                 </div>
                 <p v-if="report.summary" class="mt-2 text-sm leading-relaxed text-foreground/90">
                   {{ report.summary }}
                 </p>
                 <p class="mt-2 text-xs text-muted-foreground">
-                  {{ report.filename }} · {{ report.char_count.toLocaleString() }} 字符 ·
-                  {{ totalIssues }} 条意见
+                  {{
+                    t("research.review.summaryMeta", {
+                      filename: report.filename,
+                      chars: report.char_count.toLocaleString(locale === "en" ? "en-US" : "zh-CN"),
+                      issues: totalIssues,
+                    })
+                  }}
                 </p>
               </div>
               <div class="flex gap-2">
@@ -570,18 +594,18 @@ const referenceSummary = computed(() => {
               class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums"
               data-test="manuscript-reference-summary"
             >
-              <span>书目核验 {{ referenceSummary.total }} 条</span>
-              <span class="text-success">已验证 {{ referenceSummary.verified }}</span>
-              <span class="text-warning">元数据不符 {{ referenceSummary.mismatch }}</span>
-              <span class="text-destructive">查无 {{ referenceSummary.notFound }}</span>
-              <span>无法判定 {{ referenceSummary.unverified }}</span>
+              <span>{{ t("research.review.refAuditTotal", { count: referenceSummary.total }) }}</span>
+              <span class="text-success">{{ t("research.review.refAuditVerified", { count: referenceSummary.verified }) }}</span>
+              <span class="text-warning">{{ t("research.review.refAuditMismatch", { count: referenceSummary.mismatch }) }}</span>
+              <span class="text-destructive">{{ t("research.review.refAuditNotFound", { count: referenceSummary.notFound }) }}</span>
+              <span>{{ t("research.review.refAuditUnverified", { count: referenceSummary.unverified }) }}</span>
             </div>
           </Card>
 
           <div class="flex flex-wrap items-center gap-1.5" role="tablist">
             <Button
               v-for="option in [
-                { value: 'all', label: `全部 ${totalIssues}` },
+                { value: 'all', label: t('research.review.filterAll', { count: totalIssues }) },
                 {
                   value: 'critical',
                   label: `Critical ${report.counts_by_severity.critical ?? 0}`,
@@ -625,10 +649,10 @@ const referenceSummary = computed(() => {
                 <span class="ml-auto text-xs text-muted-foreground">
                   {{
                     item.source === "deterministic_audit"
-                      ? "确定性审计"
+                      ? t("research.review.sourceDeterministic")
                       : item.source === "reference_verifier"
-                        ? "书目核验"
-                        : "审稿人模型"
+                        ? t("research.review.sourceVerifier")
+                        : t("research.review.sourceLlm")
                   }}
                 </span>
               </div>
@@ -640,7 +664,7 @@ const referenceSummary = computed(() => {
                 {{ item.evidence_excerpt }}
               </blockquote>
               <p class="mt-2 text-sm text-foreground/90">
-                <span class="font-medium">修改建议：</span>{{ item.suggestion }}
+                <span class="font-medium">{{ t("research.review.suggestionPrefix") }}</span>{{ item.suggestion }}
               </p>
             </Card>
 
@@ -650,12 +674,12 @@ const referenceSummary = computed(() => {
               data-test="manuscript-findings-empty"
             >
               <CheckCircle2 class="size-4 text-success" />
-              该严重度下没有问题。
+              {{ t("research.review.findingsEmpty") }}
             </Card>
           </div>
 
           <Card v-if="report.revision_checklist.length" class="p-4" data-test="manuscript-checklist">
-            <h3 class="text-sm font-semibold">修改清单（按优先级）</h3>
+            <h3 class="text-sm font-semibold">{{ t("research.review.checklistTitle") }}</h3>
             <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm">
               <li v-for="(item, index) in report.revision_checklist" :key="index">
                 {{ item }}
@@ -668,7 +692,7 @@ const referenceSummary = computed(() => {
             class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning"
           >
             <AlertTriangle class="mt-0.5 size-4 shrink-0" />
-            审稿人模型暂不可用，本次仅返回确定性审计结果；稍后可重新预审获取完整意见。
+            {{ t("research.review.degradedNote") }}
           </div>
         </template>
       </div>

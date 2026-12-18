@@ -14,6 +14,7 @@
  * `<Alert><Icon/><span>文案</span></Alert>` 仍按行内布局渲染。
  */
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   AlertCircle,
@@ -52,7 +53,7 @@ const props = withDefaults(
     dismissible: true,
     open: undefined,
     returnFocus: null,
-    labels: () => ({ dismiss: "关闭提示" }),
+    labels: undefined,
     icon: undefined,
   },
 );
@@ -63,9 +64,11 @@ const emit = defineEmits<{
 
 defineOptions({ inheritAttrs: false });
 
+const { t } = useI18n();
 const reduced = useReducedMotion();
 const internalOpen = ref(true);
 const surface = ref<HTMLElement | null>(null);
+const dismissLabel = computed(() => props.labels?.dismiss ?? t("common.actions.dismiss"));
 
 /** Motion 的模板 ref 给的是组件实例，取它的 $el；普通元素直接返回。 */
 function setSurface(el: unknown) {
@@ -179,7 +182,7 @@ function close() {
         <button
           v-if="props.dismissible"
           type="button"
-          :aria-label="props.labels?.dismiss ?? '关闭提示'"
+          :aria-label="dismissLabel"
           class="-m-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94]"
           @click="close"
         >

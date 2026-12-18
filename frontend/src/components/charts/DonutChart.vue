@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 
 export interface DonutSegment {
   id: string;
@@ -27,6 +28,7 @@ const props = withDefaults(
   },
 );
 
+const { t } = useI18n();
 const hoveredId = ref<string | null>(null);
 
 const total = computed(() =>
@@ -74,7 +76,7 @@ const activeArc = computed(() =>
         :viewBox="`0 0 ${props.size} ${props.size}`"
         class="-rotate-90"
         role="img"
-        :aria-label="props.centerLabel ?? '占比分布图'"
+        :aria-label="props.centerLabel ?? t('research.charts.donutAria')"
       >
         <circle
           :cx="props.size / 2"
@@ -115,7 +117,7 @@ const activeArc = computed(() =>
           {{ activeArc ? activeArc.percentText : (props.centerValue ?? total) }}
         </span>
         <span class="mt-0.5 max-w-full truncate text-[10px] text-muted-foreground">
-          {{ activeArc ? activeArc.label : (props.centerLabel ?? "合计") }}
+          {{ activeArc ? activeArc.label : (props.centerLabel ?? t("research.charts.donutTotal")) }}
         </span>
       </div>
     </div>

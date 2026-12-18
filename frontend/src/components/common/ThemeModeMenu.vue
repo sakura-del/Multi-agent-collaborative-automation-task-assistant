@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, ChevronDown, Monitor, Moon, Sun } from "lucide-vue-next";
 import { useReducedMotion } from "motion-v";
 
@@ -36,12 +37,13 @@ type DocumentWithViewTransition = Document & {
   startViewTransition?: (updateCallback: () => void | Promise<void>) => ViewTransitionLike;
 };
 
-const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: "light", label: "浅色" },
-  { value: "dark", label: "深色" },
-  { value: "system", label: "跟随系统" },
+const THEME_OPTIONS: readonly { value: ThemeMode; labelKey: string }[] = [
+  { value: "light", labelKey: "common.theme.light" },
+  { value: "dark", labelKey: "common.theme.dark" },
+  { value: "system", labelKey: "common.theme.system" },
 ];
 
+const { t } = useI18n();
 const { mode, isDark, setTheme } = useTheme();
 const reduced = useReducedMotion();
 
@@ -51,8 +53,8 @@ const themeMenuWrap = ref<HTMLElement | null>(null);
 const themeModeTrigger = ref<HTMLButtonElement | null>(null);
 
 const themeModeLabel = computed(() => {
-  if (mode.value === "system") return "跟随系统";
-  return mode.value === "dark" ? "深色" : "浅色";
+  if (mode.value === "system") return t("common.theme.system");
+  return mode.value === "dark" ? t("common.theme.dark") : t("common.theme.light");
 });
 
 let themePulseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -259,8 +261,8 @@ onBeforeUnmount(() => {
       :data-test="`${testPrefix}-select`"
       aria-haspopup="listbox"
       :aria-expanded="themeMenuOpen"
-      :aria-label="`主题模式：${themeModeLabel}`"
-      :title="`主题模式：${themeModeLabel}`"
+      :aria-label="t('common.theme.ariaLabel', { label: themeModeLabel })"
+      :title="t('common.theme.ariaLabel', { label: themeModeLabel })"
       :class="[
         props.variant === 'icon'
           ? 'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -287,7 +289,7 @@ onBeforeUnmount(() => {
         v-if="themeMenuOpen"
         key="theme-mode-menu"
         role="listbox"
-        aria-label="选择主题模式"
+        :aria-label="t('common.theme.menuAria')"
         class="absolute z-50 w-32 rounded-lg border border-[#E5E7EB] bg-white p-1 text-[#111827] shadow-raised dark:border-white/[0.12] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_40px_-12px_rgba(0,0,0,0.85)]"
         :class="menuPositionClass"
         @keydown="onListboxKeydown"
@@ -309,7 +311,7 @@ onBeforeUnmount(() => {
             "
             @click="selectThemeMode(option.value)"
           >
-            <span>{{ option.label }}</span>
+            <span>{{ t(option.labelKey) }}</span>
             <Check v-if="mode === option.value" :size="12" aria-hidden="true" />
           </button>
         </li>

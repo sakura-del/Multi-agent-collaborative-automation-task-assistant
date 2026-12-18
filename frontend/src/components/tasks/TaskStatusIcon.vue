@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, CircleDot, Clock, Loader2, X } from "lucide-vue-next";
 
 import type { TaskStatus } from "@/api/types";
-import { isTerminal, needsUserAction } from "@/utils/task-status";
 
 /**
  * 任务状态图标（任务列表重设计 2026-10-23）。
@@ -27,6 +27,7 @@ import { isTerminal, needsUserAction } from "@/utils/task-status";
  * 不靠图标 SVG 内部结构定位（那是 lucide 的实现细节）。
  */
 const props = defineProps<{ status: TaskStatus }>();
+const { t } = useI18n();
 
 type IconKind = "done" | "failed" | "cancelled" | "action" | "busy";
 
@@ -53,17 +54,9 @@ const TONE_CLASS: Record<IconKind, string> = {
   busy: "text-primary",
 };
 
-const LABEL: Record<IconKind, string> = {
-  done: "已完成",
-  failed: "已失败",
-  cancelled: "已取消",
-  action: "需要你处理",
-  busy: "进行中",
-};
-
 const kind = computed<IconKind>(() => KIND[props.status] ?? "busy");
 const toneClass = computed(() => TONE_CLASS[kind.value]);
-const label = computed(() => LABEL[kind.value]);
+const label = computed(() => t(`tasks.statusIcon.${kind.value}`));
 const spinning = computed(() => props.status === "running" || props.status === "retrying");
 </script>
 

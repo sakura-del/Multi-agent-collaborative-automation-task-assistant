@@ -6,7 +6,7 @@ import {
   CreditCard,
   FileInput,
   FileText,
-  Folder,
+  // 移除未使用的 Folder 导入
   Gauge,
   KeyRound,
   LayoutDashboard,
@@ -16,22 +16,13 @@ import {
   MessageSquare,
   Palette,
   RotateCcw,
-  Settings2,
   UserRound,
   Users,
   X,
 } from "lucide-vue-next";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
-import {
-  computed,
-  defineAsyncComponent,
-  defineComponent,
-  h,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { getActivePinia } from "pinia";
 
@@ -48,6 +39,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useChatStore } from "@/stores/chat";
 import { useTaskStore } from "@/stores/tasks";
 
+const { t } = useI18n();
 const auth = useAuthStore();
 const chat = useChatStore();
 const taskStore = getActivePinia() ? useTaskStore() : null;
@@ -74,12 +66,13 @@ function retryChatShell() {
 const ChatShellLoading = defineComponent({
   name: "ChatShellLoading",
   setup() {
+    const { t: translate } = useI18n();
     return () =>
       h(
         "section",
         {
           "data-test": "chat-shell-loading",
-          "aria-label": "AI 助手加载中",
+          "aria-label": translate("common.chat.loadingAria"),
           class: chatPanelCls(),
         },
         [
@@ -92,13 +85,13 @@ const ChatShellLoading = defineComponent({
                   class: "size-3.5 animate-spin text-muted-foreground motion-reduce:animate-none",
                   "aria-hidden": "true",
                 }),
-                h("span", "AI 助手加载中…"),
+                h("span", translate("common.chat.loadingText")),
               ]),
               h(
                 "button",
                 {
                   type: "button",
-                  "aria-label": "收起加载占位",
+                  "aria-label": translate("common.chat.loadingCloseAria"),
                   class:
                     "inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
                   onClick: () => chat.resetShellHydration(),
@@ -130,13 +123,14 @@ const ChatShellLoading = defineComponent({
 const ChatShellError = defineComponent({
   name: "ChatShellError",
   setup() {
+    const { t: translate } = useI18n();
     return () =>
       h(
         "section",
         {
           "data-test": "chat-shell-error",
           role: "alert",
-          "aria-label": "AI 助手加载失败",
+          "aria-label": translate("common.chat.errorAria"),
           class: chatPanelCls(),
         },
         [
@@ -144,13 +138,13 @@ const ChatShellError = defineComponent({
             "header",
             { class: "flex items-center justify-between gap-2 border-b border-border px-3 py-2.5" },
             [
-              h("span", { class: "text-sm font-medium text-foreground" }, "AI 助手"),
+              h("span", { class: "text-sm font-medium text-foreground" }, translate("common.chat.title")),
               h(
                 "button",
                 {
                   type: "button",
                   "data-test": "chat-shell-error-close",
-                  "aria-label": "收起 AI 助手",
+                  "aria-label": translate("common.chat.closeDrawer"),
                   class:
                     "inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
                   onClick: () => chat.resetShellHydration(),
@@ -166,12 +160,12 @@ const ChatShellError = defineComponent({
               h(
                 "p",
                 { class: "text-sm font-medium text-foreground" },
-                "AI 助手加载失败",
+                translate("common.chat.errorTitle"),
               ),
               h(
                 "p",
                 { class: "text-xs leading-5 text-muted-foreground" },
-                "资源加载超时或网络异常，请检查网络后重试。",
+                translate("common.chat.errorDesc"),
               ),
               h("div", { class: "flex items-center gap-2" }, [
                 h(
@@ -183,7 +177,7 @@ const ChatShellError = defineComponent({
                       "inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90",
                     onClick: retryChatShell,
                   },
-                  [h(RotateCcw, { class: "size-3.5", "aria-hidden": "true" }), "重试加载"],
+                  [h(RotateCcw, { class: "size-3.5", "aria-hidden": "true" }), translate("common.chat.errorRetry")],
                 ),
                 h(
                   "button",
@@ -193,7 +187,7 @@ const ChatShellError = defineComponent({
                       "inline-flex items-center rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
                     onClick: () => chat.resetShellHydration(),
                   },
-                  "收起",
+                  translate("common.chat.collapseBtn"),
                 ),
               ]),
             ],
@@ -265,16 +259,8 @@ watch(
   },
 );
 
-const GROUP_ICONS: Record<string, typeof ListChecks> = {
-  素材: Palette,
-  协作: Users,
-  协作与账户: Users,
-  设置: Settings2,
-  管理: LayoutDashboard,
-};
-
 const leafItems = computed(() =>
-  visibleItems(NAV_GROUPS.find((group) => !group.label)?.items ?? []).map((item) => {
+  visibleItems(navGroups.value.find((group) => !group.label)?.items ?? []).map((item) => {
     if (item.name === "tasks" && (taskStore?.counts.needs_me ?? 0) > 0) {
       return { ...item, badge: taskStore?.counts.needs_me };
     }
@@ -282,10 +268,11 @@ const leafItems = computed(() =>
   }),
 );
 const sidebarGroups = computed(() =>
-  NAV_GROUPS.filter((group) => group.label)
+  navGroups.value
+    .filter((group) => group.label)
     .map((group) => ({
       label: group.label,
-      icon: GROUP_ICONS[group.label] ?? Folder,
+      icon: group.icon,
       items: visibleItems(group.items),
     }))
     .filter((group) => group.items.length > 0),
@@ -393,44 +380,74 @@ type NavItem = {
 };
 
 /** 导航分组：高频 5 项直达主轨 + 其余按用途收进 X 式「更多」浮层分组。 */
-const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+const navGroups = computed<{ label: string; icon: typeof ListChecks; items: NavItem[] }[]>(() => [
   {
     label: "",
+    icon: ListChecks,
     items: [
-      { name: "tasks", label: "任务", icon: ListChecks },
-      { name: "knowledge", label: "知识库", icon: Library },
-      { name: "manuscript-review", label: "草稿预审", icon: FileText },
-      { name: "reference-library", label: "引用库", icon: BookMarked },
-      { name: "models", label: "我的模型", icon: Cpu },
+      { name: "tasks", label: t("common.nav.sidebarItems.tasks"), icon: ListChecks },
+      { name: "knowledge", label: t("common.nav.sidebarItems.knowledge"), icon: Library },
+      {
+        name: "manuscript-review",
+        label: t("common.nav.sidebarItems.manuscriptReview"),
+        icon: FileText,
+      },
+      {
+        name: "reference-library",
+        label: t("common.nav.sidebarItems.referenceLibrary"),
+        icon: BookMarked,
+      },
+      { name: "models", label: t("common.nav.sidebarItems.models"), icon: Cpu },
     ],
   },
   {
-    label: "素材",
+    label: t("common.nav.sections.assets"),
+    icon: Palette,
     items: [
-      { name: "styles", label: "引用样式", icon: Palette },
-      { name: "templates", label: "Word 模板", icon: FileText },
-      { name: "reference-import", label: "导入文献", icon: FileInput },
+      { name: "styles", label: t("common.nav.sidebarItems.styles"), icon: Palette },
+      { name: "templates", label: t("common.nav.sidebarItems.templates"), icon: FileText },
+      {
+        name: "reference-import",
+        label: t("common.nav.sidebarItems.referenceImport"),
+        icon: FileInput,
+      },
     ],
   },
   {
-    label: "协作与账户",
+    label: t("common.nav.sections.collabAccount"),
+    icon: Users,
     items: [
-      { name: "workspaces", label: "团队", icon: Users },
-      { name: "observability", label: "用量", icon: Activity },
-      { name: "api-keys", label: "API Key", icon: KeyRound },
-      { name: "plan", label: "我的套餐", icon: CreditCard },
+      { name: "workspaces", label: t("common.nav.sidebarItems.workspaces"), icon: Users },
+      { name: "observability", label: t("common.nav.sidebarItems.observability"), icon: Activity },
+      { name: "api-keys", label: t("common.nav.sidebarItems.apiKeys"), icon: KeyRound },
+      { name: "plan", label: t("common.nav.sidebarItems.plan"), icon: CreditCard },
       // 账号设置（Issue #170）：账号信息查看 + 自助注销
-      { name: "account-settings", label: "账号设置", icon: UserRound },
+      {
+        name: "account-settings",
+        label: t("common.nav.sidebarItems.accountSettings"),
+        icon: UserRound,
+      },
     ],
   },
   {
-    label: "管理",
+    label: t("common.nav.sections.adminGroup"),
+    icon: LayoutDashboard,
     items: [
-      { name: "admin-console", label: "后台管理", icon: LayoutDashboard, adminOnly: true },
-      { name: "admin-byok", label: "BYOK 看板", icon: Gauge, adminOnly: true },
+      {
+        name: "admin-console",
+        label: t("common.nav.sidebarItems.adminConsole"),
+        icon: LayoutDashboard,
+        adminOnly: true,
+      },
+      {
+        name: "admin-byok",
+        label: t("common.nav.sidebarItems.adminByok"),
+        icon: Gauge,
+        adminOnly: true,
+      },
     ],
   },
-];
+]);
 
 /** 导航过滤：adminOnly 项只对管理员展示。 */
 function visibleItems(items: NavItem[]): NavItem[] {
@@ -479,7 +496,7 @@ function handleLogout() {
       :current="currentNav"
       :collapsed="effectiveNavCollapsed"
       :mobile-open="mobileOpen"
-      :username="auth.user?.username ?? '未登录'"
+      :username="auth.user?.username ?? t('common.nav.sidebar.guestUser')"
       :email="auth.user?.email ?? ''"
       @update:collapsed="handleSidebarCollapsedUpdate"
       @update:mobile-open="mobileOpen = $event"
@@ -544,15 +561,15 @@ function handleLogout() {
     <FeedbackDialog v-model:open="feedbackOpen" />
     <MotionDialog
       v-model:open="logoutConfirmOpen"
-      title="仍有进行中的 AI 会话或草稿"
-      aria-label="确认退出登录"
+      :title="t('common.nav.logoutConfirm.title')"
+      :aria-label="t('common.nav.logoutConfirm.ariaLabel')"
       :panel-attrs="{ 'data-test': 'logout-confirm-dialog', class: 'p-4' }"
     >
       <p class="text-sm leading-relaxed text-muted-foreground">
         {{
           chat.streamingMessageId || chat.sending
-            ? "AI 助手正在生成回复，退出登录将立即中断当前输出并清空本地未发草稿。"
-            : "会话草稿箱中仍有未发送的内容或附件，退出登录将清空本地暂存内容。"
+            ? t("common.nav.logoutConfirm.streamingMessage")
+            : t("common.nav.logoutConfirm.draftMessage")
         }}
       </p>
       <div class="mt-4 flex justify-end gap-2">
@@ -563,7 +580,7 @@ function handleLogout() {
           data-test="logout-cancel"
           @click="logoutConfirmOpen = false"
         >
-          继续留在当前页
+          {{ t("common.nav.logoutConfirm.stay") }}
         </Button>
         <Button
           type="button"
@@ -572,7 +589,7 @@ function handleLogout() {
           data-test="logout-confirm"
           @click="executeLogout"
         >
-          仍要退出
+          {{ t("common.nav.logoutConfirm.confirm") }}
         </Button>
       </div>
     </MotionDialog>
@@ -585,8 +602,8 @@ function handleLogout() {
           type="button"
           data-test="chat-fab"
           class="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-30 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-raised transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
-          aria-label="打开会话"
-          title="打开会话"
+          :aria-label="t('common.chat.fabLabel')"
+          :title="t('common.chat.fabLabel')"
           @click="openChatShell"
         >
           <MessageSquare class="size-5" />

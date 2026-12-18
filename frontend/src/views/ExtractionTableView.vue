@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { useReducedMotion } from "motion-v";
 import {
@@ -47,7 +48,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
-import { EXTRACTION_TEMPLATES } from "@/config/extraction-presets";
+import { getExtractionTemplates } from "@/config/extraction-presets";
 import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { highlightQuote } from "@/utils/claim-highlight";
 import { formatEvidenceLocator } from "@/utils/claim-verdict";
@@ -57,8 +58,11 @@ import { formatDateTime } from "@/utils/task-status";
 const props = defineProps<{
   tableId?: string;
 }>();
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 const router = inject(routerKey, null);
 const reducedMotion = useReducedMotion();
+const extractionTemplates = computed(() => getExtractionTemplates());
 
 const loading = ref(false);
 /** 首轮加载是否完成（issue #77）：loading 初始 false，空态必须等请求回来再渲染。 */
@@ -77,7 +81,7 @@ const retryingFailed = ref(false);
 // 列表页新建抽取表（issue #77）：此前列表页没有建表入口，只能先去知识库或 PRISMA
 const createOpen = ref(false);
 const createTitle = ref("");
-const createTemplateId = ref<string>(EXTRACTION_TEMPLATES[0]!.id);
+const createTemplateId = ref<string>(extractionTemplates.value[0]!.id);
 const createDocIds = ref<string[]>([]);
 const createAutoRun = ref(true);
 const createSubmitting = ref(false);
@@ -89,7 +93,9 @@ const readyDocs = computed(() =>
   knowledgeDocs.value.filter((doc) => doc.index_status === "ready"),
 );
 const selectedTemplate = computed(
-  () => EXTRACTION_TEMPLATES.find((tpl) => tpl.id === createTemplateId.value) ?? EXTRACTION_TEMPLATES[0],
+  () =>
+    extractionTemplates.value.find((tpl) => tpl.id === createTemplateId.value) ??
+    extractionTemplates.value[0],
 );
 
 // 导出 CSV 选项
@@ -124,12 +130,12 @@ watch(addColOpen, (open) => {
   });
 });
 
-const STATUS_LABELS: Record<ExtractionTableStatus, string> = {
-  draft: "草稿",
-  running: "抽取中",
-  completed: "已完成",
-  failed: "失败",
-};
+const statusLabels = computed<Record<ExtractionTableStatus, string>>(() => ({
+  draft: t("research.extraction.statuses.draft"),
+  running: t("research.extraction.statuses.running"),
+  completed: t("research.extraction.statuses.completed"),
+  failed: t("research.extraction.statuses.failed"),
+}));
 
 const STATUS_VARIANTS: Record<ExtractionTableStatus, NonNullable<BadgeVariants["variant"]>> = {
   draft: "muted",
@@ -196,7 +202,7 @@ async function loadList() {
   try {
     tables.value = await listExtractionTables();
   } catch (err) {
-    error.value = (err as Error).message || "加载抽取表列表失败";
+    error.value = (err as Error).message || t("research.extraction.loadListFailed");
   } finally {
     loading.value = false;
     loaded.value = true;
@@ -212,7 +218,7 @@ async function loadDetail(id: string, options: { silent?: boolean } = {}) {
     table.value = await getExtractionTable(id);
     ensurePolling();
   } catch (err) {
-    error.value = (err as Error).message || "加载抽取表详情失败";
+    error.value = (err as Error).message || t("research.extraction.loadDetailFailed");
     stopPolling();
   } finally {
     if (!options.silent) {
@@ -260,7 +266,7 @@ async function toggleCreateForm() {
   try {
     knowledgeDocs.value = (await knowledgeApi.list()).documents;
   } catch (err) {
-    createError.value = (err as Error).message || "加载知识库文档失败";
+    createError.value = (err as Error).message || t("research.extraction.loadDocsFailed");
   } finally {
     knowledgeLoading.value = false;
   }
@@ -287,11 +293,11 @@ function toggleAllCreateDocs() {
 async function handleCreateExtraction() {
   const title = createTitle.value.trim();
   if (!title) {
-    createError.value = "请填写抽取表名称";
+    createError.value = t("research.extraction.createTitleRequired");
     return;
   }
   if (!createDocIds.value.length) {
-    createError.value = "请至少选择一篇已就绪的知识库文档";
+    createError.value = t("research.extraction.createDocsRequired");
     return;
   }
   const template = selectedTemplate.value;
@@ -308,14 +314,18 @@ async function handleCreateExtraction() {
       })),
       auto_run: createAutoRun.value,
     });
-    toastSuccess(createAutoRun.value ? "已创建抽取表，正在后台抽取" : "已创建抽取表草稿");
+    toastSuccess(
+      createAutoRun.value
+        ? t("research.extraction.createAutoRunToast")
+        : t("research.extraction.createDraftToast"),
+    );
     createOpen.value = false;
     createTitle.value = "";
     createDocIds.value = [];
     await loadList();
     openTable(created.id);
   } catch (err) {
-    createError.value = (err as Error).message || "创建抽取表失败";
+    createError.value = (err as Error).message || t("research.extraction.createFailed");
   } finally {
     createSubmitting.value = false;
   }
@@ -420,16 +430,16 @@ function deleteTableWithUndo(item: ExtractionTableSummaryOut) {
     },
     onCommitError: (err) => {
       restoreTable(item, index);
-      const msg = (err as Error).message || "删除抽取表失败";
+      const msg = (err as Error).message || t("research.extraction.deleteFailed");
       error.value = msg;
       toastError(msg);
     },
   });
 
-  toastInfo(`已删除抽取表「${item.title}」`, {
+  toastInfo(t("research.extraction.deletedToast", { title: item.title }), {
     duration: 5000,
     action: {
-      label: "撤回",
+      label: t("research.screening.undo"),
       onClick: () => {
         handle.undo();
       },
@@ -455,7 +465,7 @@ async function handleRunAll() {
     table.value = await runExtractionTable(table.value.id, {});
     ensurePolling();
   } catch (err) {
-    error.value = (err as Error).message || "触发重跑失败";
+    error.value = (err as Error).message || t("research.extraction.rerunFailed");
   } finally {
     running.value = false;
   }
@@ -481,9 +491,9 @@ async function handleRetryFailed() {
     }
     table.value = latest;
     ensurePolling();
-    toastSuccess(`已发起补抽（${retryableCells.value.length} 格）`);
+    toastSuccess(t("research.extraction.retryDispatchedToast", { count: retryableCells.value.length }));
   } catch (err) {
-    error.value = (err as Error).message || "补抽失败项触发失败";
+    error.value = (err as Error).message || t("research.extraction.retryFailed");
   } finally {
     retryingFailed.value = false;
   }
@@ -528,9 +538,9 @@ async function handleAddColumnSubmit() {
       prompt: promptInvalid,
     };
     if (labelInvalid || promptInvalid) {
-      error.value = "请填写完整的列名称与抽取指令";
+      error.value = t("research.extraction.colLabelPromptRequired");
     } else {
-      error.value = "列标识须以小写字母开头，仅含小写字母、数字和下划线";
+      error.value = t("research.extraction.colKeyInvalid");
     }
     await focusFirstInvalidAddCol();
     return;
@@ -560,15 +570,15 @@ async function handleAddColumnSubmit() {
         column_keys: [key],
       });
       ensurePolling();
-      toastSuccess("已添加列并开始补抽");
+      toastSuccess(t("research.extraction.colAddedToast"));
     } catch (runErr) {
       const detail = (runErr as Error).message;
       error.value = detail
-        ? `列「${label}」已添加，但自动补抽启动失败（${detail}），请点击「重跑全部」重试`
-        : `列「${label}」已添加，但自动补抽启动失败，请点击「重跑全部」重试`;
+        ? t("research.extraction.colAutoRunFailedWithDetail", { label, detail })
+        : t("research.extraction.colAutoRunFailed", { label });
     }
   } catch (err) {
-    error.value = (err as Error).message || "新增列失败";
+    error.value = (err as Error).message || t("research.extraction.addColFailed");
   } finally {
     addingCol.value = false;
   }
@@ -591,9 +601,9 @@ async function handleExportCsv() {
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    toastSuccess("已导出 CSV");
+    toastSuccess(t("research.extraction.exportCsvToast"));
   } catch (err) {
-    error.value = (err as Error).message || "导出 CSV 失败";
+    error.value = (err as Error).message || t("research.extraction.exportCsvFailed");
   } finally {
     exporting.value = false;
   }
@@ -688,13 +698,13 @@ onBeforeUnmount(() => {
     <!-- 列表模式（/extractions） -->
     <template v-if="!activeTableId">
       <PageHeader
-        eyebrow="数据抽取"
-        title="论文数据抽取表"
-        description="按自定义列批量抽取文献核心信息，逐格绑定原文引用与页码定位，支持导出 CSV。"
+        :eyebrow="t('research.extraction.eyebrow')"
+        :title="t('research.extraction.pageTitle')"
+        :description="t('research.extraction.pageDescription')"
       >
         <Button data-test="extraction-create-open" @click="toggleCreateForm">
           <Plus :size="14" aria-hidden="true" />
-          <span>新建抽取表</span>
+          <span>{{ t("research.extraction.newTable") }}</span>
         </Button>
       </PageHeader>
 
@@ -709,21 +719,21 @@ onBeforeUnmount(() => {
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <Label for="extraction-create-title" class="text-xs text-muted-foreground">
-                抽取表名称
+                {{ t("research.extraction.createTitleLabel") }}
               </Label>
               <Input
                 id="extraction-create-title"
                 v-model="createTitle"
                 data-test="extraction-create-title"
-                placeholder="例如：RAG 评估论文对比表"
+                :placeholder="t('research.extraction.createTitlePlaceholder')"
                 class="h-8 text-xs"
               />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-muted-foreground">字段模板</Label>
-              <div class="flex flex-wrap gap-1.5" role="group" aria-label="字段模板">
+              <Label class="text-xs text-muted-foreground">{{ t("research.extraction.templateLabel") }}</Label>
+              <div class="flex flex-wrap gap-1.5" role="group" :aria-label="t('research.extraction.templateLabel')">
                 <Button
-                  v-for="tpl in EXTRACTION_TEMPLATES"
+                  v-for="tpl in extractionTemplates"
                   :key="tpl.id"
                   type="button"
                   size="sm"
@@ -740,7 +750,7 @@ onBeforeUnmount(() => {
 
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
-              <Label class="text-xs text-muted-foreground">论文来源（已就绪知识库文档）</Label>
+              <Label class="text-xs text-muted-foreground">{{ t("research.extraction.sourcesLabel") }}</Label>
               <button
                 v-if="readyDocs.length"
                 type="button"
@@ -748,18 +758,18 @@ onBeforeUnmount(() => {
                 data-test="extraction-create-select-all"
                 @click="toggleAllCreateDocs"
               >
-                全选
+                {{ t("research.extraction.selectAll") }}
               </button>
             </div>
             <p v-if="knowledgeLoading" class="text-xs text-muted-foreground">
-              正在加载知识库文档…
+              {{ t("research.extraction.loadingDocs") }}
             </p>
             <p
               v-else-if="!readyDocs.length"
               class="text-xs text-muted-foreground"
               data-test="extraction-create-no-docs"
             >
-              知识库还没有已就绪的文档，请先到「知识库」上传并等待解析完成。
+              {{ t("research.extraction.noReadyDocs") }}
             </p>
             <div v-else class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto overscroll-contain">
               <button
@@ -789,7 +799,7 @@ onBeforeUnmount(() => {
                 data-test="extraction-create-autorun"
                 class="size-3.5 accent-primary"
               />
-              创建后立即开始后台抽取
+              {{ t("research.extraction.autoRunCheckbox") }}
             </label>
             <div class="flex items-center gap-1.5">
               <Button
@@ -798,7 +808,7 @@ onBeforeUnmount(() => {
                 data-test="extraction-create-submit"
                 @click="handleCreateExtraction"
               >
-                {{ createSubmitting ? "创建中…" : "创建抽取表" }}
+                {{ createSubmitting ? t("research.extraction.creating") : t("research.extraction.createSubmit") }}
               </Button>
               <Button
                 type="button"
@@ -807,7 +817,7 @@ onBeforeUnmount(() => {
                 data-test="extraction-create-cancel"
                 @click="closeCreateForm"
               >
-                取消
+                {{ t("common.actions.cancel") }}
               </Button>
             </div>
           </div>
@@ -836,25 +846,30 @@ onBeforeUnmount(() => {
       <EmptyState
         v-else-if="loaded && !loading && !tables.length"
         testid="extraction-list-empty"
-        title="还没有论文抽取表"
-        description="点击右上角「新建抽取表」选择已就绪 PDF；也可在「PRISMA 筛选」中点击「生成数据抽取表」。"
+        :title="t('research.extraction.emptyTitle')"
+        :description="t('research.extraction.emptyDesc')"
       >
         <template #icon>
           <Table2 class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
           <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
       <MotionDialog
         v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
+        :title="t('research.extraction.rerunAllDialogTitle')"
+        :aria-label="t('research.extraction.rerunAllDialogTitle')"
         :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
       >
         <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
+          {{ t("research.extraction.rerunAllDialogBodyPrefix") }}
           <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+            {{
+              t("research.extraction.rerunAllDialogCount", {
+                sources: table?.sources.length ?? 0,
+                columns: table?.columns.length ?? 0,
+                cells: (table?.sources.length ?? 0) * (table?.columns.length ?? 0),
+              })
+            }}
           </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+          {{ t("research.extraction.rerunAllDialogBodySuffix") }}
         </p>
         <div class="mt-4 flex justify-end gap-2">
           <Button
@@ -864,7 +879,7 @@ onBeforeUnmount(() => {
             data-test="extraction-rerun-all-cancel"
             @click="confirmRerunAllOpen = false"
           >
-            取消
+            {{ t("common.actions.cancel") }}
           </Button>
           <Button
             type="button"
@@ -873,7 +888,7 @@ onBeforeUnmount(() => {
             :disabled="running"
             @click="handleRunAll"
           >
-            确认重跑全部
+            {{ t("research.extraction.rerunAllConfirm") }}
           </Button>
         </div>
       </MotionDialog>
@@ -901,19 +916,19 @@ onBeforeUnmount(() => {
                 {{ item.title }}
               </button>
               <Badge :variant="STATUS_VARIANTS[item.status]" class="shrink-0">
-                {{ STATUS_LABELS[item.status] }}
+                {{ statusLabels[item.status] }}
               </Badge>
             </div>
             <p class="mt-2 text-xs text-muted-foreground tabular-nums">
-              {{ item.source_count }} 篇论文 · {{ item.column_count }} 个字段
+              {{ t("research.extraction.cardCounts", { sources: item.source_count, columns: item.column_count }) }}
             </p>
             <div v-if="cellProgress(item).show" class="mt-2 space-y-1">
               <div class="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
                 <span>
-                  已完成 {{ cellProgress(item).completed }}/{{ cellProgress(item).total }} 格
+                  {{ t("research.extraction.progressDone", { completed: cellProgress(item).completed, total: cellProgress(item).total }) }}
                 </span>
                 <span v-if="cellProgress(item).failed > 0" class="text-destructive">
-                  失败 {{ cellProgress(item).failed }}
+                  {{ t("research.extraction.progressFailed", { failed: cellProgress(item).failed }) }}
                 </span>
               </div>
               <div
@@ -922,7 +937,7 @@ onBeforeUnmount(() => {
                 :aria-valuenow="cellProgress(item).completed + cellProgress(item).failed"
                 aria-valuemin="0"
                 :aria-valuemax="cellProgress(item).total"
-                :aria-label="`${item.title} 抽取进度`"
+                :aria-label="t('research.extraction.progressAria', { title: item.title })"
               >
                 <div
                   :data-test="`extraction-progress-bar-${item.id}`"
@@ -932,7 +947,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <p class="mt-1.5 text-[11px] text-muted-foreground">
-              更新于 {{ formatDateTime(item.updated_at) }}
+              {{ t("research.extraction.updatedAt", { time: formatDateTime(item.updated_at) }) }}
             </p>
           </div>
           <!-- 移动端操作按钮左对齐，避免卡片右侧删除按钮与全局右下角会话悬浮球重叠（Issue #63） -->
@@ -940,13 +955,13 @@ onBeforeUnmount(() => {
             data-test="extraction-card-actions"
             class="mt-3 flex items-center justify-start gap-3 border-t border-border pt-2.5 sm:justify-between"
           >
-            <Button size="sm" variant="outline" @click="openTable(item.id)">打开对比表</Button>
+            <Button size="sm" variant="outline" @click="openTable(item.id)">{{ t("research.extraction.openTable") }}</Button>
             <DeleteIconButton
               size="sm"
               :icon-size="14"
               :data-test="`extraction-delete-${item.id}`"
-              aria-label="删除抽取表"
-              title="删除抽取表"
+              :aria-label="t('research.extraction.deleteTableAria')"
+              :title="t('research.extraction.deleteTableAria')"
               @click="deleteTableWithUndo(item)"
             />
           </div>
@@ -955,17 +970,22 @@ onBeforeUnmount(() => {
       <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
       <MotionDialog
         v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
+        :title="t('research.extraction.rerunAllDialogTitle')"
+        :aria-label="t('research.extraction.rerunAllDialogTitle')"
         :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
       >
         <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
+          {{ t("research.extraction.rerunAllDialogBodyPrefix") }}
           <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+            {{
+              t("research.extraction.rerunAllDialogCount", {
+                sources: table?.sources.length ?? 0,
+                columns: table?.columns.length ?? 0,
+                cells: (table?.sources.length ?? 0) * (table?.columns.length ?? 0),
+              })
+            }}
           </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+          {{ t("research.extraction.rerunAllDialogBodySuffix") }}
         </p>
         <div class="mt-4 flex justify-end gap-2">
           <Button
@@ -975,7 +995,7 @@ onBeforeUnmount(() => {
             data-test="extraction-rerun-all-cancel"
             @click="confirmRerunAllOpen = false"
           >
-            取消
+            {{ t("common.actions.cancel") }}
           </Button>
           <Button
             type="button"
@@ -984,7 +1004,7 @@ onBeforeUnmount(() => {
             :disabled="running"
             @click="handleRunAll"
           >
-            确认重跑全部
+            {{ t("research.extraction.rerunAllConfirm") }}
           </Button>
         </div>
       </MotionDialog>
@@ -996,7 +1016,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-center gap-2.5">
           <Button variant="ghost" size="sm" @click="backToList">
             <ArrowLeft :size="14" aria-hidden="true" />
-            全部抽取表
+            {{ t("research.extraction.backToList") }}
           </Button>
           <Button
             v-if="table?.task_id"
@@ -1005,10 +1025,10 @@ onBeforeUnmount(() => {
             data-test="extraction-back-task"
             @click="goToSourceTask"
           >
-            返回所属任务
+            {{ t("research.extraction.backToTask") }}
           </Button>
           <h1 class="text-lg font-semibold text-foreground" data-test="extraction-table-title">
-            {{ table?.title || "加载抽取表…" }}
+            {{ table?.title || t("research.extraction.loadingTable") }}
           </h1>
           <Badge
             v-if="table"
@@ -1021,7 +1041,7 @@ onBeforeUnmount(() => {
               class="mr-1 animate-spin motion-reduce:animate-none"
               aria-hidden="true"
             />
-            {{ STATUS_LABELS[table.status] }}
+            {{ statusLabels[table.status] }}
           </Badge>
         </div>
 
@@ -1030,12 +1050,12 @@ onBeforeUnmount(() => {
             size="sm"
             variant="outline"
             :disabled="table.columns.length >= 12"
-            :title="table.columns.length >= 12 ? '单张抽取表最多支持 12 列' : undefined"
+            :title="table.columns.length >= 12 ? t('research.extraction.maxColsHint') : undefined"
             data-test="extraction-add-col-toggle"
             @click="addColOpen = !addColOpen"
           >
             <Plus :size="13" aria-hidden="true" />
-            {{ addColOpen ? "收起" : "添加列" }}
+            {{ addColOpen ? t("research.extraction.collapseAddCol") : t("research.extraction.addCol") }}
           </Button>
 
           <Button
@@ -1053,7 +1073,11 @@ onBeforeUnmount(() => {
               aria-hidden="true"
             />
             <RefreshCw v-else :size="13" aria-hidden="true" />
-            {{ retryingFailed ? "补抽中…" : `补抽失败/待抽项（${retryableCells.length} 格）` }}
+            {{
+              retryingFailed
+                ? t("research.extraction.retryingFailed")
+                : t("research.extraction.retryFailedBtn", { count: retryableCells.length })
+            }}
           </Button>
 
           <Button
@@ -1070,7 +1094,11 @@ onBeforeUnmount(() => {
               aria-hidden="true"
             />
             <RefreshCw v-else :size="13" aria-hidden="true" />
-            {{ running || table.status === "running" ? "抽取中…" : "重跑全部" }}
+            {{
+              running || table.status === "running"
+                ? t("research.extraction.extractingBtn")
+                : t("research.extraction.rerunAllBtn")
+            }}
           </Button>
 
           <label class="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground">
@@ -1080,7 +1108,7 @@ onBeforeUnmount(() => {
               data-test="extraction-export-include-quotes"
               class="accent-foreground"
             />
-            含原文与定位
+            {{ t("research.extraction.includeQuotesLabel") }}
           </label>
 
           <Button
@@ -1090,7 +1118,7 @@ onBeforeUnmount(() => {
             @click="handleExportCsv"
           >
             <Download :size="13" aria-hidden="true" />
-            {{ exporting ? "导出中…" : "导出 CSV" }}
+            {{ exporting ? t("research.extraction.exportingCsv") : t("research.extraction.exportCsv") }}
           </Button>
         </div>
       </div>
@@ -1109,24 +1137,24 @@ onBeforeUnmount(() => {
           <button type="submit" class="hidden" aria-hidden="true" tabindex="-1" />
           <div class="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
             <div>
-              <Label for="new-col-label" class="sr-only">列名称</Label>
+              <Label for="new-col-label" class="sr-only">{{ t("research.extraction.newColLabelSr") }}</Label>
               <Input
                 id="new-col-label"
                 v-model="newColLabel"
                 data-test="new-col-label"
                 :aria-invalid="addColErrors.label ? 'true' : undefined"
-                placeholder="列名称（如：开源代码）"
+                :placeholder="t('research.extraction.newColLabelPlaceholder')"
                 class="h-8 text-xs"
               />
             </div>
             <div>
-              <Label for="new-col-prompt" class="sr-only">抽取指令</Label>
+              <Label for="new-col-prompt" class="sr-only">{{ t("research.extraction.newColPromptSr") }}</Label>
               <Input
                 id="new-col-prompt"
                 v-model="newColPrompt"
                 data-test="new-col-prompt"
                 :aria-invalid="addColErrors.prompt ? 'true' : undefined"
-                placeholder="抽取指令（例如：提取代码仓库或权重链接）"
+                :placeholder="t('research.extraction.newColPromptPlaceholder')"
                 class="h-8 text-xs"
               />
             </div>
@@ -1138,7 +1166,7 @@ onBeforeUnmount(() => {
                 data-test="new-col-submit"
                 @click="handleAddColumnSubmit"
               >
-                {{ addingCol ? "补抽中…" : "添加并补抽该列" }}
+                {{ addingCol ? t("research.extraction.addingColBtn") : t("research.extraction.addAndRunColBtn") }}
               </Button>
               <Button
                 type="button"
@@ -1147,7 +1175,7 @@ onBeforeUnmount(() => {
                 data-test="new-col-cancel"
                 @click="cancelAddCol"
               >
-                取消
+                {{ t("common.actions.cancel") }}
               </Button>
             </div>
           </div>
@@ -1163,19 +1191,23 @@ onBeforeUnmount(() => {
             >
               <ChevronUp v-if="showAdvancedKey" :size="13" aria-hidden="true" />
               <ChevronDown v-else :size="13" aria-hidden="true" />
-              <span>自定义技术标识（默认自动生成{{ newColKey ? `：${newColKey}` : "" }}）</span>
+              <span>{{
+                t("research.extraction.advancedKeyToggle", {
+                  suffix: newColKey ? `${isEn ? ": " : "："}${newColKey}` : "",
+                })
+              }}</span>
             </Button>
           </div>
 
           <AnimatedCollapse :open="showAdvancedKey" :keep-mounted="true">
             <div class="grid gap-1.5 sm:max-w-xs">
-              <Label for="new-col-key" class="text-xs text-muted-foreground">技术标识（key）</Label>
+              <Label for="new-col-key" class="text-xs text-muted-foreground">{{ t("research.extraction.advancedKeyLabel") }}</Label>
               <Input
                 id="new-col-key"
                 :model-value="newColKey"
                 data-test="new-col-key"
                 :aria-invalid="addColErrors.key ? 'true' : undefined"
-                placeholder="key（如：code_url）"
+                :placeholder="t('research.extraction.advancedKeyPlaceholder')"
                 class="h-8 font-mono text-xs"
                 @update:model-value="(val) => { newColKey = String(val); onNewColKeyInput(val); }"
               />
@@ -1208,7 +1240,7 @@ onBeforeUnmount(() => {
                 data-test="extraction-sticky-header"
                 class="sticky top-0 left-0 z-30 w-40 min-w-40 max-w-44 border-r border-b border-border-strong bg-muted px-3.5 py-2.5 font-semibold text-foreground shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] sm:w-64 sm:min-w-64 sm:max-w-72"
               >
-                论文（{{ table.sources.length }}）
+                {{ t("research.extraction.papersHeader", { count: table.sources.length }) }}
               </th>
               <th
                 v-for="col in table.columns"
@@ -1243,7 +1275,7 @@ onBeforeUnmount(() => {
                     :variant="sourceScope(src) === 'full_text' ? 'outline' : 'warning'"
                     class="text-[10px]"
                   >
-                    {{ sourceScope(src) === "full_text" ? "全文" : "摘要" }}
+                    {{ sourceScope(src) === "full_text" ? t("research.extraction.scopeFullText") : t("research.extraction.scopeAbstract") }}
                   </Badge>
                 </div>
               </td>
@@ -1270,7 +1302,9 @@ onBeforeUnmount(() => {
                       <span>
                         {{
                           formatEvidenceLocator(getCell(src, col.key)!.locator) ||
-                          (getCell(src, col.key)!.quote ? "查看原文引用" : "查看原文片段")
+                          (getCell(src, col.key)!.quote
+                            ? t("research.extraction.viewQuote")
+                            : t("research.extraction.viewPassage"))
                         }}
                       </span>
                     </span>
@@ -1281,9 +1315,13 @@ onBeforeUnmount(() => {
                     class="inline-flex flex-col text-muted-foreground"
                     data-test="cell-not-reported"
                   >
-                    <span>未报告</span>
+                    <span>{{ t("research.extraction.notReported") }}</span>
                     <span class="text-[10px]">
-                      基于{{ getCell(src, col.key)!.evidence_scope === "full_text" ? "全文" : "摘要" }}
+                      {{
+                        getCell(src, col.key)!.evidence_scope === "full_text"
+                          ? t("research.extraction.basedOnFullText")
+                          : t("research.extraction.basedOnAbstract")
+                      }}
                     </span>
                   </span>
 
@@ -1292,14 +1330,14 @@ onBeforeUnmount(() => {
                     class="inline-flex items-center gap-1 text-muted-foreground"
                   >
                     <Loader2 :size="11" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                    抽取中…
+                    {{ t("research.extraction.cellPending") }}
                   </span>
 
                   <span v-else class="text-destructive" data-test="cell-error">
-                    抽取失败
+                    {{ t("research.extraction.cellError") }}
                   </span>
     </template>
-                <span v-else class="text-muted-foreground">待抽取</span>
+                <span v-else class="text-muted-foreground">{{ t("research.extraction.cellTodo") }}</span>
               </td>
             </tr>
           </tbody>
@@ -1308,17 +1346,22 @@ onBeforeUnmount(() => {
       <!-- 重跑全部轻确认弹窗：避免已有抽取结果时误触覆盖且消耗额度 -->
       <MotionDialog
         v-model:open="confirmRerunAllOpen"
-        title="确认重跑全部单元格？"
-        aria-label="确认重跑全部单元格"
+        :title="t('research.extraction.rerunAllDialogTitle')"
+        :aria-label="t('research.extraction.rerunAllDialogTitle')"
         :panel-attrs="{ 'data-test': 'extraction-rerun-all-dialog', class: 'p-4' }"
       >
         <p class="text-sm leading-relaxed text-muted-foreground">
-          将重新抽取当前表全部
+          {{ t("research.extraction.rerunAllDialogBodyPrefix") }}
           <span class="font-medium text-foreground tabular-nums">
-            {{ table?.sources.length ?? 0 }} 篇 × {{ table?.columns.length ?? 0 }} 列（共
-            {{ (table?.sources.length ?? 0) * (table?.columns.length ?? 0) }} 格）
+            {{
+              t("research.extraction.rerunAllDialogCount", {
+                sources: table?.sources.length ?? 0,
+                columns: table?.columns.length ?? 0,
+                cells: (table?.sources.length ?? 0) * (table?.columns.length ?? 0),
+              })
+            }}
           </span>
-          并覆盖已有结果；若只需重跑失败或空白格，建议点击「补抽失败/待抽项」。
+          {{ t("research.extraction.rerunAllDialogBodySuffix") }}
         </p>
         <div class="mt-4 flex justify-end gap-2">
           <Button
@@ -1328,7 +1371,7 @@ onBeforeUnmount(() => {
             data-test="extraction-rerun-all-cancel"
             @click="confirmRerunAllOpen = false"
           >
-            取消
+            {{ t("common.actions.cancel") }}
           </Button>
           <Button
             type="button"
@@ -1337,7 +1380,7 @@ onBeforeUnmount(() => {
             :disabled="running"
             @click="handleRunAll"
           >
-            确认重跑全部
+            {{ t("research.extraction.rerunAllConfirm") }}
           </Button>
         </div>
       </MotionDialog>
@@ -1348,7 +1391,7 @@ onBeforeUnmount(() => {
       :open="Boolean(drawerCell)"
       side="right"
       width-class="w-full max-w-md"
-      aria-label="单元格原文溯源"
+      :aria-label="t('research.extraction.drawerAria')"
       :panel-attrs="{ 'data-test': 'extraction-evidence-drawer' }"
       @update:open="(v) => { if (!v) drawerCell = null; }"
     >
@@ -1357,7 +1400,7 @@ onBeforeUnmount(() => {
           <div class="min-w-0">
             <p class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
               <FileSearch :size="13" aria-hidden="true" />
-              原文溯源 · {{ drawerCell.columnLabel }}
+              {{ t("research.extraction.drawerEyebrow", { label: drawerCell.columnLabel }) }}
             </p>
             <h2 class="mt-0.5 text-sm font-semibold text-foreground">
               {{ drawerCell.source.title }}
@@ -1367,7 +1410,7 @@ onBeforeUnmount(() => {
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="关闭溯源抽屉"
+            :aria-label="t('research.extraction.drawerCloseAria')"
             data-test="extraction-drawer-close"
             @click="drawerCell = null"
           >
@@ -1377,7 +1420,7 @@ onBeforeUnmount(() => {
 
         <div class="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs">
           <div>
-            <p class="text-[11px] font-medium text-muted-foreground">抽取结果</p>
+            <p class="text-[11px] font-medium text-muted-foreground">{{ t("research.extraction.drawerValueLabel") }}</p>
             <p
               class="mt-1 rounded-md border border-border bg-muted/30 p-2.5 text-sm leading-relaxed text-foreground"
               data-test="extraction-drawer-value"
@@ -1388,19 +1431,23 @@ onBeforeUnmount(() => {
               <Badge
                 :variant="drawerCell.cell.evidence_scope === 'full_text' ? 'outline' : 'warning'"
               >
-                {{ drawerCell.cell.evidence_scope === "full_text" ? "基于全文分块" : "基于题录/摘要" }}
+                {{
+                  drawerCell.cell.evidence_scope === "full_text"
+                    ? t("research.extraction.drawerScopeFullText")
+                    : t("research.extraction.drawerScopeAbstract")
+                }}
               </Badge>
               <span
                 v-if="typeof drawerCell.cell.confidence === 'number'"
                 class="text-[11px] text-muted-foreground tabular-nums"
               >
-                把握 {{ Math.round(drawerCell.cell.confidence * 100) }}%
+                {{ t("research.extraction.drawerConfidence", { pct: Math.round(drawerCell.cell.confidence * 100) }) }}
               </span>
             </div>
           </div>
 
           <Alert v-if="drawerCell.cell.evidence_scope === 'abstract_only'" variant="warning">
-            该条文献来源于外部检索题录，仅读取了标题与摘要。
+            {{ t("research.extraction.drawerAbstractAlert") }}
           </Alert>
 
           <p
@@ -1408,11 +1455,11 @@ onBeforeUnmount(() => {
             class="inline-flex w-fit items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
             data-test="extraction-cell-locator"
           >
-            出处定位：{{ drawerLocatorLabel }}
+            {{ t("research.extraction.drawerLocator", { locator: drawerLocatorLabel }) }}
           </p>
 
           <div v-if="drawerHighlight.html" class="space-y-1.5">
-            <p class="text-[11px] font-medium text-muted-foreground">原文片段</p>
+            <p class="text-[11px] font-medium text-muted-foreground">{{ t("research.extraction.drawerPassageLabel") }}</p>
             <!-- highlightQuote 内部先做 HTML 转义，仅插入固定 class 的 <mark> -->
             <p
               class="rounded-md bg-muted/60 p-3 text-xs leading-relaxed text-foreground"
@@ -1423,13 +1470,13 @@ onBeforeUnmount(() => {
               v-if="drawerCell.cell.quote && !drawerHighlight.matched"
               class="text-[11px] text-muted-foreground"
             >
-              未在片段中精确匹配引文，已展示完整原文片段供核对。
+              {{ t("research.extraction.drawerQuoteUnmatched") }}
             </p>
           </div>
-          <p v-else class="text-muted-foreground">未附带原文片段。</p>
+          <p v-else class="text-muted-foreground">{{ t("research.extraction.drawerNoPassage") }}</p>
         </div>
         <footer class="flex items-center justify-between gap-2 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-          <span>方向键 ↑↓←→ 切换相邻已抽取单元格 · Esc 关闭</span>
+          <span>{{ t("research.extraction.drawerNavHint") }}</span>
           <div class="flex items-center gap-1">
             <Button
               type="button"
@@ -1439,7 +1486,7 @@ onBeforeUnmount(() => {
               data-test="extraction-drawer-prev"
               @click="navigateDrawerCell(-1, 0)"
             >
-              上一篇
+              {{ t("research.extraction.drawerPrev") }}
             </Button>
             <Button
               type="button"
@@ -1449,7 +1496,7 @@ onBeforeUnmount(() => {
               data-test="extraction-drawer-next"
               @click="navigateDrawerCell(1, 0)"
             >
-              下一篇
+              {{ t("research.extraction.drawerNext") }}
             </Button>
           </div>
         </footer>

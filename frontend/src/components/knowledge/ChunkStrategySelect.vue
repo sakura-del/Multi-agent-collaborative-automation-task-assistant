@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { ChunkStrategy } from "@/api/types";
+import { t as globalT } from "@/i18n";
 
 export interface ChunkStrategyOption {
   value: ChunkStrategy;
@@ -10,41 +11,53 @@ export interface ChunkStrategyOption {
   icon: "sparkles" | "align" | "layers";
 }
 
-const CHUNK_STRATEGY_OPTIONS: readonly ChunkStrategyOption[] = [
-  {
-    value: "recursive",
-    label: "智能分段",
-    shortLabel: "智能分段",
-    recommended: true,
-    hint: "优先按段落与标点切分，兼顾上下文完整度（通用学术论文首选）",
-    icon: "sparkles",
-  },
-  {
-    value: "fixed",
-    label: "固定长度分段",
-    shortLabel: "固定分段",
-    recommended: false,
-    hint: "按固定字符窗口切分，适合格式松散的扫描 OCR 文本",
-    icon: "align",
-  },
-  {
-    value: "semantic",
-    label: "按语义分段",
-    shortLabel: "语义分段",
-    recommended: false,
-    hint: "结合语义边界聚簇分段，适合跨段推导与公式密集文献",
-    icon: "layers",
-  },
-];
+type TranslateFn = (key: string) => string;
+
+/** 动态构建分块策略选项，确保运行时切换语言立即生效。 */
+export function buildChunkStrategyOptions(
+  translate: TranslateFn = globalT,
+): readonly ChunkStrategyOption[] {
+  return [
+    {
+      value: "recursive",
+      label: translate("knowledge.upload.strategies.recursive.label"),
+      shortLabel: translate("knowledge.upload.strategies.recursive.shortLabel"),
+      recommended: true,
+      hint: translate("knowledge.upload.strategies.recursive.hint"),
+      icon: "sparkles",
+    },
+    {
+      value: "fixed",
+      label: translate("knowledge.upload.strategies.fixed.label"),
+      shortLabel: translate("knowledge.upload.strategies.fixed.shortLabel"),
+      recommended: false,
+      hint: translate("knowledge.upload.strategies.fixed.hint"),
+      icon: "align",
+    },
+    {
+      value: "semantic",
+      label: translate("knowledge.upload.strategies.semantic.label"),
+      shortLabel: translate("knowledge.upload.strategies.semantic.shortLabel"),
+      recommended: false,
+      hint: translate("knowledge.upload.strategies.semantic.hint"),
+      icon: "layers",
+    },
+  ];
+}
 
 /** 按策略值查询展示元数据，供上传表单标签、摘要与问号说明复用（单一数据源）。 */
-export function getChunkStrategyOption(value: ChunkStrategy): ChunkStrategyOption {
-  return CHUNK_STRATEGY_OPTIONS.find((item) => item.value === value) ?? CHUNK_STRATEGY_OPTIONS[0];
+export function getChunkStrategyOption(
+  value: ChunkStrategy,
+  translate: TranslateFn = globalT,
+): ChunkStrategyOption {
+  const options = buildChunkStrategyOptions(translate);
+  return options.find((item) => item.value === value) ?? options[0];
 }
 </script>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { AlignJustify, Check, ChevronDown, Layers, Sparkles } from "lucide-vue-next";
 
 /**
@@ -69,12 +82,14 @@ const emit = defineEmits<{
   openChange: [open: boolean];
 }>();
 
+const { t } = useI18n();
 const menuOpen = ref(false);
 const wrapRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 
 const listboxId = computed(() => `${props.id}-listbox`);
-const currentOption = computed(() => getChunkStrategyOption(props.modelValue));
+const strategyOptions = computed(() => buildChunkStrategyOptions(t));
+const currentOption = computed(() => getChunkStrategyOption(props.modelValue, t));
 
 function iconFor(kind: ChunkStrategyOption["icon"]) {
   if (kind === "sparkles") return Sparkles;
@@ -133,7 +148,7 @@ function onTriggerKeydown(event: KeyboardEvent) {
     if (!menuOpen.value) {
       setOpen(true);
     } else {
-      const idx = CHUNK_STRATEGY_OPTIONS.findIndex((o) => o.value === props.modelValue);
+      const idx = strategyOptions.value.findIndex((o) => o.value === props.modelValue);
       focusOptionButton(event.key === "ArrowDown" ? idx + 1 : idx - 1);
     }
   } else if (event.key === "Escape" && menuOpen.value) {
@@ -247,7 +262,7 @@ onBeforeUnmount(() => {
           v-if="currentOption.recommended"
           class="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium leading-none text-primary"
         >
-          推荐
+          {{ t("knowledge.upload.strategies.recursive.recommendedBadge") }}
         </span>
       </span>
       <ChevronDown
@@ -268,12 +283,12 @@ onBeforeUnmount(() => {
         key="strategy-listbox"
         role="listbox"
         data-test="document-strategy-menu"
-        aria-label="选择分块策略"
+        :aria-label="t('knowledge.upload.selectStrategyAria')"
         class="absolute left-0 top-full z-40 mt-1.5 w-[min(308px,calc(100vw-2rem))] rounded-xl border border-border-strong/90 bg-popover p-1.5 text-popover-foreground shadow-raised dark:border-white/[0.11] dark:bg-[#14171D] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_20px_44px_-12px_rgba(0,0,0,0.78)] sm:left-auto sm:right-0"
         @keydown="onListboxKeydown"
       >
         <li
-          v-for="option in CHUNK_STRATEGY_OPTIONS"
+          v-for="option in strategyOptions"
           :key="option.value"
           role="option"
           :data-value="option.value"
@@ -309,7 +324,7 @@ onBeforeUnmount(() => {
                   v-if="option.recommended"
                   class="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium leading-none text-primary"
                 >
-                  推荐
+                  {{ t("knowledge.upload.strategies.recursive.recommendedBadge") }}
                 </span>
               </span>
               <p class="mt-1 text-[11px] leading-[1.45] text-muted-foreground">

@@ -1,10 +1,12 @@
 import type { WorkflowPreset } from "@/api/types";
+import { t } from "@/i18n";
 
 /**
  * 工作流预设唯一配置源（Issue #32）。
  *
  * 表单创建页（TaskCreateForm）与侧栏全局入口（GlobalPromptEntry）共用这份定义，
  * 避免两处维护不同的默认参数或文案导致行为漂移。
+ * 文本字段通过可枚举 getter 实时读取 i18n 词典，确保运行时语言切换立即生效。
  */
 export interface WorkflowPresetOption {
   id: WorkflowPreset;
@@ -21,14 +23,25 @@ export interface WorkflowPresetOption {
   };
 }
 
-export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = [
+interface PresetBaseConfig {
+  id: WorkflowPreset;
+  dictKey:
+    | "literature_review"
+    | "gap_analysis"
+    | "citation_verification"
+    | "citation_snowball"
+    | "thesis_proposal";
+  allowGlobalPrompt: boolean;
+  defaults: {
+    maxDocuments: number;
+    verifyReferences: boolean;
+  };
+}
+
+const PRESET_CONFIGS: readonly PresetBaseConfig[] = [
   {
     id: "literature_review",
-    label: "文献综述",
-    shortLabel: "文献综述",
-    description: "按主题系统检索文献、抽取证据并撰写带可回溯引用的综述正文。",
-    topicPlaceholder: "例如：检索增强生成与多智能体协作的质量评估",
-    promptPlaceholder: "一句话开始一篇综述…",
+    dictKey: "literature_review",
     allowGlobalPrompt: true,
     defaults: {
       maxDocuments: 20,
@@ -37,11 +50,7 @@ export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = [
   },
   {
     id: "research_gaps",
-    label: "研究空白分析",
-    shortLabel: "研究空白",
-    description: "重点挖掘证据薄弱点、结论冲突与未充分研究的问题，辅助选题与立项。",
-    topicPlaceholder: "例如：多模态大语言模型在医学影像诊断中的研究空白与争议",
-    promptPlaceholder: "输入研究方向，挖掘尚未解决的研究空白…",
+    dictKey: "gap_analysis",
     allowGlobalPrompt: true,
     defaults: {
       maxDocuments: 25,
@@ -50,11 +59,7 @@ export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = [
   },
   {
     id: "verify_citations",
-    label: "验证引用",
-    shortLabel: "验证引用",
-    description: "粘贴已有草稿或勾选知识库文档，直接核验参考文献真实性、撤稿风险与论断支撑度。",
-    topicPlaceholder: "例如：论文初稿第 2 章引用核验（留空将自动命名）",
-    promptPlaceholder: "粘贴待核验草稿…",
+    dictKey: "citation_verification",
     allowGlobalPrompt: false,
     defaults: {
       maxDocuments: 20,
@@ -63,11 +68,7 @@ export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = [
   },
   {
     id: "citation_snowballing",
-    label: "引文滚雪球",
-    shortLabel: "引文滚雪球",
-    description: "以种子论文为起点，通过 OpenAlex 双向追踪参考文献与后续施引工作。",
-    topicPlaceholder: "例如：以 Lewis et al. (2020) 为种子追踪 RAG 方法演进",
-    promptPlaceholder: "输入种子论文主题，沿引文网络滚雪球追踪…",
+    dictKey: "citation_snowball",
     allowGlobalPrompt: true,
     defaults: {
       maxDocuments: 30,
@@ -76,11 +77,7 @@ export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = [
   },
   {
     id: "thesis_proposal",
-    label: "开题报告",
-    shortLabel: "开题",
-    description: "按高校开题规范生成三段式开题报告，自动绘制技术路线图与进度三线表。",
-    topicPlaceholder: "例如：基于 STM32 的低功耗运动手环心率监测系统设计",
-    promptPlaceholder: "一句话描述论文选题，生成开题报告…",
+    dictKey: "thesis_proposal",
     allowGlobalPrompt: true,
     defaults: {
       maxDocuments: 20,
@@ -89,10 +86,44 @@ export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = [
   },
 ] as const;
 
+/** 构建带响应式文案 getter 的工作流预设对象，兼顾直接解构与语言热切换。 */
+function createPresetOption(config: PresetBaseConfig): WorkflowPresetOption {
+  const prefix = `tasks.presets.${config.dictKey}`;
+  return {
+    id: config.id,
+    get label(): string {
+      return t(`${prefix}.label`);
+    },
+    get shortLabel(): string {
+      return t(`${prefix}.shortLabel`);
+    },
+    get description(): string {
+      return t(`${prefix}.desc`);
+    },
+    get topicPlaceholder(): string {
+      return t(`${prefix}.topicPlaceholder`);
+    },
+    get promptPlaceholder(): string {
+      return t(`${prefix}.promptPlaceholder`);
+    },
+    allowGlobalPrompt: config.allowGlobalPrompt,
+    defaults: config.defaults,
+  };
+}
+
+export const WORKFLOW_PRESETS: readonly WorkflowPresetOption[] = PRESET_CONFIGS.map(
+  createPresetOption,
+);
+
 export const GLOBAL_PROMPT_PRESETS: readonly WorkflowPresetOption[] =
   WORKFLOW_PRESETS.filter((preset) => preset.allowGlobalPrompt !== false);
 
 export const DEFAULT_WORKFLOW_PRESET: WorkflowPreset = "literature_review";
+
+/** 获取当前语言下的全部工作流预设列表。 */
+export function getWorkflowPresets(): WorkflowPresetOption[] {
+  return WORKFLOW_PRESETS.map((preset) => ({ ...preset }));
+}
 
 export function getWorkflowPreset(id?: string | null): WorkflowPresetOption {
   return (

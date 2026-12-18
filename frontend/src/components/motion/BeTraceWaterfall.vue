@@ -14,6 +14,7 @@
  * startMs 相对首个节点开始时刻；时长 <1s 显示 ms。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useReducedMotion } from "motion-v";
 import { Brain, CircleAlert, Pause, Play, Search, Wrench, Clock3 } from "lucide-vue-next";
 
@@ -36,6 +37,8 @@ const props = defineProps<{
   spans: TraceSpan[];
 }>();
 
+const { t } = useI18n();
+
 const KIND_DOT: Record<string, string> = {
   planner: "bg-sky-500",
   search: "bg-amber-500",
@@ -52,14 +55,19 @@ const KIND_ICON: Record<string, typeof Search> = {
   validate: Clock3,
   review: Clock3,
 };
-const KIND_LABEL: Record<string, string> = {
-  planner: "智能体",
-  search: "文献检索",
-  extract: "模型生成",
-  write: "模型生成",
-  validate: "质量校验",
-  review: "智能体",
+const KIND_LABEL_KEY: Record<string, string> = {
+  planner: "common.motion.traceWaterfall.kinds.planner",
+  search: "common.motion.traceWaterfall.kinds.search",
+  extract: "common.motion.traceWaterfall.kinds.extract",
+  write: "common.motion.traceWaterfall.kinds.write",
+  validate: "common.motion.traceWaterfall.kinds.validate",
+  review: "common.motion.traceWaterfall.kinds.review",
 };
+
+function kindLabel(kind: string): string {
+  const key = KIND_LABEL_KEY[kind];
+  return key ? t(key) : kind;
+}
 
 /** 过滤：点击类型按钮 → 该类行变暗（beUI 的 dimmed 语义） */
 const dimmed = ref<Set<string>>(new Set());
@@ -83,8 +91,11 @@ const totalDurationMs = computed(() => {
   );
   return Math.max(1, end - start);
 });
-const totalTokensHint = computed(
-  () => `共 ${props.spans.length} 个节点 · ${formatDuration(totalDurationMs.value)}`
+const totalTokensHint = computed(() =>
+  t("common.motion.traceWaterfall.totalHint", {
+    count: props.spans.length,
+    duration: formatDuration(totalDurationMs.value),
+  }),
 );
 
 // ===== 播放头（rAF 循环、拖拽 range 实时跟手、越过前 span 变暗）=====
@@ -319,21 +330,25 @@ function spanIcon(kind: string) {
   <section
     data-test="trace-waterfall"
     class="w-full rounded-3xl border border-border bg-card"
-    aria-label="节点执行瀑布图"
+    :aria-label="t('common.motion.traceWaterfall.ariaLabel')"
   >
     <!-- Header：运行名 + 统计 -->
     <div class="flex flex-wrap items-end justify-between gap-3 border-b border-border px-4 py-3">
       <div>
         <p class="font-mono text-[10px] text-muted-foreground">{{ runName }}</p>
-        <h3 class="text-xl font-medium leading-6">节点执行轨迹</h3>
+        <h3 class="text-xl font-medium leading-6">{{ t("common.motion.traceWaterfall.title") }}</h3>
       </div>
       <dl class="flex gap-4 text-right">
         <div>
-          <dt class="text-[10px] tracking-wide text-muted-foreground">总耗时</dt>
+          <dt class="text-[10px] tracking-wide text-muted-foreground">
+            {{ t("common.motion.traceWaterfall.totalDuration") }}
+          </dt>
           <dd class="font-mono text-sm tabular-nums">{{ formatDuration(totalDurationMs) }}</dd>
         </div>
         <div>
-          <dt class="text-[10px] tracking-wide text-muted-foreground">节点数</dt>
+          <dt class="text-[10px] tracking-wide text-muted-foreground">
+            {{ t("common.motion.traceWaterfall.nodeCount") }}
+          </dt>
           <dd class="font-mono text-sm tabular-nums">{{ spans.length }}</dd>
         </div>
       </dl>
@@ -351,7 +366,7 @@ function spanIcon(kind: string) {
         @click="toggleKind(kind)"
       >
         <span class="size-2 rounded-full" :class="KIND_DOT[kind] ?? 'bg-primary'" />
-        {{ KIND_LABEL[kind] ?? kind }}
+        {{ kindLabel(kind) }}
       </button>
       <span class="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
         <Clock3 class="size-3" />
@@ -394,7 +409,7 @@ function spanIcon(kind: string) {
           class="peer absolute inset-0 h-full w-full cursor-col-resize appearance-none opacity-0 [&::-webkit-slider-thumb]:hidden"
           :max="totalDurationMs"
           step="50"
-          aria-label="拖拽播放头"
+          :aria-label="t('common.motion.traceWaterfall.scrubAria')"
           :aria-valuetext="currentTimeLabel"
           @input="onScrub"
           @change="isScrubbing = false"
@@ -408,7 +423,11 @@ function spanIcon(kind: string) {
         type="button"
         data-test="trace-replay"
         class="relative inline-flex size-7 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        :aria-label="playing ? '暂停回放' : '回放'"
+        :aria-label="
+          playing
+            ? t('common.motion.traceWaterfall.pauseAria')
+            : t('common.motion.traceWaterfall.replayAria')
+        "
         @click="playing ? stopPlayback() : replay()"
       >
         <Pause :class="playing ? 'opacity-100' : 'opacity-0'" class="size-3.5" />
@@ -421,7 +440,9 @@ function spanIcon(kind: string) {
       <div class="relative [--trace-col-offset:12.75rem] md:[--trace-col-offset:14.75rem]">
         <!-- 时间轴刻度 -->
         <div class="hidden sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] md:grid-cols-[14rem_minmax(0,1fr)] sm:items-center sm:gap-3 pb-1">
-          <span class="text-[10px] tracking-wide text-muted-foreground">节点</span>
+          <span class="text-[10px] tracking-wide text-muted-foreground">
+            {{ t("common.motion.traceWaterfall.nodeCol") }}
+          </span>
           <div class="relative h-3">
             <span
               v-for="tick in 5"
@@ -444,7 +465,7 @@ function spanIcon(kind: string) {
             <CircleAlert
               v-if="span.status === 'failed'"
               class="size-3 shrink-0 text-rose-500"
-              aria-label="失败"
+              :aria-label="t('common.motion.traceWaterfall.failedAria')"
             />
           </div>
           <div class="relative h-6">
@@ -470,7 +491,9 @@ function spanIcon(kind: string) {
             </span>
           </div>
         </div>
-        <p v-if="!spans.length" class="py-4 text-sm text-muted-foreground">暂无执行数据。</p>
+        <p v-if="!spans.length" class="py-4 text-sm text-muted-foreground">
+          {{ t("common.motion.traceWaterfall.empty") }}
+        </p>
         <div
           v-if="playheadVisible"
           data-test="trace-playhead-track"

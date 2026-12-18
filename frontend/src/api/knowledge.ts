@@ -1,6 +1,7 @@
 import { isAxiosError } from "axios";
 
 import api from "./client";
+import { t } from "@/i18n";
 import type {
   ChunkStrategy,
   KnowledgeDocument,
@@ -112,9 +113,7 @@ export const knowledgeApi = {
           if (recoveredAfterRetry) {
             return recoveredAfterRetry;
           }
-          throw new Error(
-            "网络连接中断，上传未完成；请检查网络后重试。若刷新页面后「知识库」里已有该文档，则无需重复上传"
-          );
+          throw new Error(t("knowledge.errors.networkUploadLost"));
         }
       }
     };
@@ -157,7 +156,7 @@ export const knowledgeApi = {
           return doc;
         }
         if (doc.index_status === "failed") {
-          throw new Error(doc.failure_reason || "文档解析失败，请检查文件格式后重试");
+          throw new Error(doc.failure_reason || t("knowledge.errors.parseFailed"));
         }
       } catch (error) {
         // 轮询期间的瞬时断网不应把「后台已成功解析」的文档判成失败（2026-12-01 事故）
@@ -171,7 +170,7 @@ export const knowledgeApi = {
       }
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
-    throw new Error("文档仍在后台解析中，稍后到「知识库」查看结果");
+    throw new Error(t("knowledge.errors.stillIndexing"));
   },
 
   /** 按标题查最近窗口内已入库的上传文档（上传/轮询断网后的核对）。 */

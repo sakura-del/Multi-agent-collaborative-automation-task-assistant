@@ -1,4 +1,5 @@
 import api from "./client";
+import { isEnglishLocale, t } from "@/i18n";
 import type {
   LibraryItemOut,
   LibraryListOut,
@@ -51,7 +52,7 @@ export async function saveLibraryItems(
     { validateStatus: (status) => status < 400 || status === 400 }
   );
   if (response.status === 400) {
-    throw new Error(saveRejectionDetail(response.data) ?? "保存失败（400）");
+    throw new Error(saveRejectionDetail(response.data) ?? t("research.api.librarySaveFailed"));
   }
   return response.data;
 }
@@ -80,7 +81,7 @@ export async function updateLibraryItem(
     { validateStatus: (status) => status < 400 || status === 400 }
   );
   if (response.status === 400) {
-    throw new Error(saveRejectionDetail(response.data) ?? "修改后不符合入库条件");
+    throw new Error(saveRejectionDetail(response.data) ?? t("research.api.libraryUpdateRejected"));
   }
   return response.data;
 }
@@ -106,7 +107,7 @@ export function saveRejectionDetail(data: unknown): string | null {
     const reasons = detail
       .map((item) => (item && typeof item === "object" ? (item as { msg?: unknown }).msg : item))
       .filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-    return reasons.length ? reasons.join("；") : null;
+    return reasons.length ? reasons.join(isEnglishLocale() ? "; " : "；") : null;
   }
   return null;
 }

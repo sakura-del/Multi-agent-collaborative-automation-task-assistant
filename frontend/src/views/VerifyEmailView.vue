@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { CircleCheck, Loader2, MailCheck } from "lucide-vue-next";
 
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
+import LocaleSwitcher from "@/components/common/LocaleSwitcher.vue";
 import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,9 @@ import { formatDateTime } from "@/utils/task-status";
 // ⚠️ 测试契约（不要改）：data-test="verify-error" / "verify-success" /
 // "verify-message" / "verify-request"。
 const props = withDefaults(defineProps<{ token?: string }>(), { token: "" });
+
+const { t, locale } = useI18n();
+const loginRouteName = computed(() => (locale.value === "en" ? "login-en" : "login"));
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -53,7 +58,7 @@ async function handleConfirm() {
     message.value = result.message;
     confirmed.value = true;
   } catch (err) {
-    error.value = (err as Error).message || "邮箱验证失败";
+    error.value = (err as Error).message || t("public.auth.verifyFailed");
   } finally {
     confirming.value = false;
   }
@@ -61,7 +66,7 @@ async function handleConfirm() {
 
 async function handleRequest() {
   if (!email.value.trim()) {
-    error.value = "请先填写注册时的邮箱";
+    error.value = t("public.auth.verifyEmailRequired");
     return;
   }
   requesting.value = true;
@@ -72,7 +77,7 @@ async function handleRequest() {
     const result = await requestEmailVerification(email.value.trim());
     message.value = result.message;
   } catch (err) {
-    error.value = (err as Error).message || "发送验证邮件失败";
+    error.value = (err as Error).message || t("public.auth.verifySendFailed");
   } finally {
     requesting.value = false;
   }
@@ -90,14 +95,15 @@ function openResendForm() {
   <!-- 公共页不在 AppLayout 内，必须自己铺背景并显式声明前景色：
        否则深色主题下标题会继承浅色主题的 --foreground（近黑），对比度掉到 1.06（issue #76）。 -->
   <div class="relative flex min-h-dvh items-start justify-center bg-background px-4 pt-16 pb-10 text-foreground sm:pt-10">
-    <div class="absolute top-4 right-4 z-20 sm:top-6 sm:right-8">
+    <div class="absolute top-4 right-4 z-20 flex items-center gap-2 sm:top-6 sm:right-8">
+      <LocaleSwitcher variant="pill" placement="bottom-end" test-prefix="auth-locale" />
       <ThemeModeMenu test-prefix="auth-theme-mode" />
     </div>
     <section class="w-full max-w-md rounded-lg border border-border bg-card p-5 text-card-foreground sm:p-6">
       <header class="mb-4">
-        <h1 class="text-lg font-semibold tracking-tight text-foreground">邮箱验证</h1>
+        <h1 class="text-lg font-semibold tracking-tight text-foreground">{{ t("public.auth.verifyTitle") }}</h1>
         <p class="mt-0.5 text-sm text-muted-foreground">
-          验证邮箱后即可完整使用账号功能。邮件里的链接有效期 24 小时，过期可重新发送。
+          {{ t("public.auth.verifySubtitle") }}
         </p>
       </header>
 
@@ -111,16 +117,16 @@ function openResendForm() {
       >
         <Button type="button" size="sm" data-test="verify-resend" @click="openResendForm">
           <MailCheck :size="15" aria-hidden="true" />
-          <span>重新发送验证邮件</span>
+          <span>{{ t("public.auth.verifyResendBtn") }}</span>
         </Button>
         <Button
           type="button"
           variant="ghost"
           size="sm"
           data-test="verify-back-login"
-          @click="router.push({ name: 'login' })"
+          @click="router.push({ name: loginRouteName })"
         >
-          返回登录页
+          {{ t("public.auth.backToLoginPage") }}
         </Button>
       </div>
 
@@ -144,23 +150,23 @@ function openResendForm() {
       size="sm"
       class="mb-3"
       data-test="verify-next-cta"
-      @click="router.push({ name: auth.user ? 'tasks' : 'login' })"
+      @click="router.push({ name: auth.user ? 'tasks' : loginRouteName })"
     >
-      {{ auth.user ? "进入工作台" : "前往登录" }}
+      {{ auth.user ? t("public.auth.enterWorkspace") : t("public.auth.goToLogin") }}
     </Button>
 
     <p v-if="confirming" class="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-      <span>正在验证…</span>
+      <span>{{ t("public.auth.verifyingEmail") }}</span>
     </p>
 
     <template v-if="isAlreadyVerified">
       <Alert variant="success" class="mb-4" data-test="verify-already-verified">
         <CircleCheck />
         <div class="space-y-0.5">
-          <p class="font-medium">当前邮箱已通过验证</p>
+          <p class="font-medium">{{ t("public.auth.alreadyVerifiedTitle") }}</p>
           <p class="text-xs opacity-90">
-            {{ auth.user?.email }} · 验证于 {{ formatDateTime(auth.user?.email_verified_at) }}
+            {{ t("public.auth.verifiedAtMeta", { email: auth.user?.email ?? "", time: formatDateTime(auth.user?.email_verified_at) }) }}
           </p>
         </div>
       </Alert>
@@ -170,18 +176,18 @@ function openResendForm() {
         data-test="verify-back-tasks"
         @click="router.push({ name: 'tasks' })"
       >
-        返回工作台
+        {{ t("public.auth.backToWorkspace") }}
       </Button>
     </template>
 
     <template v-else-if="!props.token || showRequestForm">
       <div class="mb-3 space-y-1.5">
-        <Label for="verify-email">注册邮箱</Label>
+        <Label for="verify-email">{{ t("public.auth.resetEmailLabel") }}</Label>
         <Input
           id="verify-email"
           v-model="email"
           type="email"
-          placeholder="you@example.com"
+          :placeholder="t('public.auth.verifyEmailPlaceholder')"
           autocomplete="email"
           data-test="verify-email-input"
         />
@@ -195,7 +201,7 @@ function openResendForm() {
       >
         <Loader2 v-if="requesting" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <MailCheck v-else :size="15" aria-hidden="true" />
-        <span>{{ requesting ? "发送中…" : "重发验证邮件" }}</span>
+        <span>{{ requesting ? t("public.auth.sendingCode") : t("public.auth.resendVerifyShort") }}</span>
       </Button>
     </template>
     </section>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { HTMLAttributes } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, ChevronDown } from "lucide-vue-next";
 
 import { cn } from "@/lib/utils";
@@ -39,7 +40,7 @@ const props = withDefaults(
   }>(),
   {
     id: undefined,
-    placeholder: "请选择…",
+    placeholder: undefined,
     disabled: false,
     size: "md",
     align: "left",
@@ -60,6 +61,7 @@ const emit = defineEmits<{
 
 defineOptions({ inheritAttrs: false });
 
+const { t } = useI18n();
 const menuOpen = ref(false);
 const wrapRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -67,11 +69,15 @@ const triggerRef = ref<HTMLButtonElement | null>(null);
 const fallbackUid = `vp-select-${Math.random().toString(36).slice(2, 9)}`;
 const listboxId = computed(() => `${props.id ?? props.testId ?? fallbackUid}-listbox`);
 
+const resolvedPlaceholder = computed(
+  () => props.placeholder ?? t("common.actions.selectPlaceholder"),
+);
+
 const matchedOption = computed(() =>
   props.options.find((item) => item.value === props.modelValue),
 );
 
-const displayLabel = computed(() => matchedOption.value?.label ?? props.placeholder);
+const displayLabel = computed(() => matchedOption.value?.label ?? resolvedPlaceholder.value);
 const isPlaceholderShown = computed(() => !matchedOption.value);
 
 function optionTestId(value: string): string | undefined {
@@ -251,7 +257,7 @@ onBeforeUnmount(() => {
         :id="listboxId"
         role="listbox"
         :data-test="testId ? `${testId}-menu` : undefined"
-        :aria-label="ariaLabel || placeholder"
+        :aria-label="ariaLabel || resolvedPlaceholder"
         :class="
           cn(
             'absolute z-50 max-h-60 w-full min-w-[160px] overflow-y-auto rounded-xl border border-border-strong/90 bg-popover p-1.5 text-popover-foreground shadow-raised dark:border-white/[0.11] dark:bg-[#14171D] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_20px_44px_-12px_rgba(0,0,0,0.78)]',

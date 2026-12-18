@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { CheckCircle2, Circle, Loader2, SlidersHorizontal } from "lucide-vue-next";
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import BeAgentPlan from "@/components/motion/BeAgentPlan.vue";
@@ -59,12 +60,14 @@ const props = withDefaults(
   }
 );
 
-const PLANNING_STEPS = [
-  { key: "binding_model", label: "加载模型与任务配置" },
-  { key: "generating_plan", label: "拆解研究问题、检索式与 DAG" },
-  { key: "validating_contract", label: "校验契约与依赖无环性" },
-  { key: "persisting_plan", label: "保存规划并准备确认" },
-] as const;
+const { t } = useI18n();
+
+const planningSteps = computed(() => [
+  { key: "binding_model", label: t("tasks.plan.steps.binding_model") },
+  { key: "generating_plan", label: t("tasks.plan.steps.generating_plan") },
+  { key: "validating_contract", label: t("tasks.plan.steps.validating_contract") },
+  { key: "persisting_plan", label: t("tasks.plan.steps.persisting_plan") },
+]);
 
 const STAGE_ORDER: Record<string, number> = {
   binding_model: 0,
@@ -140,17 +143,17 @@ function submitCustomRegenerate() {
 /** 不可确认规划时按真实执行阶段给出准确说明，避免已完成任务误报「已暂停在执行阶段」（Issue #55）。 */
 const approveHint = computed(() => {
   if (props.planStatus === "completed") {
-    return "该规划已确认并执行完成，可切到「执行」或「结果」页查看完整产出。";
+    return t("tasks.plan.approveHintCompleted");
   }
   if (props.planStatus === "running") {
-    return "该规划已确认，任务正在执行中，可切到「执行」页查看实时进度。";
+    return t("tasks.plan.approveHintRunning");
   }
   if (props.planStatus === "failed") {
     return props.canReplan
-      ? "该规划已确认，任务已暂停在执行阶段；请到「执行」页重试失败的节点，或点上方「重新生成」换一版规划。"
-      : "该规划已确认，任务已暂停在执行阶段；请到「执行」页检查失败的节点。";
+      ? t("tasks.plan.approveHintFailedReplan")
+      : t("tasks.plan.approveHintFailed");
   }
-  return "该规划已确认，当前任务状态不可重复确认规划。";
+  return t("tasks.plan.approveHintDefault");
 });
 </script>
 
@@ -174,7 +177,12 @@ const approveHint = computed(() => {
             {{ props.plan.topic }}
           </h2>
           <p class="mt-0.5 text-sm text-muted-foreground">
-            规划版本 v{{ props.plan.version }} · {{ props.plan.nodes.length }} 个节点
+            {{
+              t("tasks.plan.versionMeta", {
+                version: props.plan.version,
+                count: props.plan.nodes.length,
+              })
+            }}
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -183,11 +191,11 @@ const approveHint = computed(() => {
             variant="outline"
             data-test="plan-regenerate"
             type="button"
-            title="丢弃当前规划并重新生成新版本"
+            :title="t('tasks.plan.regenerateTitle')"
             :disabled="props.pending"
             @click="triggerDefaultRegenerate"
           >
-            重新生成
+            {{ t("tasks.plan.regenerate") }}
           </Button>
           <Button
             v-if="props.canReplan"
@@ -200,7 +208,7 @@ const approveHint = computed(() => {
             @click="customReplanOpen = !customReplanOpen"
           >
             <SlidersHorizontal :size="14" aria-hidden="true" />
-            <span>带要求重规划</span>
+            <span>{{ t("tasks.plan.customReplanToggle") }}</span>
           </Button>
           <Button
             v-if="props.canApprove"
@@ -209,7 +217,7 @@ const approveHint = computed(() => {
             :disabled="props.pending"
             @click="emit('approve', props.plan.version)"
           >
-            确认规划
+            {{ t("tasks.plan.approve") }}
           </Button>
         </div>
       </header>
@@ -221,10 +229,10 @@ const approveHint = computed(() => {
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <label for="plan-replan-instructions" class="text-xs font-medium text-foreground">
-              定向重规划要求（选填）
+              {{ t("tasks.plan.customReplanLabel") }}
             </label>
             <span class="text-[11px] text-muted-foreground">
-              将丢弃当前规划并按新要求重新拆解问题与 DAG（预计 15–40 秒）
+              {{ t("tasks.plan.customReplanHint") }}
             </span>
           </div>
           <textarea
@@ -233,7 +241,7 @@ const approveHint = computed(() => {
             data-test="plan-replan-instructions"
             rows="2"
             maxlength="500"
-            placeholder="例如：增加近三年中文核心期刊对比、侧重方法消融实验维度…"
+            :placeholder="t('tasks.plan.customReplanPlaceholder')"
             class="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             @keydown.ctrl.enter.prevent="submitCustomRegenerate"
             @keydown.meta.enter.prevent="submitCustomRegenerate"
@@ -245,7 +253,7 @@ const approveHint = computed(() => {
               size="sm"
               @click="customReplanOpen = false"
             >
-              取消
+              {{ t("common.actions.cancel") }}
             </Button>
             <Button
               type="button"
@@ -254,7 +262,7 @@ const approveHint = computed(() => {
               :disabled="props.pending"
               @click="submitCustomRegenerate"
             >
-              按要求重新生成
+              {{ t("tasks.plan.customReplanSubmit") }}
             </Button>
           </div>
         </div>
@@ -265,7 +273,7 @@ const approveHint = computed(() => {
         data-test="plan-approve-expectation"
         class="text-xs text-muted-foreground"
       >
-        确认规划后将锁定研究问题与任务 DAG，并立即依次启动检索、证据抽取与综述撰写。
+        {{ t("tasks.plan.approveExpectation") }}
       </p>
 
       <!-- 只有 waiting_approval 能确认；其它状态给出真实原因，而不是让用户点了报错 -->
@@ -279,7 +287,7 @@ const approveHint = computed(() => {
 
       <div class="grid gap-3 md:grid-cols-3">
         <Card class="gap-1.5 p-3">
-          <h3 class="mb-1.5 text-sm font-medium">研究问题</h3>
+          <h3 class="mb-1.5 text-sm font-medium">{{ t("tasks.plan.questionsTitle") }}</h3>
           <ol class="list-decimal space-y-1 pl-4 text-sm text-muted-foreground">
             <li v-for="question in props.plan.research_questions" :key="question">
               {{ question }}
@@ -287,13 +295,13 @@ const approveHint = computed(() => {
           </ol>
         </Card>
         <Card class="gap-1.5 p-3">
-          <h3 class="mb-1.5 text-sm font-medium">检索式</h3>
+          <h3 class="mb-1.5 text-sm font-medium">{{ t("tasks.plan.queriesTitle") }}</h3>
           <ul class="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
             <li v-for="query in props.plan.search_queries" :key="query">{{ query }}</li>
           </ul>
         </Card>
         <Card class="gap-1.5 p-3">
-          <h3 class="mb-1.5 text-sm font-medium">验收标准</h3>
+          <h3 class="mb-1.5 text-sm font-medium">{{ t("tasks.plan.criteriaTitle") }}</h3>
           <ul class="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
             <li v-for="item in props.plan.acceptance_criteria" :key="item">{{ item }}</li>
           </ul>
@@ -301,7 +309,7 @@ const approveHint = computed(() => {
       </div>
 
       <section class="flex flex-col gap-2">
-        <h3 class="text-sm font-medium">执行计划</h3>
+        <h3 class="text-sm font-medium">{{ t("tasks.plan.executionPlanTitle") }}</h3>
         <BeAgentPlan
           :title="props.plan.topic"
           :steps="props.steps ?? []"
@@ -312,7 +320,7 @@ const approveHint = computed(() => {
           @retry="emit('retry', $event)"
         />
         <details class="mt-1 rounded-lg border border-border/70 bg-card/50 px-3 py-2">
-          <summary class="cursor-pointer text-xs text-muted-foreground">查看经典 DAG 视图</summary>
+          <summary class="cursor-pointer text-xs text-muted-foreground">{{ t("tasks.plan.classicDagSummary") }}</summary>
           <div class="mt-2">
             <TaskDag :nodes="props.plan.nodes" />
           </div>
@@ -333,17 +341,17 @@ const approveHint = computed(() => {
             aria-hidden="true"
           />
           <span class="text-sm font-medium text-foreground" data-test="plan-progress-message">
-            {{ props.planningProgress?.message ?? "正在规划研究问题、检索式与任务 DAG…" }}
+            {{ props.planningProgress?.message ?? t("tasks.plan.progressFallback") }}
           </span>
         </div>
         <span class="text-xs tabular-nums text-muted-foreground" data-test="plan-progress-elapsed">
-          已等待 {{ elapsedSeconds }}s
+          {{ t("tasks.plan.elapsedSeconds", { seconds: elapsedSeconds }) }}
         </span>
       </div>
 
       <ol class="grid gap-2 sm:grid-cols-2">
         <li
-          v-for="(step, idx) in PLANNING_STEPS"
+          v-for="(step, idx) in planningSteps"
           :key="step.key"
           :data-test="`plan-progress-step-${step.key}`"
           :data-state="idx < activeStepIndex ? 'done' : idx === activeStepIndex ? 'active' : 'pending'"
@@ -368,17 +376,17 @@ const approveHint = computed(() => {
       </ol>
 
       <p v-if="elapsedSeconds >= 30" class="text-xs text-muted-foreground">
-        复杂主题或模型高峰期规划耗时较长，可离开页面稍后回来，或在左侧继续发起其他任务。
+        {{ t("tasks.plan.longWaitHint") }}
       </p>
     </Card>
 
     <EmptyState
       v-else
-      :title="props.blocked ? '规划没有生成' : '暂无规划'"
+      :title="props.blocked ? t('tasks.plan.blockedTitle') : t('tasks.plan.emptyTitle')"
       :description="
         props.blocked
-          ? '任务在规划阶段停下，具体原因见页面顶部提示。处理后再点「重新规划」。'
-          : '任务进入规划阶段后，这里会展示研究问题、检索式与任务 DAG。'
+          ? t('tasks.plan.blockedDesc')
+          : t('tasks.plan.emptyDesc')
       "
     >
       <!-- 没有规划时唯一能做的事：让后端重新走一遍规划（规划失败时没有任何
@@ -391,7 +399,7 @@ const approveHint = computed(() => {
         :disabled="props.pending"
         @click="emit('regenerate')"
       >
-        {{ props.blocked ? "重新规划" : "重新生成" }}
+        {{ props.blocked ? t("tasks.plan.replanBtn") : t("tasks.plan.regenerate") }}
       </Button>
     </EmptyState>
   </section>

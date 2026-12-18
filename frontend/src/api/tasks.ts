@@ -1,4 +1,5 @@
 import api from "./client";
+import { t } from "@/i18n";
 import { saveRejectionDetail } from "./reference-library";
 import type {
   CorpusItemInput,
@@ -313,7 +314,7 @@ export const taskApi = {
       { validateStatus: (status) => status < 400 || status === 400 }
     );
     if (response.status === 400) {
-      throw new Error(saveRejectionDetail(response.data) ?? "存入引用库失败（400）");
+      throw new Error(saveRejectionDetail(response.data) ?? t("tasks.api.saveToLibraryFailed"));
     }
     return response.data;
   },

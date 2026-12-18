@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Clock, Loader2, Mail, RefreshCw } from "lucide-vue-next";
 
 import { taskApi } from "@/api/tasks";
@@ -25,6 +26,7 @@ import { renderMarkdown } from "@/utils/markdown";
 // 为它伪造一条 task_status 事件会污染状态机语义；一次刷新通常 10–60 秒，
 // 3 秒轮询足够，且离开页面就自动停。
 const props = defineProps<{ taskId: string; status: string }>();
+const { t, locale } = useI18n();
 
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLLS = 40; // 2 分钟，超过就停（避免页面挂着无限打接口）
@@ -140,7 +142,7 @@ async function startRefresh() {
     runs.value = [created, ...runs.value];
     polls = 0;
     schedulePoll();
-    toastInfo("已启动增量检索");
+    toastInfo(t("tasks.refresh.startedToast"));
   } catch (error) {
     errorMessage.value = (error as Error).message;
   } finally {
@@ -168,7 +170,7 @@ async function saveRoutine(patch: Partial<Pick<TaskRoutine, "enabled" | "cadence
       cadence: optimistic.cadence,
       notify: optimistic.notify,
     });
-    toastSuccess("已保存定时排期");
+    toastSuccess(t("tasks.refresh.routineSavedToast"));
   } catch (error) {
     routine.value = current ? { ...current } : null;
     await nextTick();
@@ -178,7 +180,7 @@ async function saveRoutine(patch: Partial<Pick<TaskRoutine, "enabled" | "cadence
     if (notifyInputRef.value) {
       notifyInputRef.value.checked = current?.notify === "email";
     }
-    errorMessage.value = (error as Error).message || "定时排期保存失败";
+    errorMessage.value = (error as Error).message || t("tasks.refresh.routineSaveFailed");
     toastError(errorMessage.value);
   } finally {
     savingRoutine.value = false;
@@ -210,17 +212,27 @@ function toggleRun(run: TaskRefreshRun) {
   expandedRunId.value = isOpen(run) ? "none" : run.id;
 }
 
-const CADENCE_LABEL: Record<string, string> = { weekly: "每周", monthly: "每月" };
-const CADENCE_OPTIONS: readonly SelectOption[] = Object.entries(CADENCE_LABEL).map(
-  ([value, label]) => ({ value, label }),
-);
+const cadenceOptions = computed<readonly SelectOption[]>(() => [
+  { value: "weekly", label: t("tasks.refresh.cadences.weekly") },
+  { value: "monthly", label: t("tasks.refresh.cadences.monthly") },
+]);
 
 /** 一行状态文案：新增几篇 / 无新增 / 失败 / 进行中。 */
 function runSummary(run: TaskRefreshRun): string {
-  if (run.status === "running") return "正在检索…";
-  if (run.status === "failed") return run.error ? `失败：${run.error}` : "失败";
-  if (run.new_count === 0) return `本期无新增（命中 ${run.hits_total}，重复 ${run.duplicate_count}）`;
-  return `新增 ${run.new_count} 篇（命中 ${run.hits_total}，重复 ${run.duplicate_count}）`;
+  if (run.status === "running") return t("tasks.refresh.runRunning");
+  if (run.status === "failed") {
+    return run.error
+      ? t("tasks.refresh.runFailedWithReason", { reason: run.error })
+      : t("tasks.refresh.runFailed");
+  }
+  if (run.new_count === 0) {
+    return t("tasks.refresh.runNoNew", { hits: run.hits_total, dup: run.duplicate_count });
+  }
+  return t("tasks.refresh.runAdded", {
+    added: run.new_count,
+    hits: run.hits_total,
+    dup: run.duplicate_count,
+  });
 }
 
 watch(
@@ -263,11 +275,11 @@ onBeforeUnmount(stopPolling);
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <p class="text-[9px] font-semibold tracking-[0.16em] text-primary">
-          持续追踪
+          {{ t("tasks.refresh.eyebrow") }}
         </p>
-        <h2 class="mt-1 font-display text-base font-medium">持续更新</h2>
+        <h2 class="mt-1 font-display text-base font-medium">{{ t("tasks.refresh.title") }}</h2>
         <p class="mt-1 text-xs text-muted-foreground">
-          只检索上次之后的新文献，生成增量摘要，不改动已完成的正文。
+          {{ t("tasks.refresh.desc") }}
         </p>
       </div>
       <Button
@@ -278,7 +290,7 @@ onBeforeUnmount(stopPolling);
       >
         <Loader2 v-if="starting || refreshing" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <RefreshCw v-else :size="14" aria-hidden="true" />
-        <span>{{ refreshing ? "检索中…" : "再次检索新文献" }}</span>
+        <span>{{ refreshing ? t("tasks.refresh.refreshing") : t("tasks.refresh.refreshNow") }}</span>
       </Button>
     </div>
 
@@ -307,7 +319,7 @@ onBeforeUnmount(stopPolling);
       data-test="refresh-poll-timeout"
       class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
     >
-      <span>后台仍在检索中，已暂停自动轮询。</span>
+      <span>{{ t("tasks.refresh.pollTimeout") }}</span>
       <Button
         type="button"
         variant="outline"
@@ -316,7 +328,7 @@ onBeforeUnmount(stopPolling);
         :disabled="loading"
         @click="loadAll()"
       >
-        刷新状态
+        {{ t("tasks.refresh.manualCheck") }}
       </Button>
     </div>
 
@@ -335,17 +347,17 @@ onBeforeUnmount(stopPolling);
           :disabled="savingRoutine"
           @change="toggleEnabled"
         />
-        <span>定时重跑</span>
+        <span>{{ t("tasks.refresh.routineToggle") }}</span>
       </label>
 
       <div class="inline-flex items-center gap-2 text-xs text-muted-foreground">
-        <label for="routine-cadence">频率</label>
+        <label for="routine-cadence">{{ t("tasks.refresh.cadenceLabel") }}</label>
         <Select
           id="routine-cadence"
           :model-value="routine?.cadence ?? 'weekly'"
-          :options="CADENCE_OPTIONS"
+          :options="cadenceOptions"
           test-id="routine-cadence"
-          aria-label="定时重跑频率"
+          :aria-label="t('tasks.refresh.cadenceAria')"
           size="sm"
           trigger-class="h-7 px-2"
           class="min-w-[84px]"
@@ -365,7 +377,7 @@ onBeforeUnmount(stopPolling);
           @change="toggleNotify"
         />
         <Mail :size="12" aria-hidden="true" />
-        有新证据时邮件通知
+        {{ t("tasks.refresh.notifyEmail") }}
       </label>
 
       <span
@@ -374,7 +386,7 @@ onBeforeUnmount(stopPolling);
         class="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground"
       >
         <Clock :size="12" aria-hidden="true" />
-        下次：{{ formatDateTime(routine.next_run_at) }}
+        {{ t("tasks.refresh.nextRunPrefix") }}{{ formatDateTime(routine.next_run_at) }}
       </span>
     </div>
 
@@ -385,14 +397,18 @@ onBeforeUnmount(stopPolling);
       class="mt-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
     >
       <p v-if="memoryBrief.open_gaps?.length">
-        已跟踪 {{ memoryBrief.open_gaps.length }} 项待补研究空白（增量汇报时自动对照）
+        {{ t("tasks.refresh.openGapsCount", { count: memoryBrief.open_gaps.length }) }}
       </p>
       <p
         v-if="staleQueries.length"
         data-test="routine-stale-queries"
         class="mt-1 text-amber-700 dark:text-amber-400"
       >
-        以下检索式已连续 3 期无新增文献，建议调整：{{ staleQueries.join("；") }}
+        {{
+          t("tasks.refresh.staleQueriesHint", {
+            queries: staleQueries.join(locale === "en" ? "; " : "；"),
+          })
+        }}
       </p>
     </div>
 
@@ -414,12 +430,18 @@ onBeforeUnmount(stopPolling);
             {{ formatDateTime(run.finished_at ?? run.started_at) }}
           </span>
           <span class="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            {{ run.trigger === "schedule" ? "定时" : "手动" }}
+            {{
+              run.trigger === "schedule"
+                ? t("tasks.refresh.triggerSchedule")
+                : t("tasks.refresh.triggerManual")
+            }}
           </span>
           <span v-if="run.status === 'completed' && !run.citation_ok" class="text-[10px] text-warning">
-            摘要已回落为清单
+            {{ t("tasks.refresh.fallbackListBadge") }}
           </span>
-          <span class="ml-auto text-muted-foreground">{{ isOpen(run) ? "收起" : "展开" }}</span>
+          <span class="ml-auto text-muted-foreground">{{
+            isOpen(run) ? t("tasks.refresh.collapse") : t("tasks.refresh.expand")
+          }}</span>
         </button>
 
         <!-- 本轮摘要（Markdown 渲染，renderMarkdown 内部已消毒） -->
@@ -438,7 +460,11 @@ onBeforeUnmount(stopPolling);
         class="text-xs text-primary underline underline-offset-2 hover:opacity-85"
         @click="showAllRuns = !showAllRuns"
       >
-        {{ showAllRuns ? "仅看最近 5 条" : `展开全部 ${runs.length} 条记录` }}
+        {{
+          showAllRuns
+            ? t("tasks.refresh.showRecentOnly")
+            : t("tasks.refresh.showAllRuns", { count: runs.length })
+        }}
       </button>
     </div>
   </section>

@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 /**
  * 自定义论文抽取表预设列模板（Issue #36）。
  */
@@ -14,67 +16,91 @@ export interface ExtractionTemplate {
   columns: ExtractionColumnSpec[];
 }
 
-export const EXTRACTION_TEMPLATES: readonly ExtractionTemplate[] = [
+/** 根据当前界面语言动态生成预设列模板，支持运行时热切换。 */
+export function getExtractionTemplates(): readonly ExtractionTemplate[] {
+  return [
+    {
+      id: "empirical",
+      label: t("research.extraction.presets.empirical.label"),
+      columns: [
+        {
+          key: "study_design",
+          label: t("research.extraction.presets.empirical.columns.study_design.label"),
+          prompt: t("research.extraction.presets.empirical.columns.study_design.prompt"),
+        },
+        {
+          key: "sample_size",
+          label: t("research.extraction.presets.empirical.columns.sample_size.label"),
+          prompt: t("research.extraction.presets.empirical.columns.sample_size.prompt"),
+        },
+        {
+          key: "intervention",
+          label: t("research.extraction.presets.empirical.columns.intervention.label"),
+          prompt: t("research.extraction.presets.empirical.columns.intervention.prompt"),
+        },
+        {
+          key: "primary_outcome",
+          label: t("research.extraction.presets.empirical.columns.primary_outcome.label"),
+          prompt: t("research.extraction.presets.empirical.columns.primary_outcome.prompt"),
+        },
+        {
+          key: "limitations",
+          label: t("research.extraction.presets.empirical.columns.limitations.label"),
+          prompt: t("research.extraction.presets.empirical.columns.limitations.prompt"),
+        },
+      ],
+    },
+    {
+      id: "ml_paper",
+      label: t("research.extraction.presets.ml_paper.label"),
+      columns: [
+        {
+          key: "method",
+          label: t("research.extraction.presets.ml_paper.columns.method.label"),
+          prompt: t("research.extraction.presets.ml_paper.columns.method.prompt"),
+        },
+        {
+          key: "datasets",
+          label: t("research.extraction.presets.ml_paper.columns.datasets.label"),
+          prompt: t("research.extraction.presets.ml_paper.columns.datasets.prompt"),
+        },
+        {
+          key: "baselines",
+          label: t("research.extraction.presets.ml_paper.columns.baselines.label"),
+          prompt: t("research.extraction.presets.ml_paper.columns.baselines.prompt"),
+        },
+        {
+          key: "metrics",
+          label: t("research.extraction.presets.ml_paper.columns.metrics.label"),
+          prompt: t("research.extraction.presets.ml_paper.columns.metrics.prompt"),
+        },
+        {
+          key: "code_url",
+          label: t("research.extraction.presets.ml_paper.columns.code_url.label"),
+          prompt: t("research.extraction.presets.ml_paper.columns.code_url.prompt"),
+        },
+      ],
+    },
+  ];
+}
+
+/** 保持与既有导入兼容的只读数组 Proxy，按当前语言动态读取模板文案。 */
+export const EXTRACTION_TEMPLATES: readonly ExtractionTemplate[] = new Proxy(
+  [] as ExtractionTemplate[],
   {
-    id: "empirical",
-    label: "实证研究对比",
-    columns: [
-      {
-        key: "study_design",
-        label: "研究设计",
-        prompt: "提取实验或调查设计类型（如 RCT、队列研究、准实验）",
-      },
-      {
-        key: "sample_size",
-        label: "样本量",
-        prompt: "提取总样本量 N、分组数量及受试者特征",
-      },
-      {
-        key: "intervention",
-        label: "干预/方法",
-        prompt: "提取核心干预措施或实验变量设置",
-      },
-      {
-        key: "primary_outcome",
-        label: "主要结局",
-        prompt: "提取主要量化指标、效应量与统计显著性",
-      },
-      {
-        key: "limitations",
-        label: "局限性",
-        prompt: "提取作者明确指出的研究局限或偏倚风险",
-      },
-    ],
+    get(_target, prop) {
+      const current = getExtractionTemplates();
+      const value = Reflect.get(current, prop, current);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+    has(_target, prop) {
+      return prop in getExtractionTemplates();
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getExtractionTemplates());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(getExtractionTemplates(), prop);
+    },
   },
-  {
-    id: "ml_paper",
-    label: "AI / 算法论文对比",
-    columns: [
-      {
-        key: "method",
-        label: "核心方法",
-        prompt: "提取提出的模型架构或核心算法创新",
-      },
-      {
-        key: "datasets",
-        label: "评测数据集",
-        prompt: "提取实验使用的主要基准数据集名称",
-      },
-      {
-        key: "baselines",
-        label: "基线模型",
-        prompt: "提取对比的主要基线方法",
-      },
-      {
-        key: "metrics",
-        label: "核心指标结果",
-        prompt: "提取主实验的核心指标数值与相对提升",
-      },
-      {
-        key: "code_url",
-        label: "开源代码",
-        prompt: "提取论文中明确给出的代码仓库或模型权重链接",
-      },
-    ],
-  },
-] as const;
+);

@@ -1,9 +1,27 @@
 /**
  * 落地页可交互工作台预览的示范数据（显式标注为示范内容，不冒充真实任务状态）。
  */
+import { getCurrentLocale, type AppLocale } from "@/i18n";
+import type { AcademicBrandId } from "./LandingSourceLogo.vue";
 
 export type DemoVerdict = "include" | "maybe" | "exclude";
 export type DemoCslStyle = "gbt7714" | "apa" | "ieee" | "nature";
+export type DemoSourcePillId = "arxiv" | "pubmed" | "openalex" | "cnki" | "semantic-scholar";
+
+interface DemoSourcePill {
+  id: DemoSourcePillId;
+  label: string;
+}
+
+interface DemoTrustSource {
+  id: AcademicBrandId;
+  label: string;
+}
+
+interface DemoTopicPreset {
+  shortLabel: string;
+  topic: string;
+}
 
 export interface DemoScreeningPaper {
   id: string;
@@ -44,6 +62,7 @@ export interface DemoCitation {
   formatted: Record<DemoCslStyle, string>;
 }
 
+/* i18n-ignore-start */
 export const DEMO_SCREENING_PAPERS: DemoScreeningPaper[] = [
   {
     id: "p1",
@@ -94,12 +113,12 @@ export const DEMO_PRISMA_COUNTS = {
   baseIncludedOffset: 16,
 } as const;
 
-export const DEMO_SOURCE_PILLS = [
+export const DEMO_SOURCE_PILLS: readonly DemoSourcePill[] = [
   { id: "arxiv", label: "arXiv" },
   { id: "pubmed", label: "PubMed" },
   { id: "openalex", label: "OpenAlex" },
   { id: "cnki", label: "CNKI · 万方" },
-] as const;
+];
 
 export const DEMO_MATRIX_ROWS: DemoMatrixRow[] = [
   {
@@ -238,7 +257,7 @@ export const DEMO_CITATIONS: DemoCitation[] = [
   },
 ];
 
-export const TRUST_SOURCES = [
+export const TRUST_SOURCES: readonly DemoTrustSource[] = [
   { id: "arxiv", label: "arXiv" },
   { id: "pubmed", label: "PubMed" },
   { id: "openalex", label: "OpenAlex" },
@@ -247,9 +266,9 @@ export const TRUST_SOURCES = [
   { id: "cnki", label: "CNKI 中国知网" },
   { id: "prisma", label: "PRISMA 2020" },
   { id: "gbt7714", label: "GB/T 7714-2025 · CSL 1.0" },
-] as const;
+];
 
-export const DEMO_TOPIC_PRESETS = [
+export const DEMO_TOPIC_PRESETS: readonly DemoTopicPreset[] = [
   {
     shortLabel: "RAG 引文忠实度",
     topic: "检索增强生成（RAG）在学术文献综述中的引文忠实度与核验机制",
@@ -262,7 +281,7 @@ export const DEMO_TOPIC_PRESETS = [
     shortLabel: "中文大模型对齐评测",
     topic: "中文大语言模型事实性对齐与幻觉检测基准研究进展",
   },
-] as const;
+];
 
 export interface DemoFullReport {
   taskId: string;
@@ -324,3 +343,296 @@ export const DEMO_FULL_REPORT: DemoFullReport = {
     },
   ],
 };
+/* i18n-ignore-end */
+
+// ==================== 英文模式示范数据（隐藏国内专属源，默认 APA 7th） ====================
+
+const DEMO_SCREENING_PAPERS_EN: DemoScreeningPaper[] = [
+  {
+    id: "p1",
+    score: 96,
+    title: "Evaluating Faithfulness and Citation Grounding in Retrieval-Augmented Literature Synthesis",
+    venue: "ACL Findings",
+    year: 2025,
+    source: "arXiv",
+    reason:
+      "Introduces dual benchmarks for citation faithfulness and evidence coverage in literature synthesis, directly aligned with the core review question.",
+    initialVerdict: "include",
+  },
+  {
+    id: "p2",
+    score: 92,
+    title: "Automated PRISMA 2020 Screening via Multi-Agent Deliberation and Active Prioritization",
+    venue: "Journal of Biomedical Informatics",
+    year: 2025,
+    source: "PubMed",
+    reason:
+      "Demonstrates 97.4% empirical recall with substantial reductions in manual screening hours across clinical systematic reviews.",
+    initialVerdict: "include",
+  },
+  {
+    id: "p3",
+    score: 84,
+    title: "Cross-Database Deduplication and Metadata Reconciliation for Scholarly Knowledge Graphs",
+    venue: "Scientometrics",
+    year: 2024,
+    source: "OpenAlex",
+    reason:
+      "Focuses on cross-repository metadata alignment and DOI disambiguation; useful methodological background pending full-text review.",
+    initialVerdict: "maybe",
+  },
+  {
+    id: "p4",
+    score: 71,
+    title: "Prompt Engineering Patterns for General-Purpose Conversational Question Answering",
+    venue: "IEEE Access",
+    year: 2024,
+    source: "Semantic Scholar",
+    reason:
+      "Covers open-domain conversational prompting without academic citation verification or systematic screening workflows.",
+    initialVerdict: "exclude",
+  },
+];
+
+const DEMO_SOURCE_PILLS_EN: readonly DemoSourcePill[] = [
+  { id: "arxiv", label: "arXiv" },
+  { id: "pubmed", label: "PubMed" },
+  { id: "openalex", label: "OpenAlex" },
+  { id: "semantic-scholar", label: "Semantic Scholar" },
+];
+
+const DEMO_MATRIX_ROWS_EN: DemoMatrixRow[] = [
+  {
+    id: "m1",
+    authorYear: "Lin et al., 2025 (ACL)",
+    title: "Faithfulness & Citation Grounding in RAG Synthesis",
+    year: 2025,
+    source: "arXiv",
+    confidenceStars: 5,
+    confidenceTag: "98.8% Core Evidence",
+    breakoutNote:
+      "Two-stage hybrid retrieval & span-level alignment · Anchored to Section 5.1, Table 3",
+    method: {
+      text: "Two-stage retriever + sentence entailment verifier",
+      quote:
+        "We introduce a two-stage hybrid retriever paired with a sentence-level entailment verifier that binds every synthesized claim to explicit source spans.",
+      section: "Section 3.2 · Architecture",
+    },
+    sample: {
+      text: "420 CS & biomedical survey papers",
+      quote:
+        "The evaluation benchmark spans 420 peer-reviewed survey papers balanced across computer science (210) and biomedicine (210).",
+      section: "Section 4.1 · Benchmark",
+    },
+    finding: {
+      text: "Unverified citations dropped 18.6% → 1.2%",
+      quote:
+        "Enforcing post-hoc Crossref verification alongside span grounding reduced unverified or fabricated citations from 18.6% down to 1.2%.",
+      section: "Section 5.1, Table 3",
+    },
+    limitation: {
+      text: "Excludes regional non-English venues",
+      quote:
+        "Metadata reconciliation currently focuses on English-indexed venues and does not yet cover regional non-English citation databases.",
+      section: "Section 6 · Limitations",
+    },
+  },
+  {
+    id: "m2",
+    authorYear: "Zhou et al., 2025 (JBI)",
+    title: "Multi-Agent Deliberation for PRISMA 2020 Screening",
+    year: 2025,
+    source: "PubMed",
+    confidenceStars: 5,
+    confidenceTag: "97.4% Core Evidence",
+    breakoutNote:
+      "Multi-agent deliberation & active prioritization · Anchored to Section 3.3 & Table 2",
+    method: {
+      text: "Three-agent screening debate + active ranking",
+      quote:
+        "Three specialized screening agents independently assess inclusion criteria before resolving boundary cases via structured deliberation.",
+      section: "Methods · Multi-Agent Protocol",
+    },
+    sample: {
+      text: "12 clinical reviews (14,380 records)",
+      quote:
+        "We retrospectively evaluated the protocol across 12 published clinical systematic reviews comprising 14,380 candidate abstracts.",
+      section: "Materials · Datasets",
+    },
+    finding: {
+      text: "97.4% recall with 68.2% less review workload",
+      quote:
+        "At the 95% recall target, human workload decreased by 68.2% while achieving an empirical recall of 97.4%.",
+      section: "Results · Section 3.3",
+    },
+    limitation: {
+      text: "Rotated multi-page PDF tables lose layout",
+      quote:
+        "Outcome extraction from multi-page rotated clinical tables remains susceptible to layout fragmentation.",
+      section: "Discussion · Error Analysis",
+    },
+  },
+  {
+    id: "m3",
+    authorYear: "Chen et al., 2024 (Sci.)",
+    title: "Cross-Database Scholarly Metadata Reconciliation",
+    year: 2024,
+    source: "OpenAlex",
+    confidenceStars: 4,
+    confidenceTag: "99.1% Metadata Match",
+    breakoutNote:
+      "Cross-repository DOI normalization & semantic dedup · Anchored to Section 4.2",
+    method: {
+      text: "DOI normalization + dense embedding dedup",
+      quote:
+        "Candidate records are canonicalized via DOI normalization followed by title-author trigram and dense embedding deduplication.",
+      section: "Section 2.3 · Deduplication Pipeline",
+    },
+    sample: {
+      text: "280,000 records across 4 open repositories",
+      quote:
+        "Experiments cover 280,000 scholarly records harvested simultaneously from arXiv, PubMed, OpenAlex, and Semantic Scholar.",
+      section: "Section 3 · Corpus Construction",
+    },
+    finding: {
+      text: "99.1% dedup F1 preserving provenance links",
+      quote:
+        "Hybrid canonicalization achieves 99.1% deduplication F1 while preserving provenance pointers to every originating repository.",
+      section: "Section 4.2 · Accuracy",
+    },
+    limitation: {
+      text: "Preprint vs. journal author order shifts",
+      quote:
+        "Author list revisions between arXiv preprints and final journal versions occasionally lower string-match confidence.",
+      section: "Section 5 · Edge Cases",
+    },
+  },
+];
+
+const DEMO_CSL_OPTIONS_EN: { value: DemoCslStyle; label: string }[] = [
+  { value: "apa", label: "APA 7th" },
+  { value: "ieee", label: "IEEE" },
+  { value: "nature", label: "Nature" },
+  { value: "gbt7714", label: "GB/T 7714-2025" },
+];
+
+const DEMO_CITATIONS_EN: DemoCitation[] = [
+  {
+    ...DEMO_CITATIONS[0],
+    source: "Crossref · OpenAlex Verified",
+    quote:
+      "Enforcing post-hoc Crossref verification alongside span-level evidence grounding reduced unverified or fabricated citations in literature synthesis from 18.6% down to 1.2% without sacrificing topic coverage.",
+  },
+  {
+    ...DEMO_CITATIONS[1],
+    source: "PubMed · Crossref Verified",
+    quote:
+      "Retrospective evaluation across 12 clinical systematic reviews demonstrated that multi-agent deliberation with active prioritization preserves 97.4% recall while cutting manual screening workload by 68.2%.",
+  },
+];
+
+const TRUST_SOURCES_EN: readonly DemoTrustSource[] = [
+  { id: "arxiv", label: "arXiv" },
+  { id: "pubmed", label: "PubMed" },
+  { id: "openalex", label: "OpenAlex" },
+  { id: "semantic-scholar", label: "Semantic Scholar" },
+  { id: "crossref", label: "Crossref" },
+  { id: "prisma", label: "PRISMA 2020" },
+  { id: "csl", label: "CSL 1.0" },
+];
+
+const DEMO_TOPIC_PRESETS_EN: readonly DemoTopicPreset[] = [
+  {
+    shortLabel: "RAG Citation Faithfulness",
+    topic: "Citation faithfulness and verification mechanisms in retrieval-augmented literature reviews",
+  },
+  {
+    shortLabel: "Multimodal Medical Imaging Survey",
+    topic: "Systematic review of multimodal vision-language models in clinical diagnostic imaging",
+  },
+  {
+    shortLabel: "LLM Alignment Evaluation",
+    topic: "Benchmarks for factual alignment and hallucination detection in large language models",
+  },
+];
+
+const DEMO_FULL_REPORT_EN: DemoFullReport = {
+  taskId: "demo-rag-faithfulness-2025",
+  title: "Citation Faithfulness and Automated PRISMA Screening in Retrieval-Augmented Literature Synthesis",
+  model: "DeepSeek-V4.1 · Hybrid Routing",
+  durationText: "11 min 42 sec",
+  searchedCount: 1248,
+  includedCount: 18,
+  verification: {
+    verified: 16,
+    partial: 2,
+    dubious: 0,
+    unverified: 0,
+  },
+  sections: [
+    {
+      heading: "Abstract",
+      paragraphs: [
+        "This review synthesizes advances from 2023 to 2025 in retrieval-augmented generation (RAG) for automated literature synthesis, focusing on citation faithfulness constraints and PRISMA 2020 screening workflows. Across arXiv, PubMed, OpenAlex, and Semantic Scholar, 1,248 candidate records were retrieved, deduplicated by DOI, and screened to include 18 core studies.",
+      ],
+    },
+    {
+      heading: "1. Introduction & Research Motivation",
+      paragraphs: [
+        "General-purpose large language models frequently suffer from citation hallucination in long-form synthesis, fabricating bibliographic entries or mismatching real papers to unsupported claims. Prior benchmarks indicate that parametric-only generation exhibits citation error rates exceeding 18% in scholarly writing [1]. Grounding every synthesized sentence in auditable source passages is therefore essential.",
+      ],
+    },
+    {
+      heading: "2. Multi-Agent PRISMA 2020 Screening Architecture",
+      paragraphs: [
+        "Manual title-and-abstract triage faces steep bottlenecks when candidate pools exceed thousands of records. Introducing specialized multi-agent deliberation with active prioritization reduces manual review workload by 68.2% while retaining 97.4% empirical recall [2]. Every inclusion and exclusion decision includes an auditable rationale aligned with PRISMA 2020.",
+      ],
+    },
+    {
+      heading: "3. Evidence Grounding & Cross-Database Verification",
+      paragraphs: [
+        "During synthesis, a four-stage pipeline (Planner → Executor → Reviewer → Validator) organizes claims over the extraction matrix before reconciling DOIs and metadata against Crossref and OpenAlex [1]. Post-hoc verification paired with span-level grounding lowers unverified citations to 1.2%, strengthening scholarly trustworthiness.",
+      ],
+    },
+  ],
+};
+
+interface LandingDemoBundle {
+  screeningPapers: DemoScreeningPaper[];
+  prismaCounts: typeof DEMO_PRISMA_COUNTS;
+  sourcePills: readonly DemoSourcePill[];
+  matrixRows: DemoMatrixRow[];
+  cslOptions: { value: DemoCslStyle; label: string }[];
+  citations: DemoCitation[];
+  trustSources: readonly DemoTrustSource[];
+  topicPresets: readonly DemoTopicPreset[];
+  fullReport: DemoFullReport;
+}
+
+/** 按当前界面语言返回落地页示范数据（保留原有中文导出常量不变，确保单测零回归）。 */
+export function getLandingDemoData(locale: AppLocale = getCurrentLocale()): LandingDemoBundle {
+  if (locale === "en") {
+    return {
+      screeningPapers: DEMO_SCREENING_PAPERS_EN,
+      prismaCounts: DEMO_PRISMA_COUNTS,
+      sourcePills: DEMO_SOURCE_PILLS_EN,
+      matrixRows: DEMO_MATRIX_ROWS_EN,
+      cslOptions: DEMO_CSL_OPTIONS_EN,
+      citations: DEMO_CITATIONS_EN,
+      trustSources: TRUST_SOURCES_EN,
+      topicPresets: DEMO_TOPIC_PRESETS_EN,
+      fullReport: DEMO_FULL_REPORT_EN,
+    };
+  }
+  return {
+    screeningPapers: DEMO_SCREENING_PAPERS,
+    prismaCounts: DEMO_PRISMA_COUNTS,
+    sourcePills: DEMO_SOURCE_PILLS,
+    matrixRows: DEMO_MATRIX_ROWS,
+    cslOptions: DEMO_CSL_OPTIONS,
+    citations: DEMO_CITATIONS,
+    trustSources: TRUST_SOURCES,
+    topicPresets: DEMO_TOPIC_PRESETS,
+    fullReport: DEMO_FULL_REPORT,
+  };
+}

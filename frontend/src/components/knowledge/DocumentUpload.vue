@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ChevronDown, CircleHelp, FolderUp, Loader2, Trash2, Upload, UploadCloud, X } from "lucide-vue-next";
 
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
@@ -23,8 +24,6 @@ import {
 // 上传工具：支持多文件选择、文件夹递归导入与拖拽入队，保留单文件既有表单与 E2E 契约
 const MAX_BYTES = 30 * 1024 * 1024;
 const ACCEPTED = [".pdf", ".docx", ".md", ".markdown", ".txt"] as const;
-// 知网 CAJ 是用户最常误传的格式：后端只收 PDF/DOCX/MD/TXT，这里给出可执行的替代路径。
-const CAJ_HINT = "知网 CAJ 格式暂不支持，请先在官网下载 PDF 再上传";
 
 type QueueItemStatus = "pending" | "uploading" | "done" | "error";
 
@@ -41,6 +40,7 @@ const emit = defineEmits<{
   uploaded: [];
   "drag-settled": [];
 }>();
+const { t } = useI18n();
 const store = useKnowledgeStore();
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -54,7 +54,7 @@ const strategy = ref<ChunkStrategy>("recursive");
 const settingsOpen = ref(false);
 const hintPinned = ref(false);
 const strategyMenuOpen = ref(false);
-const currentStrategyMeta = computed(() => getChunkStrategyOption(strategy.value));
+const currentStrategyMeta = computed(() => getChunkStrategyOption(strategy.value, t));
 
 function onStrategyOpenChange(open: boolean) {
   strategyMenuOpen.value = open;
@@ -107,15 +107,35 @@ function formatSize(bytes: number): string {
 
 function singleFileError(file: File): string | null {
   if (extensionOf(file.name) === ".caj") {
-    return CAJ_HINT;
+    return t("knowledge.upload.cajHint");
   }
   if (!ACCEPTED.includes(extensionOf(file.name) as (typeof ACCEPTED)[number])) {
-    return `仅支持 ${ACCEPTED.join(" / ")} 格式`;
+    return t("knowledge.upload.errors.unsupportedFormat", { formats: ACCEPTED.join(" / ") });
   }
   if (file.size > MAX_BYTES) {
-    return "文件超过 30 MB 上限";
+    return t("knowledge.upload.errors.fileTooLarge");
   }
   return null;
+}
+
+/** 将 file-drop 返回的原始过滤原因映射为当前语言的可读文案。 */
+function displaySkippedReason(item: SkippedFile): string {
+  if (extensionOf(item.name) === ".caj") {
+    return t("knowledge.upload.cajHint");
+  }
+  /* i18n-ignore-start */
+  if (item.reason === "格式不支持") {
+    return t("knowledge.upload.skippedReasons.unsupported");
+  }
+  if (item.reason === "超过 30 MB 上限") {
+    return t("knowledge.upload.skippedReasons.tooLarge");
+  }
+  const maxMatch = item.reason.match(/^单批最多\s+(\d+)\s+个文件$/);
+  /* i18n-ignore-end */
+  if (maxMatch) {
+    return t("knowledge.upload.skippedReasons.tooMany", { count: Number(maxMatch[1]) });
+  }
+  return item.reason;
 }
 
 /**
@@ -148,16 +168,12 @@ function enqueueFiles(rawFiles: File[], replaceWhenSingleEmpty = false) {
     MAX_BYTES,
     remainingSlots || MAX_BATCH_FILES,
   );
-  // 知网 CAJ 是最常见的「看起来能传其实不行」格式：批量/拖拽路径也给出明确指引，
-  // 而不是一句笼统的「格式不支持」。
-  skippedFiles.value = skipped.map((item) =>
-    extensionOf(item.name) === ".caj" ? { ...item, reason: CAJ_HINT } : item,
-  );
+  skippedFiles.value = skipped;
   skippedExpanded.value = false;
 
   if (!valid.length) {
     if (skipped.length > 0 && queue.value.length === 0) {
-      localError.value = `已忽略 ${skipped.length} 个不支持或超限文件`;
+      localError.value = t("knowledge.upload.errors.allSkipped", { count: skipped.length });
     }
     return;
   }
@@ -247,10 +263,10 @@ function removeQueueItem(id: string) {
   } else if (queue.value.length === 1) {
     title.value = queue.value[0].title;
   }
-  toastInfo(`已从队列移除「${removed.file.name}」`, {
+  toastInfo(t("knowledge.upload.toast.removedFromQueue", { name: removed.file.name }), {
     duration: 5000,
     action: {
-      label: "撤回",
+      label: t("knowledge.upload.toast.undo"),
       onClick: () => {
         if (queue.value.some((item) => item.id === removed.id)) return;
         const next = queue.value.slice();
@@ -282,10 +298,10 @@ function clearQueueWithUndo() {
   const snapSkipped = [...skippedFiles.value];
   const snapTitle = title.value;
   resetQueueState();
-  toastInfo(`已清空 ${snapItems.length} 个待上传文件`, {
+  toastInfo(t("knowledge.upload.toast.clearedQueue", { count: snapItems.length }), {
     duration: 5000,
     action: {
-      label: "撤回",
+      label: t("knowledge.upload.toast.undo"),
       onClick: () => {
         queue.value = snapItems;
         skippedFiles.value = snapSkipped;
@@ -298,8 +314,8 @@ function clearQueueWithUndo() {
 async function handleSubmit() {
   if (!queue.value.length) {
     localError.value = singleInvalidFile.value
-      ? singleFileError(singleInvalidFile.value) ?? "请先选择文件"
-      : "请先选择文件";
+      ? singleFileError(singleInvalidFile.value) ?? t("knowledge.upload.errors.selectFileFirst")
+      : t("knowledge.upload.errors.selectFileFirst");
     return;
   }
 
@@ -312,7 +328,7 @@ async function handleSubmit() {
       return;
     }
     if (!title.value.trim()) {
-      localError.value = "请填写标题";
+      localError.value = t("knowledge.upload.errors.titleRequired");
       return;
     }
     localError.value = null;
@@ -323,12 +339,12 @@ async function handleSubmit() {
       resetQueueState();
       toastSuccess(
         uploaded?.index_status === "ready"
-          ? "文档已上传并完成索引"
-          : "文档已上传，正在建立索引",
+          ? t("knowledge.upload.toast.uploadedReady")
+          : t("knowledge.upload.toast.uploadedIndexing"),
       );
       emit("uploaded");
     } catch (caught) {
-      localError.value = (caught as Error).message || "上传失败";
+      localError.value = (caught as Error).message || t("knowledge.upload.errors.uploadFailed");
     }
     return;
   }
@@ -374,11 +390,11 @@ async function handleSubmit() {
   }
 
   if (succeeded > 0) {
-    toastSuccess(`已成功上传 ${succeeded} 篇文档并建立索引`);
+    toastSuccess(t("knowledge.upload.toast.batchSuccess", { count: succeeded }));
     emit("uploaded");
   }
   if (failed > 0) {
-    localError.value = `${failed} 篇文档上传失败，可查看下方原因后点击上传重试`;
+    localError.value = t("knowledge.upload.errors.batchPartialFailed", { count: failed });
   }
 }
 
@@ -440,11 +456,13 @@ defineExpose({
               queue.length === 1
                 ? queue[0].file.name
                 : queue.length > 1
-                  ? `已选择 ${queue.length} 个文件待上传`
-                  : "拖拽 PDF / DOCX / MD / TXT 或文件夹到此处，或点击选择"
+                  ? t("knowledge.upload.dropzoneSelected", { count: queue.length })
+                  : t("knowledge.upload.dropzoneIdle")
             }}
           </span>
-          <span class="hidden sm:inline"> · 默认{{ currentStrategyMeta.shortLabel }}</span>
+          <span class="hidden sm:inline">{{
+            t("knowledge.upload.defaultStrategySuffix", { strategy: currentStrategyMeta.shortLabel })
+          }}</span>
         </span>
       </button>
 
@@ -457,7 +475,7 @@ defineExpose({
           @click="folderInput?.click()"
         >
           <FolderUp :size="13" aria-hidden="true" />
-          <span class="hidden sm:inline">选择文件夹</span>
+          <span class="hidden sm:inline">{{ t("knowledge.upload.pickFolder") }}</span>
         </button>
         <button
           type="button"
@@ -466,7 +484,7 @@ defineExpose({
           class="inline-flex h-7 items-center gap-1 rounded-lg border border-border/80 bg-background/85 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           @click="settingsOpen = !settingsOpen"
         >
-          <span>分块设置</span>
+          <span>{{ t("knowledge.upload.chunkSettings") }}</span>
           <ChevronDown
             :size="12"
             class="transition-transform duration-150 motion-reduce:transition-none"
@@ -481,7 +499,9 @@ defineExpose({
     <div v-show="showAdvancedBar" class="space-y-3 border-t border-border/70 px-4 py-3">
       <div class="flex flex-wrap items-end gap-3">
         <div class="grid min-w-48 flex-1 gap-1.5">
-          <Label for="document-title" class="text-xs text-muted-foreground">标题</Label>
+          <Label for="document-title" class="text-xs text-muted-foreground">{{
+            t("knowledge.upload.titleLabel")
+          }}</Label>
           <Input
             v-if="!isBatchMode"
             id="document-title"
@@ -490,7 +510,7 @@ defineExpose({
             type="text"
             maxlength="256"
             class="h-9 rounded-lg"
-            placeholder="例如：RAG 评估综述"
+            :placeholder="t('knowledge.upload.titleInputPlaceholder')"
           />
           <Input
             v-else
@@ -499,18 +519,20 @@ defineExpose({
             type="text"
             disabled
             class="h-9 rounded-lg"
-            :model-value="`批量模式：共 ${queue.length} 个文件，将按文件名自动命名`"
+            :model-value="t('knowledge.upload.batchTitleValue', { count: queue.length })"
           />
         </div>
 
         <div class="grid gap-1.5">
           <div class="flex items-center gap-1.5">
-            <Label for="document-strategy" class="text-xs text-muted-foreground">分块策略</Label>
+            <Label for="document-strategy" class="text-xs text-muted-foreground">{{
+              t("knowledge.upload.strategyLabel")
+            }}</Label>
             <div class="group/hint relative inline-flex items-center">
               <button
                 type="button"
                 data-test="strategy-hint-trigger"
-                aria-label="查看分块策略说明"
+                :aria-label="t('knowledge.upload.strategyHintAria')"
                 :aria-expanded="hintPinned"
                 class="inline-flex size-4 cursor-help items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 @click="hintPinned = !hintPinned"
@@ -557,13 +579,13 @@ defineExpose({
             {{
               store.uploading
                 ? isBatchMode
-                  ? `批量上传 ${store.uploadProgress}%`
+                  ? t("knowledge.upload.batchUploading", { progress: store.uploadProgress })
                   : store.uploadProgress >= 100
-                    ? "正在解析与索引…"
-                    : `上传中 ${store.uploadProgress}%`
+                    ? t("knowledge.upload.parsingAndIndexing")
+                    : t("knowledge.upload.uploadingPercent", { progress: store.uploadProgress })
                 : isBatchMode
-                  ? `上传全部（${queue.length}）`
-                  : "上传"
+                  ? t("knowledge.upload.uploadAll", { count: queue.length })
+                  : t("knowledge.upload.uploadBtn")
             }}
           </span>
         </Button>
@@ -576,7 +598,9 @@ defineExpose({
         class="rounded-xl border border-border bg-background/70 p-2.5"
       >
         <div class="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span>待上传队列（{{ queue.length }} 篇，最多 {{ MAX_BATCH_FILES }} 篇）</span>
+          <span>{{
+            t("knowledge.upload.queueHeader", { count: queue.length, max: MAX_BATCH_FILES })
+          }}</span>
           <button
             v-if="!store.uploading"
             type="button"
@@ -585,7 +609,7 @@ defineExpose({
             @click="clearQueueWithUndo"
           >
             <Trash2 :size="12" :stroke-width="1.5" aria-hidden="true" />
-            清空队列
+            {{ t("knowledge.upload.clearQueue") }}
           </button>
         </div>
         <ul class="max-h-48 space-y-1.5 overflow-y-auto pr-1">
@@ -618,19 +642,19 @@ defineExpose({
               {{
                 item.status === "uploading"
                   ? item.progress >= 100
-                    ? "索引中"
+                    ? t("knowledge.upload.queueStatus.indexing")
                     : `${item.progress}%`
                   : item.status === "done"
-                    ? "已完成"
+                    ? t("knowledge.upload.queueStatus.done")
                     : item.status === "error"
-                      ? "失败"
-                      : "等待中"
+                      ? t("knowledge.upload.queueStatus.error")
+                      : t("knowledge.upload.queueStatus.pending")
               }}
             </span>
             <button
               v-if="!store.uploading"
               type="button"
-              aria-label="移除该文件"
+              :aria-label="t('knowledge.upload.removeQueueItemAria')"
               class="shrink-0 text-muted-foreground hover:text-foreground"
               @click="removeQueueItem(item.id)"
             >
@@ -648,9 +672,13 @@ defineExpose({
       >
         <div class="flex items-center justify-between gap-2">
           <span class="truncate">
-            已自动忽略 {{ skippedFiles.length }} 个不支持或超限文件（如 {{ skippedFiles[0].name }}：{{
-              skippedFiles[0].reason
-            }}）
+            {{
+              t("knowledge.upload.skippedSummary", {
+                count: skippedFiles.length,
+                name: skippedFiles[0].name,
+                reason: displaySkippedReason(skippedFiles[0]),
+              })
+            }}
           </span>
           <div class="flex shrink-0 items-center gap-2">
             <button
@@ -660,11 +688,15 @@ defineExpose({
               class="text-primary underline-offset-2 hover:underline"
               @click="skippedExpanded = !skippedExpanded"
             >
-              {{ skippedExpanded ? "收起明细" : `查看全部 ${skippedFiles.length} 项` }}
+              {{
+                skippedExpanded
+                  ? t("knowledge.upload.collapseDetails")
+                  : t("knowledge.upload.expandDetails", { count: skippedFiles.length })
+              }}
             </button>
             <button
               type="button"
-              aria-label="关闭忽略提示"
+              :aria-label="t('knowledge.upload.closeSkippedAria')"
               class="hover:text-foreground"
               @click="skippedFiles = []; skippedExpanded = false"
             >
@@ -679,7 +711,7 @@ defineExpose({
         >
           <li v-for="(item, idx) in skippedFiles" :key="`${item.name}-${idx}`" class="flex justify-between gap-2">
             <span class="truncate text-foreground">{{ item.name }}</span>
-            <span class="shrink-0">{{ item.reason }}</span>
+            <span class="shrink-0">{{ displaySkippedReason(item) }}</span>
           </li>
         </ul>
       </div>

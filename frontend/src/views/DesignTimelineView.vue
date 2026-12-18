@@ -9,7 +9,8 @@
  * 路由：`/design/timeline`（requiresAdmin，仅管理员可访问，Issue #62）。
  * 确认后再把 token 提升为全局，并按方案逐页迁移。
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ArrowLeft } from "lucide-vue-next";
 
 import BeTimeline, { type BeTimelineEvent } from "@/components/motion/BeTimeline.vue";
@@ -35,95 +36,47 @@ interface DemoTask extends BeTimelineEvent {
   meta: string;
 }
 
-const TASKS: DemoTask[] = [
-  {
-    id: "t-0927",
-    date: "2025-09-27",
-    title: "知识库重构立项",
-    kind: "知识库",
-    status: "completed",
-    progress: 100,
-    meta: "18 篇文献 · 2 轮评审",
-  },
-  {
-    id: "t-1103",
-    date: "2025-11-03",
-    title: "引用格式导出 v1",
-    kind: "引用",
-    status: "completed",
-    progress: 100,
-    meta: "6 种样式 · 全部通过",
-  },
-  {
-    id: "t-0118",
-    date: "2026-01-18",
-    title: "PRISMA 筛选队列",
-    kind: "筛选",
-    status: "completed",
-    progress: 100,
-    meta: "240 篇 · 双人复核",
-  },
-  {
-    id: "t-0406",
-    date: "2026-04-06",
-    title: "多智能体评审流水线",
-    kind: "评审",
-    status: "failed",
-    progress: 62,
-    meta: "风格检查超时 · 待重试",
-  },
-  {
-    id: "t-0712",
-    date: "2026-07-12",
-    title: "文献综述 · 多路召回",
-    kind: "综述",
-    status: "completed",
-    progress: 100,
-    meta: "42 篇 · 128 条引用",
-  },
-  {
-    id: "t-0930",
-    date: "2026-09-30",
-    title: "BYOK 自带模型接入",
-    kind: "模型",
-    status: "needs-review",
-    progress: 88,
-    meta: "待确认评审意见",
-  },
-  {
-    id: "t-1108",
-    date: "2026-11-08",
-    title: "引用库批量导入",
-    kind: "引用",
-    status: "completed",
-    progress: 100,
-    meta: "128 条 · 0 冲突",
-  },
-  {
-    id: "t-1116",
-    date: "2026-11-16",
-    title: "文献综述 · Issue #15",
-    kind: "综述",
-    status: "running",
-    progress: 68,
-    meta: "已核验 12/18 条证据",
-  },
+const { locale, t } = useI18n();
+
+const TASK_META: readonly { id: string; date: string; status: DemoStatus; progress: number }[] = [
+  { id: "t-0927", date: "2025-09-27", status: "completed", progress: 100 },
+  { id: "t-1103", date: "2025-11-03", status: "completed", progress: 100 },
+  { id: "t-0118", date: "2026-01-18", status: "completed", progress: 100 },
+  { id: "t-0406", date: "2026-04-06", status: "failed", progress: 62 },
+  { id: "t-0712", date: "2026-07-12", status: "completed", progress: 100 },
+  { id: "t-0930", date: "2026-09-30", status: "needs-review", progress: 88 },
+  { id: "t-1108", date: "2026-11-08", status: "completed", progress: 100 },
+  { id: "t-1116", date: "2026-11-16", status: "running", progress: 68 },
 ];
 
-const ALERTS = [
-  { variant: "info", title: "正在保存", description: "更改会自动保存，无需手动提交。" },
-  { variant: "success", title: "已保存", description: "你的更改已保存到云端。" },
-  {
-    variant: "warning",
-    title: "接近存储上限",
-    description: "空间即将用尽，上传新文献前请先清理旧文件。",
-  },
-  {
-    variant: "destructive",
-    title: "保存失败",
-    description: "网络中断，更改尚未保存。请重试。",
-  },
-] as const;
+const tasks = computed<DemoTask[]>(() => {
+  void locale.value;
+  return TASK_META.map((item, idx) => ({
+    ...item,
+    title: t(`settings.designTimeline.tasks.${idx}.title`),
+    kind: t(`settings.designTimeline.tasks.${idx}.kind`),
+    meta: t(`settings.designTimeline.tasks.${idx}.meta`),
+  }));
+});
+
+const ALERT_VARIANTS = ["info", "success", "warning", "destructive"] as const;
+const alerts = computed(() => {
+  void locale.value;
+  return ALERT_VARIANTS.map((variant, idx) => ({
+    variant,
+    title: t(`settings.designTimeline.alertsSection.items.${idx}.title`),
+    description: t(`settings.designTimeline.alertsSection.items.${idx}.description`),
+  }));
+});
+
+const SWATCH_VALUES = ["#FFFFFF", "#17181A", "#2F5BFF", "#E9EEFF"] as const;
+const swatches = computed(() => {
+  void locale.value;
+  return SWATCH_VALUES.map((value, idx) => ({
+    value,
+    name: t(`settings.designTimeline.swatchesSection.items.${idx}.name`),
+  }));
+});
 
 const alertVersion = ref(0);
 /** 演示 selected 视觉：点击卡片切换。 */
@@ -131,12 +84,9 @@ const cardSelected = ref(true);
 /** 分页演示：20 页足够看到两组省略号。 */
 const demoPage = ref(1);
 
-const STATUS_LABEL: Record<DemoStatus, string> = {
-  running: "运行中",
-  completed: "已完成",
-  "needs-review": "待确认",
-  failed: "失败",
-};
+function statusLabel(status: DemoStatus): string {
+  return t(`settings.designTimeline.statusLabels.${status}`);
+}
 
 function mediaTone(status: DemoStatus): string {
   if (status === "running") return "bg-primary/10 text-primary";
@@ -165,11 +115,13 @@ function onSelect(id: string) {
       <header class="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
           <p class="mb-2 text-[10px] font-semibold tracking-[0.16em] text-primary uppercase">
-            设计预览 · 时间线
+            {{ t("settings.designTimeline.eyebrow") }}
           </p>
-          <h1 class="font-display text-3xl font-medium tracking-[-0.035em]">研究时间线</h1>
+          <h1 class="font-display text-3xl font-medium tracking-[-0.035em]">
+            {{ t("settings.designTimeline.title") }}
+          </h1>
           <p class="mt-2 max-w-xl text-sm text-muted-foreground">
-            全局双主题 token、时间线与新版表面组件设计演示。拖拽、滚轮或方向键浏览。
+            {{ t("settings.designTimeline.description") }}
           </p>
         </div>
         <Button
@@ -179,16 +131,16 @@ function onSelect(id: string) {
           @click="$router.back()"
         >
           <ArrowLeft :size="13" aria-hidden="true" />
-          返回
+          {{ t("settings.designTimeline.back") }}
         </Button>
       </header>
 
       <div class="rounded-3xl border border-border bg-card p-2">
         <BeTimeline
-          :events="TASKS"
+          :events="tasks"
           :height="560"
           :item-width="340"
-          aria-label="研究任务时间线演示"
+          :aria-label="t('settings.designTimeline.timelineAria')"
           @activate="onSelect"
         >
           <template #media="{ event }">
@@ -202,7 +154,7 @@ function onSelect(id: string) {
               </div>
               <div>
                 <p class="text-[11px] font-medium tracking-wide uppercase">
-                  {{ STATUS_LABEL[(event as DemoTask).status] }}
+                  {{ statusLabel((event as DemoTask).status) }}
                 </p>
                 <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-foreground/10">
                   <div
@@ -219,7 +171,7 @@ function onSelect(id: string) {
           </template>
         </BeTimeline>
         <p class="px-4 pb-2 text-xs text-muted-foreground">
-          拖拽 / 滚轮 / ←→ 只浏览；点击卡片才打开
+          {{ t("settings.designTimeline.timelineHint") }}
         </p>
       </div>
 
@@ -227,48 +179,48 @@ function onSelect(id: string) {
       <section class="mt-8 grid gap-4 lg:grid-cols-3">
         <div class="rounded-3xl border border-border bg-card p-5">
           <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            本月任务
+            {{ t("settings.designTimeline.stats.monthTasksLabel") }}
           </p>
           <p class="mt-1 font-display text-4xl leading-none tabular-nums">86</p>
-          <p class="mt-2 text-xs text-muted-foreground">较上月 +31%，全部走证据链</p>
+          <p class="mt-2 text-xs text-muted-foreground">{{ t("settings.designTimeline.stats.monthTasksDesc") }}</p>
         </div>
         <div class="rounded-3xl border border-border bg-card p-5">
           <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            BYOK 占比
+            {{ t("settings.designTimeline.stats.byokShareLabel") }}
           </p>
           <p class="mt-1 font-display text-4xl leading-none tabular-nums">12.4%</p>
-          <p class="mt-2 text-xs text-muted-foreground">用户自带模型 · 8 人配置</p>
+          <p class="mt-2 text-xs text-muted-foreground">{{ t("settings.designTimeline.stats.byokShareDesc") }}</p>
         </div>
         <div class="rounded-3xl border border-border bg-card p-5">
           <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            估算成本
+            {{ t("settings.designTimeline.stats.estCostLabel") }}
           </p>
           <p class="mt-1 font-display text-4xl leading-none tabular-nums">$0.63</p>
-          <p class="mt-2 text-xs text-muted-foreground">按公开标价 · 不含折扣</p>
+          <p class="mt-2 text-xs text-muted-foreground">{{ t("settings.designTimeline.stats.estCostDesc") }}</p>
         </div>
       </section>
 
       <section class="mt-6 flex flex-wrap items-center gap-3">
         <Button type="button" class="rounded-xl">
-          新建任务
+          {{ t("settings.designTimeline.actions.newTask") }}
         </Button>
         <Button type="button" variant="outline" class="rounded-xl">
-          次要操作
+          {{ t("settings.designTimeline.actions.secondary") }}
         </Button>
         <span class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-          运行中
+          {{ t("settings.designTimeline.actions.running") }}
         </span>
         <span class="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-          已完成
+          {{ t("settings.designTimeline.actions.completed") }}
         </span>
       </section>
 
       <section class="mt-10">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p class="text-xs text-muted-foreground">动画警报（Animated Alert）</p>
+            <p class="text-xs text-muted-foreground">{{ t("settings.designTimeline.alertsSection.title") }}</p>
             <p class="mt-1 text-sm text-muted-foreground">
-              淡入 + 上移 6px；关闭有退出动画；warning/destructive 用 alert 角色。
+              {{ t("settings.designTimeline.alertsSection.desc") }}
             </p>
           </div>
           <Button
@@ -277,12 +229,12 @@ function onSelect(id: string) {
             size="sm"
             @click="alertVersion += 1"
           >
-            重新展示
+            {{ t("settings.designTimeline.alertsSection.replay") }}
           </Button>
         </div>
         <div class="grid gap-2">
           <Alert
-            v-for="item in ALERTS"
+            v-for="item in alerts"
             :key="`${item.variant}-${alertVersion}`"
             :variant="item.variant"
             :title="item.title"
@@ -292,44 +244,44 @@ function onSelect(id: string) {
       </section>
 
       <section class="mt-10">
-        <p class="mb-2 text-xs text-muted-foreground">分页（Motion Pagination）</p>
+        <p class="mb-2 text-xs text-muted-foreground">{{ t("settings.designTimeline.paginationSection.title") }}</p>
         <p class="text-xs text-muted-foreground">
-          当前页是一个共享胶囊，翻页时滑过去；省略号悬停变双箭头，点一次跳 5 页。
+          {{ t("settings.designTimeline.paginationSection.desc") }}
         </p>
         <div class="mt-3 flex flex-col items-start gap-2">
-          <Pagination v-model="demoPage" :total-pages="20" aria-label="演示分页" />
+          <Pagination v-model="demoPage" :total-pages="20" :aria-label="t('settings.designTimeline.paginationSection.aria')" />
           <p class="text-xs tabular-nums text-muted-foreground">
-            第 {{ demoPage }} 页 / 共 20 页
+            {{ t("settings.designTimeline.paginationSection.pageCounter", { page: demoPage }) }}
           </p>
         </div>
       </section>
 
       <section class="mt-10">
         <p class="mb-2 text-xs text-muted-foreground">
-          卡片（Motion Card 结构：部件自管水平内边距、可选交互态）
+          {{ t("settings.designTimeline.cardsSection.title") }}
         </p>
         <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader>
-              <CardTitle as="h3">默认卡片</CardTitle>
-              <CardDescription>标题 + 描述双行网格，操作自动占右上角。</CardDescription>
+              <CardTitle as="h3">{{ t("settings.designTimeline.cardsSection.defaultCard.title") }}</CardTitle>
+              <CardDescription>{{ t("settings.designTimeline.cardsSection.defaultCard.desc") }}</CardDescription>
               <CardAction>
                 <span
                   class="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-medium text-accent-foreground"
                 >
-                  新
+                  {{ t("settings.designTimeline.cardsSection.defaultCard.badge") }}
                 </span>
               </CardAction>
             </CardHeader>
             <CardContent class="text-muted-foreground">
-              根容器只管垂直间距，每个部件自己管左右内边距——少放一个部件也不会破坏边缘。
+              {{ t("settings.designTimeline.cardsSection.defaultCard.content") }}
             </CardContent>
             <CardFooter class="justify-end">
               <Button type="button" variant="outline" size="sm">
-                取消
+                {{ t("settings.designTimeline.cardsSection.defaultCard.cancel") }}
               </Button>
               <Button type="button" size="sm">
-                确认
+                {{ t("settings.designTimeline.cardsSection.defaultCard.confirm") }}
               </Button>
             </CardFooter>
           </Card>
@@ -343,38 +295,32 @@ function onSelect(id: string) {
             @click="cardSelected = !cardSelected"
           >
             <CardHeader>
-              <CardTitle as="h3">可选卡片</CardTitle>
-              <CardDescription>点击切换选中：主色 1px 环 + 按下缩放 0.985。</CardDescription>
+              <CardTitle as="h3">{{ t("settings.designTimeline.cardsSection.interactiveCard.title") }}</CardTitle>
+              <CardDescription>{{ t("settings.designTimeline.cardsSection.interactiveCard.desc") }}</CardDescription>
             </CardHeader>
             <CardContent class="text-muted-foreground">
-              {{ cardSelected ? "已选中" : "未选中" }} · 按压缩放由 pointer 事件手工驱动，
-              卡片本身不获取焦点。
+              {{ cardSelected ? t("settings.designTimeline.cardsSection.interactiveCard.selected") : t("settings.designTimeline.cardsSection.interactiveCard.unselected") }}{{ t("settings.designTimeline.cardsSection.interactiveCard.contentSuffix") }}
             </CardContent>
           </Card>
 
           <Card variant="muted" size="compact">
             <CardHeader>
-              <CardTitle as="h3">紧凑灰底</CardTitle>
-              <CardDescription>用于卡片内的次级区块，不再手写 bg-muted。</CardDescription>
+              <CardTitle as="h3">{{ t("settings.designTimeline.cardsSection.compactCard.title") }}</CardTitle>
+              <CardDescription>{{ t("settings.designTimeline.cardsSection.compactCard.desc") }}</CardDescription>
             </CardHeader>
             <CardContent class="text-muted-foreground">
-              compact 档：水平 16px、垂直 16px，适合并排与列表。
+              {{ t("settings.designTimeline.cardsSection.compactCard.content") }}
             </CardContent>
           </Card>
         </div>
       </section>
 
       <section class="mt-8">
-        <p class="mb-2 text-xs text-muted-foreground">配色（候选 A：纯白 + 钴蓝，卡片靠发丝边框分层）</p>
+        <p class="mb-2 text-xs text-muted-foreground">{{ t("settings.designTimeline.swatchesSection.title") }}</p>
         <div class="flex flex-wrap gap-2">
           <div
-            v-for="swatch in [
-              { name: '底色', value: '#FFFFFF' },
-              { name: '墨色', value: '#17181A' },
-              { name: '强调', value: '#2F5BFF' },
-              { name: '浅强调', value: '#E9EEFF' },
-            ]"
-            :key="swatch.name"
+            v-for="swatch in swatches"
+            :key="swatch.value"
             class="w-28 rounded-xl border border-border bg-card p-2"
           >
             <div

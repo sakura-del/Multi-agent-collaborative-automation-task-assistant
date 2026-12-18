@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -49,7 +50,18 @@ class UserOut(BaseModel):
     role: str
     is_active: bool
     email_verified_at: datetime | None = None
+    preferred_locale: str = "zh-CN"
     created_at: datetime
+
+
+class UserPreferencesUpdate(BaseModel):
+    """当前用户偏好更新请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preferred_locale: Literal["zh-CN", "en"] = Field(
+        ..., description="界面与通知语言偏好（zh-CN / en）"
+    )
 
 
 class TokenOut(BaseModel):

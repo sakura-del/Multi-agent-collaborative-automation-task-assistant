@@ -2,6 +2,7 @@ import { getActivePinia } from "pinia";
 import { computed, inject, type ComputedRef } from "vue";
 import { routeLocationKey } from "vue-router";
 
+import { t } from "@/i18n";
 import { useKnowledgeStore } from "@/stores/knowledge";
 import { useTaskStore } from "@/stores/tasks";
 import { taskStatusLabel } from "@/utils/task-status";
@@ -18,11 +19,14 @@ export interface PageContextSummary {
   seedPrompts: ChatSeedPrompt[];
 }
 
-export const DEFAULT_CHAT_SEED_PROMPTS: ChatSeedPrompt[] = [
-  { label: "综述 RAG 质量评估方法", action: "submit" },
-  { label: "我的套餐还剩几篇？", action: "submit" },
-  { label: "导入这篇 BibTeX", action: "prefill" },
-];
+/** 按当前界面语言动态返回默认会话引导提示词，避免模块加载期固化静态文案。 */
+export function getDefaultChatSeedPrompts(): ChatSeedPrompt[] {
+  return [
+    { label: t("common.chat.pageContext.defaultSeeds.ragEval"), action: "submit" },
+    { label: t("common.chat.pageContext.defaultSeeds.quota"), action: "submit" },
+    { label: t("common.chat.pageContext.defaultSeeds.importBib"), action: "prefill" },
+  ];
+}
 
 function truncateTitle(raw: string, maxLen = 24): string {
   const clean = raw.trim().replace(/\s+/g, " ");
@@ -43,33 +47,53 @@ export function usePageContext(): ComputedRef<PageContextSummary | null> {
       const taskStore = useTaskStore();
       const snap = taskStore.snapshot;
       if (snap) {
-        const title = snap.title?.trim() || "当前任务";
+        const title = snap.title?.trim() || t("common.chat.pageContext.currentTaskFallback");
         const shortTitle = truncateTitle(title);
         const tab = typeof route?.query?.tab === "string" ? route.query.tab : "plan";
         const statusLabel = taskStatusLabel(snap.status);
         const seedPrompts: ChatSeedPrompt[] =
           snap.status === "failed" || snap.status === "waiting_human"
             ? [
-                { label: "分析当前任务卡住或失败的原因", action: "submit" },
-                { label: "帮我检查该如何重试或调整检索词", action: "submit" },
-                { label: "查一下我本月还剩多少额度", action: "submit" },
+                { label: t("common.chat.pageContext.taskSeedsFailed.whyBlocked"), action: "submit" },
+                { label: t("common.chat.pageContext.taskSeedsFailed.howRetry"), action: "submit" },
+                { label: t("common.chat.pageContext.taskSeedsFailed.checkQuota"), action: "submit" },
               ]
             : snap.status === "completed"
               ? [
-                  { label: "总结这篇综述的核心局限与研究空白", action: "submit" },
-                  { label: "基于当前结果可以延伸什么开题方向？", action: "submit" },
-                  { label: "列出综述中最关键的几篇支撑文献", action: "submit" },
+                  {
+                    label: t("common.chat.pageContext.taskSeedsCompleted.limitations"),
+                    action: "submit",
+                  },
+                  {
+                    label: t("common.chat.pageContext.taskSeedsCompleted.nextDirections"),
+                    action: "submit",
+                  },
+                  { label: t("common.chat.pageContext.taskSeedsCompleted.keyRefs"), action: "submit" },
                 ]
               : [
-                  { label: "解释当前任务规划的检索与写作步骤", action: "submit" },
-                  { label: "如何调整才能提高本次综述证据强度？", action: "submit" },
-                  { label: "总结当前任务的推进状态", action: "submit" },
+                  {
+                    label: t("common.chat.pageContext.taskSeedsActive.explainPlan"),
+                    action: "submit",
+                  },
+                  {
+                    label: t("common.chat.pageContext.taskSeedsActive.improveEvidence"),
+                    action: "submit",
+                  },
+                  {
+                    label: t("common.chat.pageContext.taskSeedsActive.summarizeProgress"),
+                    action: "submit",
+                  },
                 ];
 
         return {
           key: `task:${snap.task_id}`,
-          badgeLabel: `当前任务：${shortTitle}`,
-          promptPrefix: `[页面上下文：当前正在查看任务「${title}」（task_id=${snap.task_id}，状态：${statusLabel}，页签：${tab}）]`,
+          badgeLabel: t("common.chat.pageContext.taskBadge", { title: shortTitle }),
+          promptPrefix: t("common.chat.pageContext.taskPrefix", {
+            title,
+            taskId: snap.task_id,
+            status: statusLabel,
+            tab,
+          }),
           seedPrompts,
         };
       }
@@ -79,12 +103,15 @@ export function usePageContext(): ComputedRef<PageContextSummary | null> {
       const docCount = piniaReady ? useKnowledgeStore().documents.length : 0;
       return {
         key: "page:knowledge",
-        badgeLabel: docCount > 0 ? `当前页面：知识库（${docCount} 篇）` : "当前页面：知识库",
-        promptPrefix: `[页面上下文：用户正在浏览文献知识库，当前共有 ${docCount} 篇文档]`,
+        badgeLabel:
+          docCount > 0
+            ? t("common.chat.pageContext.knowledgeBadgeWithCount", { count: docCount })
+            : t("common.chat.pageContext.knowledgeBadge"),
+        promptPrefix: t("common.chat.pageContext.knowledgePrefix", { count: docCount }),
         seedPrompts: [
-          { label: "帮我检索知识库里最核心的几篇文献", action: "submit" },
-          { label: "如何基于知识库文档快速生成一份综述？", action: "submit" },
-          { label: "我的套餐还剩几篇？", action: "submit" },
+          { label: t("common.chat.pageContext.knowledgeSeeds.findCore"), action: "submit" },
+          { label: t("common.chat.pageContext.knowledgeSeeds.quickReview"), action: "submit" },
+          { label: t("common.chat.pageContext.knowledgeSeeds.quota"), action: "submit" },
         ],
       };
     }
@@ -92,12 +119,12 @@ export function usePageContext(): ComputedRef<PageContextSummary | null> {
     if (routeName === "manuscript-review") {
       return {
         key: "page:manuscript-review",
-        badgeLabel: "当前页面：草稿预审",
-        promptPrefix: "[页面上下文：用户正在草稿预审工作台核查论文引文与论证强度]",
+        badgeLabel: t("common.chat.pageContext.reviewBadge"),
+        promptPrefix: t("common.chat.pageContext.reviewPrefix"),
         seedPrompts: [
-          { label: "常见「弱支持/无法核验」引文该怎么补救？", action: "submit" },
-          { label: "综述提交前需要重点检查哪几项合规指标？", action: "submit" },
-          { label: "导入这篇 BibTeX", action: "prefill" },
+          { label: t("common.chat.pageContext.reviewSeeds.fixWeak"), action: "submit" },
+          { label: t("common.chat.pageContext.reviewSeeds.compliance"), action: "submit" },
+          { label: t("common.chat.pageContext.reviewSeeds.importBib"), action: "prefill" },
         ],
       };
     }

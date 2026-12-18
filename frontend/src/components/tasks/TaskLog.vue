@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 
 import { Badge } from "@/components/ui/badge";
 import type { BadgeVariants } from "@/components/ui/badge";
@@ -20,12 +21,12 @@ const LEVEL_TONE: Record<string, NonNullable<BadgeVariants["variant"]>> = {
 
 import { TASK_EVENT_LABELS, enumLabel } from "@/utils/enum-labels";
 
-const LEVEL_LABELS: Record<string, string> = {
-  info: "信息",
-  warning: "警告",
-  error: "错误",
-  debug: "调试",
-};
+const { t } = useI18n();
+
+const KNOWN_LEVELS = new Set(["info", "warning", "error", "debug"]);
+function levelLabel(level: string): string {
+  return KNOWN_LEVELS.has(level) ? t(`tasks.log.${level}`) : level;
+}
 
 // 事件类型文案统一由 @/utils/enum-labels 提供（Issue #78 #6），避免各页面各写一份漂移。
 
@@ -110,19 +111,19 @@ const agents = computed(() => [...new Set(rows.value.map((row) => row.agent))].f
 const nodes = computed(() => [...new Set(rows.value.map((row) => row.node))].filter((v) => v !== "—"));
 
 const agentOptions = computed<SelectOption[]>(() => [
-  { value: "", label: "全部" },
+  { value: "", label: t("tasks.log.all") },
   ...agents.value.map((agent) => ({ value: agent, label: agent })),
 ]);
 const nodeOptions = computed<SelectOption[]>(() => [
-  { value: "", label: "全部" },
+  { value: "", label: t("tasks.log.all") },
   ...nodes.value.map((node) => ({ value: node, label: node })),
 ]);
-const LEVEL_FILTER_OPTIONS: readonly SelectOption[] = [
-  { value: "", label: "全部" },
-  { value: "info", label: "信息" },
-  { value: "warning", label: "警告" },
-  { value: "error", label: "错误" },
-];
+const levelFilterOptions = computed<readonly SelectOption[]>(() => [
+  { value: "", label: t("tasks.log.all") },
+  { value: "info", label: t("tasks.log.info") },
+  { value: "warning", label: t("tasks.log.warning") },
+  { value: "error", label: t("tasks.log.error") },
+]);
 
 const filtered = computed(() =>
   rows.value.filter(
@@ -163,43 +164,43 @@ function resetFilters() {
   <section class="flex flex-col gap-2.5" data-test="task-log">
     <div class="flex flex-wrap items-end gap-3">
       <div class="grid gap-1">
-        <Label for="log-filter-agent">执行角色</Label>
+        <Label for="log-filter-agent">{{ t("tasks.log.agent") }}</Label>
         <Select
           id="log-filter-agent"
           v-model="agentFilter"
           :options="agentOptions"
           test-id="log-filter-agent"
-          aria-label="执行角色"
+          :aria-label="t('tasks.log.agent')"
           size="sm"
           class="min-w-[116px]"
         />
       </div>
       <div class="grid gap-1">
-        <Label for="log-filter-node">节点</Label>
+        <Label for="log-filter-node">{{ t("tasks.log.node") }}</Label>
         <Select
           id="log-filter-node"
           v-model="nodeFilter"
           :options="nodeOptions"
           test-id="log-filter-node"
-          aria-label="节点"
+          :aria-label="t('tasks.log.node')"
           size="sm"
           class="min-w-[116px]"
         />
       </div>
       <div class="grid gap-1">
-        <Label for="log-filter-level">级别</Label>
+        <Label for="log-filter-level">{{ t("tasks.log.level") }}</Label>
         <Select
           id="log-filter-level"
           v-model="levelFilter"
-          :options="LEVEL_FILTER_OPTIONS"
+          :options="levelFilterOptions"
           test-id="log-filter-level"
-          aria-label="级别"
+          :aria-label="t('tasks.log.level')"
           size="sm"
           class="min-w-[104px]"
         />
       </div>
       <span class="ml-auto text-xs text-muted-foreground" data-test="log-count">
-        {{ filtered.length }} 条
+        {{ t("tasks.log.count", { count: filtered.length }) }}
       </span>
     </div>
 
@@ -216,7 +217,7 @@ function resetFilters() {
         <div class="flex flex-wrap items-center gap-2 sm:contents">
           <span class="tabular-nums text-muted-foreground">{{ row.occurredAt }}</span>
           <Badge :variant="LEVEL_TONE[row.level] ?? 'muted'">
-            {{ LEVEL_LABELS[row.level] ?? row.level }}
+            {{ levelLabel(row.level) }}
           </Badge>
           <span class="text-muted-foreground">
             {{ enumLabel(TASK_EVENT_LABELS, row.eventType) }}
@@ -233,12 +234,12 @@ function resetFilters() {
       v-else
       class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card px-4 py-6 text-center"
     >
-      <p class="text-sm font-medium text-foreground">没有匹配的事件</p>
+      <p class="text-sm font-medium text-foreground">{{ t("tasks.log.emptyTitle") }}</p>
       <p class="text-xs text-muted-foreground">
         {{
           hasActiveFilter
-            ? "当前筛选条件下暂无日志，可以清除筛选条件查看全部执行事件。"
-            : "任务推进后，实时执行事件会展示在这里。"
+            ? t("tasks.log.emptyFilteredDesc")
+            : t("tasks.log.emptyDefaultDesc")
         }}
       </p>
       <Button
@@ -249,7 +250,7 @@ function resetFilters() {
         data-test="log-reset-filters"
         @click="resetFilters"
       >
-        清除筛选
+        {{ t("tasks.log.resetFilters") }}
       </Button>
     </div>
 
@@ -261,7 +262,7 @@ function resetFilters() {
       <span class="text-xs text-muted-foreground" data-test="log-page">
         {{ page }} / {{ pageCount }}
       </span>
-      <Pagination v-model="page" :total-pages="pageCount" aria-label="日志分页" />
+      <Pagination v-model="page" :total-pages="pageCount" :aria-label="t('tasks.log.paginationAria')" />
     </div>
   </section>
 </template>

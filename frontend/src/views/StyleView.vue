@@ -37,6 +37,7 @@
  * `style-preview-error` / `style-preview-note`。
  */
 import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { CircleCheck, Loader2, Upload } from "lucide-vue-next";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
@@ -66,6 +67,7 @@ import {
 import type { CitationStyleOut, CitationStylePreview } from "@/api/types";
 
 const ACCEPTED = [".csl"];
+const { t } = useI18n();
 
 const styles = ref<CitationStyleOut[]>([]);
 const previews = ref<CitationStylePreview[]>([]);
@@ -93,10 +95,15 @@ const customCount = computed(
 );
 const hint = computed(() => {
   if (!styles.value.length) {
-    return "上传 .csl 文件即可在创建任务时选用；系统预置样式不可删除";
+    return t("research.styles.hintEmpty");
   }
-  const base = `${styles.value.length} 种样式（自定义 ${customCount.value} 种）`;
-  return defaultStyleTitle.value ? `${base} · 默认：${defaultStyleTitle.value}` : base;
+  const base = t("research.styles.hintCount", {
+    total: styles.value.length,
+    custom: customCount.value,
+  });
+  return defaultStyleTitle.value
+    ? `${base}${t("research.styles.hintDefault", { title: defaultStyleTitle.value })}`
+    : base;
 });
 
 /** style_id → 预览（按 id 对齐，不依赖数组下标顺序）。 */
@@ -137,7 +144,7 @@ async function refresh() {
       styles.value = listResult.value.styles;
       defaultStyleId.value = listResult.value.default_style_id;
     } else {
-      loadError.value = (listResult.reason as Error).message || "样式列表加载失败";
+      loadError.value = (listResult.reason as Error).message || t("research.styles.loadFailed");
     }
 
     if (previewResult.status === "fulfilled") {
@@ -145,7 +152,7 @@ async function refresh() {
     } else {
       // 只让预览区降级：列表与上传仍然可用
       previewError.value =
-        (previewResult.reason as Error).message || "样式预览加载失败";
+        (previewResult.reason as Error).message || t("research.styles.previewLoadFailed");
       previews.value = [];
     }
   } finally {
@@ -161,10 +168,10 @@ function extensionOf(name: string): string {
 
 function fileError(file: File | null): string | null {
   if (!file) {
-    return "请先选择文件";
+    return t("research.styles.selectFileFirst");
   }
   if (!ACCEPTED.includes(extensionOf(file.name))) {
-    return `仅支持 ${ACCEPTED.join(" / ")} 样式文件`;
+    return t("research.styles.unsupportedFile", { exts: ACCEPTED.join(" / ") });
   }
   return null;
 }
@@ -188,15 +195,18 @@ async function handleUpload() {
   uploading.value = true;
   try {
     const created = await uploadCitationStyle(selectedFile.value as File);
-    const msg = `已上传样式「${created.title}」（${created.style_id}）`;
+    const msg = t("research.styles.uploadSuccessMsg", {
+      title: created.title,
+      id: created.style_id,
+    });
     successMessage.value = msg;
-    toastSuccess(`已上传样式「${created.title}」`);
+    toastSuccess(t("research.styles.uploadSuccessToast", { title: created.title }));
     selectedFile.value = null;
     filePicker.value?.reset?.();
     await refresh();
   } catch (error) {
     // 后端 400 的 detail（含逐条 reasons）在这里展示
-    uploadError.value = (error as Error).message || "样式上传失败";
+    uploadError.value = (error as Error).message || t("research.styles.uploadFailed");
   } finally {
     uploading.value = false;
   }
@@ -221,12 +231,12 @@ async function confirmDelete(styleId: string) {
   try {
     await deleteCitationStyle(styleId);
     confirmingDeleteId.value = null;
-    const msg = `已删除自定义样式 ${styleId}`;
+    const msg = t("research.styles.deleteSuccessMsg", { id: styleId });
     successMessage.value = msg;
-    toastSuccess("已删除引用样式");
+    toastSuccess(t("research.styles.deleteSuccessToast"));
     await refresh();
   } catch (error) {
-    uploadError.value = (error as Error).message || "样式删除失败";
+    uploadError.value = (error as Error).message || t("research.styles.deleteFailed");
   } finally {
     deletingId.value = null;
   }
@@ -235,7 +245,7 @@ async function confirmDelete(styleId: string) {
 
 <template>
   <section>
-    <PageHeader eyebrow="引用样式" title="引用样式" :description="hint" />
+    <PageHeader :eyebrow="t('research.styles.eyebrow')" :title="t('research.styles.pageTitle')" :description="hint" />
 
     <ErrorBanner
       :message="loadError"
@@ -252,20 +262,20 @@ async function confirmDelete(styleId: string) {
       @submit.prevent="handleUpload"
     >
       <div class="grid gap-1.5">
-        <Label for="style-file">样式文件</Label>
+        <Label for="style-file">{{ t("research.styles.fileLabel") }}</Label>
         <FilePicker
           id="style-file"
           ref="filePicker"
           data-test="style-file"
           :accept="ACCEPTED.join(',')"
-          placeholder="选择 .csl 文件"
+          :placeholder="t('research.styles.filePlaceholder')"
           @change="onFileChange"
         />
       </div>
       <Button data-test="style-upload-submit" type="submit" :disabled="uploading">
         <Loader2 v-if="uploading" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <Upload v-else :size="15" aria-hidden="true" />
-        <span>{{ uploading ? "上传中…" : "上传样式" }}</span>
+        <span>{{ uploading ? t("research.styles.uploading") : t("research.styles.uploadAction") }}</span>
       </Button>
     </form>
 
@@ -295,8 +305,8 @@ async function confirmDelete(styleId: string) {
     <EmptyState
       v-else-if="loaded && !loading && !styles.length"
       testid="style-empty"
-      title="还没有可用样式"
-      description="上传一个 .csl 文件即可作为自定义引用样式使用。"
+      :title="t('research.styles.emptyTitle')"
+      :description="t('research.styles.emptyDesc')"
     />
 
     <template v-else-if="styles.length">
@@ -307,8 +317,7 @@ async function confirmDelete(styleId: string) {
         class="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
       >
         <span>
-          下方每条预览由服务端按该样式渲染 <strong>{{ sampleCount }}</strong> 条样例文献
-          （中文期刊 + 英文会议），与最终导出使用同一个渲染引擎。
+          {{ t("research.styles.previewNotePrefix") }}<strong>{{ sampleCount }}</strong>{{ t("research.styles.previewNoteSuffix") }}
         </span>
       </div>
       <ErrorBanner :message="previewError" testid="style-preview-error" @dismiss="previewError = null" />
@@ -325,9 +334,9 @@ async function confirmDelete(styleId: string) {
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-sm font-medium">{{ style.title }}</span>
                 <Badge :variant="style.source === 'custom' ? 'outline' : 'muted'">
-                  {{ style.source === "custom" ? "自定义" : "预置" }}
+                  {{ style.source === "custom" ? t("research.styles.badgeCustom") : t("research.styles.badgePreset") }}
                 </Badge>
-                <Badge v-if="style.style_id === defaultStyleId" variant="default">默认</Badge>
+                <Badge v-if="style.style_id === defaultStyleId" variant="default">{{ t("research.styles.badgeDefault") }}</Badge>
               </div>
               <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <code class="rounded bg-muted px-1 py-0.5">{{ style.style_id }}</code>
@@ -344,8 +353,8 @@ async function confirmDelete(styleId: string) {
               :icon-size="15"
               :data-test="`style-delete-${style.style_id}`"
               :disabled="deletingId === style.style_id"
-              :title="`删除 ${style.title}`"
-              :aria-label="`删除 ${style.title}`"
+              :title="t('research.styles.deleteAria', { title: style.title })"
+              :aria-label="t('research.styles.deleteAria', { title: style.title })"
               @click="requestDelete(style.style_id)"
             />
           </div>
@@ -354,9 +363,9 @@ async function confirmDelete(styleId: string) {
           <ConfirmBar
             v-if="confirmingDeleteId === style.style_id"
             class="mt-2"
-            :title="`确认删除「${style.title}」？`"
-            consequence="删除后 .csl 文件将从磁盘移除，需要重新上传。"
-            confirm-label="确认删除"
+            :title="t('research.styles.deleteConfirmTitle', { title: style.title })"
+            :consequence="t('research.styles.deleteConfirmConsequence')"
+            :confirm-label="t('research.styles.deleteConfirmBtn')"
             :loading="deletingId === style.style_id"
             :confirm-testid="`style-delete-confirm-${style.style_id}`"
             :cancel-testid="`style-delete-cancel-${style.style_id}`"
@@ -382,7 +391,7 @@ async function confirmDelete(styleId: string) {
               v-if="Object.keys(previewById.get(style.style_id)?.markers ?? {}).length"
               class="mt-1 text-[11px] text-muted-foreground"
             >
-              正文标记：
+              {{ t("research.styles.markersLabel") }}
               <code
                 v-for="(marker, refId) in previewById.get(style.style_id)?.markers ?? {}"
                 :key="refId"
@@ -397,7 +406,7 @@ async function confirmDelete(styleId: string) {
               :data-test="`style-preview-warning-${style.style_id}`"
               class="mt-1 rounded bg-warning/12 px-1.5 py-1 text-[11px] text-warning"
             >
-              ⚠️ 该预览可能未按样式渲染（已回退内置格式化器）：
+              {{ t("research.styles.previewWarning") }}
               {{ previewById.get(style.style_id)?.warnings?.[0] }}
             </p>
           </div>

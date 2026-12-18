@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-vue-next";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { getCurrentLocale } from "@/i18n";
 import { DURATION, EASE_OUT } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
 import { createApiKey, listApiKeys, revokeApiKey } from "@/api/api-keys";
@@ -43,6 +45,7 @@ import type { ApiKeyInfo, ApiKeyScope } from "@/api/types";
  * 后端 `POST /api-keys` 也加了同一道门禁兜底。
  */
 const router = useRouter();
+const { t } = useI18n();
 const keys = ref<ApiKeyInfo[]>([]);
 const loading = ref(false);
 const loaded = ref(false);
@@ -103,26 +106,30 @@ const confirmRevokeId = ref<string | null>(null);
 const allowApiAccess = ref<boolean | null>(null);
 const apiBlocked = computed(() => allowApiAccess.value === false);
 
-/** scope 的中文说明（用户不该去读文档才知道每个 scope 干什么）。 */
-const SCOPE_INFO: { value: ApiKeyScope; label: string; hint: string }[] = [
-  { value: "tasks:read", label: "读取任务", hint: "列出任务、查看状态与事件" },
-  { value: "tasks:write", label: "创建与控制任务", hint: "建任务、确认规划、取消/重试" },
-  { value: "artifacts:read", label: "下载产出", hint: "Markdown / DOCX / .bib / .ris" },
-  { value: "annotations:write", label: "写批注", hint: "给任务加导师批注" },
-  {
-    value: "knowledge:write",
-    label: "上传文档（剪藏全文）",
-    hint: "剪藏扩展附带 PDF 上传知识库",
-  },
+const SCOPE_KEYS: readonly ApiKeyScope[] = [
+  "tasks:read",
+  "tasks:write",
+  "artifacts:read",
+  "annotations:write",
+  "knowledge:write",
 ];
 
-const SCOPE_LABEL_MAP = new Map<ApiKeyScope, string>(
-  SCOPE_INFO.map((item) => [item.value, item.label]),
+/** scope 的双语说明（随语言热切换实时更新）。 */
+const scopeInfo = computed(() =>
+  SCOPE_KEYS.map((value) => ({
+    value,
+    label: t(`settings.apiKeys.scopes.${value}.label`),
+    hint: t(`settings.apiKeys.scopes.${value}.hint`),
+  })),
+);
+
+const scopeLabelMap = computed(
+  () => new Map<ApiKeyScope, string>(scopeInfo.value.map((item) => [item.value, item.label])),
 );
 
 function formatScopes(scopes: ApiKeyScope[]): string {
   return scopes
-    .map((scope) => `${SCOPE_LABEL_MAP.get(scope) ?? scope} (${scope})`)
+    .map((scope) => `${scopeLabelMap.value.get(scope) ?? scope} (${scope})`)
     .join(" · ");
 }
 
@@ -146,7 +153,7 @@ async function refresh() {
   try {
     keys.value = await listApiKeys();
   } catch (err) {
-    error.value = (err as Error).message || "Key 列表加载失败";
+    error.value = (err as Error).message || t("settings.apiKeys.errors.loadFailed");
   } finally {
     loading.value = false;
     loaded.value = true;
@@ -179,15 +186,15 @@ function toggleScope(scope: ApiKeyScope) {
 
 async function submitCreate() {
   if (apiBlocked.value) {
-    error.value = "当前套餐不含开放 API，请先升级套餐";
+    error.value = t("settings.apiKeys.errors.planBlocked");
     return;
   }
   if (!newName.value.trim()) {
-    error.value = "请填写 Key 名称";
+    error.value = t("settings.apiKeys.errors.nameRequired");
     return;
   }
   if (selectedScopes.value.length === 0) {
-    error.value = "至少选择一个权限范围";
+    error.value = t("settings.apiKeys.errors.scopeRequired");
     return;
   }
   creating.value = true;
@@ -214,7 +221,7 @@ async function submitCreate() {
       allowApiAccess.value = false;
       showCreate.value = false;
     }
-    error.value = (err as Error).message || "生成失败";
+    error.value = (err as Error).message || t("settings.apiKeys.errors.createFailed");
   } finally {
     creating.value = false;
   }
@@ -229,14 +236,14 @@ async function copyKey() {
     copied.value = true;
     hasCopiedCreatedKey.value = true;
     confirmDismissWithoutCopy.value = false;
-    toastSuccess("已复制密钥");
+    toastSuccess(t("settings.apiKeys.toast.copiedKey"));
     if (copyResetTimer !== null) clearTimeout(copyResetTimer);
     copyResetTimer = setTimeout(() => {
       copied.value = false;
       copyResetTimer = null;
     }, 1800);
   } catch {
-    error.value = "复制失败，请手动选中 Key 复制";
+    error.value = t("settings.apiKeys.errors.copyKeyFailed");
   }
 }
 
@@ -247,7 +254,7 @@ async function copySnippet(text: string, message: string) {
     confirmDismissWithoutCopy.value = false;
     toastSuccess(message);
   } catch {
-    error.value = "复制失败，请手动选中代码复制";
+    error.value = t("settings.apiKeys.errors.copyCodeFailed");
   }
 }
 
@@ -260,7 +267,7 @@ function finalizeDismissCreated() {
     clearTimeout(copyResetTimer);
     copyResetTimer = null;
   }
-  toastSuccess("Key 已生成，请确认已妥善保存");
+  toastSuccess(t("settings.apiKeys.toast.dismissed"));
 }
 
 /** 用户点「我已保存」时：若尚未点击复制，先弹出轻确认防误销毁唯一明文。 */
@@ -278,10 +285,10 @@ async function handleRevoke(key: ApiKeyInfo) {
   try {
     await revokeApiKey(key.key_id);
     confirmRevokeId.value = null;
-    toastSuccess(`已吊销「${key.name}」`);
+    toastSuccess(t("settings.apiKeys.toast.revoked", { name: key.name }));
     await refresh();
   } catch (err) {
-    error.value = (err as Error).message || "吊销失败";
+    error.value = (err as Error).message || t("settings.apiKeys.errors.revokeFailed");
   } finally {
     busyId.value = null;
   }
@@ -290,15 +297,15 @@ async function handleRevoke(key: ApiKeyInfo) {
 /** Key 状态：吊销 > 过期 > 正常。 */
 function statusOf(key: ApiKeyInfo): { label: string; variant: "success" | "warning" | "muted" } {
   if (key.revoked_at) {
-    return { label: "已吊销", variant: "muted" };
+    return { label: t("settings.apiKeys.status.revoked"), variant: "muted" };
   }
   if (key.expires_at) {
     const expires = new Date(key.expires_at);
     if (!Number.isNaN(expires.getTime()) && expires.getTime() <= Date.now()) {
-      return { label: "已过期", variant: "warning" };
+      return { label: t("settings.apiKeys.status.expired"), variant: "warning" };
     }
   }
-  return { label: "可用", variant: "success" };
+  return { label: t("settings.apiKeys.status.active"), variant: "success" };
 }
 
 function formatTime(value: string | null): string {
@@ -306,16 +313,18 @@ function formatTime(value: string | null): string {
     return "—";
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN");
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString(getCurrentLocale() === "en" ? "en-US" : "zh-CN");
 }
 </script>
 
 <template>
   <section>
     <PageHeader
-      eyebrow="开发者配置"
-      title="API Key"
-      description="用 Key 从脚本、MCP 客户端或其他系统调用本服务。Key 只显示一次，请妥善保存。"
+      :eyebrow="t('settings.apiKeys.eyebrow')"
+      :title="t('settings.apiKeys.title')"
+      :description="t('settings.apiKeys.description')"
     >
       <Button
         v-if="!apiBlocked"
@@ -325,7 +334,7 @@ function formatTime(value: string | null): string {
         @click="showCreate = !showCreate"
       >
         <Plus />
-        生成 Key
+        {{ t("settings.apiKeys.createToggle") }}
       </Button>
     </PageHeader>
 
@@ -337,13 +346,13 @@ function formatTime(value: string | null): string {
       data-test="apikeys-plan-gate"
     >
       <div class="min-w-0">
-        <p class="text-sm font-medium text-warning">当前套餐不含开放 API</p>
+        <p class="text-sm font-medium text-warning">{{ t("settings.apiKeys.planGate.title") }}</p>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          免费版与学生版无法创建 API Key；升级到专业版或机构版后即可从脚本 / MCP 客户端调用。
+          {{ t("settings.apiKeys.planGate.desc") }}
         </p>
       </div>
       <Button size="sm" data-test="apikeys-upgrade" @click="router.push({ name: 'plan' })">
-        查看套餐并升级
+        {{ t("settings.apiKeys.planGate.upgradeBtn") }}
       </Button>
     </div>
 
@@ -363,7 +372,7 @@ function formatTime(value: string | null): string {
       data-test="apikey-created"
     >
       <p class="text-xs font-medium text-primary">
-        Key 已生成 —— <span class="font-semibold">只显示这一次</span>，关闭后无法再次查看
+        {{ t("settings.apiKeys.created.titlePrefix") }}<span class="font-semibold">{{ t("settings.apiKeys.created.titleEmphasis") }}</span>{{ t("settings.apiKeys.created.titleSuffix") }}
       </p>
       <div class="mt-1.5 flex flex-wrap items-center gap-2">
         <code class="break-all rounded bg-card px-2 py-1 text-xs">{{ createdKey }}</code>
@@ -394,10 +403,10 @@ function formatTime(value: string | null): string {
               <Copy class="size-3.5" aria-hidden="true" />
             </Motion>
           </AnimatePresence>
-          <span>{{ copied ? "已复制" : "复制" }}</span>
+          <span>{{ copied ? t("settings.apiKeys.created.copied") : t("settings.apiKeys.created.copy") }}</span>
         </Button>
         <Button variant="secondary" size="sm" data-test="apikey-dismiss" @click="dismissCreated">
-          我已保存
+          {{ t("settings.apiKeys.created.savedBtn") }}
         </Button>
       </div>
 
@@ -408,7 +417,7 @@ function formatTime(value: string | null): string {
         role="alert"
         class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs"
       >
-        <span class="font-medium text-warning">尚未复制此密钥，关闭后无法再次查看或找回，确认已手动记录？</span>
+        <span class="font-medium text-warning">{{ t("settings.apiKeys.created.confirmWithoutCopy") }}</span>
         <div class="flex items-center gap-1.5">
           <Button
             type="button"
@@ -417,7 +426,7 @@ function formatTime(value: string | null): string {
             data-test="apikey-dismiss-copy-now"
             @click="copyKey"
           >
-            立即复制
+            {{ t("settings.apiKeys.created.copyNow") }}
           </Button>
           <Button
             type="button"
@@ -426,7 +435,7 @@ function formatTime(value: string | null): string {
             data-test="apikey-dismiss-force"
             @click="finalizeDismissCreated"
           >
-            仍要关闭
+            {{ t("settings.apiKeys.created.forceDismiss") }}
           </Button>
         </div>
       </div>
@@ -439,39 +448,39 @@ function formatTime(value: string | null): string {
           class="text-[11px] font-medium text-primary underline underline-offset-2"
           @click="quickstartOpen = !quickstartOpen"
         >
-          {{ quickstartOpen ? "收起接入示例" : "展开 curl / MCP 接入示例" }}
+          {{ quickstartOpen ? t("settings.apiKeys.created.toggleHide") : t("settings.apiKeys.created.toggleShow") }}
         </button>
         <div v-if="quickstartOpen" class="mt-2 grid gap-2 md:grid-cols-2">
           <div class="rounded-md border border-border bg-card p-2">
             <div class="mb-1 flex items-center justify-between gap-2">
-              <span class="text-[11px] font-medium text-muted-foreground">curl 调用示例</span>
+              <span class="text-[11px] font-medium text-muted-foreground">{{ t("settings.apiKeys.created.curlTitle") }}</span>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 class="h-6 px-2 text-[11px]"
                 data-test="apikey-copy-curl"
-                @click="copySnippet(curlExample, '已复制 curl 示例')"
+                @click="copySnippet(curlExample, t('settings.apiKeys.created.copiedCurlToast'))"
               >
                 <Copy class="size-3" aria-hidden="true" />
-                <span>复制</span>
+                <span>{{ t("settings.apiKeys.created.copy") }}</span>
               </Button>
             </div>
             <pre class="overflow-x-auto font-mono text-[11px] leading-4 text-foreground">{{ curlExample }}</pre>
           </div>
           <div class="rounded-md border border-border bg-card p-2">
             <div class="mb-1 flex items-center justify-between gap-2">
-              <span class="text-[11px] font-medium text-muted-foreground">MCP 客户端配置（JSON）</span>
+              <span class="text-[11px] font-medium text-muted-foreground">{{ t("settings.apiKeys.created.mcpTitle") }}</span>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 class="h-6 px-2 text-[11px]"
                 data-test="apikey-copy-mcp"
-                @click="copySnippet(mcpExample, '已复制 MCP 配置 JSON')"
+                @click="copySnippet(mcpExample, t('settings.apiKeys.created.copiedMcpToast'))"
               >
                 <Copy class="size-3" aria-hidden="true" />
-                <span>复制</span>
+                <span>{{ t("settings.apiKeys.created.copy") }}</span>
               </Button>
             </div>
             <pre class="overflow-x-auto font-mono text-[11px] leading-4 text-foreground">{{ mcpExample }}</pre>
@@ -489,32 +498,32 @@ function formatTime(value: string | null): string {
       >
         <div class="grid gap-2 sm:grid-cols-2">
           <div>
-            <Label for="apikey-name">名称（用于辨认）</Label>
+            <Label for="apikey-name">{{ t("settings.apiKeys.form.nameLabel") }}</Label>
             <Input
               id="apikey-name"
               v-model="newName"
-              placeholder="例如：我的同步脚本"
+              :placeholder="t('settings.apiKeys.form.namePlaceholder')"
               data-test="apikey-name"
             />
           </div>
           <div>
-            <Label for="apikey-expires">有效期（天，留空=永久）</Label>
+            <Label for="apikey-expires">{{ t("settings.apiKeys.form.expiresLabel") }}</Label>
             <Input
               id="apikey-expires"
               v-model.number="expiresInDays"
               type="number"
               min="1"
               max="3650"
-              placeholder="留空为永久"
+              :placeholder="t('settings.apiKeys.form.expiresPlaceholder')"
             />
           </div>
         </div>
 
         <fieldset class="mt-2">
-          <legend class="text-xs text-muted-foreground">权限范围（最小权限原则）</legend>
+          <legend class="text-xs text-muted-foreground">{{ t("settings.apiKeys.form.scopesLegend") }}</legend>
           <div class="mt-1 grid gap-1 sm:grid-cols-2">
             <label
-              v-for="scope in SCOPE_INFO"
+              v-for="scope in scopeInfo"
               :key="scope.value"
               class="flex cursor-pointer items-start gap-1.5 rounded-md border border-border px-2 py-1.5 text-sm"
             >
@@ -540,16 +549,16 @@ function formatTime(value: string | null): string {
             :disabled="creating"
             data-test="apikey-create-submit"
           >
-            {{ creating ? "生成中…" : "生成" }}
+            {{ creating ? t("settings.apiKeys.form.submitting") : t("settings.apiKeys.form.submit") }}
           </Button>
           <Button type="button" variant="ghost" size="sm" @click="showCreate = false">
-            取消
+            {{ t("settings.apiKeys.form.cancel") }}
           </Button>
         </div>
       </form>
     </AnimatedCollapse>
 
-    <div v-if="showSkeleton" class="space-y-2" aria-busy="true" aria-label="加载中">
+    <div v-if="showSkeleton" class="space-y-2" aria-busy="true" :aria-label="t('settings.apiKeys.loadingAria')">
       <div
         v-for="idx in 3"
         :key="`apikey-skel-${idx}`"
@@ -560,8 +569,8 @@ function formatTime(value: string | null): string {
     <EmptyState
       v-else-if="loaded && !loading && !showSkeleton && isEmpty && !error && !apiBlocked"
       data-test="apikeys-empty"
-      title="还没有 API Key"
-      description="生成一个 Key 后，就可以从脚本或 MCP 客户端调用本服务了。"
+      :title="t('settings.apiKeys.emptyTitle')"
+      :description="t('settings.apiKeys.emptyDesc')"
     />
 
     <ul
@@ -585,8 +594,8 @@ function formatTime(value: string | null): string {
             </div>
             <div class="mt-0.5 flex flex-wrap gap-2 text-xs text-muted-foreground tabular-nums">
               <span>{{ formatScopes(key.scopes) }}</span>
-              <span>最后使用：{{ formatTime(key.last_used_at) }}</span>
-              <span v-if="key.expires_at">过期：{{ formatTime(key.expires_at) }}</span>
+              <span>{{ t("settings.apiKeys.lastUsed", { time: formatTime(key.last_used_at) }) }}</span>
+              <span v-if="key.expires_at">{{ t("settings.apiKeys.expiresAt", { time: formatTime(key.expires_at) }) }}</span>
             </div>
           </div>
           <Button
@@ -599,16 +608,16 @@ function formatTime(value: string | null): string {
             @click="confirmRevokeId = key.key_id"
           >
             <Trash2 :size="14" :stroke-width="1.5" />
-            吊销
+            {{ t("settings.apiKeys.revokeBtn") }}
           </Button>
         </div>
 
         <ConfirmBar
           v-if="confirmRevokeId === key.key_id"
-          title="确认吊销该 API Key？"
-          consequence="吊销后立即永久失效，所有使用该密钥的调用脚本与 MCP 客户端将立即收到 401 错误。"
-          confirm-label="确认吊销"
-          cancel-label="取消"
+          :title="t('settings.apiKeys.confirmRevoke.title')"
+          :consequence="t('settings.apiKeys.confirmRevoke.consequence')"
+          :confirm-label="t('settings.apiKeys.confirmRevoke.confirm')"
+          :cancel-label="t('settings.apiKeys.confirmRevoke.cancel')"
           :confirm-testid="`apikey-revoke-confirm-${key.key_id}`"
           :cancel-testid="`apikey-revoke-cancel-${key.key_id}`"
           :loading="busyId === key.key_id"

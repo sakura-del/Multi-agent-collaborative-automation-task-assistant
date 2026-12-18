@@ -1,8 +1,18 @@
+import { watch } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
 
 import { getAccessToken, getRefreshToken } from "@/api/client";
 import { SITE_URL } from "@/config/site";
+import {
+  getCurrentLocale,
+  isEnglishLocale,
+  normalizeLocale,
+  resolvePublicLocalePath,
+  setLocale,
+  t,
+  type AppLocale,
+} from "@/i18n";
 import { isJwtExpired, useAuthStore } from "@/stores/auth";
 
 // 工作台壳子懒加载：避免未登录打开 /、/login、/password-reset 时提前下载侧栏、命令面板与动效依赖
@@ -73,22 +83,54 @@ export const router = createRouter({
       meta: {
         public: true,
         indexable: true,
-        title: "VeriPaper · 每一句综述皆有出处",
-        description:
-          "面向严肃研究的证据驱动文献综述工作台：多库检索、PRISMA 2020 初筛、四态引用核验与 GB/T 7714-2025 / Word 模板导出。",
+        titleKey: "public.seo.landingTitle",
+        descriptionKey: "public.seo.landingDesc",
+      },
+    },
+    {
+      path: "/en",
+      name: "landing-en",
+      component: LandingView,
+      meta: {
+        public: true,
+        indexable: true,
+        locale: "en",
+        titleKey: "public.seo.landingTitle",
+        descriptionKey: "public.seo.landingDesc",
       },
     },
     {
       path: "/landing",
       name: "landing-preview",
       component: LandingView,
-      meta: { public: true },
+      meta: {
+        public: true,
+        titleKey: "public.seo.landingTitle",
+        descriptionKey: "public.seo.landingDesc",
+      },
+    },
+    {
+      path: "/en/landing",
+      name: "landing-preview-en",
+      component: LandingView,
+      meta: {
+        public: true,
+        locale: "en",
+        titleKey: "public.seo.landingTitle",
+        descriptionKey: "public.seo.landingDesc",
+      },
     },
     {
       path: "/login",
       name: "login",
       component: LoginView,
-      meta: { public: true },
+      meta: { public: true, titleKey: "public.seo.loginTitle" },
+    },
+    {
+      path: "/en/login",
+      name: "login-en",
+      component: LoginView,
+      meta: { public: true, locale: "en", titleKey: "public.seo.loginTitle" },
     },
     // 注册页签的独立地址（Issue #26-2）：对外分享的注册链接曾直接落回 /login?redirect=/tasks，
     // 收件人还要自己找到「注册」页签。两个路由共用同一个组件，页签由路由名决定。
@@ -96,7 +138,13 @@ export const router = createRouter({
       path: "/register",
       name: "register",
       component: LoginView,
-      meta: { public: true },
+      meta: { public: true, titleKey: "public.seo.loginTitle" },
+    },
+    {
+      path: "/en/register",
+      name: "register-en",
+      component: LoginView,
+      meta: { public: true, locale: "en", titleKey: "public.seo.loginTitle" },
     },
     // 独立 /demo 页退役，统一由落地页 #stage-manuscript 承载；按登录态决定落到 / 或 /landing，
     // 防止已登录用户访问 /demo 时被 beforeEach 拦截踢回 /tasks
@@ -112,15 +160,37 @@ export const router = createRouter({
       meta: { public: true },
     },
     {
+      path: "/en/demo",
+      name: "demo-en",
+      redirect: () => {
+        const auth = useAuthStore();
+        const hasToken = Boolean(getAccessToken() || getRefreshToken());
+        const targetName = auth.authenticated || hasToken ? "landing-preview-en" : "landing-en";
+        return { name: targetName, hash: "#stage-manuscript" };
+      },
+      meta: { public: true, locale: "en" },
+    },
+    {
       path: "/privacy",
       name: "privacy",
       component: PrivacyView,
       meta: {
         public: true,
         indexable: true,
-        title: "隐私政策 · VeriPaper",
-        description:
-          "VeriPaper 隐私政策：我们收集哪些数据、如何使用与保存，以及如何删除账号、导出或注销个人数据。",
+        titleKey: "public.seo.privacyTitle",
+        descriptionKey: "public.seo.privacyDesc",
+      },
+    },
+    {
+      path: "/en/privacy",
+      name: "privacy-en",
+      component: PrivacyView,
+      meta: {
+        public: true,
+        indexable: true,
+        locale: "en",
+        titleKey: "public.seo.privacyTitle",
+        descriptionKey: "public.seo.privacyDesc",
       },
     },
     {
@@ -131,8 +201,20 @@ export const router = createRouter({
         public: true,
         indexable: true,
         // 与页面正文标题、页脚链接、注册页同意文案统一为「用户协议」（Issue #199）
-        title: "用户协议 · VeriPaper",
-        description: "VeriPaper 用户协议：账号责任、使用规范、生成内容与知识产权、免责声明与支持渠道。",
+        titleKey: "public.seo.termsTitle",
+        descriptionKey: "public.seo.termsDesc",
+      },
+    },
+    {
+      path: "/en/terms",
+      name: "terms-en",
+      component: TermsView,
+      meta: {
+        public: true,
+        indexable: true,
+        locale: "en",
+        titleKey: "public.seo.termsTitle",
+        descriptionKey: "public.seo.termsDesc",
       },
     },
     // 只读公开分享页（Issue #172）：页面不含账号/配置/凭据，允许索引以利于学术传播
@@ -143,8 +225,20 @@ export const router = createRouter({
       meta: {
         public: true,
         indexable: true,
-        title: "综述分享 · VeriPaper",
-        description: "VeriPaper 只读综述分享：正文、参考文献、句级证据核验与 PRISMA 筛选统计。",
+        titleKey: "public.seo.shareTitle",
+        descriptionKey: "public.seo.shareDesc",
+      },
+    },
+    {
+      path: "/en/share/:token",
+      name: "shared-task-en",
+      component: SharedTaskView,
+      meta: {
+        public: true,
+        indexable: true,
+        locale: "en",
+        titleKey: "public.seo.shareTitle",
+        descriptionKey: "public.seo.shareDesc",
       },
     },
     // 内部设计演示页（不进导航）：仅管理员鉴权访问，禁止生产匿名暴露（Issue #62）
@@ -159,14 +253,28 @@ export const router = createRouter({
       name: "verify-email",
       component: VerifyEmailView,
       props: (route) => ({ token: typeof route.query.token === "string" ? route.query.token : "" }),
-      meta: { public: true },
+      meta: { public: true, titleKey: "public.seo.verifyEmailTitle" },
+    },
+    {
+      path: "/en/verify-email",
+      name: "verify-email-en",
+      component: VerifyEmailView,
+      props: (route) => ({ token: typeof route.query.token === "string" ? route.query.token : "" }),
+      meta: { public: true, locale: "en", titleKey: "public.seo.verifyEmailTitle" },
     },
     {
       path: "/password-reset",
       name: "password-reset",
       component: PasswordResetView,
       props: (route) => ({ token: typeof route.query.token === "string" ? route.query.token : "" }),
-      meta: { public: true },
+      meta: { public: true, titleKey: "public.seo.resetPasswordTitle" },
+    },
+    {
+      path: "/en/password-reset",
+      name: "password-reset-en",
+      component: PasswordResetView,
+      props: (route) => ({ token: typeof route.query.token === "string" ? route.query.token : "" }),
+      meta: { public: true, locale: "en", titleKey: "public.seo.resetPasswordTitle" },
     },
     {
       path: "/auth/callback",
@@ -260,10 +368,23 @@ export const router = createRouter({
 // 鉴权守卫：公开页首帧零阻塞（避免旧 refresh_token 触发长达数秒的白屏等待）；
 // 受保护页面等待会话恢复完成（ready）后再决定放行/跳转。
 router.beforeEach(async (to, from) => {
+  // 1) URL 参数 ?lang= 或公开 /en/* 前缀优先同步语言（测试环境不因路由自动篡改外，明确 /en* 仍尊重）
+  const queryLang = typeof to.query.lang === "string" ? normalizeLocale(to.query.lang) : null;
+  if (queryLang) {
+    setLocale(queryLang, { persist: true });
+  } else if ((to.meta as { locale?: AppLocale }).locale === "en") {
+    setLocale("en", { persist: false });
+  }
+
   const auth = useAuthStore();
   if (to.meta.public) {
     const isAuthRedirectRoute =
-      to.name === "landing" || to.name === "login" || to.name === "register";
+      to.name === "landing" ||
+      to.name === "landing-en" ||
+      to.name === "login" ||
+      to.name === "login-en" ||
+      to.name === "register" ||
+      to.name === "register-en";
     if (!auth.ready) {
       const accessToken = getAccessToken();
       const refreshToken = getRefreshToken();
@@ -275,7 +396,12 @@ router.beforeEach(async (to, from) => {
           const cur = router.currentRoute.value.name;
           if (
             auth.authenticated &&
-            (cur === "landing" || cur === "login" || cur === "register")
+            (cur === "landing" ||
+              cur === "landing-en" ||
+              cur === "login" ||
+              cur === "login-en" ||
+              cur === "register" ||
+              cur === "register-en")
           ) {
             void router.replace({ name: "tasks" });
           }
@@ -293,7 +419,10 @@ router.beforeEach(async (to, from) => {
     await auth.bootstrap();
   }
   if (!auth.authenticated) {
-    return { name: "login", query: { redirect: to.fullPath } };
+    return {
+      name: isEnglishLocale() ? "login-en" : "login",
+      query: { redirect: to.fullPath },
+    };
   }
   // 管理员页面：非 admin 直接回任务列表，不暴露「有这一页」的错误信息
   if (to.meta.requiresAdmin && auth.user?.role !== "admin") {
@@ -315,10 +444,6 @@ router.beforeEach(async (to, from) => {
   return true;
 });
 
-const DEFAULT_TITLE = "VeriPaper · 每一句综述皆有出处";
-const DEFAULT_DESCRIPTION =
-  "面向严肃研究的证据驱动文献综述工作台：多库检索、PRISMA 2020 初筛、四态引用核验与 GB/T 7714-2025 / Word 模板导出。";
-
 function upsertMeta(attr: "name" | "property", key: string, content: string): void {
   let tag = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
   if (!tag) {
@@ -329,20 +454,54 @@ function upsertMeta(attr: "name" | "property", key: string, content: string): vo
   tag.content = content;
 }
 
+function upsertAlternateLink(hreflang: string, href: string | null): void {
+  const selector = `link[rel="alternate"][hreflang="${hreflang}"]`;
+  const existing = document.head.querySelector<HTMLLinkElement>(selector);
+  if (!href) {
+    existing?.remove();
+    return;
+  }
+  if (existing) {
+    existing.href = href;
+    return;
+  }
+  const link = document.createElement("link");
+  link.rel = "alternate";
+  link.hreflang = hreflang;
+  link.href = href;
+  document.head.appendChild(link);
+}
+
 /**
- * 路由级 SEO 同步（Issue #170）：公开页用各自 title/description 并允许索引，
- * 登录后的工作台页面默认 noindex，避免任务内容被搜索引擎收录。
+ * 路由级双语 SEO 同步（Issue #170 + 公开页 /en 国际化）：
+ * 公开页按当前 locale 动态写入 title/description/og:locale 与 hreflang alternate；
+ * 登录后工作台默认 noindex。
  */
 function applySeoMeta(to: RouteLocationNormalizedLoaded): void {
-  const meta = to.meta as { title?: string; description?: string; indexable?: boolean };
+  const meta = to.meta as {
+    title?: string;
+    description?: string;
+    titleKey?: string;
+    descriptionKey?: string;
+    indexable?: boolean;
+  };
   const indexable = meta.indexable === true;
-  const title = meta.title?.trim() ? meta.title.trim() : DEFAULT_TITLE;
-  const description = meta.description?.trim() ? meta.description.trim() : DEFAULT_DESCRIPTION;
+  const title = meta.titleKey
+    ? t(meta.titleKey)
+    : meta.title?.trim()
+      ? meta.title.trim()
+      : t("public.seo.landingTitle");
+  const description = meta.descriptionKey
+    ? t(meta.descriptionKey)
+    : meta.description?.trim()
+      ? meta.description.trim()
+      : t("public.seo.landingDesc");
   document.title = title;
   upsertMeta("name", "description", description);
   upsertMeta("name", "robots", indexable ? "index,follow" : "noindex,follow");
   upsertMeta("property", "og:title", title);
   upsertMeta("property", "og:description", description);
+  upsertMeta("property", "og:locale", getCurrentLocale() === "en" ? "en_US" : "zh_CN");
   upsertMeta("property", "og:url", `${SITE_URL}${to.fullPath}`);
   let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (!canonical) {
@@ -351,10 +510,29 @@ function applySeoMeta(to: RouteLocationNormalizedLoaded): void {
     document.head.appendChild(canonical);
   }
   canonical.href = `${SITE_URL}${to.path === "/" ? "/" : to.path}`;
+
+  if (indexable) {
+    const zhPath = resolvePublicLocalePath(to.path, "zh-CN");
+    const enPath = resolvePublicLocalePath(to.path, "en");
+    upsertAlternateLink("zh-CN", zhPath ? `${SITE_URL}${zhPath}` : null);
+    upsertAlternateLink("en", enPath ? `${SITE_URL}${enPath}` : null);
+    upsertAlternateLink("x-default", zhPath ? `${SITE_URL}${zhPath}` : null);
+  } else {
+    upsertAlternateLink("zh-CN", null);
+    upsertAlternateLink("en", null);
+    upsertAlternateLink("x-default", null);
+  }
 }
 
 router.afterEach((to) => {
   applySeoMeta(to);
 });
+
+watch(
+  () => getCurrentLocale(),
+  () => {
+    applySeoMeta(router.currentRoute.value);
+  },
+);
 
 export default router;

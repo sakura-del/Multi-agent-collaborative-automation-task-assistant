@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routerKey } from "vue-router";
 import { Check, ChevronDown, Loader2, Plus, Sparkles, X } from "lucide-vue-next";
 import { useReducedMotion } from "motion-v";
@@ -78,6 +79,8 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ submit: [payload: TaskCreate]; cancel: []; dismissError: [] }>();
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 
 const TOPIC_MIN = 5;
 const TOPIC_MAX = 200;
@@ -94,18 +97,41 @@ interface SourceOption {
     requiresWanfangKey?: boolean;
 }
 
-const SOURCE_OPTIONS: SourceOption[] = [
+const sourceOptions = computed<SourceOption[]>(() => [
     {
         value: "wanfang",
-        label: "万方中文",
-        hint: "中文期刊 / 学位论文 / 会议（需自带万方 Key；每次检索约 ¥0.01，单任务最多 5 次）",
+        label: t("tasks.create.wanfangLabel"),
+        hint: t("tasks.create.wanfangHint"),
         requiresWanfangKey: true,
     },
-    { value: "openalex", label: "OpenAlex", hint: "免费开放学术元数据" },
-    { value: "arxiv", label: "arXiv", hint: "预印本（免费）" },
-    { value: "pubmed", label: "PubMed", hint: "生物医学文献（免费）" },
-    { value: "semantic_scholar", label: "Semantic Scholar", hint: "免费开放学术元数据" },
-];
+    { value: "openalex", label: "OpenAlex", hint: t("tasks.create.sourceHints.openalex") },
+    { value: "arxiv", label: "arXiv", hint: t("tasks.create.sourceHints.arxiv") },
+    { value: "pubmed", label: "PubMed", hint: t("tasks.create.sourceHints.pubmed") },
+    {
+        value: "semantic_scholar",
+        label: "Semantic Scholar",
+        hint: t("tasks.create.sourceHints.semantic_scholar"),
+    },
+]);
+
+/** 英文界面隐藏「万方中文」检索源开关及其提示（决策 4.B），切回中文即恢复。 */
+const visibleSourceOptions = computed(() =>
+    isEn.value
+        ? sourceOptions.value.filter((option) => option.value !== "wanfang")
+        : sourceOptions.value,
+);
+
+const PRESET_DICT_KEY: Record<WorkflowPreset, string> = {
+    literature_review: "literature_review",
+    research_gaps: "gap_analysis",
+    verify_citations: "citation_verification",
+    citation_snowballing: "citation_snowball",
+    thesis_proposal: "thesis_proposal",
+};
+
+function presetTabLabel(id: WorkflowPreset): string {
+    return t(`tasks.presets.${PRESET_DICT_KEY[id]}.tabLabel`);
+}
 
 interface StyleOption {
     style_id: string;
@@ -127,7 +153,6 @@ const isVerifyCitations = computed(
 const isCitationSnowballing = computed(
     () => workflowPreset.value === "citation_snowballing",
 );
-const isThesisProposal = computed(() => workflowPreset.value === "thesis_proposal");
 // 开题报告衍生来源（Phase 2）：只有从已完成综述跳转时才非空，让后端继承研究空白与基线。
 const sourceTaskId = ref<string | null>(
     props.initialSourceTaskId?.trim() ? props.initialSourceTaskId.trim() : null,
@@ -150,10 +175,40 @@ const keywordDraft = ref("");
 const maxDocuments = ref(activePreset.value.defaults.maxDocuments);
 const dateFrom = ref("");
 const dateTo = ref("");
-const language = ref<"zh" | "en">("zh");
+const languageManuallySet = ref(false);
+const styleManuallySet = ref(false);
+const language = ref<"zh" | "en">(isEn.value ? "en" : "zh");
 // null = 列表未加载成功 → 渲染内置两项（降级）；非 null = 渲染动态下拉
 const styleOptions = ref<StyleOption[] | null>(null);
-const citationStyle = ref("gbt7714");
+const serverDefaultStyleId = ref<string | null>(null);
+const citationStyle = ref(isEn.value ? "apa" : "gbt7714");
+
+function pickPreferredStyle(
+    options: readonly StyleOption[],
+    defaultStyleId: string | null | undefined,
+    preferEnglish: boolean,
+): string {
+    if (preferEnglish) {
+        const apa7 = options.find((option) => option.style_id.toLowerCase() === "apa-7th");
+        if (apa7) return apa7.style_id;
+        const apaExact = options.find((option) => option.style_id.toLowerCase() === "apa");
+        if (apaExact) return apaExact.style_id;
+        const apaAny = options.find((option) => /^apa\b/i.test(option.style_id));
+        if (apaAny) return apaAny.style_id;
+    }
+    const preferred = options.find((option) => option.style_id === defaultStyleId);
+    return preferred ? preferred.style_id : options[0].style_id;
+}
+
+function selectOutputLanguage(next: "zh" | "en") {
+    language.value = next;
+    languageManuallySet.value = true;
+}
+
+function selectCitationStyle(next: string) {
+    citationStyle.value = next;
+    styleManuallySet.value = true;
+}
 const offlineDataset = ref(false);
 // 引用库作为文献源（2026-10-26 引用库计划）：默认关，开启后完全不外呼检索
 // null 表示摘要请求仍在加载中，避免数据尚未返回前误报「0 篇 / 引用库为空」
@@ -203,10 +258,10 @@ function selectSourceMode(mode: "online" | "library" | "manual") {
 }
 
 const sourceModeLabel = computed(() => {
-    if (manualCollect.value) return "自主收集上传 PDF（停在导入/传 PDF 步骤，不自动检索）";
-    if (useReferenceLibrary.value) return "我的引用库（仅使用已导入题录，不外呼检索）";
-    if (offlineDataset.value) return "离线演示语料（冻结 10 篇演示数据）";
-    return "在线自动检索（默认 · 按主题检索外部文献库）";
+    if (manualCollect.value) return t("tasks.create.sourceModeSummaries.manual");
+    if (useReferenceLibrary.value) return t("tasks.create.sourceModeSummaries.library");
+    if (offlineDataset.value) return t("tasks.create.sourceModeSummaries.offline");
+    return t("tasks.create.sourceModeSummaries.online");
 });
 watch(
     () => selectedDocuments.value.length,
@@ -268,16 +323,35 @@ const selectedCredentialInfo = computed(
             (item) => item.credential_id === selectedCredential.value,
         ) ?? null,
 );
+const KNOWN_CREDENTIAL_PROVIDERS = new Set([
+    "deepseek",
+    "openai",
+    "moonshot",
+    "qwen",
+    "siliconflow",
+    "glm",
+    "custom",
+]);
+
+function credentialProviderLabel(item: LLMCredentialInfo): string {
+    if (isEn.value && KNOWN_CREDENTIAL_PROVIDERS.has(item.provider)) {
+        return t(`settings.providerSelect.fallbackLabels.${item.provider}`);
+    }
+    return item.provider_label;
+}
+
 const usableCredentialOptions = computed<SelectOption[]>(() =>
     usableCredentials.value.map((item) => ({
         value: item.credential_id,
-        label: `${item.name}（${item.provider_label} · ${item.model}）`,
+        label: isEn.value
+            ? `${item.name} (${credentialProviderLabel(item)} · ${item.model})`
+            : `${item.name}（${item.provider_label} · ${item.model}）`,
     })),
 );
 const styleSelectOptions = computed<SelectOption[]>(() =>
     (styleOptions.value ?? []).map((style) => ({
         value: style.style_id,
-        label: `${style.title}${style.source === "custom" ? "（自定义）" : ""}`,
+        label: `${style.title}${style.source === "custom" ? t("tasks.create.customStyleSuffix") : ""}`,
     })),
 );
 
@@ -344,9 +418,11 @@ function applyDraft(values: TaskCreateDraftValues) {
     dateTo.value = values.dateTo;
     if (values.language === "zh" || values.language === "en") {
         language.value = values.language;
+        languageManuallySet.value = true;
     }
     if (values.citationStyle) {
         citationStyle.value = values.citationStyle;
+        styleManuallySet.value = true;
     }
     offlineDataset.value = values.offlineDataset;
     useReferenceLibrary.value = values.useReferenceLibrary;
@@ -360,7 +436,7 @@ function applyDraft(values: TaskCreateDraftValues) {
     }
     selectedCredential.value = values.selectedCredential;
     selectedDocuments.value = values.selectedDocuments;
-    const knownSourceValues = new Set(SOURCE_OPTIONS.map((option) => option.value));
+    const knownSourceValues = new Set(sourceOptions.value.map((option) => option.value));
     selectedSources.value = values.literatureSources.filter((name) =>
         knownSourceValues.has(name),
     );
@@ -588,7 +664,7 @@ function restoreStashedDraft() {
     syncedRevision.value = saved.syncedRevision;
     lastSyncedFingerprint.value = saved.dirty ? "" : draftFingerprint(saved.values);
     draftDirty.value = saved.dirty;
-    toastInfo("已恢复上次未提交的草稿");
+    toastInfo(t("tasks.create.draftStashedRestoredToast"));
 }
 
 function persistDraft() {
@@ -647,7 +723,7 @@ function applyCloudSnapshot(cloud: TaskDraftOut, showRestoredBanner = true) {
 function resolveConflictUseCloud() {
     if (!draftConflict.value) return;
     applyCloudSnapshot(draftConflict.value, true);
-    toastInfo("已载入云端草稿版本");
+    toastInfo(t("tasks.create.draftCloudLoadedToast"));
 }
 
 async function resolveConflictUseLocal() {
@@ -694,10 +770,10 @@ function goToImport() {
 
 /** 切换检索源；万方无 Key 时不可选（按钮已禁用，这里兜底防程序化选中） */
 function toggleSource(value: string) {
-    const option = SOURCE_OPTIONS.find((item) => item.value === value);
+    const option = sourceOptions.value.find((item) => item.value === value);
     if (!option) return;
     if (option.requiresWanfangKey && !hasWanfangKey.value) {
-        toastInfo("万方中文源需要先在「我的模型」设置页填写万方 App Key");
+        toastInfo(t("tasks.create.wanfangNeedKeyToast"));
         return;
     }
     selectedSources.value = selectedSources.value.includes(value)
@@ -718,8 +794,14 @@ function resetToDefaults() {
     maxDocuments.value = activePreset.value.defaults.maxDocuments;
     dateFrom.value = "";
     dateTo.value = "";
-    language.value = "zh";
-    citationStyle.value = "gbt7714";
+    languageManuallySet.value = false;
+    styleManuallySet.value = false;
+    language.value = isEn.value ? "en" : "zh";
+    citationStyle.value = styleOptions.value
+        ? pickPreferredStyle(styleOptions.value, serverDefaultStyleId.value, isEn.value)
+        : isEn.value
+          ? "apa"
+          : "gbt7714";
     offlineDataset.value = false;
     useReferenceLibrary.value = false;
     manualCollect.value = false;
@@ -762,7 +844,7 @@ function undoDiscardDraft() {
         dirty: true,
     });
     scheduleCloudSync();
-    toastInfo("已撤回，草稿内容已恢复");
+    toastInfo(t("tasks.create.draftRestoredToast"));
 }
 
 /** 放弃草稿：先清表单与本地缓存，延迟 5 秒执行云端删除并提供一键撤回 */
@@ -793,10 +875,10 @@ function discardDraft() {
         discardedSnapshot = null;
         void safeDeleteCloudDraft();
     }, DISCARD_UNDO_MS);
-    toastInfo("草稿已清除", {
+    toastInfo(t("tasks.create.draftClearedToast"), {
         duration: DISCARD_UNDO_MS,
         action: {
-            label: "撤回",
+            label: t("tasks.create.draftUndo"),
             onClick: undoDiscardDraft,
         },
     });
@@ -908,17 +990,17 @@ onMounted(async () => {
         }));
         if (options.length) {
             styleOptions.value = options;
-            // 草稿恢复的引用格式优先；只有它已不在当前选项里才退回默认项
+            serverDefaultStyleId.value = data.default_style_id ?? options[0].style_id;
+            // 草稿恢复或用户已手动选择的引用格式优先；否则按当前语言选默认项（英文优先 apa/apa-7th）
             const restoredStyleStillValid =
                 restoredFromDraft.value &&
                 options.some((option) => option.style_id === citationStyle.value);
-            if (!restoredStyleStillValid) {
-                const preferred = options.find(
-                    (option) => option.style_id === data.default_style_id,
+            if (!restoredStyleStillValid && !styleManuallySet.value) {
+                citationStyle.value = pickPreferredStyle(
+                    options,
+                    data.default_style_id,
+                    isEn.value,
                 );
-                citationStyle.value = preferred
-                    ? preferred.style_id
-                    : options[0].style_id;
             }
         }
     } else {
@@ -1037,6 +1119,20 @@ watch([offlineDataset, useReferenceLibrary], ([offline, library]) => {
     }
 });
 
+// 界面语言运行时热切换：若未恢复草稿且用户未手动改过输出语言/引文样式，则自动跟随（决策 4.B）
+watch(isEn, (en) => {
+    if (!restoredFromDraft.value && !languageManuallySet.value) {
+        language.value = en ? "en" : "zh";
+    }
+    if (!restoredFromDraft.value && !styleManuallySet.value) {
+        citationStyle.value = styleOptions.value
+            ? pickPreferredStyle(styleOptions.value, serverDefaultStyleId.value, en)
+            : en
+              ? "apa"
+              : "gbt7714";
+    }
+});
+
 // 切回平台模型时，若篇数超过平台套餐单次上限则自动对齐
 watch(modelSource, (source) => {
     if (source === "platform" && Number(maxDocuments.value) > platformDocLimit.value) {
@@ -1050,13 +1146,13 @@ function clampMaxDocuments() {
     const raw = Number(maxDocuments.value);
     if (!Number.isFinite(raw)) {
         maxDocuments.value = Math.min(cap, activePreset.value.defaults.maxDocuments);
-        toastInfo("文献数已恢复为预设值");
+        toastInfo(t("tasks.create.docsRestoredToast"));
         return;
     }
     const clamped = Math.min(cap, Math.max(DOC_MIN, Math.round(raw)));
     if (clamped !== raw) {
         maxDocuments.value = clamped;
-        toastInfo(`文献数已调整至 ${DOC_MIN}–${cap} 之间`);
+        toastInfo(t("tasks.create.docsClampedToast", { min: DOC_MIN, max: cap }));
     }
 }
 
@@ -1065,14 +1161,14 @@ const advancedSummary = computed(() => {
     if (isVerifyCitations.value) {
         const modelLabel =
             modelSource.value === "byok" && selectedCredentialInfo.value
-                ? `自带：${selectedCredentialInfo.value.name}`
-                : "平台模型";
+                ? t("tasks.create.summary.byokPrefix", { name: selectedCredentialInfo.value.name })
+                : t("tasks.create.platformModel");
         const docsLabel = selectedDocuments.value.length
-            ? `知识库 ${selectedDocuments.value.length} 篇`
-            : "不限知识库";
+            ? t("tasks.create.summary.kbDocs", { count: selectedDocuments.value.length })
+            : t("tasks.create.summary.kbAny");
         return `${modelLabel} · ${docsLabel}`;
     }
-    const langLabel = language.value === "zh" ? "中文" : "英文";
+    const langLabel = language.value === "zh" ? t("tasks.create.langZh") : t("tasks.create.langEn");
     const styleTitle =
         styleOptions.value?.find((item) => item.style_id === citationStyle.value)
             ?.title ??
@@ -1081,24 +1177,28 @@ const advancedSummary = computed(() => {
         citationStyle.value;
     const modelLabel =
         modelSource.value === "byok" && selectedCredentialInfo.value
-            ? `自带：${selectedCredentialInfo.value.name}`
-            : "平台模型";
+            ? t("tasks.create.summary.byokPrefix", { name: selectedCredentialInfo.value.name })
+            : t("tasks.create.platformModel");
     const parts: string[] = [];
     if (!fullTextDisabled.value) {
-        parts.push(fullText.value ? "开放全文" : "仅摘要");
+        parts.push(
+            fullText.value ? t("tasks.create.summary.fullTextOn") : t("tasks.create.summary.fullTextOff"),
+        );
     }
     parts.push(modelLabel, langLabel, styleTitle);
     if (selectedDocuments.value.length > 0) {
-        parts.push(`知识库 ${selectedDocuments.value.length} 篇`);
+        parts.push(t("tasks.create.summary.kbDocs", { count: selectedDocuments.value.length }));
     }
     if (verifyReferences.value) {
-        parts.push("引用核验");
+        parts.push(t("tasks.create.summary.verify"));
     }
     if (dateFrom.value || dateTo.value) {
-        parts.push(`${dateFrom.value || "不限"} ~ ${dateTo.value || "至今"}`);
+        parts.push(
+            `${dateFrom.value || t("tasks.create.summary.dateOpenStart")} ~ ${dateTo.value || t("tasks.create.summary.dateOpenEnd")}`,
+        );
     }
     if (offlineDataset.value) {
-        parts.push("离线演示语料");
+        parts.push(t("tasks.create.summary.offline"));
     }
     return parts.join(" · ");
 });
@@ -1208,7 +1308,7 @@ function addKeyword() {
     keywords.value = next;
     keywordDraft.value = "";
     if (next.length > KEYWORD_MAX) {
-        toastWarning(`关键词最多 ${KEYWORD_MAX} 个，请删减超出部分`);
+        toastWarning(t("tasks.create.keywordsTooManyToast", { max: KEYWORD_MAX }));
     } else {
         validationErrorFields.value.delete("keyword");
     }
@@ -1268,7 +1368,7 @@ async function handleSuggestKeywords(refresh = false) {
         );
     } catch (err) {
         suggestError.value =
-            (err as Error).message || "AI 拆分失败，请手动输入关键词";
+            (err as Error).message || t("tasks.create.aiSplitFailed");
     } finally {
         suggestingKeywords.value = false;
     }
@@ -1282,7 +1382,7 @@ function toggleSuggestedKeyword(term: string) {
         return;
     }
     if (keywords.value.length >= KEYWORD_MAX) {
-        suggestError.value = `最多选择 ${KEYWORD_MAX} 个关键词`;
+        suggestError.value = t("tasks.create.aiMaxKeywords", { max: KEYWORD_MAX });
         return;
     }
     suggestError.value = null;
@@ -1324,7 +1424,7 @@ function addSeedDoi() {
     seedDois.value = next;
     seedDraft.value = "";
     if (truncated) {
-        toastWarning(`种子论文最多 ${SEED_MAX} 篇，已截断超出部分`);
+        toastWarning(t("tasks.create.seedsTooManyToast", { max: SEED_MAX }));
     }
 }
 
@@ -1361,35 +1461,35 @@ function validate(): { messages: string[]; fields: Set<string>; firstField: stri
     if (isVerifyCitations.value) {
         const trimmedDraft = draftText.value.trim();
         if (!trimmedDraft && selectedDocuments.value.length === 0) {
-            mark("draft", "验证引用模式请粘贴待核验草稿，或至少勾选一篇知识库文档");
+            mark("draft", t("tasks.create.validation.verifyDraftRequired"));
         }
         const trimmedTopic = topic.value.trim();
         if (
             trimmedTopic &&
             (trimmedTopic.length < TOPIC_MIN || trimmedTopic.length > TOPIC_MAX)
         ) {
-            mark("topic", `主题需为 ${TOPIC_MIN}–${TOPIC_MAX} 个字符`);
+            mark("topic", t("tasks.create.validation.topicLength", { min: TOPIC_MIN, max: TOPIC_MAX }));
         }
         if (selectedDocuments.value.length > DOC_MAX) {
-            messages.push(`最多选择 ${DOC_MAX} 篇知识库文档`);
+            messages.push(t("tasks.create.validation.maxKbDocs", { max: DOC_MAX }));
         }
         if (modelSource.value === "byok" && !selectedCredentialInfo.value) {
-            mark("model", "已选择自带模型，请从列表中选出一把可用凭据");
+            mark("model", t("tasks.create.validation.byokRequired"));
         }
         return { messages, fields, firstField };
     }
 
     const trimmedTopic = topic.value.trim();
     if (trimmedTopic.length < TOPIC_MIN || trimmedTopic.length > TOPIC_MAX) {
-        mark("topic", `主题需为 ${TOPIC_MIN}–${TOPIC_MAX} 个字符`);
+        mark("topic", t("tasks.create.validation.topicLength", { min: TOPIC_MIN, max: TOPIC_MAX }));
     }
     const effectiveKeywords = mergeBatchItems(keywords.value, keywordDraft.value);
     const effectiveSeeds = mergeBatchItems(seedDois.value, seedDraft.value);
     if (isCitationSnowballing.value && effectiveSeeds.length > SEED_MAX) {
-        mark("seed", `种子论文最多 ${SEED_MAX} 篇`);
+        mark("seed", t("tasks.create.validation.maxSeeds", { max: SEED_MAX }));
     }
     if (effectiveKeywords.length > KEYWORD_MAX) {
-        mark("keyword", `关键词最多 ${KEYWORD_MAX} 个`);
+        mark("keyword", t("tasks.create.validation.maxKeywords", { max: KEYWORD_MAX }));
     }
     const documents = Number(maxDocuments.value);
     const maxAllowed = effectiveDocMax.value;
@@ -1398,17 +1498,17 @@ function validate(): { messages: string[]; fields: Set<string>; firstField: stri
         documents < DOC_MIN ||
         documents > maxAllowed
     ) {
-        mark("maxDocuments", `文献数需在 ${DOC_MIN}–${maxAllowed} 之间`);
+        mark("maxDocuments", t("tasks.create.validation.maxDocsRange", { min: DOC_MIN, max: maxAllowed }));
     }
     if (dateFrom.value && dateTo.value && dateFrom.value > dateTo.value) {
-        mark("dateRange", "起始日期不能晚于结束日期");
+        mark("dateRange", t("tasks.create.validation.dateOrder"));
     }
     if (selectedDocuments.value.length > DOC_MAX) {
-        messages.push(`最多选择 ${DOC_MAX} 篇知识库文档`);
+        messages.push(t("tasks.create.validation.maxKbDocs", { max: DOC_MAX }));
     }
     // 显式选了「自带模型」就必须选到具体一把：不让它静默回退平台（违背 BYOK 原则）
     if (modelSource.value === "byok" && !selectedCredentialInfo.value) {
-        mark("model", "已选择自带模型，请从列表中选出一把可用凭据");
+        mark("model", t("tasks.create.validation.byokRequired"));
     }
     return { messages, fields, firstField };
 }
@@ -1426,7 +1526,7 @@ function resolveVerifyTopic(): string {
     if (firstLine && firstLine.length >= TOPIC_MIN) {
         return firstLine.slice(0, 60);
     }
-    return "草稿引用核验任务";
+    return t("tasks.create.verifyDefaultTopic");
 }
 
 async function handleSubmit() {
@@ -1459,7 +1559,7 @@ async function handleSubmit() {
     if (isVerifyCitations.value) {
         const payload: TaskCreate = {
             topic: resolveVerifyTopic(),
-            keywords: ["引用核验"],
+            keywords: [t("tasks.create.verifyDefaultKeyword")],
             workflow_preset: "verify_citations",
             draft_text: draftText.value.trim() || null,
             document_ids: [...selectedDocuments.value],
@@ -1547,12 +1647,12 @@ async function handleSubmit() {
         <!-- Sticky 顶栏 -->
         <header class="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-5 py-3.5 dark:border-white/[0.07]">
             <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
-                新建研究任务
+                {{ t("tasks.create.dialogTitle") }}
             </h2>
             <button
                 type="button"
                 data-test="task-create-close"
-                aria-label="关闭新建任务弹窗"
+                :aria-label="t('tasks.create.closeAria')"
                 class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 @click="emit('cancel')"
             >
@@ -1566,7 +1666,7 @@ async function handleSubmit() {
             <div ref="formBannerRef" class="scroll-mt-4">
                 <ErrorBanner
                     v-if="validationMessages.length"
-                    :message="validationMessages.join('；')"
+                    :message="validationMessages.join(isEn ? '; ' : '；')"
                     testid="validation-error"
                     @dismiss="validationMessages = []"
                 />
@@ -1580,14 +1680,14 @@ async function handleSubmit() {
                     data-test="form-error-byok-link"
                     class="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
                 >
-                    <span>也可在</span>
+                    <span>{{ t("tasks.create.byokHintPrefix") }}</span>
                     <a
                         href="/settings/models"
                         class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
                     >
-                        我的模型
+                        {{ t("tasks.create.byokHintLink") }}
                     </a>
-                    <span>添加自带 API Key（BYOK）后继续。</span>
+                    <span>{{ t("tasks.create.byokHintSuffix") }}</span>
                 </p>
             </div>
 
@@ -1598,7 +1698,7 @@ async function handleSubmit() {
                 role="alert"
                 class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
             >
-                <span>云端存在更新的草稿版本（v{{ draftConflict.revision }}），请选择保留哪一份：</span>
+                <span>{{ t("tasks.create.draftConflictBanner", { revision: draftConflict.revision }) }}</span>
                 <div class="flex items-center gap-2">
                     <button
                         type="button"
@@ -1606,7 +1706,7 @@ async function handleSubmit() {
                         class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
                         @click="resolveConflictUseCloud"
                     >
-                        载入云端版本
+                        {{ t("tasks.create.draftUseCloud") }}
                     </button>
                     <button
                         type="button"
@@ -1614,7 +1714,7 @@ async function handleSubmit() {
                         class="font-medium text-foreground underline underline-offset-2 hover:opacity-85"
                         @click="resolveConflictUseLocal"
                     >
-                        用当前覆盖云端
+                        {{ t("tasks.create.draftUseLocal") }}
                     </button>
                 </div>
             </div>
@@ -1626,7 +1726,7 @@ async function handleSubmit() {
                 role="status"
                 class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
             >
-                <span>已按新选题预填；你还有一份上次未提交的草稿。</span>
+                <span>{{ t("tasks.create.draftStashedBanner") }}</span>
                 <div class="flex items-center gap-3">
                     <button
                         type="button"
@@ -1634,7 +1734,7 @@ async function handleSubmit() {
                         class="text-primary underline underline-offset-2 hover:opacity-85"
                         @click="restoreStashedDraft"
                     >
-                        恢复旧草稿
+                        {{ t("tasks.create.draftRestoreStashed") }}
                     </button>
                     <button
                         type="button"
@@ -1642,7 +1742,7 @@ async function handleSubmit() {
                         class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
                         @click="stashedDraft = null"
                     >
-                        忽略
+                        {{ t("tasks.create.draftIgnoreStashed") }}
                     </button>
                 </div>
             </div>
@@ -1657,8 +1757,8 @@ async function handleSubmit() {
                 <span>
                     {{
                         restoredSource === "cloud"
-                            ? "已恢复云端草稿（跨设备同步，随时可修改或清除）"
-                            : "已恢复上次未提交的草稿（离开本页或关闭弹窗都不会丢失）"
+                            ? t("tasks.create.draftRestoredCloud")
+                            : t("tasks.create.draftRestoredLocal")
                     }}
                 </span>
                 <button
@@ -1667,7 +1767,7 @@ async function handleSubmit() {
                     class="text-primary underline underline-offset-2 hover:opacity-85"
                     @click="discardDraft"
                 >
-                    清除草稿
+                    {{ t("tasks.create.draftDiscard") }}
                 </button>
             </div>
 
@@ -1678,14 +1778,14 @@ async function handleSubmit() {
                 role="status"
                 class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
             >
-                <span>已关联前置文献综述，将继承其研究空白与参考文献基线。</span>
+                <span>{{ t("tasks.create.proposalInheritBanner") }}</span>
                 <button
                     type="button"
                     data-test="proposal-detach"
                     class="text-primary underline underline-offset-2 hover:opacity-85"
                     @click="sourceTaskId = null"
                 >
-                    取消继承
+                    {{ t("tasks.create.proposalDetach") }}
                 </button>
             </div>
 
@@ -1693,7 +1793,7 @@ async function handleSubmit() {
             <div class="space-y-1.5">
                 <div
                     role="radiogroup"
-                    aria-label="工作流预设"
+                    :aria-label="t('tasks.create.workflowLabel')"
                     class="grid grid-cols-2 gap-1 rounded-xl border border-border/80 bg-muted/45 p-1 sm:grid-cols-5 dark:border-white/[0.07] dark:bg-white/[0.03]"
                 >
                     <button
@@ -1718,7 +1818,7 @@ async function handleSubmit() {
                             class="size-1.5 shrink-0 rounded-full bg-primary"
                             aria-hidden="true"
                         />
-                        <span>{{ preset.label === "研究空白分析" ? "研究空白" : preset.label }}</span>
+                        <span>{{ presetTabLabel(preset.id) }}</span>
                     </button>
                 </div>
                 <p class="px-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -1729,7 +1829,7 @@ async function handleSubmit() {
             <!-- ② 研究课题 -->
             <div class="grid gap-1.5">
                 <Label for="task-topic" class="text-xs font-medium text-foreground">
-                    {{ isVerifyCitations ? "任务标题（可选）" : "研究课题" }}
+                    {{ isVerifyCitations ? t("tasks.create.verifyTopicLabel") : t("tasks.create.topicFieldLabel") }}
                 </Label>
                 <Input
                     id="task-topic"
@@ -1749,7 +1849,7 @@ async function handleSubmit() {
                     class="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground"
                     data-test="idea-summary-hint"
                 >
-                    <span class="font-medium text-foreground">已带入选题构思：</span>
+                    <span class="font-medium text-foreground">{{ t("tasks.create.ideaSummaryPrefix") }}</span>
                     <span class="line-clamp-3">{{ ideaSummary }}</span>
                 </p>
             </div>
@@ -1757,7 +1857,7 @@ async function handleSubmit() {
             <!-- 验证引用专属：待核验草稿 -->
             <div v-if="isVerifyCitations" class="grid gap-1.5">
                 <Label for="task-draft-text" class="text-xs font-medium text-foreground">
-                    待核验草稿（含 [E#] 或 [1] 引用与文末参考文献列表）
+                    {{ t("tasks.create.draftTextLabel") }}
                 </Label>
                 <textarea
                     id="task-draft-text"
@@ -1765,14 +1865,14 @@ async function handleSubmit() {
                     data-test="draft-text"
                     rows="7"
                     maxlength="30000"
-                    placeholder="粘贴待核验段落及文末 ## 参考文献 列表，系统将直接核验每条引用的真实性、撤稿状态与论断支撑度…"
+                    :placeholder="t('tasks.create.draftTextPlaceholder')"
                     :class="[
                         'flex min-h-[10rem] w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-[#0B0D12]',
                         validationErrorFields.has('draft') ? ERROR_RING_CLASS : '',
                     ]"
                 />
                 <p class="text-xs text-muted-foreground">
-                    可在下方「更多设置」勾选知识库文档作全文级论断核验；未勾选时按题录/摘要级核验。
+                    {{ t("tasks.create.draftTextHint") }}
                 </p>
             </div>
 
@@ -1784,7 +1884,7 @@ async function handleSubmit() {
                 >
                     <div class="grid gap-1.5" @keydown.capture="onSeedDoiKeydown">
                         <Label for="task-seed-doi" class="text-xs font-medium text-foreground">
-                            种子论文 DOI / 标题（选填，逗号批量拆分，最多 {{ SEED_MAX }} 篇）
+                            {{ t("tasks.create.seedDoiLabel", { max: SEED_MAX }) }}
                         </Label>
                         <div class="flex items-center gap-2">
                             <Input
@@ -1792,7 +1892,7 @@ async function handleSubmit() {
                                 v-model="seedDraft"
                                 data-test="seed-doi-input"
                                 type="text"
-                                placeholder="例如：10.1145/3442381.3450000"
+                                :placeholder="t('tasks.create.seedDoiPlaceholder')"
                                 :class="['h-9 flex-1 rounded-lg text-sm dark:bg-[#0B0D12]', validationErrorFields.has('seed') ? ERROR_RING_CLASS : '']"
                                 @blur="addSeedDoi"
                             />
@@ -1805,7 +1905,7 @@ async function handleSubmit() {
                                 @click="addSeedDoi"
                             >
                                 <Plus :size="14" aria-hidden="true" />
-                                <span>添加</span>
+                                <span>{{ t("tasks.create.addBtn") }}</span>
                             </Button>
                         </div>
                         <ul v-if="seedDois.length" class="flex flex-wrap gap-1.5 pt-0.5">
@@ -1818,7 +1918,7 @@ async function handleSubmit() {
                                 <button
                                     type="button"
                                     class="rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                                    :aria-label="`移除种子 ${seed}`"
+                                    :aria-label="t('tasks.create.removeSeedAria', { seed })"
                                     @click="removeSeedDoi(seed)"
                                 >
                                     <X :size="12" aria-hidden="true" />
@@ -1828,17 +1928,17 @@ async function handleSubmit() {
                     </div>
 
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <span class="text-xs font-medium text-foreground">扩展方向</span>
+                        <span class="text-xs font-medium text-foreground">{{ t("tasks.create.snowballDirectionLabel") }}</span>
                         <div
                             class="inline-flex flex-wrap gap-1 rounded-lg border border-border/70 bg-muted/45 p-0.5"
                             role="group"
-                            aria-label="引文滚雪球扩展方向"
+                            :aria-label="t('tasks.create.snowballDirectionAria')"
                         >
                             <button
                                 v-for="option in [
-                                    { value: 'both', label: '双向扩展' },
-                                    { value: 'backward', label: '查参考文献' },
-                                    { value: 'forward', label: '查施引文献' },
+                                    { value: 'both', label: t('tasks.create.snowballDirections.both') },
+                                    { value: 'backward', label: t('tasks.create.snowballDirections.backward') },
+                                    { value: 'forward', label: t('tasks.create.snowballDirections.forward') },
                                 ] as const"
                                 :key="option.value"
                                 type="button"
@@ -1862,9 +1962,9 @@ async function handleSubmit() {
                 <div class="grid gap-1.5">
                     <div class="flex items-baseline justify-between gap-2">
                         <Label for="task-keyword" class="text-xs font-medium text-foreground">
-                            关键词
+                            {{ t("tasks.create.keywordsFieldLabel") }}
                             <span class="ml-1 font-normal text-muted-foreground">
-                                · 选填，留空按课题自动检索（最多 {{ KEYWORD_MAX }} 个）
+                                {{ t("tasks.create.keywordsOptionalHint", { max: KEYWORD_MAX }) }}
                             </span>
                         </Label>
                     </div>
@@ -1884,7 +1984,7 @@ async function handleSubmit() {
                             <button
                                 type="button"
                                 class="rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                                :aria-label="`移除 ${keyword}`"
+                                :aria-label="t('tasks.create.removeKeywordAria', { keyword })"
                                 @click="removeKeyword(keyword)"
                             >
                                 <X :size="11" aria-hidden="true" />
@@ -1895,7 +1995,7 @@ async function handleSubmit() {
                             v-model="keywordDraft"
                             data-test="keyword-input"
                             type="text"
-                            :placeholder="keywords.length ? '继续输入…' : '输入关键词回车添加，或点右侧 AI 拆分'"
+                            :placeholder="keywords.length ? t('tasks.create.keywordsInputMore') : t('tasks.create.keywordsInputEmpty')"
                         :class="[
                             'min-w-[140px] flex-1 border-0 bg-transparent py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/70',
                             validationErrorFields.has('keyword') ? ERROR_RING_CLASS : '',
@@ -1907,20 +2007,20 @@ async function handleSubmit() {
                                 v-if="keywordDraft.trim()"
                                 type="button"
                                 data-test="keyword-add-btn"
-                                title="添加关键词"
-                                aria-label="添加关键词"
+                                :title="t('tasks.create.addKeywordAria')"
+                                :aria-label="t('tasks.create.addKeywordAria')"
                                 class="inline-flex h-6 items-center gap-0.5 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                 @click="addKeyword"
                             >
                                 <Plus :size="12" aria-hidden="true" />
-                                <span>添加</span>
+                                <span>{{ t("tasks.create.addBtn") }}</span>
                             </button>
                             <button
                                 v-else
                                 type="button"
                                 data-test="keyword-add-btn"
-                                aria-label="添加关键词"
-                                title="添加关键词"
+                                :aria-label="t('tasks.create.addKeywordAria')"
+                                :title="t('tasks.create.addKeywordAria')"
                                 class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
                                 @click="addKeyword"
                             >
@@ -1939,7 +2039,7 @@ async function handleSubmit() {
                                     aria-hidden="true"
                                 />
                                 <Sparkles v-else class="size-3" aria-hidden="true" />
-                                <span>{{ suggestingKeywords ? "拆分中…" : "AI 拆分" }}</span>
+                                <span>{{ suggestingKeywords ? t("tasks.create.aiSplitting") : t("tasks.create.aiSplitShort") }}</span>
                             </button>
                         </div>
                     </div>
@@ -1951,7 +2051,7 @@ async function handleSubmit() {
                         class="rounded-lg border border-border/70 bg-muted/30 p-2.5 dark:bg-[#0D1016]"
                     >
                         <div class="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                            <span>点击候选词填入（含中英检索词）</span>
+                            <span>{{ t("tasks.create.aiSuggestBanner") }}</span>
                             <div class="flex items-center gap-2">
                                 <button
                                     type="button"
@@ -1959,7 +2059,7 @@ async function handleSubmit() {
                                     class="font-medium text-primary hover:underline"
                                     @click="applyAllSuggestions"
                                 >
-                                    全部填入
+                                    {{ t("tasks.create.applyAllSuggestions") }}
                                 </button>
                                 <button
                                     type="button"
@@ -1968,7 +2068,7 @@ async function handleSubmit() {
                                     :disabled="suggestingKeywords"
                                     @click="handleSuggestKeywords(true)"
                                 >
-                                    换一批
+                                    {{ t("tasks.create.refreshSuggestions") }}
                                 </button>
                             </div>
                         </div>
@@ -1989,7 +2089,7 @@ async function handleSubmit() {
                             >
                                 <Check v-if="isKeywordSelected(item.term)" class="size-3" aria-hidden="true" />
                                 <span>{{ item.term }}</span>
-                                <span class="text-[10px] opacity-60">{{ item.lang === "en" ? "EN" : "中" }}</span>
+                                <span class="text-[10px] opacity-60">{{ item.lang === "en" ? t("tasks.create.langChipEn") : t("tasks.create.langChipZh") }}</span>
                             </button>
                         </div>
                         <p
@@ -1997,7 +2097,7 @@ async function handleSubmit() {
                             data-test="suggested-search-queries"
                             class="mt-2 text-[11px] text-muted-foreground"
                         >
-                            AI 已生成 {{ suggestedSearchQueries.length }} 条分面检索式（创建后自动用于多轮扩检）
+                            {{ t("tasks.create.suggestedQueriesSummary", { count: suggestedSearchQueries.length }) }}
                         </p>
                     </div>
                     <p v-if="suggestError" data-test="suggest-error" class="text-xs text-destructive">
@@ -2009,24 +2109,24 @@ async function handleSubmit() {
                 <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
                     <div class="grid min-w-0 gap-1.5">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-medium text-foreground">文献来源</span>
+                            <span class="text-xs font-medium text-foreground">{{ t("tasks.create.sourceLabel") }}</span>
                             <span
                                 v-if="offlineDataset"
                                 class="inline-flex items-center gap-1.5 rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] text-warning"
                             >
-                                <span>离线演示语料</span>
+                                <span>{{ t("tasks.create.sourceModeOfflineBadge") }}</span>
                                 <button
                                     type="button"
                                     class="font-medium underline underline-offset-2 hover:opacity-80"
                                     @click="selectSourceMode('online')"
                                 >
-                                    切回在线
+                                    {{ t("tasks.create.switchToOnline") }}
                                 </button>
                             </span>
                         </div>
                         <div
                             role="radiogroup"
-                            aria-label="文献来源"
+                            :aria-label="t('tasks.create.sourceLabel')"
                             class="grid h-9 grid-cols-3 gap-1 rounded-lg border border-border/80 bg-muted/40 p-1 dark:border-white/[0.07] dark:bg-[#0B0D12]"
                         >
                             <button
@@ -2042,7 +2142,7 @@ async function handleSubmit() {
                                 ]"
                                 @click="selectSourceMode('online')"
                             >
-                                在线自动检索
+                                {{ t("tasks.create.sourceModes.online") }}
                             </button>
                             <button
                                 type="button"
@@ -2050,7 +2150,7 @@ async function handleSubmit() {
                                 data-test="source-mode-library"
                                 :disabled="libraryCount === 0"
                                 :aria-checked="sourceMode === 'library'"
-                                :title="libraryCount === 0 ? '引用库为空，请先导入文献' : '仅使用已导入题录，不访问外部检索源'"
+                                :title="libraryCount === 0 ? t('tasks.create.sourceModeTitles.libraryEmpty') : t('tasks.create.sourceModeTitles.libraryReady')"
                                 :class="[
                                     'flex items-center justify-center gap-1 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45',
                                     sourceMode === 'library'
@@ -2059,7 +2159,7 @@ async function handleSubmit() {
                                 ]"
                                 @click="selectSourceMode('library')"
                             >
-                                <span>我的引用库</span>
+                                <span>{{ t("tasks.create.sourceModes.library") }}</span>
                                 <span
                                     v-if="libraryCount !== null && libraryCount > 0"
                                     class="text-[10px] opacity-70 tabular-nums"
@@ -2080,7 +2180,7 @@ async function handleSubmit() {
                                 ]"
                                 @click="selectSourceMode('manual')"
                             >
-                                自主传 PDF
+                                {{ t("tasks.create.sourceModes.manual") }}
                             </button>
                         </div>
 
@@ -2091,20 +2191,25 @@ async function handleSubmit() {
                             class="text-xs leading-relaxed text-muted-foreground"
                         >
                             <template v-if="libraryCount === 0">
-                                引用库暂无文献（不访问外部检索源），
+                                {{ t("tasks.create.libraryEmptyHint") }}
                                 <a
                                     href="/references/import"
                                     class="text-primary underline underline-offset-2 hover:opacity-85"
                                     @click.prevent="goToImport()"
                                 >
-                                    前往导入文献 →
+                                    {{ t("tasks.create.goToImportLink") }}
                                 </a>
-                                <span data-test="import-draft-hint">（返回后草稿自动恢复）</span>
+                                <span data-test="import-draft-hint">{{ t("tasks.create.importDraftHint") }}</span>
                             </template>
                             <template v-else>
-                                仅从「我的引用库」（{{
-                                    libraryCount === null ? "加载中…" : `${libraryCount} 篇`
-                                }}）检索匹配，不访问外部检索源。
+                                {{
+                                    t("tasks.create.libraryReadyHint", {
+                                        count:
+                                            libraryCount === null
+                                                ? t("tasks.create.libraryCountLoading")
+                                                : t("tasks.create.libraryCountItems", { count: libraryCount }),
+                                    })
+                                }}
                             </template>
                         </p>
                         <p
@@ -2112,7 +2217,7 @@ async function handleSubmit() {
                             data-test="manual-collect-exclusive-hint"
                             class="text-xs leading-relaxed text-muted-foreground"
                         >
-                            创建后任务停在上传语料步骤，可从知网/维普挑选文献并回传 PDF（不自动外呼检索）。
+                            {{ t("tasks.create.manualCollectHint") }}
                         </p>
                         <p
                             data-test="source-mode-summary"
@@ -2125,20 +2230,20 @@ async function handleSubmit() {
                     <div class="grid gap-1.5">
                         <div class="flex items-baseline justify-between gap-2">
                             <Label for="task-documents" class="text-xs font-medium text-foreground">
-                                文献数
+                                {{ t("tasks.create.maxDocsFieldLabel") }}
                             </Label>
                             <span
                                 v-if="effectiveDocMax < DOC_MAX"
                                 data-test="platform-doc-limit-hint"
                                 class="text-[11px] text-muted-foreground tabular-nums"
                             >
-                                上限 {{ effectiveDocMax }} 篇
+                                {{ t("tasks.create.maxDocsLimitHint", { max: effectiveDocMax }) }}
                             </span>
                         </div>
                         <div
                             class="inline-flex h-9 items-center gap-1 rounded-lg border border-border/80 bg-muted/40 p-1 dark:border-white/[0.07] dark:bg-[#0B0D12]"
                             role="group"
-                            aria-label="常用文献数量预设"
+                            :aria-label="t('tasks.create.maxDocsPresetAria')"
                         >
                             <button
                                 v-for="presetCount in maxDocPresets"
@@ -2154,7 +2259,7 @@ async function handleSubmit() {
                                 ]"
                                 @click="maxDocuments = presetCount"
                             >
-                                {{ presetCount }} 篇
+                                {{ t("tasks.create.docsUnit", { n: presetCount }) }}
                             </button>
                             <span class="mx-0.5 h-4 w-px bg-border/80" aria-hidden="true" />
                             <input
@@ -2164,7 +2269,7 @@ async function handleSubmit() {
                                 type="number"
                                 min="1"
                                 :max="effectiveDocMax"
-                                aria-label="自定义文献数量"
+                                :aria-label="t('tasks.create.maxDocsCustomAria')"
                                 :class="[
                                     'h-7 w-12 rounded-md border border-transparent bg-transparent px-1 text-center text-xs font-medium text-foreground tabular-nums outline-none transition-colors hover:bg-muted/60 focus:border-input focus:bg-background',
                                     validationErrorFields.has('maxDocuments') ? ERROR_RING_CLASS : '',
@@ -2186,7 +2291,7 @@ async function handleSubmit() {
                     @click="advancedOpen = !advancedOpen"
                 >
                     <span class="shrink-0 font-medium text-foreground">
-                        {{ isVerifyCitations ? "模型与知识库设置" : "更多设置" }}
+                        {{ isVerifyCitations ? t("tasks.create.moreSettingsVerify") : t("tasks.create.moreSettings") }}
                     </span>
                     <span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
                         <span
@@ -2216,10 +2321,10 @@ async function handleSubmit() {
                                 v-if="!useReferenceLibrary && !offlineDataset && !manualCollect"
                                 class="grid gap-1.5"
                             >
-                                <span class="text-xs font-medium text-foreground">检索文献源（选填，不选则自动路由）</span>
-                                <div class="flex flex-wrap gap-1.5" role="group" aria-label="检索文献源">
+                                <span class="text-xs font-medium text-foreground">{{ t("tasks.create.searchSourcesLabel") }}</span>
+                                <div class="flex flex-wrap gap-1.5" role="group" :aria-label="t('tasks.create.searchSourcesAria')">
                                     <button
-                                        v-for="option in SOURCE_OPTIONS"
+                                        v-for="option in visibleSourceOptions"
                                         :key="option.value"
                                         type="button"
                                         :data-test="`source-option-${option.value}`"
@@ -2240,37 +2345,39 @@ async function handleSubmit() {
                                         {{ option.label }}
                                     </button>
                                 </div>
-                                <p
-                                    v-if="hasWanfangKey"
-                                    data-test="wanfang-key-hint"
-                                    class="text-[11px] text-muted-foreground"
-                                >
-                                    已配置万方 Key，中文综述默认启用万方 + OpenAlex。
-                                </p>
-                                <p
-                                    v-else
-                                    data-test="wanfang-key-missing"
-                                    class="text-[11px] text-muted-foreground"
-                                >
-                                    万方中文源需自带 App Key：
-                                    <a
-                                        href="/settings/models#literature-sources"
-                                        class="text-primary underline underline-offset-2 hover:opacity-85"
-                                        @click.prevent="goTo('/settings/models#literature-sources')"
+                                <template v-if="!isEn">
+                                    <p
+                                        v-if="hasWanfangKey"
+                                        data-test="wanfang-key-hint"
+                                        class="text-[11px] text-muted-foreground"
                                     >
-                                        去设置填写 Key
-                                    </a>
-                                    <span class="mx-1">·</span>
-                                    <a
-                                        href="https://www.wfdata.com/skill-api?tab=mine"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        data-test="wanfang-get-key-link"
-                                        class="text-primary underline underline-offset-2 hover:opacity-85"
+                                        {{ t("tasks.create.wanfangKeyConfigured") }}
+                                    </p>
+                                    <p
+                                        v-else
+                                        data-test="wanfang-key-missing"
+                                        class="text-[11px] text-muted-foreground"
                                     >
-                                        获取万方 Key ↗
-                                    </a>
-                                </p>
+                                        {{ t("tasks.create.wanfangKeyMissingPrefix") }}
+                                        <a
+                                            href="/settings/models#literature-sources"
+                                            class="text-primary underline underline-offset-2 hover:opacity-85"
+                                            @click.prevent="goTo('/settings/models#literature-sources')"
+                                        >
+                                            {{ t("tasks.create.wanfangGoSettings") }}
+                                        </a>
+                                        <span class="mx-1">·</span>
+                                        <a
+                                            href="https://www.wfdata.com/skill-api?tab=mine"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            data-test="wanfang-get-key-link"
+                                            class="text-primary underline underline-offset-2 hover:opacity-85"
+                                        >
+                                            {{ t("tasks.create.wanfangGetKey") }}
+                                        </a>
+                                    </p>
+                                </template>
                             </div>
 
                             <div class="flex items-start gap-2.5">
@@ -2284,13 +2391,13 @@ async function handleSubmit() {
                                 />
                                 <div class="grid gap-0.5">
                                     <label for="task-full-text" class="text-xs font-medium text-foreground">
-                                        自动获取全文（开放获取）
+                                        {{ t("tasks.create.fullTextLabel") }}
                                     </label>
                                     <p
                                         id="task-full-text-hint"
                                         class="text-[11px] leading-relaxed text-muted-foreground"
                                     >
-                                        自动抓取 OA 源 PDF / HTML 全文以提升证据强度；关闭后仅使用题录与摘要。
+                                        {{ t("tasks.create.fullTextDesc") }}
                                     </p>
                                     <p
                                         v-if="fullTextDisabled"
@@ -2299,8 +2406,8 @@ async function handleSubmit() {
                                     >
                                         {{
                                             manualCollect
-                                                ? "自主收集模式下全文来自你回传的 PDF，不发起外部全文抓取"
-                                                : "离线/引用库任务不发起外部全文抓取"
+                                                ? t("tasks.create.fullTextDisabledManual")
+                                                : t("tasks.create.fullTextDisabledOffline")
                                         }}
                                     </p>
                                 </div>
@@ -2310,7 +2417,7 @@ async function handleSubmit() {
                         <!-- 分组 2：推理模型 -->
                         <div class="grid gap-2 border-t border-border/60 pt-3 first:border-t-0 first:pt-0 dark:border-white/[0.06]">
                             <div class="flex flex-wrap items-center justify-between gap-2">
-                                <span class="text-xs font-medium text-foreground">使用的模型</span>
+                                <span class="text-xs font-medium text-foreground">{{ t("tasks.create.modelSourceLabel") }}</span>
                                 <div class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5" role="group">
                                     <button
                                         type="button"
@@ -2324,7 +2431,7 @@ async function handleSubmit() {
                                         ]"
                                         @click="modelSource = 'platform'"
                                     >
-                                        平台模型
+                                        {{ t("tasks.create.platformModel") }}
                                     </button>
                                     <button
                                         type="button"
@@ -2333,7 +2440,7 @@ async function handleSubmit() {
                                         :disabled="usableCredentials.length === 0"
                                         :title="
                                             usableCredentials.length === 0
-                                                ? '先到「我的模型」添加一把 API Key'
+                                                ? t('tasks.create.byokDisabledTitle')
                                                 : undefined
                                         "
                                         :class="[
@@ -2347,7 +2454,7 @@ async function handleSubmit() {
                                         ]"
                                         @click="usableCredentials.length > 0 && (modelSource = 'byok')"
                                     >
-                                        自带模型
+                                        {{ t("tasks.create.byokModel") }}
                                     </button>
                                 </div>
                             </div>
@@ -2357,9 +2464,9 @@ async function handleSubmit() {
                                     id="task-model"
                                     v-model="selectedCredential"
                                     :options="usableCredentialOptions"
-                                    placeholder="请选择一把自带模型…"
+                                    :placeholder="t('tasks.create.byokPlaceholder')"
                                     test-id="model-select"
-                                    aria-label="选择自带模型"
+                                    :aria-label="t('tasks.create.byokAria')"
                                     size="md"
                                     class="w-full"
                                     :trigger-class="
@@ -2369,20 +2476,20 @@ async function handleSubmit() {
                                     "
                                 />
                                 <p class="text-[11px] text-muted-foreground">
-                                    规划与写作均使用所选凭据，Key 失效不会静默回退平台模型。
+                                    {{ t("tasks.create.byokDesc") }}
                                 </p>
                             </div>
                             <p v-else class="text-[11px] text-muted-foreground">
-                                当前使用平台模型。
+                                {{ t("tasks.create.platformModelPrefix") }}
                                 <a
                                     v-if="usableCredentials.length === 0"
                                     href="/settings/models"
                                     class="text-primary underline underline-offset-2 hover:opacity-85"
                                     @click.prevent="goTo('/settings/models')"
                                 >
-                                    前往我的模型添加自带 Key →
+                                    {{ t("tasks.create.platformModelAddKey") }}
                                 </a>
-                                <span v-else>可切换至「自带模型」使用自己的 API Key。</span>
+                                <span v-else>{{ t("tasks.create.platformModelSwitchHint") }}</span>
                             </p>
                         </div>
 
@@ -2400,13 +2507,18 @@ async function handleSubmit() {
                                 @click="documentsExpanded = !documentsExpanded"
                             >
                                 <span class="font-medium text-foreground">
-                                    指定知识库文档（可选）
+                                    {{ t("tasks.create.kbDocsLabel") }}
                                     <span class="ml-1 font-normal text-muted-foreground tabular-nums">
-                                        已选 {{ selectedDocuments.length }} / 共 {{ props.documents.length }} 篇
+                                        {{
+                                            t("tasks.create.kbDocsSelectedCount", {
+                                                selected: selectedDocuments.length,
+                                                total: props.documents.length,
+                                            })
+                                        }}
                                     </span>
                                 </span>
                                 <span class="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                    <span>作全文优先证据池</span>
+                                    <span>{{ t("tasks.create.kbDocsHint") }}</span>
                                     <ChevronDown
                                         :size="13"
                                         aria-hidden="true"
@@ -2420,7 +2532,7 @@ async function handleSubmit() {
                                     <Input
                                         v-model="documentSearch"
                                         data-test="task-documents-search"
-                                        placeholder="按文档标题筛选…"
+                                        :placeholder="t('tasks.create.kbDocsSearchPlaceholder')"
                                         class="h-8 text-xs"
                                     />
                                     <div class="grid max-h-40 gap-1 overflow-y-auto pr-1">
@@ -2448,7 +2560,7 @@ async function handleSubmit() {
                                             data-test="task-documents-no-match"
                                             class="py-1.5 text-xs text-muted-foreground"
                                         >
-                                            没有匹配「{{ documentSearch.trim() }}」的文档
+                                            {{ t("tasks.create.kbDocsNoMatch", { query: documentSearch.trim() }) }}
                                         </p>
                                     </div>
                                 </div>
@@ -2459,7 +2571,7 @@ async function handleSubmit() {
                         <div v-if="!isVerifyCitations" class="grid gap-3 border-t border-border/60 pt-3 dark:border-white/[0.06]">
                             <div class="grid gap-2.5 sm:grid-cols-2">
                                 <div class="grid gap-1">
-                                    <Label for="task-date-from" class="text-xs text-muted-foreground">起始日期</Label>
+                                    <Label for="task-date-from" class="text-xs text-muted-foreground">{{ t("tasks.create.dateFromLabel") }}</Label>
                                     <Input
                                         id="task-date-from"
                                         v-model="dateFrom"
@@ -2469,7 +2581,7 @@ async function handleSubmit() {
                                     />
                                 </div>
                                 <div class="grid gap-1">
-                                    <Label for="task-date-to" class="text-xs text-muted-foreground">结束日期</Label>
+                                    <Label for="task-date-to" class="text-xs text-muted-foreground">{{ t("tasks.create.dateToLabel") }}</Label>
                                     <Input
                                         id="task-date-to"
                                         v-model="dateTo"
@@ -2482,12 +2594,12 @@ async function handleSubmit() {
 
                             <div class="grid gap-2.5 sm:grid-cols-2">
                                 <div class="grid gap-1">
-                                    <span class="text-xs text-muted-foreground">输出语言</span>
+                                    <span class="text-xs text-muted-foreground">{{ t("tasks.create.languageLabel") }}</span>
                                     <div class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5" role="group">
                                         <button
                                             v-for="option in [
-                                                { value: 'zh', label: '中文' },
-                                                { value: 'en', label: '英文' },
+                                                { value: 'zh', label: t('tasks.create.langZh') },
+                                                { value: 'en', label: t('tasks.create.langEn') },
                                             ] as const"
                                             :key="option.value"
                                             type="button"
@@ -2499,7 +2611,7 @@ async function handleSubmit() {
                                                     ? 'bg-background text-foreground shadow-xs'
                                                     : 'text-muted-foreground hover:text-foreground',
                                             ]"
-                                            @click="language = option.value"
+                                            @click="selectOutputLanguage(option.value)"
                                         >
                                             {{ option.label }}
                                         </button>
@@ -2508,18 +2620,19 @@ async function handleSubmit() {
 
                                 <div class="grid gap-1">
                                     <Label v-if="styleOptions" for="task-citation-style" class="text-xs text-muted-foreground">
-                                        引用格式
+                                        {{ t("tasks.create.citationStyleLabel") }}
                                     </Label>
-                                    <span v-else class="text-xs text-muted-foreground">引用格式</span>
+                                    <span v-else class="text-xs text-muted-foreground">{{ t("tasks.create.citationStyleLabel") }}</span>
                                     <Select
                                         v-if="styleOptions"
                                         id="task-citation-style"
-                                        v-model="citationStyle"
+                                        :model-value="citationStyle"
                                         :options="styleSelectOptions"
                                         test-id="style-select"
-                                        aria-label="引用格式"
+                                        :aria-label="t('tasks.create.citationStyleLabel')"
                                         size="sm"
                                         class="w-full"
+                                        @update:model-value="selectCitationStyle($event)"
                                     />
                                     <div v-else class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5" role="group">
                                         <button
@@ -2534,7 +2647,7 @@ async function handleSubmit() {
                                                     ? 'bg-background text-foreground shadow-xs'
                                                     : 'text-muted-foreground hover:text-foreground',
                                             ]"
-                                            @click="citationStyle = style.style_id"
+                                            @click="selectCitationStyle(style.style_id)"
                                         >
                                             {{ style.title }}
                                         </button>
@@ -2543,7 +2656,7 @@ async function handleSubmit() {
                             </div>
 
                             <div v-if="workflowPreset === 'literature_review'" class="grid gap-1">
-                                <span class="text-xs text-muted-foreground">综合组织模式</span>
+                                <span class="text-xs text-muted-foreground">{{ t("tasks.create.synthesisStyleLabel") }}</span>
                                 <div
                                     class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5"
                                     role="group"
@@ -2551,8 +2664,8 @@ async function handleSubmit() {
                                 >
                                     <button
                                         v-for="option in [
-                                            { value: 'thematic', label: '标准主题式' },
-                                            { value: 'consensus_debate', label: '共识—分歧—开放问题' },
+                                            { value: 'thematic', label: t('tasks.create.synthesisStyles.thematic') },
+                                            { value: 'consensus_debate', label: t('tasks.create.synthesisStyles.consensus_debate') },
                                         ] as const"
                                         :key="option.value"
                                         type="button"
@@ -2578,7 +2691,7 @@ async function handleSubmit() {
                                     type="checkbox"
                                     class="mt-0.5 size-3.5 rounded border-input accent-primary"
                                 />
-                                <span>开启引用核验：与 CrossRef / OpenAlex 比对元数据（可能增加耗时）</span>
+                                <span>{{ t("tasks.create.verifyRefLabel") }}</span>
                             </label>
                         </div>
 
@@ -2591,7 +2704,7 @@ async function handleSubmit() {
                                     type="checkbox"
                                     class="size-3.5 rounded border-input accent-primary"
                                 />
-                                <span>使用离线演示语料（冻结 10 篇演示数据，不访问外部检索源）</span>
+                                <span>{{ t("tasks.create.offlineLabel") }}</span>
                             </label>
                         </div>
                     </div>
@@ -2602,7 +2715,7 @@ async function handleSubmit() {
         <!-- Sticky 吸底栏 -->
         <footer class="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-muted/15 px-5 py-3 dark:border-white/[0.07] dark:bg-[#0E1117]/80">
             <span class="text-xs text-muted-foreground">
-                {{ draftDirty ? "草稿已自动保存" : "自动保存草稿" }}
+                {{ draftDirty ? t("tasks.create.draftAutoSaved") : t("tasks.create.draftAutoSaveReady") }}
             </span>
             <div class="flex items-center gap-2">
                 <Button
@@ -2613,19 +2726,19 @@ async function handleSubmit() {
                     class="h-8 px-3 text-xs"
                     @click="emit('cancel')"
                 >
-                    取消
+                    {{ t("common.actions.cancel") }}
                 </Button>
                 <!-- 使用 type="button" + @click 显式提交，禁用原生回车隐式提交（Issue #58） -->
                 <Button
                     data-test="submit"
                     type="button"
                     size="sm"
-                    title="创建任务（Ctrl/Cmd + Enter）"
+                    :title="t('tasks.create.submitTitle')"
                     class="h-8 px-3.5 text-xs"
                     :disabled="!canSubmit"
                     @click="handleSubmit"
                 >
-                    <span>{{ props.pending ? "创建中…" : "创建任务" }}</span>
+                    <span>{{ props.pending ? t("tasks.create.submitting") : t("tasks.create.submit") }}</span>
                     <kbd class="ml-1 hidden rounded bg-primary-foreground/15 px-1 py-0.5 font-mono text-[10px] sm:inline">
                         ⌘↵
                     </kbd>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, ChevronDown } from "lucide-vue-next";
 
 import ProviderIcon from "@/components/models/ProviderIcon.vue";
@@ -26,15 +27,22 @@ const emit = defineEmits<{
   "update:modelValue": [value: LLMProviderKey];
 }>();
 
-const FALLBACK_LABELS: Record<LLMProviderKey, string> = {
-  deepseek: "DeepSeek",
-  openai: "OpenAI",
-  moonshot: "Kimi (Moonshot)",
-  qwen: "通义千问",
-  siliconflow: "硅基流动",
-  glm: "智谱 GLM",
-  custom: "自定义（OpenAI 兼容）",
-};
+const { t } = useI18n();
+
+function fallbackLabel(key: LLMProviderKey): string {
+  const knownKeys: readonly LLMProviderKey[] = [
+    "deepseek",
+    "openai",
+    "moonshot",
+    "qwen",
+    "siliconflow",
+    "glm",
+    "custom",
+  ];
+  return knownKeys.includes(key)
+    ? t(`settings.providerSelect.fallbackLabels.${key}`)
+    : key;
+}
 
 const menuOpen = ref(false);
 const wrapRef = ref<HTMLElement | null>(null);
@@ -46,7 +54,7 @@ const displayOptions = computed<LLMProviderOption[]>(() => {
   return [
     {
       provider: props.modelValue,
-      label: FALLBACK_LABELS[props.modelValue] ?? props.modelValue,
+      label: fallbackLabel(props.modelValue),
       base_url: null,
       requires_base_url: props.modelValue === "custom",
     },
@@ -55,7 +63,7 @@ const displayOptions = computed<LLMProviderOption[]>(() => {
 
 const currentLabel = computed(() => {
   const matched = displayOptions.value.find((item) => item.provider === props.modelValue);
-  return matched?.label ?? FALLBACK_LABELS[props.modelValue] ?? props.modelValue;
+  return matched?.label ?? fallbackLabel(props.modelValue);
 });
 
 function setOpen(next: boolean) {
@@ -210,7 +218,7 @@ onBeforeUnmount(() => {
         key="provider-listbox"
         role="listbox"
         data-test="model-provider-menu"
-        aria-label="选择模型厂商"
+        :aria-label="t('settings.providerSelect.menuAria')"
         class="absolute top-full left-0 z-50 mt-1.5 max-h-64 w-full min-w-[230px] overflow-y-auto rounded-xl border border-border-strong/90 bg-popover p-1.5 text-popover-foreground shadow-raised dark:border-white/[0.11] dark:bg-[#14171D] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_20px_44px_-12px_rgba(0,0,0,0.78)]"
         @keydown="onListboxKeydown"
       >

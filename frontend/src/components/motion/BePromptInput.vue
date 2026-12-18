@@ -8,6 +8,7 @@ defineOptions({ inheritAttrs: false });
  * Enter / Ctrl+Enter 快捷键与显式提交按钮。
  */
 import { computed, onBeforeUnmount, ref, useAttrs, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { CornerDownLeft, Loader2, Sparkles } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
@@ -29,15 +30,24 @@ const props = withDefaults(
   }>(),
   {
     modelValue: "",
-    placeholder: "粘贴 BibTeX / RIS 文本…",
-    hint: "支持 @article / @inproceedings 等；RIS 以 TY  - 开头",
+    placeholder: undefined,
+    hint: undefined,
     submitting: false,
     minHeight: "10rem",
     disabled: false,
     submitOnEnter: false,
     compact: false,
-    submitLabel: "发送",
+    submitLabel: undefined,
   },
+);
+
+const { t } = useI18n();
+const resolvedPlaceholder = computed(
+  () => props.placeholder ?? t("common.motion.promptInput.defaultPlaceholder"),
+);
+const resolvedHint = computed(() => props.hint ?? t("common.motion.promptInput.defaultHint"));
+const resolvedSubmitLabel = computed(
+  () => props.submitLabel ?? t("common.motion.promptInput.defaultSubmit"),
 );
 
 const emit = defineEmits<{
@@ -130,7 +140,7 @@ defineExpose({
       ref="textarea"
       v-bind="attrs"
       :value="modelValue"
-      :placeholder="placeholder"
+      :placeholder="resolvedPlaceholder"
       :disabled="disabled"
       class="block max-h-72 w-full resize-none overflow-y-auto rounded-t-2xl bg-transparent px-4 py-3 font-mono text-xs leading-5 text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
       :style="{ minHeight }"
@@ -150,18 +160,22 @@ defineExpose({
         :class="compact ? 'truncate' : ''"
       >
         <Sparkles class="size-3 shrink-0" />
-        <span :class="compact ? 'truncate' : 'break-words'">{{ hint }}</span>
+        <span :class="compact ? 'truncate' : 'break-words'">{{ resolvedHint }}</span>
       </span>
       <div class="flex shrink-0 items-center gap-2 whitespace-nowrap">
         <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
-          {{ `${charCount} 字` }}
+          {{ t("common.motion.promptInput.charCount", { count: charCount }) }}
         </span>
         <span
           v-if="!compact"
           class="hidden items-center gap-1 text-[10px] text-muted-foreground sm:inline-flex"
         >
           <CornerDownLeft class="size-3 shrink-0" />
-          {{ submitOnEnter ? "Enter 提交" : "Ctrl/⌘+Enter 提交" }}
+          {{
+            submitOnEnter
+              ? t("common.motion.promptInput.submitEnter")
+              : t("common.motion.promptInput.submitCtrlEnter")
+          }}
         </span>
         <Button
           type="button"
@@ -176,7 +190,7 @@ defineExpose({
             class="size-3 animate-spin motion-reduce:animate-none"
             aria-hidden="true"
           />
-          <span>{{ submitLabel }}</span>
+          <span>{{ resolvedSubmitLabel }}</span>
         </Button>
       </div>
     </div>

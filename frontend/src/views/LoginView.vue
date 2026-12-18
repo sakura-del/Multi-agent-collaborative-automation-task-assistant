@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import {
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
 } from "lucide-vue-next";
 
 import AuthBrandPanel from "@/components/auth/AuthBrandPanel.vue";
+import LocaleSwitcher from "@/components/common/LocaleSwitcher.vue";
 import ThemeModeMenu from "@/components/common/ThemeModeMenu.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,11 +23,17 @@ import { Label } from "@/components/ui/label";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { authApi } from "@/api/auth";
 import { trackEvent } from "@/api/growth";
+import { resolvePublicLocalePath, type AppLocale } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
 
+const { t, locale } = useI18n();
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+
+function resolvePath(path: string): string {
+  return resolvePublicLocalePath(path, locale.value as AppLocale) ?? path;
+}
 
 type AuthStep = "email" | "code" | "password";
 
@@ -45,30 +53,30 @@ const magicChecking = ref(false);
 const errorMessage = ref("");
 const statusMessage = ref("");
 
-const isRegisterRoute = computed(() => route.name === "register");
+const isRegisterRoute = computed(() => route.name === "register" || route.name === "register-en");
 
 const heading = computed(() => {
   if (step.value === "code") {
     return {
-      title: "输入邮箱验证码",
-      hint: `已向 ${otpEmail.value} 发送 6 位验证码与一键登录链接`,
+      title: t("public.auth.codeStepTitle"),
+      hint: t("public.auth.codeStepHint", { email: otpEmail.value }),
     };
   }
   if (step.value === "password") {
     return {
-      title: "账号密码登录",
-      hint: "使用已有用户名/邮箱与密码访问工作台",
+      title: t("public.auth.passwordStepTitle"),
+      hint: t("public.auth.passwordStepHint"),
     };
   }
   if (isRegisterRoute.value) {
     return {
-      title: "创建 VeriPaper 账号",
-      hint: "输入邮箱获取验证码或一键登录链接",
+      title: t("public.auth.registerTitle"),
+      hint: t("public.auth.registerHint"),
     };
   }
   return {
-    title: "登录或创建账号",
-    hint: "输入邮箱获取验证码或一键登录链接，新邮箱首次登录即自动创建账号",
+    title: t("public.auth.loginTitle"),
+    hint: t("public.auth.loginSubtitle"),
   };
 });
 
@@ -104,7 +112,7 @@ async function handleSendOtp() {
     statusMessage.value = res.message;
     startCooldown(res.cooldown_seconds || 60);
   } catch (error) {
-    errorMessage.value = (error as Error).message || "验证码发送失败";
+    errorMessage.value = (error as Error).message || t("public.auth.otpSendFailed");
   } finally {
     loading.value = false;
   }
@@ -120,7 +128,7 @@ async function handleVerifyOtp() {
     trackEvent("auth_success", { method: "email_otp", is_new_user: auth.justRegistered });
     await redirectAfterAuth();
   } catch (error) {
-    errorMessage.value = (error as Error).message || "验证码无效或已过期";
+    errorMessage.value = (error as Error).message || t("public.auth.otpVerifyFailed");
   } finally {
     loading.value = false;
   }
@@ -141,7 +149,7 @@ async function handlePasswordLogin() {
     trackEvent("auth_success", { method: "password", is_new_user: auth.justRegistered });
     await redirectAfterAuth();
   } catch (error) {
-    errorMessage.value = (error as Error).message || "账号或密码错误";
+    errorMessage.value = (error as Error).message || t("public.auth.passwordLoginFailed");
   } finally {
     loading.value = false;
   }
@@ -175,7 +183,7 @@ onMounted(async () => {
     trackEvent("auth_success", { method: "magic_link", is_new_user: auth.justRegistered });
     await redirectAfterAuth();
   } catch (error) {
-    errorMessage.value = (error as Error).message || "一键登录链接无效或已过期，请重新获取验证码";
+    errorMessage.value = (error as Error).message || t("public.auth.magicInvalid");
   } finally {
     magicChecking.value = false;
   }
@@ -195,14 +203,15 @@ onBeforeUnmount(() => {
 
     <!-- 右侧：极简邮箱验证码 / 一键链接登录注册一体流 -->
     <section class="relative flex items-center justify-center bg-background px-4 py-10 sm:px-8">
-      <div class="absolute top-4 right-4 z-20 sm:top-6 sm:right-8">
+      <div class="absolute top-4 right-4 z-20 flex items-center gap-2 sm:top-6 sm:right-8">
+        <LocaleSwitcher variant="pill" placement="bottom-end" test-prefix="auth-locale" />
         <ThemeModeMenu test-prefix="auth-theme-mode" />
       </div>
       <div class="w-full max-w-[22rem]">
-        <div class="mb-6 pr-24 lg:hidden">
+        <div class="mb-6 pr-36 lg:hidden">
           <RouterLink
-            to="/"
-            aria-label="VeriPaper 首页"
+            :to="resolvePath('/')"
+            :aria-label="t('public.auth.homeAria')"
             class="flex w-fit items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
           >
             <img src="/logo.svg" alt="" aria-hidden="true" class="size-7" />
@@ -228,25 +237,25 @@ onBeforeUnmount(() => {
             <span>
               {{
                 isRegisterRoute
-                  ? "新邮箱验证后自动建号，每月免费获得 3 篇额度"
-                  : "免填注册表，验证后直接进入工作台"
+                  ? t("public.auth.registerCallout")
+                  : t("public.auth.loginCallout")
               }}
             </span>
             <RouterLink
               v-if="isRegisterRoute"
-              to="/login"
+              :to="resolvePath('/login')"
               data-test="auth-switch-login"
               class="shrink-0 font-semibold text-[#0F4C3A] underline-offset-4 hover:underline dark:text-primary"
             >
-              已有账号登录
+              {{ t("public.auth.existingAccountLogin") }}
             </RouterLink>
             <RouterLink
               v-else
-              to="/demo"
+              :to="resolvePath('/demo')"
               data-test="auth-try-demo"
               class="shrink-0 font-semibold text-[#0F4C3A] underline-offset-4 hover:underline dark:text-primary"
             >
-              先看示例
+              {{ t("public.auth.viewDemo") }}
             </RouterLink>
           </div>
         </header>
@@ -258,7 +267,7 @@ onBeforeUnmount(() => {
         >
           <!-- Magic Link 自动核验态 -->
           <Loader2 class="size-4 animate-spin text-[#0F4C3A] dark:text-primary motion-reduce:animate-none" aria-hidden="true" />
-          <span>正在验证一键登录链接…</span>
+          <span>{{ t("public.auth.magicChecking") }}</span>
         </div>
 
         <div v-else-if="step === 'email'" class="mt-6 space-y-4">
@@ -287,7 +296,7 @@ onBeforeUnmount(() => {
                   d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
                 />
               </svg>
-              <span>使用 Google 账号继续</span>
+              <span>{{ t("public.auth.continueGoogle") }}</span>
             </a>
 
             <a
@@ -296,19 +305,19 @@ onBeforeUnmount(() => {
               class="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-neutral-200 bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-[#0F4C3A] dark:border-input dark:focus-visible:outline-ring"
             >
               <Github :size="15" aria-hidden="true" />
-              <span>使用 GitHub 账号继续</span>
+              <span>{{ t("public.auth.continueGithub") }}</span>
             </a>
           </div>
 
           <div class="relative flex items-center py-0.5">
             <div class="h-px flex-1 bg-border" />
-            <span class="px-3 text-[11px] text-muted-foreground">或</span>
+            <span class="px-3 text-[11px] text-muted-foreground">{{ t("public.auth.orEmail") }}</span>
             <div class="h-px flex-1 bg-border" />
           </div>
 
           <form class="flex flex-col gap-3.5" @submit.prevent="handleSendOtp">
             <div class="grid gap-1.5">
-              <Label for="otp-email" class="text-xs">邮箱地址</Label>
+              <Label for="otp-email" class="text-xs">{{ t("public.auth.emailLabel") }}</Label>
               <Input
                 id="otp-email"
                 v-model="otpEmail"
@@ -316,7 +325,7 @@ onBeforeUnmount(() => {
                 type="email"
                 required
                 autocomplete="email"
-                placeholder="name@university.edu"
+                :placeholder="t('public.auth.emailPlaceholder')"
                 class="h-10 rounded-lg border-neutral-200 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
               />
             </div>
@@ -330,7 +339,7 @@ onBeforeUnmount(() => {
               class="h-10 w-full rounded-lg bg-[#0F4C3A] text-white hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
             >
               <Loader2 v-if="loading" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              <span>{{ loading ? "发送中…" : "继续" }}</span>
+              <span>{{ loading ? t("public.auth.sendingCode") : t("public.auth.sendCode") }}</span>
               <ArrowRight v-if="!loading" :size="14" aria-hidden="true" />
             </Button>
           </form>
@@ -351,14 +360,13 @@ onBeforeUnmount(() => {
             <div class="space-y-1">
               <p>{{ statusMessage }}</p>
               <p data-test="otp-spam-hint" class="text-[11px] leading-relaxed opacity-80">
-                1 分钟内未收到？请检查「垃圾邮件 / 广告邮件」文件夹，或改用 GitHub / Google
-                一键登录（验证码邮件有时会被邮箱服务商延迟几分钟）。
+                {{ t("public.auth.spamHint") }}
               </p>
             </div>
           </div>
 
           <div class="grid gap-1.5">
-            <Label for="otp-code" class="text-xs">6 位数字验证码</Label>
+            <Label for="otp-code" class="text-xs">{{ t("public.auth.codeLabel") }}</Label>
             <Input
               id="otp-code"
               v-model="otpCode"
@@ -369,7 +377,7 @@ onBeforeUnmount(() => {
               required
               minlength="6"
               maxlength="6"
-              placeholder="请输入 6 位验证码"
+              :placeholder="t('public.auth.codePlaceholder')"
               class="h-10 rounded-lg border-neutral-200 font-mono text-base tracking-[0.35em] focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
             />
           </div>
@@ -383,7 +391,7 @@ onBeforeUnmount(() => {
             class="h-10 w-full rounded-lg bg-[#0F4C3A] text-white hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
           >
             <Loader2 v-if="loading" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span>{{ loading ? "验证中…" : "验证并进入工作台" }}</span>
+            <span>{{ loading ? t("public.auth.verifying") : t("public.auth.verifyAndSignIn") }}</span>
             <ArrowRight v-if="!loading" :size="14" aria-hidden="true" />
           </Button>
 
@@ -395,7 +403,7 @@ onBeforeUnmount(() => {
               @click="switchStep('email')"
             >
               <ArrowLeft :size="12" aria-hidden="true" />
-              更换邮箱
+              {{ t("public.auth.changeEmail") }}
             </button>
             <button
               type="button"
@@ -404,7 +412,7 @@ onBeforeUnmount(() => {
               class="min-w-[6.5rem] text-right tabular-nums text-muted-foreground hover:text-foreground disabled:opacity-50"
               @click="handleResendOtp"
             >
-              {{ cooldown > 0 ? `${cooldown}s 后可重发` : "重新发送验证码" }}
+              {{ cooldown > 0 ? t("public.auth.resendWait", { s: cooldown }) : t("public.auth.resendCode") }}
             </button>
           </div>
         </form>
@@ -416,36 +424,36 @@ onBeforeUnmount(() => {
         >
           <!-- 密码登录兜底（兼容管理员或老密码账号） -->
           <div class="grid gap-1.5">
-            <Label for="account" class="text-xs">用户名 / 邮箱</Label>
+            <Label for="account" class="text-xs">{{ t("public.auth.accountLabel") }}</Label>
             <Input
               id="account"
               v-model="account"
               type="text"
               required
               autocomplete="username"
-              placeholder="请输入用户名或邮箱"
+              :placeholder="t('public.auth.accountPlaceholder')"
               class="h-10 rounded-lg border-neutral-200 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
             />
           </div>
 
           <div class="grid gap-1.5">
-            <Label for="password" class="text-xs">密码</Label>
+            <Label for="password" class="text-xs">{{ t("public.auth.passwordLabel") }}</Label>
             <div class="relative">
               <Input
                 id="password"
                 v-model="password"
                 :type="showPassword ? 'text' : 'password'"
                 required
-                placeholder="请输入密码"
+                :placeholder="t('public.auth.passwordPlaceholder')"
                 autocomplete="current-password"
                 class="h-10 rounded-lg border-neutral-200 pr-10 focus-visible:border-[#0F4C3A] focus-visible:ring-1 focus-visible:ring-[#0F4C3A]/20 focus-visible:outline-none dark:border-input dark:focus-visible:border-ring dark:focus-visible:ring-ring/20"
               />
               <button
                 type="button"
                 data-test="password-visibility-toggle"
-                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-label="showPassword ? t('public.auth.hidePassword') : t('public.auth.showPassword')"
                 :aria-pressed="showPassword"
-                :title="showPassword ? '隐藏密码' : '显示密码'"
+                :title="showPassword ? t('public.auth.hidePassword') : t('public.auth.showPassword')"
                 class="absolute inset-y-0 right-0 inline-flex w-10 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-ring"
                 @click="showPassword = !showPassword"
               >
@@ -463,7 +471,7 @@ onBeforeUnmount(() => {
             class="h-10 w-full rounded-lg bg-[#0F4C3A] text-white hover:bg-[#135D47] dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
           >
             <Loader2 v-if="loading" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span>{{ loading ? "登录中…" : "登录" }}</span>
+            <span>{{ loading ? t("public.auth.signingIn") : t("public.auth.signIn") }}</span>
             <ArrowRight v-if="!loading" :size="14" aria-hidden="true" />
           </Button>
 
@@ -475,14 +483,14 @@ onBeforeUnmount(() => {
               @click="switchStep('email')"
             >
               <ArrowLeft :size="12" aria-hidden="true" />
-              返回邮箱验证码登录
+              {{ t("public.auth.useOtpTab") }}
             </button>
             <RouterLink
-              :to="{ name: 'password-reset' }"
+              :to="resolvePath('/password-reset')"
               data-test="forgot-password"
               class="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-              忘记密码？
+              {{ t("public.auth.forgotPassword") }}
             </RouterLink>
           </div>
         </form>
@@ -491,12 +499,12 @@ onBeforeUnmount(() => {
         <div class="mt-6 border-t border-border pt-4 text-center">
           <RouterLink
             v-if="isRegisterRoute && step !== 'password'"
-            to="/login"
+            :to="resolvePath('/login')"
             data-test="auth-switch-login-footer"
             class="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft :size="12" aria-hidden="true" />
-            已有账号？去登录
+            {{ t("public.auth.backToLogin") }}
           </RouterLink>
           <button
             v-else-if="step !== 'password'"
@@ -506,27 +514,27 @@ onBeforeUnmount(() => {
             @click="switchStep('password')"
           >
             <KeyRound :size="12" aria-hidden="true" />
-            使用账号密码登录
+            {{ t("public.auth.usePasswordTab") }}
           </button>
           <p class="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
             <LockKeyhole :size="12" aria-hidden="true" />
-            你的研究数据仅对当前工作空间可见，绝不用于训练模型
+            {{ t("public.auth.privacyNote") }}
           </p>
           <p class="mt-2 flex items-center justify-center gap-3 text-[11px] text-muted-foreground">
             <RouterLink
-              to="/privacy"
+              :to="resolvePath('/privacy')"
               data-test="login-privacy-link"
               class="underline-offset-4 hover:text-foreground hover:underline"
             >
-              隐私政策
+              {{ t("public.landing.footer.privacy") }}
             </RouterLink>
             <span aria-hidden="true">·</span>
             <RouterLink
-              to="/terms"
+              :to="resolvePath('/terms')"
               data-test="login-terms-link"
               class="underline-offset-4 hover:text-foreground hover:underline"
             >
-              用户协议
+              {{ t("public.landing.footer.terms") }}
             </RouterLink>
           </p>
         </div>

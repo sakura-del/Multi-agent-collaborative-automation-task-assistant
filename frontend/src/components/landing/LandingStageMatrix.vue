@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { Quote, Search, Star } from "lucide-vue-next";
 import { Motion } from "motion-v";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
+import type { AppLocale } from "@/i18n";
 
 import LandingSourceLogo, { type AcademicBrandId } from "./LandingSourceLogo.vue";
-import { DEMO_MATRIX_ROWS, type DemoMatrixRow } from "./landing-demo-data";
+import { getLandingDemoData, type DemoMatrixRow } from "./landing-demo-data";
 import { LANDING_SPRING, useLandingMotion } from "./useLandingMotion";
+
+const { t, locale } = useI18n();
+const matrixRows = computed(() => getLandingDemoData(locale.value as AppLocale).matrixRows);
 
 function sourceToBrand(source: DemoMatrixRow["source"]): AcademicBrandId {
   if (source === "arXiv") return "arxiv";
@@ -18,12 +23,12 @@ function sourceToBrand(source: DemoMatrixRow["source"]): AcademicBrandId {
 
 type MatrixFieldKey = "method" | "sample" | "finding" | "limitation";
 
-const FIELD_META: { key: MatrixFieldKey; label: string }[] = [
-  { key: "method", label: "核心方法" },
-  { key: "sample", label: "样本 / 数据集" },
-  { key: "finding", label: "主要结论" },
-  { key: "limitation", label: "局限性" },
-];
+const fieldMeta = computed<{ key: MatrixFieldKey; label: string }[]>(() => [
+  { key: "method", label: t("public.landing.matrix.fieldMethod") },
+  { key: "sample", label: t("public.landing.matrix.fieldSample") },
+  { key: "finding", label: t("public.landing.matrix.fieldFinding") },
+  { key: "limitation", label: t("public.landing.matrix.fieldLimitation") },
+]);
 
 const HOVER_DEBOUNCE_MS = 90;
 
@@ -36,11 +41,11 @@ const quoteFlashKey = ref(0);
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeRow = computed<DemoMatrixRow>(
-  () => DEMO_MATRIX_ROWS.find((row) => row.id === activeRowId.value) ?? DEMO_MATRIX_ROWS[1],
+  () => matrixRows.value.find((row) => row.id === activeRowId.value) ?? matrixRows.value[1],
 );
 
 const activeFieldMeta = computed(
-  () => FIELD_META.find((item) => item.key === activeField.value) ?? FIELD_META[2],
+  () => fieldMeta.value.find((item) => item.key === activeField.value) ?? fieldMeta.value[2],
 );
 
 const activeQuote = computed(() => activeRow.value[activeField.value]);
@@ -108,19 +113,19 @@ onBeforeUnmount(() => {
     <!-- 章节眉标（双语学术副标） -->
     <div class="mb-6">
       <p class="font-mono text-[10px] font-semibold tracking-[0.16em] text-[#0F4C3A]/75 uppercase dark:text-[#8A8F98]">
-        EXTRACTION MATRIX
+        {{ t("public.landing.matrix.eyebrow") }}
       </p>
       <div class="mt-1 flex flex-wrap items-center gap-2.5">
         <h2
           id="stage-matrix-heading"
           class="font-display text-xl font-semibold tracking-tight text-[#111827] tabular-nums sm:text-2xl dark:text-[#F7F8F8]"
         >
-          02 · 结构化矩阵提取
+          {{ t("public.landing.matrix.title") }}
         </h2>
         <span
           class="inline-flex items-center rounded-full border border-[#10B981]/30 bg-[#EBFBF5] px-2.5 py-0.5 text-xs font-semibold text-[#0F4C3A] dark:border-[#6E95FF]/30 dark:bg-[#5B8AF5]/12 dark:text-[#A5C0FF]"
         >
-          多维提取矩阵
+          {{ t("public.landing.matrix.heading") }}
         </span>
       </div>
     </div>
@@ -140,17 +145,17 @@ onBeforeUnmount(() => {
         aria-hidden="true"
         class="hidden bg-[#0F4C3A] px-4 py-3 text-xs font-semibold tracking-wide text-white md:grid md:grid-cols-[1.15fr_1.15fr_1.05fr_1.25fr_0.95fr] md:gap-4 md:rounded-t-2xl dark:border-b dark:border-white/[0.08] dark:bg-[#14171C] dark:text-[#8A8F98]"
       >
-        <span>文献来源 (Source)</span>
-        <span>研究方法 / 核心设计</span>
-        <span>样本量 / 数据集</span>
-        <span>核心指标 / 关键结论</span>
-        <span>证据链原文</span>
+        <span>{{ t("public.landing.matrix.colSource") }}</span>
+        <span>{{ t("public.landing.matrix.colMethod") }}</span>
+        <span>{{ t("public.landing.matrix.colSample") }}</span>
+        <span>{{ t("public.landing.matrix.colFinding") }}</span>
+        <span>{{ t("public.landing.matrix.colEvidence") }}</span>
       </div>
 
       <!-- 矩阵数据行 -->
       <div class="divide-y divide-[#E5E7EB]/70 dark:divide-white/[0.07]">
         <div
-          v-for="row in DEMO_MATRIX_ROWS"
+          v-for="row in matrixRows"
           :key="row.id"
           :data-test="`matrix-row-${row.id}`"
           tabindex="0"
@@ -202,7 +207,7 @@ onBeforeUnmount(() => {
               @click.stop="inspectCell(row.id, 'method')"
             >
               <span class="mb-0.5 block text-[10px] font-semibold text-[#6B7280] md:hidden dark:text-[#8A8F98]">
-                研究方法 / 核心设计
+                {{ t("public.landing.matrix.colMethod") }}
               </span>
               {{ row.method.text }}
             </button>
@@ -220,7 +225,7 @@ onBeforeUnmount(() => {
               @click.stop="inspectCell(row.id, 'sample')"
             >
               <span class="mb-0.5 block text-[10px] font-semibold text-[#6B7280] md:hidden dark:text-[#8A8F98]">
-                样本量 / 数据集
+                {{ t("public.landing.matrix.colSample") }}
               </span>
               {{ row.sample.text }}
             </button>
@@ -238,7 +243,7 @@ onBeforeUnmount(() => {
               @click.stop="inspectCell(row.id, 'finding')"
             >
               <span class="mb-0.5 block text-[10px] font-semibold text-[#6B7280] md:hidden dark:text-[#8A8F98]">
-                核心指标 / 关键结论
+                {{ t("public.landing.matrix.colFinding") }}
               </span>
               {{ row.finding.text }}
             </button>
@@ -246,7 +251,7 @@ onBeforeUnmount(() => {
             <!-- 列 5：证据链原文与置信星级 -->
             <div class="flex flex-col items-start gap-1 text-xs">
               <span class="block text-[10px] font-semibold text-[#6B7280] md:hidden dark:text-[#8A8F98]">
-                证据链原文
+                {{ t("public.landing.matrix.colEvidence") }}
               </span>
               <span class="font-mono text-[11px] font-medium text-[#0F4C3A] dark:text-[#93B4FF]">
                 {{ row.finding.section }}
@@ -278,7 +283,7 @@ onBeforeUnmount(() => {
                   <p class="inline-flex flex-wrap items-center gap-2 text-xs text-[#0F4C3A] dark:text-[#D5DFEE]">
                     <span class="inline-flex items-center gap-1 rounded-md bg-[#0F4C3A] px-2 py-0.5 text-[11px] font-semibold text-white dark:bg-[#5B8AF5] dark:text-[#08090A]">
                       <Search :size="11" aria-hidden="true" />
-                      提取放大
+                      {{ t("public.landing.matrix.zoomBadge") }}
                     </span>
                     <span class="font-medium">{{ row.breakoutNote }}</span>
                   </p>
@@ -286,10 +291,10 @@ onBeforeUnmount(() => {
                   <div
                     class="flex flex-wrap items-center gap-1.5"
                     role="group"
-                    :aria-label="`切换 ${row.authorYear} 原文切片维度`"
+                    :aria-label="t('public.landing.matrix.switchFieldAria', { author: row.authorYear })"
                   >
                     <button
-                      v-for="field in FIELD_META"
+                      v-for="field in fieldMeta"
                       :key="field.key"
                       type="button"
                       :data-test="`matrix-detail-tab-${row.id}-${field.key}`"
@@ -315,7 +320,7 @@ onBeforeUnmount(() => {
                   <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span class="inline-flex items-center gap-1 font-semibold text-[#0F4C3A] dark:text-[#93B4FF]">
                       <Quote :size="11" aria-hidden="true" />
-                      原文定位 · {{ activeFieldMeta.label }}（{{ activeQuote.section }}）
+                      {{ t("public.landing.matrix.quoteLocatePrefix", { field: activeFieldMeta.label, section: activeQuote.section }) }}
                     </span>
                     <span
                       v-if="activeField === 'limitation'"

@@ -10,6 +10,7 @@
 // - 平台模型不可用：稍后重试或改用自带模型。
 
 import type { ApiError } from "@/api/client";
+import { t } from "@/i18n";
 
 export interface TaskCreateErrorHint {
   /** 给用户看的完整文案（已包含下一步动作，可直接放进错误横幅） */
@@ -17,8 +18,6 @@ export interface TaskCreateErrorHint {
   /** 是否引导用户去「我的模型」设置页切换 BYOK */
   suggestByok: boolean;
 }
-
-const BYOK_PAGE_TEXT = "改用「我的模型」中的自带 API Key（BYOK）";
 
 function isApiError(err: unknown): err is ApiError {
   return typeof err === "object" && err !== null && "message" in err;
@@ -35,26 +34,36 @@ function isApiError(err: unknown): err is ApiError {
 export function describeTaskCreateError(err: unknown): TaskCreateErrorHint {
   const raw = isApiError(err) ? (err.message || "").trim() : "";
   const code = isApiError(err) ? err.code : undefined;
+  const byok = t("tasks.errors.byokGuide");
 
   switch (code) {
     case "TOKEN_BUDGET_EXCEEDED":
       return {
-        message: `${raw || "今日平台模型 token 预算已用尽"}。可明天再试，或${BYOK_PAGE_TEXT}继续。`,
+        message: t("tasks.errors.tokenBudgetHint", {
+          raw: raw || t("tasks.errors.tokenBudgetDefault"),
+          byok,
+        }),
         suggestByok: true,
       };
     case "PLAN_QUOTA_EXCEEDED":
       return {
-        message: `${raw || "本月平台模型篇数额度已用尽"}。可升级套餐，或${BYOK_PAGE_TEXT}继续。`,
+        message: t("tasks.errors.planQuotaHint", {
+          raw: raw || t("tasks.errors.planQuotaDefault"),
+          byok,
+        }),
         suggestByok: true,
       };
     case "LLM_ERROR":
       return {
-        message: `${raw || "平台模型暂时不可用"}。可稍后重试，或${BYOK_PAGE_TEXT}继续。`,
+        message: t("tasks.errors.llmErrorHint", {
+          raw: raw || t("tasks.errors.llmErrorDefault"),
+          byok,
+        }),
         suggestByok: true,
       };
     default:
       return {
-        message: raw || "任务创建失败，请稍后重试",
+        message: raw || t("tasks.errors.genericFallback"),
         suggestByok: false,
       };
   }

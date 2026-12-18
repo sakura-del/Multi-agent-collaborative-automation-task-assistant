@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.endpoints.auth_lifecycle import get_email_sender
 from app.core.config import get_settings, settings
 from app.core.exceptions import RateLimitedException, UnauthorizedException, ValidationException
+from app.core.i18n import render_otp_email, resolve_locale
 from app.core.logging import get_logger
 from app.core.security import (
     create_access_token,
@@ -199,19 +200,16 @@ async def request_email_otp(
     await store.setex(magic_key, OTP_TTL_SECONDS, email)
     await store.setex(cooldown_key, OTP_COOLDOWN_SECONDS, "1")
 
-    magic_link = f"{_frontend_base_url()}/login?magic_token={magic_token}"
-    body = (
-        f"您好，\n\n"
-        f"您的 VeriPaper 登录验证码为：{code}\n"
-        f"（10 分钟内有效，请勿泄露给他人）\n\n"
-        f"您也可以直接点击下方链接一键登录工作台：\n"
-        f"{magic_link}\n\n"
-        f"如非本人操作，请忽略此邮件。"
-    )
-    await sender.send(to=email, subject="VeriPaper 登录验证码", body=body)
-    logger.info("email_otp_requested", email=email)
+    locale = resolve_locale(request.headers.get("accept-language"))
+    subject, body = render_otp_email(_frontend_base_url(), code, magic_token, locale)
+    await sender.send(to=email, subject=subject, body=body)
+    logger.info("email_otp_requested", email=email, locale=locale)
     return EmailOtpRequestOut(
-        message="验证码已发送至你的邮箱，请查收。",
+        message=(
+            "Verification code sent. Please check your inbox."
+            if locale == "en"
+            else "验证码已发送至你的邮箱，请查收。"
+        ),
         cooldown_seconds=OTP_COOLDOWN_SECONDS,
     )
 
@@ -291,6 +289,7 @@ async def verify_email_otp(
             role="user",
             is_active=True,
             email_verified_at=now,
+            preferred_locale=resolve_locale(request.headers.get("accept-language")),
         )
         await repo.create(user)
         logger.info("email_otp_auto_registered", user_id=str(user.id), email=verified_email)

@@ -1,4 +1,5 @@
 import type { TaskStatus } from "@/api/types";
+import { getCurrentLocale, isEnglishLocale } from "@/i18n";
 
 // 任务状态 → 粗略进度（列表页展示用；精确进度来自子任务快照）
 const PROGRESS: Record<TaskStatus, number> = {
@@ -139,11 +140,20 @@ export function formatDateTime(value: string | null | undefined): string {
   if (Number.isNaN(parsed.getTime())) {
     return "—";
   }
-  return parsed.toLocaleString("zh-CN", { hour12: false });
+  return getCurrentLocale() === "en"
+    ? parsed.toLocaleString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : parsed.toLocaleString("zh-CN", { hour12: false });
 }
 
-/** 全站统一任务状态中文标签（对齐 ux_spec_final.md §1.2 Glossary） */
-export const TASK_STATUS_LABELS: Record<string, string> = {
+/* i18n-ignore-start */
+const TASK_STATUS_LABELS_ZH: Record<string, string> = {
   created: "已创建",
   planning: "规划中",
   waiting_approval: "待确认规划",
@@ -156,8 +166,30 @@ export const TASK_STATUS_LABELS: Record<string, string> = {
   failed: "执行失败",
   cancelled: "已终止",
 };
+/* i18n-ignore-end */
 
-/** 获取任务状态的中文标签；未知状态安全回退原值 */
+const TASK_STATUS_LABELS_EN: Record<string, string> = {
+  created: "Created",
+  planning: "Planning",
+  waiting_approval: "Awaiting Approval",
+  running: "Running",
+  retrying: "Retrying",
+  paused: "Paused",
+  reviewing: "Reviewing",
+  waiting_human: "Needs Attention",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+/** 全站统一任务状态标签（随界面语言动态切换） */
+export const TASK_STATUS_LABELS: Record<string, string> = new Proxy(TASK_STATUS_LABELS_ZH, {
+  get(_, prop: string) {
+    return (isEnglishLocale() ? TASK_STATUS_LABELS_EN : TASK_STATUS_LABELS_ZH)[prop];
+  },
+});
+
+/** 获取任务状态的展示标签；未知状态安全回退原值 */
 export function taskStatusLabel(status: string): string {
-  return TASK_STATUS_LABELS[status] ?? status;
+  return (isEnglishLocale() ? TASK_STATUS_LABELS_EN : TASK_STATUS_LABELS_ZH)[status] ?? status;
 }

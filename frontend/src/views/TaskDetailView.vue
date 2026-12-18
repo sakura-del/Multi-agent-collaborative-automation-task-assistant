@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import BeTraceWaterfall, { type TraceSpan } from "@/components/motion/BeTraceWaterfall.vue";
-import BeAgentPlan, { type AgentPlanStep } from "@/components/motion/BeAgentPlan.vue";
+import type { AgentPlanStep } from "@/components/motion/BeAgentPlan.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { CheckCircle2, Clock, ListFilter, MessageSquare, X } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
@@ -55,6 +56,7 @@ const store = useTaskStore();
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const { t } = useI18n();
 
 /** 当前用户 id（批注面板据此决定「删除」按钮显隐；后端仍会校验）。 */
 const currentUserId = computed(() => auth.user?.id ?? undefined);
@@ -322,7 +324,10 @@ const planningProgress = computed<{ stage: string; message: string } | null>(() 
       const payload = (evt.payload ?? {}) as Record<string, unknown>;
       return {
         stage: typeof payload.stage === "string" ? payload.stage : "generating_plan",
-        message: typeof payload.message === "string" ? payload.message : "正在生成规划…",
+        message:
+          typeof payload.message === "string"
+            ? payload.message
+            : t("tasks.detail.generatingPlanFallback"),
       };
     }
     if (evt.event_type === "stage_progress") {
@@ -331,7 +336,10 @@ const planningProgress = computed<{ stage: string; message: string } | null>(() 
       if (rawStage in legacyStageMap) {
         return {
           stage: legacyStageMap[rawStage],
-          message: typeof payload.message === "string" ? payload.message : "正在生成规划…",
+          message:
+            typeof payload.message === "string"
+              ? payload.message
+              : t("tasks.detail.generatingPlanFallback"),
         };
       }
     }
@@ -398,8 +406,8 @@ async function handleApprove(version?: number) {
   } catch (error) {
     const message = (error as Error).message;
     // 409 版本冲突：重新拉取快照并提示，而不是静默失败
-    if (/revision|版本|conflict|409/i.test(message)) {
-      conflictMessage.value = `规划已被更新（${message}），已重新加载最新快照`;
+    if (/revision|版本|conflict|409/i.test(message)) { // i18n-ignore
+      conflictMessage.value = t("tasks.detail.planConflict", { message });
       await refresh();
     } else {
       errorMessage.value = message;
@@ -493,12 +501,17 @@ const queueNotice = computed(() => {
   const position = store.snapshot?.queue_position ?? null;
   if (!position || position < 1) return null;
   const wait = store.snapshot?.queue_estimated_wait_seconds ?? 0;
-  return { position, waitText: wait > 0 ? `，预计等待约 ${formatQueueWait(wait)}` : "" };
+  return {
+    position,
+    waitText: wait > 0 ? t("tasks.detail.queueWaitPrefix", { wait: formatQueueWait(wait) }) : "",
+  };
 });
 
 function formatQueueWait(seconds: number): string {
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} 秒`;
-  return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
+  if (seconds < 60) {
+    return t("tasks.detail.queueWaitSeconds", { n: Math.max(1, Math.round(seconds)) });
+  }
+  return t("tasks.detail.queueWaitMinutes", { n: Math.max(1, Math.round(seconds / 60)) });
 }
 
 // ===== 右侧检查器轻计数与阶段主 CTA（#147 项 5）=====
@@ -546,7 +559,10 @@ const inspectorPrimaryCta = computed<InspectorPrimaryCta | null>(() => {
   const status = store.snapshot?.status ?? "";
   if (status === "waiting_approval" && store.snapshot?.plan) {
     return {
-      label: activeTab.value === "plan" ? "确认规划并执行" : "去确认规划",
+      label:
+        activeTab.value === "plan"
+          ? t("tasks.detail.cta.approveAndRun")
+          : t("tasks.detail.cta.gotoApprove"),
       run: () => {
         if (activeTab.value === "plan") {
           void handleApprove();
@@ -558,20 +574,20 @@ const inspectorPrimaryCta = computed<InspectorPrimaryCta | null>(() => {
   }
   if (["running", "reviewing", "planning"].includes(status) && activeTab.value !== "execution") {
     return {
-      label: "查看执行进度",
+      label: t("tasks.detail.cta.viewExecution"),
       run: () => selectTab("execution"),
     };
   }
   if (status === "completed" && resultAvailable.value && activeTab.value !== "result") {
     return {
-      label: "查看最终综述",
+      label: t("tasks.detail.cta.viewResult"),
       run: () => selectTab("result"),
     };
   }
   if ((status === "waiting_human" || status === "failed") && firstProblemSubtask.value) {
     const problemId = firstProblemSubtask.value.node_id;
     return {
-      label: "定位受阻节点",
+      label: t("tasks.detail.cta.locateProblemNode"),
       run: () => {
         void selectExecutionNode(problemId);
         selectTab("execution");
@@ -585,7 +601,7 @@ function handleLocateAnnotation(_annotation: Annotation) {
   annotationOpen.value = false;
   if (resultAvailable.value) {
     selectTab("result");
-    toastInfo("已跳转到最终综述，可对照对应章节内容修改");
+    toastInfo(t("tasks.detail.annotationLocateToast"));
   }
 }
 
@@ -653,11 +669,10 @@ function eventLevel(event: TaskEvent | undefined): string {
   return "info";
 }
 
-const EVENT_LEVEL_LABEL: Record<string, string> = {
-  info: "信息",
-  warning: "警告",
-  error: "错误",
-};
+const KNOWN_EVENT_LEVELS = new Set(["info", "warning", "error"]);
+function eventLevelLabel(level: string): string {
+  return KNOWN_EVENT_LEVELS.has(level) ? t(`tasks.log.${level}`) : t("tasks.log.info");
+}
 
 const EVENT_TONE_CLASS: Record<string, string> = {
   info: "bg-muted text-muted-foreground",
@@ -679,35 +694,36 @@ function scrollToLogEvent(id: string) {
 
 /** 当前任务上下文命令：挂载期接入 Cmd+K 命令面板，卸载自动注销（#143 #1）。 */
 registerCommands(() => {
+  const group = t("tasks.detail.commands.group");
   const cmds = [
     {
       id: "task-tab-plan",
-      group: "当前任务",
-      label: "切换到「规划方案」页签",
-      keywords: "plan 规划方案",
+      group,
+      label: t("tasks.detail.commands.tabPlan"),
+      keywords: "plan 规划方案", // i18n-ignore
       run: () => selectTab("plan"),
     },
     {
       id: "task-tab-execution",
-      group: "当前任务",
-      label: "切换到「执行进度」页签",
-      keywords: "execution dag 执行进度",
+      group,
+      label: t("tasks.detail.commands.tabExecution"),
+      keywords: "execution dag 执行进度", // i18n-ignore
       run: () => selectTab("execution"),
     },
     {
       id: "task-tab-logs",
-      group: "当前任务",
-      label: "切换到「运行日志」页签",
-      keywords: "logs 运行日志",
+      group,
+      label: t("tasks.detail.commands.tabLogs"),
+      keywords: "logs 运行日志", // i18n-ignore
       run: () => selectTab("logs"),
     },
     ...(resultAvailable.value
       ? [
           {
             id: "task-tab-result",
-            group: "当前任务",
-            label: "切换到「最终综述」页签",
-            keywords: "result 综述 结果",
+            group,
+            label: t("tasks.detail.commands.tabResult"),
+            keywords: "result 综述 结果", // i18n-ignore
             run: () => selectTab("result"),
           },
         ]
@@ -716,18 +732,20 @@ registerCommands(() => {
       ? [
           {
             id: "task-approve-plan",
-            group: "当前任务",
-            label: "确认规划并开始执行",
-            keywords: "approve 确认规划 执行",
+            group,
+            label: t("tasks.detail.commands.approvePlan"),
+            keywords: "approve 确认规划 执行", // i18n-ignore
             run: () => void handleApprove(),
           },
         ]
       : []),
     {
       id: "task-toggle-annotation",
-      group: "当前任务",
-      label: annotationOpen.value ? "收起导师批注" : "打开导师批注",
-      keywords: "annotation 批注",
+      group,
+      label: annotationOpen.value
+        ? t("tasks.detail.commands.closeAnnotation")
+        : t("tasks.detail.commands.openAnnotation"),
+      keywords: "annotation 批注", // i18n-ignore
       icon: MessageSquare,
       run: () => {
         annotationOpen.value = !annotationOpen.value;
@@ -735,9 +753,9 @@ registerCommands(() => {
     },
     {
       id: "task-goto-screening",
-      group: "当前任务",
-      label: "前往 PRISMA 筛选工作台",
-      keywords: "prisma screening 筛选",
+      group,
+      label: t("tasks.detail.commands.gotoScreening"),
+      keywords: "prisma screening 筛选", // i18n-ignore
       icon: ListFilter,
       run: () => void router.push({ name: "task-screening", params: { taskId: props.taskId } }),
     },
@@ -769,7 +787,7 @@ onBeforeUnmount(() => {
           :class="showSkeleton ? 'animate-pulse bg-muted/60 motion-reduce:animate-none' : ''"
         />
         <h1 v-else class="text-xl leading-snug font-semibold tracking-tight text-foreground">
-          {{ store.snapshot?.title ?? "任务详情" }}
+          {{ store.snapshot?.title ?? t("tasks.detail.defaultTitle") }}
         </h1>
       </header>
 
@@ -786,10 +804,14 @@ onBeforeUnmount(() => {
           :class="!reduced && 'animate-pulse motion-reduce:animate-none'"
           aria-hidden="true"
         />
-        <span class="font-medium text-primary">已进入执行队列</span>
+        <span class="font-medium text-primary">{{ t("tasks.detail.queueBannerTitle") }}</span>
         <span class="text-muted-foreground">
-          当前第 {{ queueNotice.position }} 位{{ queueNotice.waitText }}；执行 Worker 独立于 Web
-          服务，重启不会丢失任务
+          {{
+            t("tasks.detail.queueBannerDesc", {
+              position: queueNotice.position,
+              waitText: queueNotice.waitText,
+            })
+          }}
         </span>
       </div>
 
@@ -802,7 +824,7 @@ onBeforeUnmount(() => {
       >
         <span class="flex items-center gap-1.5 font-medium text-success">
           <CheckCircle2 :size="15" aria-hidden="true" />
-          <span>综述已生成，可立即查看成稿与引用核验</span>
+          <span>{{ t("tasks.detail.completedBannerText") }}</span>
         </span>
         <Button
           type="button"
@@ -812,7 +834,7 @@ onBeforeUnmount(() => {
           data-test="task-completed-goto-result"
           @click="selectTab('result')"
         >
-          立即查看结果 →
+          {{ t("tasks.detail.completedBannerCta") }}
         </Button>
       </div>
 
@@ -826,8 +848,8 @@ onBeforeUnmount(() => {
           <span class="font-medium text-warning">
             {{
               store.snapshot?.status === "waiting_approval"
-                ? "规划已生成，等你确认后开始执行"
-                : "任务已暂停，等你介入"
+                ? t("tasks.detail.waitingApprovalTitle")
+                : t("tasks.detail.waitingHumanTitle")
             }}
           </span>
           <button
@@ -836,11 +858,15 @@ onBeforeUnmount(() => {
             class="text-xs text-warning underline underline-offset-2"
             @click="selectTab('plan')"
           >
-            {{ store.snapshot?.status === "waiting_approval" ? "去确认规划" : "去重新规划" }} →
+            {{
+              store.snapshot?.status === "waiting_approval"
+                ? t("tasks.detail.gotoApprove")
+                : t("tasks.detail.gotoReplan")
+            }} →
           </button>
           <template v-if="store.snapshot?.status !== 'waiting_approval' && !isCorpusCollection && firstProblemSubtask">
             <span class="text-xs text-muted-foreground">
-              受阻节点：{{ firstProblemSubtask.title }}
+              {{ t("tasks.detail.blockedNodePrefix", { title: firstProblemSubtask.title }) }}
             </span>
             <Button
               type="button"
@@ -851,7 +877,7 @@ onBeforeUnmount(() => {
               :disabled="pending"
               @click="handleRetryStep(firstProblemSubtask.node_id)"
             >
-              重试节点
+              {{ t("tasks.detail.retryNode") }}
             </Button>
             <button
               type="button"
@@ -859,7 +885,7 @@ onBeforeUnmount(() => {
               class="text-xs text-primary underline underline-offset-2"
               @click="selectExecutionNode(firstProblemSubtask.node_id); selectTab('execution')"
             >
-              查看节点详情 →
+              {{ t("tasks.detail.inspectNode") }}
             </button>
           </template>
         </div>
@@ -885,18 +911,18 @@ onBeforeUnmount(() => {
         class="mb-4 flex flex-col gap-1 rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-sm"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium text-destructive">任务执行失败</span>
+          <span class="font-medium text-destructive">{{ t("tasks.detail.failedTitle") }}</span>
           <button
             v-if="activeTab !== 'plan' && canReplan"
             type="button"
             class="text-xs text-destructive underline underline-offset-2"
             @click="selectTab('plan')"
           >
-            去重新规划 →
+            {{ t("tasks.detail.gotoReplan") }} →
           </button>
           <template v-if="firstProblemSubtask">
             <span class="text-xs text-muted-foreground">
-              失败节点：{{ firstProblemSubtask.title }}
+              {{ t("tasks.detail.failedNodePrefix", { title: firstProblemSubtask.title }) }}
             </span>
             <Button
               type="button"
@@ -907,7 +933,7 @@ onBeforeUnmount(() => {
               :disabled="pending"
               @click="handleRetryStep(firstProblemSubtask.node_id)"
             >
-              重试节点
+              {{ t("tasks.detail.retryNode") }}
             </Button>
             <button
               type="button"
@@ -915,7 +941,7 @@ onBeforeUnmount(() => {
               class="text-xs text-primary underline underline-offset-2"
               @click="selectExecutionNode(firstProblemSubtask.node_id); selectTab('execution')"
             >
-              查看节点详情 →
+              {{ t("tasks.detail.inspectNode") }}
             </button>
           </template>
         </div>
@@ -935,12 +961,12 @@ onBeforeUnmount(() => {
       <EmptyState
         v-if="!store.snapshot && (loadFailed || errorMessage)"
         testid="task-detail-load-error"
-        title="任务详情加载失败"
-        description="未能获取最新任务快照，请重试加载或返回任务列表。"
+        :title="t('tasks.detail.loadErrorTitle')"
+        :description="t('tasks.detail.loadErrorDesc')"
       >
         <div class="flex flex-wrap justify-center gap-2">
           <Button type="button" size="sm" data-test="task-detail-retry" @click="refresh()">
-            重新加载
+            {{ t("tasks.detail.reload") }}
           </Button>
           <Button
             type="button"
@@ -948,7 +974,7 @@ onBeforeUnmount(() => {
             size="sm"
             @click="void router.push({ name: 'tasks' })"
           >
-            返回任务列表
+            {{ t("tasks.detail.backToList") }}
           </Button>
         </div>
       </EmptyState>
@@ -984,10 +1010,10 @@ onBeforeUnmount(() => {
           type="button"
           :aria-selected="activeTab === tab"
           :disabled="tab === 'result' && !resultAvailable"
-          :title="tab === 'result' && !resultAvailable ? '任务完成复盘后可用' : undefined"
+          :title="tab === 'result' && !resultAvailable ? t('tasks.detail.tabs.resultDisabledTitle') : undefined"
           @click="selectTab(tab)"
         >
-          {{ { plan: "规划", execution: "执行", logs: "日志", result: "结果" }[tab] }}
+          {{ t(`tasks.detail.tabs.${tab}`) }}
           <Motion
             v-if="activeTab === tab"
             :layout-id="reduced ? undefined : `tab-pill-${tabGroupId}`"
@@ -1013,7 +1039,7 @@ onBeforeUnmount(() => {
             class="inline-flex h-8 items-center text-xs text-muted-foreground"
             data-test="toolbar-loading"
           >
-            加载任务状态…
+            {{ t("tasks.detail.toolbarLoading") }}
           </span>
           <TaskShareButton
             v-if="store.snapshot?.status === 'completed'"
@@ -1036,9 +1062,9 @@ onBeforeUnmount(() => {
             "
             aria-hidden="true"
           />
-          <span v-if="store.connectionState === 'reconnecting'">实时连接重连中…</span>
-          <span v-else-if="store.connectionState === 'polling'">已切换为定时同步</span>
-          <span v-else>实时连接已恢复</span>
+          <span v-if="store.connectionState === 'reconnecting'">{{ t("tasks.detail.wsReconnecting") }}</span>
+          <span v-else-if="store.connectionState === 'polling'">{{ t("tasks.detail.wsPolling") }}</span>
+          <span v-else>{{ t("tasks.detail.wsRecovered") }}</span>
         </span>
       </div>
 
@@ -1102,7 +1128,7 @@ onBeforeUnmount(() => {
             class="h-56 animate-pulse rounded-2xl border border-border bg-muted/40 motion-reduce:animate-none"
             aria-busy="true"
           />
-          <p v-else class="text-sm text-muted-foreground">暂无规划，无法展示 DAG。</p>
+          <p v-else class="text-sm text-muted-foreground">{{ t("tasks.detail.noPlanForDag") }}</p>
           <BeTraceWaterfall
             v-if="traceSpans.length"
             :run-name="traceRunName"
@@ -1126,7 +1152,7 @@ onBeforeUnmount(() => {
           v-else
           class="flex h-fit items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 px-4 py-6 text-center text-xs text-muted-foreground"
         >
-          点击节点查看执行耗时与输出详情
+          {{ t("tasks.detail.clickNodeHint") }}
         </div>
       </div>
 
@@ -1141,7 +1167,7 @@ onBeforeUnmount(() => {
             :height="340"
             :item-width="290"
             :initial-index="timelineEvents.length - 1"
-            aria-label="执行事件时间线"
+            :aria-label="t('tasks.detail.eventTimelineAria')"
             @activate="scrollToLogEvent"
           >
             <template #media="{ event }">
@@ -1150,7 +1176,7 @@ onBeforeUnmount(() => {
                 :class="eventToneClass(eventLevel(eventById(event.id)))"
               >
                 <div class="flex items-center justify-between text-xs font-medium">
-                  <span>{{ EVENT_LEVEL_LABEL[eventLevel(eventById(event.id))] ?? "信息" }}</span>
+                  <span>{{ eventLevelLabel(eventLevel(eventById(event.id))) }}</span>
                   <span class="tabular-nums">#{{ eventById(event.id)?.event_id }}</span>
                 </div>
                 <p class="truncate text-[11px] opacity-80">
@@ -1163,7 +1189,7 @@ onBeforeUnmount(() => {
             </template>
           </BeTimeline>
           <p class="px-3 pb-1 text-xs text-muted-foreground">
-            最近 {{ timelineEvents.length }} 条事件 · 点击卡片定位下方日志
+            {{ t("tasks.detail.eventTimelineHint", { count: timelineEvents.length }) }}
           </p>
         </div>
         <TaskLog :events="store.events" />
@@ -1195,8 +1221,8 @@ onBeforeUnmount(() => {
         </div>
         <EmptyState
           v-else
-          title="任务尚未产出复盘报告"
-          description="任务执行完成后，这里会展示复盘结论、引用核验与导出入口。"
+          :title="t('tasks.detail.resultEmptyTitle')"
+          :description="t('tasks.detail.resultEmptyDesc')"
         />
       </div>
 
@@ -1211,35 +1237,35 @@ onBeforeUnmount(() => {
 
     <!-- 右侧属性检查器（Linear Inspector）：窄屏置顶紧凑展示，宽屏吸顶固定 -->
     <aside
-      aria-label="任务属性与快捷操作"
+      :aria-label="t('tasks.detail.inspectorAria')"
       class="flex flex-col gap-3 rounded-lg border border-border bg-card p-3.5 max-lg:order-first lg:sticky lg:top-16"
     >
       <div class="flex items-center justify-between border-b border-border pb-2.5">
         <span class="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-          任务属性
+          {{ t("tasks.detail.inspectorTitle") }}
         </span>
         <StatusBadge v-if="store.snapshot" :status="store.snapshot.status" />
-        <span v-else class="text-[11px] text-muted-foreground">加载中…</span>
+        <span v-else class="text-[11px] text-muted-foreground">{{ t("tasks.detail.loadingLabel") }}</span>
       </div>
 
       <dl class="grid gap-2.5 text-xs">
         <div class="flex items-baseline justify-between gap-2">
-          <dt class="text-muted-foreground">修订</dt>
+          <dt class="text-muted-foreground">{{ t("tasks.detail.revisionLabel") }}</dt>
           <dd class="font-medium tabular-nums">v{{ store.snapshot?.revision ?? "—" }}</dd>
         </div>
         <div class="flex items-baseline justify-between gap-2">
-          <dt class="text-muted-foreground">更新于</dt>
+          <dt class="text-muted-foreground">{{ t("tasks.detail.updatedAtLabel") }}</dt>
           <dd class="text-right tabular-nums">{{ formatDateTime(store.snapshot?.updated_at) }}</dd>
         </div>
         <div class="flex flex-col gap-1 border-t border-border pt-2.5">
-          <dt class="text-muted-foreground">使用模型</dt>
+          <dt class="text-muted-foreground">{{ t("tasks.detail.modelLabel") }}</dt>
           <dd class="font-medium break-words" data-test="task-model">
             <span v-if="!store.snapshot" class="inline-block h-4 w-24 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
             <template v-else>
               {{
                 store.snapshot.model
                   ? `${store.snapshot.model.name}（${store.snapshot.model.model}）`
-                  : "平台默认"
+                  : t("tasks.detail.platformDefaultModel")
               }}
             </template>
           </dd>
@@ -1267,14 +1293,18 @@ onBeforeUnmount(() => {
           @click="annotationOpen = !annotationOpen"
         >
           <MessageSquare :size="13" aria-hidden="true" />
-          <span>批注</span>
+          <span>{{ t("tasks.detail.annotationBtn") }}</span>
           <span
             v-if="annotationStats && annotationStats.total > 0"
             data-test="inspector-annotation-count"
             class="rounded-full px-1.5 py-0.2 text-[10px] font-semibold tabular-nums"
             :class="annotationStats.unresolved > 0 ? 'bg-warning/15 text-warning' : 'bg-muted text-muted-foreground'"
           >
-            {{ annotationStats.unresolved > 0 ? `${annotationStats.unresolved} 待处理` : annotationStats.total }}
+            {{
+              annotationStats.unresolved > 0
+                ? t("tasks.detail.annotationPendingCount", { count: annotationStats.unresolved })
+                : annotationStats.total
+            }}
           </span>
         </button>
 
@@ -1284,7 +1314,7 @@ onBeforeUnmount(() => {
           class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted tabular-nums"
         >
           <ListFilter :size="13" aria-hidden="true" />
-          <span>PRISMA 筛选</span>
+          <span>{{ t("tasks.detail.openScreening") }}</span>
           <span
             v-if="screeningStats && screeningStats.total > 0"
             data-test="inspector-screening-count"
@@ -1301,7 +1331,11 @@ onBeforeUnmount(() => {
         data-test="task-platform-fallback"
         class="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-snug text-warning"
       >
-        已回退平台模型（{{ store.snapshot.actual_model ?? "平台" }}）· 本次消耗平台额度
+        {{
+          t("tasks.detail.platformFallback", {
+            model: store.snapshot.actual_model ?? t("tasks.detail.platformFallbackDefault"),
+          })
+        }}
       </div>
     </aside>
 
@@ -1312,17 +1346,17 @@ onBeforeUnmount(() => {
       v-model:open="annotationOpen"
       side="right"
       width-class="w-full max-w-md"
-      aria-label="导师批注"
+      :aria-label="t('tasks.detail.annotationTitle')"
       :backdrop-attrs="{ 'data-test': 'annotation-backdrop' }"
       :panel-attrs="{ 'data-test': 'annotation-drawer' }"
     >
       <div class="flex items-center justify-between border-b border-border px-4 py-3">
-        <h2 class="text-sm font-semibold">导师批注</h2>
+        <h2 class="text-sm font-semibold">{{ t("tasks.detail.annotationTitle") }}</h2>
         <Button
           variant="ghost"
           size="icon-sm"
           data-test="close-annotation"
-          aria-label="关闭批注"
+          :aria-label="t('tasks.detail.closeAnnotationAria')"
           @click="annotationOpen = false"
         >
           <X :size="16" aria-hidden="true" />

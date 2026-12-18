@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { routeLocationKey } from "vue-router";
 import {
   Film,
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   (event: "update:open", value: boolean): void;
 }>();
 
+const { t } = useI18n();
 const route = inject(routeLocationKey, null);
 const category = ref<FeedbackCategory>("suggestion");
 const content = ref("");
@@ -94,11 +96,11 @@ onBeforeUnmount(() => {
   cleanupPreviews();
 });
 
-const CATEGORIES: { value: FeedbackCategory; label: string }[] = [
-  { value: "suggestion", label: "功能建议" },
-  { value: "bug", label: "问题反馈" },
-  { value: "question", label: "使用咨询" },
-  { value: "other", label: "其他" },
+const CATEGORIES: readonly { value: FeedbackCategory; labelKey: string }[] = [
+  { value: "suggestion", labelKey: "common.feedback.categories.feature" },
+  { value: "bug", labelKey: "common.feedback.categories.bug" },
+  { value: "question", labelKey: "common.feedback.categories.question" },
+  { value: "other", labelKey: "common.feedback.categories.other" },
 ];
 
 function classifyFile(file: File): "image" | "video" | null {
@@ -131,18 +133,25 @@ async function processFiles(files: FileList | File[]) {
 
   for (const file of items) {
     if (pendingList.value.length >= MAX_ATTACHMENTS) {
-      errorMessage.value = `最多上传 ${MAX_ATTACHMENTS} 个附件`;
+      errorMessage.value = t("common.feedback.errors.maxAttachments", {
+        max: MAX_ATTACHMENTS,
+      });
       break;
     }
     const kind = classifyFile(file);
     if (!kind) {
-      errorMessage.value = `不支持的文件格式「${file.name}」，请上传 PNG/JPG/WebP/GIF 图片或 MP4/WebM 视频`;
+      errorMessage.value = t("common.feedback.errors.unsupportedFormat", {
+        name: file.name,
+      });
       continue;
     }
     const maxBytes = kind === "image" ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
     if (file.size > maxBytes) {
       const limitLabel = kind === "image" ? "10 MB" : "30 MB";
-      errorMessage.value = `「${file.name}」超过 ${limitLabel} 上限`;
+      errorMessage.value = t("common.feedback.errors.fileTooLarge", {
+        name: file.name,
+        limit: limitLabel,
+      });
       continue;
     }
 
@@ -174,7 +183,7 @@ async function processFiles(files: FileList | File[]) {
         target.uploaded = uploaded;
       }
     } catch (err) {
-      const msg = (err as Error).message || "附件上传失败";
+      const msg = (err as Error).message || t("common.feedback.errors.uploadFailed");
       const target = pendingList.value.find((item) => item.localId === localId);
       if (target) {
         target.uploading = false;
@@ -228,11 +237,11 @@ function removeAttachment(localId: string) {
 async function handleSubmit() {
   const trimmed = content.value.trim();
   if (trimmed.length < 2) {
-    errorMessage.value = "请至少输入 2 个字描述您的反馈";
+    errorMessage.value = t("common.feedback.errors.minContent");
     return;
   }
   if (uploadingAny.value) {
-    errorMessage.value = "仍有附件正在上传，请稍候";
+    errorMessage.value = t("common.feedback.errors.stillUploading");
     return;
   }
   submitting.value = true;
@@ -249,9 +258,9 @@ async function handleSubmit() {
     category.value = "suggestion";
     cleanupPreviews();
     emit("update:open", false);
-    toastSuccess("感谢反馈！我们已收到并会尽快查看处理");
+    toastSuccess(t("common.feedback.toastSuccess"));
   } catch (err) {
-    errorMessage.value = (err as Error).message || "反馈提交失败，请稍后重试";
+    errorMessage.value = (err as Error).message || t("common.feedback.errors.submitFailed");
   } finally {
     submitting.value = false;
   }
@@ -261,7 +270,7 @@ async function handleSubmit() {
 <template>
   <MotionDialog
     :open="props.open"
-    :aria-label="props.dialogTitle ?? '提交意见反馈'"
+    :aria-label="props.dialogTitle ?? t('common.feedback.dialogAria')"
     class="max-w-lg rounded-xl border border-border bg-card p-5 text-card-foreground shadow-raised"
     :panel-attrs="{ 'data-test': 'feedback-dialog' }"
     @update:open="emit('update:open', $event)"
@@ -270,18 +279,22 @@ async function handleSubmit() {
       <div>
         <h2 class="flex items-center gap-2 text-base font-semibold">
           <MessageSquarePlus :size="16" class="text-primary" aria-hidden="true" />
-          <span>{{ props.dialogTitle ?? "意见反馈" }}</span>
+          <span>{{ props.dialogTitle ?? t("common.feedback.title") }}</span>
         </h2>
         <p class="mt-1 text-xs text-muted-foreground">
-          {{ props.dialogDescription ?? "遇到 Bug、有产品建议或希望优先支持某项功能，欢迎直接告诉开发者。" }}
+          {{ props.dialogDescription ?? t("common.feedback.subtitle") }}
         </p>
       </div>
     </div>
 
     <form class="mt-4 space-y-3.5" @submit.prevent="handleSubmit" @paste="onPasteFiles">
       <div class="grid gap-1.5">
-        <span class="text-xs font-medium">反馈类型</span>
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label="反馈类型">
+        <span class="text-xs font-medium">{{ t("common.feedback.categoryLabel") }}</span>
+        <div
+          class="flex flex-wrap gap-1.5"
+          role="group"
+          :aria-label="t('common.feedback.categoryLabel')"
+        >
           <button
             v-for="opt in CATEGORIES"
             :key="opt.value"
@@ -296,13 +309,15 @@ async function handleSubmit() {
             "
             @click="category = opt.value"
           >
-            {{ opt.label }}
+            {{ t(opt.labelKey) }}
           </button>
         </div>
       </div>
 
       <div class="grid gap-1.5">
-        <Label for="feedback-content" class="text-xs">详细描述</Label>
+        <Label for="feedback-content" class="text-xs">{{
+          t("common.feedback.contentLabel")
+        }}</Label>
         <textarea
           id="feedback-content"
           v-model="content"
@@ -310,7 +325,7 @@ async function handleSubmit() {
           rows="4"
           maxlength="2000"
           required
-          placeholder="例如：希望支持知网题录自动识别、某页面显示异常等（支持直接 Ctrl+V 粘贴截图）…"
+          :placeholder="t('common.feedback.placeholderExample')"
           class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
@@ -318,9 +333,14 @@ async function handleSubmit() {
       <!-- 截图 / MP4 录屏附件区 -->
       <div class="grid gap-2">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-medium">附件截图 / MP4 录屏（可选）</span>
+          <span class="font-medium">{{ t("common.feedback.attachmentsSection") }}</span>
           <span class="tabular-nums text-[11px] text-muted-foreground">
-            {{ pendingList.length }}/{{ MAX_ATTACHMENTS }} · 图片 ≤10MB / 视频 ≤30MB
+            {{
+              t("common.feedback.attachmentsLimit", {
+                count: pendingList.length,
+                max: MAX_ATTACHMENTS,
+              })
+            }}
           </span>
         </div>
 
@@ -328,7 +348,7 @@ async function handleSubmit() {
           data-test="feedback-dropzone"
           role="button"
           tabindex="0"
-          aria-label="上传反馈截图或 MP4 视频"
+          :aria-label="t('common.feedback.dropzoneAria')"
           class="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-3 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :class="
             isDragging
@@ -353,9 +373,9 @@ async function handleSubmit() {
           />
           <div class="flex items-center gap-1.5 text-xs font-medium">
             <ImagePlus :size="15" aria-hidden="true" />
-            <span>点击选择、拖拽或直接 Ctrl+V 粘贴截图 / MP4 视频</span>
+            <span>{{ t("common.feedback.dropzoneCta") }}</span>
           </div>
-          <p class="text-[11px] opacity-75">支持 PNG / JPG / WebP / GIF / MP4 / WebM</p>
+          <p class="text-[11px] opacity-75">{{ t("common.feedback.dropzoneFormats") }}</p>
         </div>
 
         <ul
@@ -411,7 +431,7 @@ async function handleSubmit() {
             <button
               type="button"
               :data-test="`feedback-remove-${att.localId}`"
-              :aria-label="`移除附件 ${att.filename}`"
+              :aria-label="t('common.feedback.removeAttachment', { name: att.filename })"
               class="absolute top-1 right-1 inline-flex size-5 items-center justify-center rounded-full bg-background/90 text-muted-foreground shadow-xs transition-colors hover:bg-destructive hover:text-destructive-foreground"
               @click.stop="removeAttachment(att.localId)"
             >
@@ -431,7 +451,7 @@ async function handleSubmit() {
           :disabled="submitting"
           @click="emit('update:open', false)"
         >
-          取消
+          {{ t("common.actions.cancel") }}
         </Button>
         <Button
           type="submit"
@@ -441,7 +461,13 @@ async function handleSubmit() {
         >
           <Loader2 v-if="submitting" class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <Send v-else :size="13" aria-hidden="true" />
-          <span>{{ submitting ? "提交中…" : uploadingAny ? "附件上传中…" : "提交反馈" }}</span>
+          <span>{{
+            submitting
+              ? t("common.feedback.submitting")
+              : uploadingAny
+                ? t("common.feedback.uploadingShort")
+                : t("common.feedback.submit")
+          }}</span>
         </Button>
       </div>
     </form>

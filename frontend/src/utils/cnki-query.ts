@@ -13,6 +13,8 @@
  * - 无锚点时主题字段或运算召回最稳（数百条），全 AND 会因长关键词不匹配而归零。
  */
 
+import { t } from "@/i18n";
+
 /** 知网学术库 ID：学术期刊、学位论文、会议（排除报纸/年鉴/专利等非学术库） */
 export const CNKI_CROSSIDS = "YSTT4HG0,LSTPFY1C,JUP3MUPD";
 
@@ -146,7 +148,7 @@ export function buildSubtopicQueries(subtopics: string[]): CnkiQueryOption[] {
       const picked = pickWithinLimit(toQueryTerms(tokens), CNKI_EXPRESSION_MAX_LENGTH);
       return {
         id: `subtopic-${index}` as const,
-        label: `子维度 ${index + 1}`,
+        label: t("tasks.cnki.subtopicLabel", { index: index + 1 }),
         expression: picked.map((item) => item.quoted).join(" + "),
         field: "SU" as CnkiField,
         anchor: null,
@@ -166,9 +168,9 @@ export function buildCnkiQueries(terms: string[], subtopics: string[] = []): Cnk
     {
       ...precise,
       id: "precise",
-      label: precise.anchor ? "精确检索（篇关摘·锚点组合）" : "宽泛检索（主题·或运算）",
+      label: precise.anchor ? t("tasks.cnki.preciseLabel") : t("tasks.cnki.balancedLabel"),
     },
-    { ...buildBalancedQuery(terms), id: "balanced", label: "宽泛检索（主题·或运算）" },
+    { ...buildBalancedQuery(terms), id: "balanced", label: t("tasks.cnki.balancedLabel") },
     ...buildSubtopicQueries(subtopics).map((item) => ({ ...item, id: item.id })),
   ];
   const seen = new Set<string>();

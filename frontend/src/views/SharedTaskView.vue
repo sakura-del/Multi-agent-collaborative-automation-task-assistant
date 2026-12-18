@@ -4,13 +4,25 @@
 // 该页面不经过 AppLayout，也不会读取登录态：后端只返回白名单字段
 // （标题、状态、正文、参考文献、句级核验、PRISMA 统计），因此前端无需任何脱敏逻辑。
 import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { getActivePinia } from "pinia";
 import { useRoute } from "vue-router";
-import { AlertTriangle, BookOpen, Loader2, Lock } from "lucide-vue-next";
+import { AlertTriangle, BookOpen, Lock } from "lucide-vue-next";
 
+import LocaleSwitcher from "@/components/common/LocaleSwitcher.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
 import { getSharedTask } from "@/api/share";
 import type { SharedClaim, SharedTask } from "@/api/types";
+import { resolvePublicLocalePath, type AppLocale } from "@/i18n";
 import { renderMarkdown } from "@/utils/markdown";
+
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
+const hasActivePinia = Boolean(getActivePinia());
+
+function resolvePath(path: string): string {
+  return resolvePublicLocalePath(path, locale.value as AppLocale) ?? path;
+}
 
 const route = useRoute();
 const token = computed(() => String(route.params.token ?? ""));
@@ -22,31 +34,29 @@ const error = ref<string | null>(null);
 
 const bodyHtml = computed(() => renderMarkdown(data.value?.final_output ?? ""));
 
-const VERDICT_LABELS: Record<string, string> = {
-  supported: "有据可依",
-  partially_supported: "部分支撑",
-  unsupported: "无据可查",
-  uncertain: "证据不足",
-};
+function verdictLabel(verdict: string): string {
+  const known = ["supported", "partially_supported", "unsupported", "uncertain"];
+  return known.includes(verdict) ? t(`public.shared.verdicts.${verdict}`) : verdict;
+}
 
-const CLAIM_STAT_LABELS: Record<string, string> = {
-  total: "核验论断",
-  supported: "有据",
-  partially_supported: "部分支撑",
-  unsupported: "无据",
-  uncertain: "存疑",
-};
+function claimStatLabel(key: string): string {
+  const known = ["total", "supported", "partially_supported", "unsupported", "uncertain"];
+  return known.includes(key) ? t(`public.shared.claimStats.${key}`) : key;
+}
 
-const PRISMA_LABELS: Record<string, string> = {
-  identified_total: "识别记录",
-  duplicates_removed: "去重剔除",
-  title_abstract_screened: "题录筛选",
-  title_abstract_excluded: "题录剔除",
-  fulltext_screened: "全文评估",
-  fulltext_excluded: "全文剔除",
-  included: "最终纳入",
-  corpus_locked: "锁定语料",
-};
+function prismaLabel(key: string): string {
+  const known = [
+    "identified_total",
+    "duplicates_removed",
+    "title_abstract_screened",
+    "title_abstract_excluded",
+    "fulltext_screened",
+    "fulltext_excluded",
+    "included",
+    "corpus_locked",
+  ];
+  return known.includes(key) ? t(`public.shared.prismaLabels.${key}`) : key;
+}
 
 const claimStats = computed(() =>
   Object.entries(data.value?.claim_stats ?? {}).filter(([, value]) => typeof value === "number"),
@@ -55,7 +65,7 @@ const claimStats = computed(() =>
 const prismaRows = computed(() =>
   Object.entries(data.value?.prisma ?? {})
     .filter(([, value]) => typeof value === "number")
-    .map(([key, value]) => ({ key, label: PRISMA_LABELS[key] ?? key, value: value as number })),
+    .map(([key, value]) => ({ key, label: prismaLabel(key), value: value as number })),
 );
 
 function claimTone(verdict: string): string {
@@ -86,7 +96,7 @@ async function load(): Promise<void> {
     if (status === 404 || status === 410) {
       notFound.value = true;
     } else {
-      error.value = err instanceof Error ? err.message : "加载分享内容失败";
+      error.value = err instanceof Error ? err.message : t("public.shared.loadError");
     }
   } finally {
     loading.value = false;
@@ -106,12 +116,23 @@ onMounted(load);
             class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground"
           >
             <Lock :size="11" aria-hidden="true" />
-            只读分享
+            {{ t("public.shared.badge") }}
           </span>
         </div>
-        <router-link to="/" class="text-xs text-muted-foreground underline-offset-2 hover:underline">
-          了解 VeriPaper ↗
-        </router-link>
+        <div class="flex items-center gap-3">
+          <router-link
+            :to="resolvePath('/')"
+            class="text-xs text-muted-foreground underline-offset-2 hover:underline"
+          >
+            {{ t("public.shared.learnMore") }}
+          </router-link>
+          <LocaleSwitcher
+            v-if="hasActivePinia"
+            variant="pill"
+            placement="bottom-end"
+            test-prefix="shared-locale"
+          />
+        </div>
       </div>
     </header>
 
@@ -130,9 +151,9 @@ onMounted(load);
         class="mx-auto mt-16 max-w-md rounded-xl border border-border bg-card px-6 py-10 text-center"
       >
         <Lock :size="28" class="mx-auto text-muted-foreground" aria-hidden="true" />
-        <h1 class="mt-3 text-lg font-semibold">链接无效或已撤销</h1>
+        <h1 class="mt-3 text-lg font-semibold">{{ t("public.shared.invalidTitle") }}</h1>
         <p class="mt-2 text-sm text-muted-foreground">
-          分享链接可能已过期、被作者撤销，或从未存在。请联系分享者重新生成。
+          {{ t("public.shared.invalidDesc") }}
         </p>
       </div>
 
@@ -151,10 +172,10 @@ onMounted(load);
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <StatusBadge :status="data.status" />
             <span v-if="data.created_at">
-              创建于 {{ data.created_at.slice(0, 19).replace("T", " ") }}
+              {{ t("public.shared.createdAt", { time: data.created_at.slice(0, 19).replace("T", " ") }) }}
             </span>
             <span v-if="data.expires_at" class="inline-flex items-center gap-1">
-              · 链接到期 {{ data.expires_at.slice(0, 10) }}
+              {{ t("public.shared.expiresAt", { date: data.expires_at.slice(0, 10) }) }}
             </span>
           </div>
         </header>
@@ -168,7 +189,7 @@ onMounted(load);
 
         <!-- PRISMA 筛选统计 -->
         <section v-if="prismaRows.length" data-test="shared-prisma" class="grid gap-2">
-          <h2 class="text-sm font-semibold text-foreground">PRISMA 文献筛选统计</h2>
+          <h2 class="text-sm font-semibold text-foreground">{{ t("public.shared.prismaTitle") }}</h2>
           <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div
               v-for="row in prismaRows"
@@ -184,10 +205,10 @@ onMounted(load);
         <!-- 句级证据核验 -->
         <section v-if="data.claims.length" data-test="shared-claims" class="grid gap-2">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 class="text-sm font-semibold text-foreground">句级证据核验</h2>
+            <h2 class="text-sm font-semibold text-foreground">{{ t("public.shared.citationsTitle") }}</h2>
             <p class="text-[11px] text-muted-foreground">
               <template v-for="(stat, index) in claimStats" :key="stat[0]">
-                <span v-if="index > 0"> · </span>{{ CLAIM_STAT_LABELS[stat[0]] ?? stat[0] }}
+                <span v-if="index > 0"> · </span>{{ claimStatLabel(stat[0]) }}
                 {{ stat[1] }}
               </template>
             </p>
@@ -204,13 +225,13 @@ onMounted(load);
                   class="rounded-full border px-2 py-0.5 text-[11px] font-medium"
                   :class="claimTone(claim.verdict)"
                 >
-                  {{ VERDICT_LABELS[claim.verdict] ?? claim.verdict }}
+                  {{ verdictLabel(claim.verdict) }}
                 </span>
                 <span v-if="typeof claim.confidence === 'number'" class="text-[11px] text-muted-foreground">
-                  置信度 {{ Math.round(claim.confidence * 100) }}%
+                  {{ t("public.shared.confidence", { pct: Math.round(claim.confidence * 100) }) }}
                 </span>
                 <span v-if="refIds(claim).length" class="text-[11px] text-muted-foreground">
-                  出处 {{ refIds(claim).join("、") }}
+                  {{ t("public.shared.sources", { refs: refIds(claim).join(isEn ? ", " : "、") }) }}
                 </span>
               </div>
               <blockquote class="mt-2 border-l-2 border-border pl-3 text-sm leading-relaxed">
@@ -227,12 +248,12 @@ onMounted(load);
         <section v-if="data.references.length" data-test="shared-references" class="grid gap-2">
           <h2 class="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <BookOpen :size="14" aria-hidden="true" />
-            参考文献
+            {{ t("public.shared.referencesTitle") }}
           </h2>
           <ol class="grid list-decimal gap-1.5 pl-5 text-xs leading-relaxed text-muted-foreground">
             <li v-for="(reference, index) in data.references" :key="index">
               <span class="text-foreground">{{ reference.title }}</span>
-              <span v-if="reference.authors?.length"> · {{ reference.authors.join("，") }}</span>
+              <span v-if="reference.authors?.length"> · {{ reference.authors.join(isEn ? ", " : "，") }}</span>
               <span v-if="reference.year"> · {{ reference.year }}</span>
               <span v-if="reference.venue"> · {{ reference.venue }}</span>
               <span v-if="reference.doi" class="font-mono"> · DOI {{ reference.doi }}</span>
@@ -241,8 +262,7 @@ onMounted(load);
         </section>
 
         <footer class="border-t border-border/70 pt-4 text-[11px] leading-relaxed text-muted-foreground">
-          本页为作者自愿公开的只读快照，仅展示综述正文、参考文献、句级核验与 PRISMA 统计；
-          不包含账号信息、任务配置、配额、模型凭据或任何 API 密钥。分享链接可被作者随时撤销。
+          {{ t("public.shared.footerNote") }}
         </footer>
       </article>
     </main>

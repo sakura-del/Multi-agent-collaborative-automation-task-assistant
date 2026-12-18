@@ -1,5 +1,6 @@
 import api, { getAccessToken } from "./client";
 import { resolveApiBase } from "@/config/endpoint";
+import { t } from "@/i18n";
 
 // 会话内核（Issue #8 P0）：会话 CRUD + 消息树 + SSE 流。
 //
@@ -195,7 +196,7 @@ export interface StreamHandlers {
 export const SSE_IDLE_TIMEOUT_MS = 45_000;
 
 function createIdleTimeoutError(): Error {
-  const err = new Error("流式连接长时间无响应，正在尝试同步最新结果");
+  const err = new Error(t("common.chat.storeErrors.sseIdleTimeout"));
   err.name = "StreamIdleTimeoutError";
   return err;
 }
@@ -258,7 +259,9 @@ export async function streamChatMessage(
     const detail = await response.text().catch(() => "");
     handlers.onError?.({
       code: String(response.status),
-      message: detail.slice(0, 300) || `流式请求失败（HTTP ${response.status}）`,
+      message:
+        detail.slice(0, 300) ||
+        t("common.chat.storeErrors.sseHttpFailed", { status: response.status }),
     });
     return;
   }

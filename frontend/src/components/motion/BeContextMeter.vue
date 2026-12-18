@@ -14,6 +14,7 @@
  * 动效 0.25s EASE_OUT。
  */
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { motion, useReducedMotion } from "motion-v";
 import { Layers } from "lucide-vue-next";
 
@@ -34,6 +35,7 @@ const props = defineProps<{
   model?: string;
 }>();
 
+const { t } = useI18n();
 const reduced = useReducedMotion();
 
 const PALETTE = ["bg-slate-400", "bg-sky-500", "bg-emerald-500", "bg-violet-500", "bg-amber-400"];
@@ -61,8 +63,10 @@ const segments = computed(() =>
 
 const summary = computed(() => {
   const configuredModels = props.categories.filter((c) => c.model).map((c) => c.model);
-  if (!configuredModels.length) return "全部节点跟随任务勾选的模型";
-  return `已路由：${configuredModels.join(" · ")}`;
+  if (!configuredModels.length) return t("common.motion.contextMeter.summaryNone");
+  return t("common.motion.contextMeter.summarySome", {
+    models: configuredModels.join(" · "),
+  });
 });
 </script>
 
@@ -70,7 +74,7 @@ const summary = computed(() => {
   <section
     data-test="context-meter"
     class="w-full max-w-md rounded-3xl border border-border bg-card p-1.5"
-    aria-label="节点路由覆盖率"
+    :aria-label="t('common.motion.contextMeter.ariaLabel')"
   >
     <!-- 内卡 -->
     <div class="rounded-2xl border border-border bg-background px-4 py-3">
@@ -78,7 +82,7 @@ const summary = computed(() => {
       <div class="flex items-center gap-2">
         <Layers class="size-4 text-muted-foreground" />
         <div class="min-w-0">
-          <h3 class="text-sm font-medium leading-5">节点路由覆盖</h3>
+          <h3 class="text-sm font-medium leading-5">{{ t("common.motion.contextMeter.title") }}</h3>
           <p v-if="model" class="text-[10px] text-muted-foreground">{{ model }}</p>
         </div>
         <span
@@ -93,10 +97,10 @@ const summary = computed(() => {
       <div class="mt-3">
         <div class="flex items-baseline justify-between gap-2">
           <span class="font-mono text-xs tabular-nums">
-            已路由 {{ configured }} / {{ capacity }} 个节点
+            {{ t("common.motion.contextMeter.routedCount", { configured, capacity }) }}
           </span>
           <span class="font-mono text-xs tabular-nums text-muted-foreground">
-            {{ capacity - configured }} 个跟随任务
+            {{ t("common.motion.contextMeter.followTaskCount", { count: capacity - configured }) }}
           </span>
         </div>
         <div class="mt-2 flex h-2.5 gap-1" role="meter" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
@@ -109,7 +113,7 @@ const summary = computed(() => {
             :initial="{ scaleX: reduced ? 1 : 0 }"
             :animate="{ scaleX: 1 }"
             :transition="{ duration: reduced ? 0 : 0.25, ease: EASE_OUT }"
-            :title="`${seg.label}${seg.model ? ` → ${seg.model}` : ' → 跟随任务'}`"
+            :title="`${seg.label}${seg.model ? ` → ${seg.model}` : t('common.motion.contextMeter.followTaskSuffix')}`"
           />
         </div>
         <p class="mt-2 truncate text-[11px] leading-4 text-muted-foreground" :title="summary">

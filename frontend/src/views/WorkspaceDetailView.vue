@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { getActivePinia } from "pinia";
 import { ArrowLeft, Copy, Pencil, Trash2, UserMinus } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { getCurrentLocale } from "@/i18n";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useAuthStore } from "@/stores/auth";
 import {
@@ -45,6 +47,7 @@ import { formatDateTime } from "@/utils/task-status";
  */
 const route = useRoute();
 const router = useRouter();
+const { locale, t } = useI18n();
 const workspaceId = computed(() => String(route.params.id ?? ""));
 
 const workspace = ref<Workspace | null>(null);
@@ -101,23 +104,20 @@ const currentUserId = computed(() => {
   return pinia ? (useAuthStore(pinia).user?.id ?? null) : null;
 });
 
-const ROLE_LABELS: Record<WorkspaceRole, string> = {
-  owner: "拥有者",
-  admin: "管理员",
-  member: "成员",
-  viewer: "只读",
-};
+function roleLabel(role: WorkspaceRole): string {
+  return t(`settings.workspaces.roles.${role}`);
+}
 
-const INVITE_ROLE_OPTIONS: readonly SelectOption[] = [
-  { value: "member", label: "成员（可创建任务）" },
-  { value: "viewer", label: "只读（可批注）" },
-];
+const inviteRoleOptions = computed<SelectOption[]>(() => [
+  { value: "member", label: t("settings.workspaces.roles.memberCanCreate") },
+  { value: "viewer", label: t("settings.workspaces.roles.viewerCanAnnotate") },
+]);
 
-const MEMBER_ROLE_OPTIONS: readonly SelectOption[] = [
-  { value: "admin", label: "管理员" },
-  { value: "member", label: "成员" },
-  { value: "viewer", label: "只读" },
-];
+const memberRoleOptions = computed<SelectOption[]>(() => [
+  { value: "admin", label: t("settings.workspaces.roles.admin") },
+  { value: "member", label: t("settings.workspaces.roles.member") },
+  { value: "viewer", label: t("settings.workspaces.roles.viewer") },
+]);
 
 const ROLE_TONE: Record<WorkspaceRole, NonNullable<BadgeVariants["variant"]>> = {
   owner: "default",
@@ -139,14 +139,8 @@ const canChangeRole = computed(() => myRole.value === "owner");
  * member 只能建任务 / viewer 只能批注）。用户看不到这份说明，只能靠「点一下
  * 看有没有 403」来试 —— 这是最差的权限提示方式。
  */
-const ROLE_CAPABILITY: Record<WorkspaceRole, string> = {
-  owner: "可改成员角色、移除成员、生成邀请码",
-  admin: "可移除成员、生成邀请码（不能改角色）",
-  member: "可创建与查看团队任务，可提交批注",
-  viewer: "只读：可查看团队任务并提出批注，不能创建任务",
-};
 const myCapability = computed(() =>
-  myRole.value ? ROLE_CAPABILITY[myRole.value] : "",
+  myRole.value ? t(`settings.workspaces.roleCapabilities.${myRole.value}`) : "",
 );
 const seatFull = computed(() => {
   const current = workspace.value;
@@ -178,7 +172,7 @@ async function saveRename() {
   if (!workspace.value || savingRename.value) return;
   const trimmed = renameDraft.value.trim();
   if (!trimmed) {
-    error.value = "团队名称不能为空";
+    error.value = t("settings.workspaces.detail.errors.nameRequired");
     return;
   }
   if (trimmed === workspace.value.name) {
@@ -193,9 +187,9 @@ async function saveRename() {
       ? updated
       : { ...workspace.value, name: trimmed };
     cancelRename();
-    toastSuccess("已更新团队名称");
+    toastSuccess(t("settings.workspaces.detail.toast.renamed"));
   } catch (err) {
-    const msg = (err as Error).message || "重命名失败";
+    const msg = (err as Error).message || t("settings.workspaces.detail.errors.renameFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -230,7 +224,7 @@ async function refresh() {
     workspace.value = await getWorkspace(workspaceId.value);
     members.value = await listMembers(workspaceId.value);
   } catch (err) {
-    error.value = (err as Error).message || "工作区加载失败";
+    error.value = (err as Error).message || t("settings.workspaces.detail.errors.loadFailed");
   } finally {
     loading.value = false;
     loaded.value = true;
@@ -263,12 +257,12 @@ async function handleRemove(member: WorkspaceMember) {
   try {
     await removeMember(workspaceId.value, member.user_id);
     confirmRemoveUserId.value = null;
-    const msg = `已移除 ${member.username}`;
+    const msg = t("settings.workspaces.detail.toast.removed", { username: member.username });
     success.value = msg;
     toastSuccess(msg);
     await refresh();
   } catch (err) {
-    const msg = (err as Error).message || "移除失败";
+    const msg = (err as Error).message || t("settings.workspaces.detail.errors.removeFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -286,14 +280,17 @@ async function handleRoleChange(member: WorkspaceMember, role: string) {
   member.role = nextRole;
   try {
     await changeMemberRole(workspaceId.value, member.user_id, nextRole);
-    const msg = `已把 ${member.username} 设为${ROLE_LABELS[nextRole]}`;
+    const msg = t("settings.workspaces.detail.toast.roleChanged", {
+      username: member.username,
+      role: roleLabel(nextRole),
+    });
     success.value = msg;
     toastSuccess(msg);
     await refresh();
   } catch (err) {
     member.role = prevRole;
     triggerRollbackFlash(member.user_id);
-    const msg = (err as Error).message || "改角色失败";
+    const msg = (err as Error).message || t("settings.workspaces.detail.errors.roleFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -318,11 +315,11 @@ async function handleLeave() {
   try {
     await leaveWorkspace(workspaceId.value);
     confirmLeave.value = false;
-    toastSuccess("已退出工作区");
+    toastSuccess(t("settings.workspaces.detail.toast.left"));
     await router.push({ name: "workspaces" });
   } catch (err) {
     // 退出失败要留在原页并说明原因（不能假装成功跳走）
-    const msg = (err as Error).message || "退出失败";
+    const msg = (err as Error).message || t("settings.workspaces.detail.errors.leaveFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -336,11 +333,11 @@ async function handleDissolve() {
   try {
     await dissolveWorkspace(workspaceId.value);
     confirmDissolve.value = false;
-    toastSuccess("已解散工作区");
+    toastSuccess(t("settings.workspaces.detail.toast.dissolved"));
     await router.push({ name: "workspaces" });
   } catch (err) {
     // 解散失败要留在原页并说明原因（不能假装成功跳走）
-    const msg = (err as Error).message || "解散失败";
+    const msg = (err as Error).message || t("settings.workspaces.detail.errors.dissolveFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -360,7 +357,7 @@ async function handleGenerateInvite() {
       expiresAt: invite.expires_at ?? null,
     };
   } catch (err) {
-    error.value = (err as Error).message || "生成邀请码失败";
+    error.value = (err as Error).message || t("settings.workspaces.detail.errors.generateInviteFailed");
   }
 }
 
@@ -371,15 +368,18 @@ async function copyCode() {
   try {
     await navigator.clipboard.writeText(generatedInvite.value.code);
     copied.value = true;
-    toastSuccess("已复制邀请码");
+    toastSuccess(t("settings.workspaces.detail.toast.copiedInvite"));
   } catch {
-    error.value = "复制失败，请手动选中邀请码复制";
+    error.value = t("settings.workspaces.detail.errors.copyFailed");
   }
 }
 
 function formatDate(value: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 </script>
 
@@ -391,7 +391,7 @@ function formatDate(value: string): string {
         class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:underline"
       >
         <ArrowLeft class="size-3.5" />
-        返回团队列表
+        {{ t("settings.workspaces.detail.backToList") }}
       </RouterLink>
       <form
         v-if="renaming"
@@ -404,19 +404,19 @@ function formatDate(value: string): string {
           v-model="renameDraft"
           data-test="workspace-rename-input"
           class="h-8 max-w-xs text-sm"
-          aria-label="团队名称"
+          :aria-label="t('settings.workspaces.detail.renameNameAria')"
           maxlength="80"
         />
         <Button type="submit" size="sm" :disabled="savingRename" data-test="workspace-rename-save">
-          {{ savingRename ? "保存中…" : "保存" }}
+          {{ savingRename ? t("settings.workspaces.detail.saving") : t("settings.workspaces.detail.save") }}
         </Button>
         <Button type="button" variant="ghost" size="sm" data-test="workspace-rename-cancel" @click="cancelRename">
-          取消
+          {{ t("settings.workspaces.detail.cancel") }}
         </Button>
       </form>
       <div v-else class="mt-1 flex flex-wrap items-center gap-1.5">
         <h1 class="text-lg font-semibold tracking-tight" data-test="workspace-detail-name">
-          {{ workspace?.name ?? "工作区" }}
+          {{ workspace?.name ?? t("settings.workspaces.detail.fallbackTitle") }}
         </h1>
         <Button
           v-if="workspace && myRole === 'owner'"
@@ -424,8 +424,8 @@ function formatDate(value: string): string {
           variant="ghost"
           size="icon-sm"
           data-test="workspace-rename-trigger"
-          aria-label="重命名团队"
-          title="重命名团队"
+          :aria-label="t('settings.workspaces.detail.renameAria')"
+          :title="t('settings.workspaces.detail.renameAria')"
           @click="startRename"
         >
           <Pencil class="size-3.5" aria-hidden="true" />
@@ -436,10 +436,10 @@ function formatDate(value: string): string {
         class="mt-0.5 text-sm text-muted-foreground tabular-nums"
         data-test="workspace-seat-usage"
       >
-        席位 {{ workspace.seat_used }}/{{ workspace.seat_limit }}
+        {{ t("settings.workspaces.detail.seatUsage", { used: workspace.seat_used, limit: workspace.seat_limit }) }}
         <!-- 用 token（text-warning）而不是硬编码 amber：AGENTS §6.5.3 要求只用
              tokens，硬编码调色板在深色模式下对比度不足 -->
-        <span v-if="seatFull" class="text-warning">（已满，需扩容才能邀请）</span>
+        <span v-if="seatFull" class="text-warning">{{ t("settings.workspaces.detail.seatFullHint") }}</span>
       </p>
 
       <!-- 我的权限：把权限矩阵从代码注释搬到界面上 -->
@@ -448,7 +448,7 @@ function formatDate(value: string): string {
         data-test="workspace-my-role"
         class="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5"
       >
-        <Badge :variant="ROLE_TONE[myRole]">我的角色：{{ ROLE_LABELS[myRole] }}</Badge>
+        <Badge :variant="ROLE_TONE[myRole]">{{ t("settings.workspaces.detail.myRoleBadge", { role: roleLabel(myRole) }) }}</Badge>
         <span class="text-xs text-muted-foreground">{{ myCapability }}</span>
       </div>
     </header>
@@ -474,13 +474,13 @@ function formatDate(value: string): string {
     <div v-if="canInvite" class="mb-4 rounded-lg border border-border bg-card p-3">
       <div class="flex flex-wrap items-end gap-1.5">
         <div>
-          <label class="block text-xs text-muted-foreground" for="invite-role">受邀者角色</label>
+          <label class="block text-xs text-muted-foreground" for="invite-role">{{ t("settings.workspaces.detail.inviteRoleLabel") }}</label>
           <Select
             id="invite-role"
             :model-value="inviteRole"
-            :options="INVITE_ROLE_OPTIONS"
+            :options="inviteRoleOptions"
             test-id="invite-role-select"
-            aria-label="受邀者角色"
+            :aria-label="t('settings.workspaces.detail.inviteRoleLabel')"
             size="sm"
             class="mt-1 min-w-[11rem]"
             @update:model-value="inviteRole = $event as 'member' | 'viewer'"
@@ -493,7 +493,7 @@ function formatDate(value: string): string {
           data-test="workspace-generate-invite"
           @click="handleGenerateInvite"
         >
-          生成邀请码
+          {{ t("settings.workspaces.detail.generateInvite") }}
         </Button>
       </div>
 
@@ -502,16 +502,16 @@ function formatDate(value: string): string {
         class="mt-2 rounded-md border border-primary/40 bg-primary/8 px-3 py-2"
         data-test="workspace-detail-invite"
       >
-        <p class="text-xs text-primary">邀请码（只显示这一次，请立即复制）</p>
+        <p class="text-xs text-primary">{{ t("settings.workspaces.detail.inviteOnceHint") }}</p>
         <div class="mt-1 flex flex-wrap items-center gap-2">
           <code class="rounded bg-card px-2 py-1 text-sm">{{ generatedInvite.code }}</code>
-          <Badge variant="outline">{{ ROLE_LABELS[generatedInvite.role as WorkspaceRole] }}</Badge>
+          <Badge variant="outline">{{ roleLabel(generatedInvite.role as WorkspaceRole) }}</Badge>
           <span v-if="generatedInvite.expiresAt" class="text-xs text-muted-foreground">
-            有效期至 {{ formatDateTime(generatedInvite.expiresAt) }}
+            {{ t("settings.workspaces.expiresAt", { time: formatDateTime(generatedInvite.expiresAt) }) }}
           </span>
           <Button variant="ghost" size="sm" @click="copyCode">
             <Copy />
-            {{ copied ? "已复制" : "复制" }}
+            {{ copied ? t("settings.workspaces.copied") : t("settings.workspaces.copy") }}
           </Button>
         </div>
       </div>
@@ -529,13 +529,13 @@ function formatDate(value: string): string {
 
     <EmptyState
       v-else-if="loaded && !loading && !members.length && !error"
-      title="还没有成员"
-      description="生成邀请码发给同学，对方粘贴后即可加入。"
+      :title="t('settings.workspaces.detail.emptyTitle')"
+      :description="t('settings.workspaces.detail.emptyDesc')"
     />
 
     <section v-else-if="members.length" class="overflow-hidden rounded-lg border border-border bg-card">
       <header class="flex items-center justify-between border-b border-border px-3 py-2">
-        <h2 class="text-sm font-medium">成员（席位）</h2>
+        <h2 class="text-sm font-medium">{{ t("settings.workspaces.detail.membersHeader") }}</h2>
         <span v-if="workspace" class="text-xs text-muted-foreground tabular-nums">
           {{ workspace.seat_used }} / {{ workspace.seat_limit }}
         </span>
@@ -568,17 +568,17 @@ function formatDate(value: string): string {
                   variant="outline"
                   data-test="member-self-badge"
                 >
-                  我
+                  {{ t("settings.workspaces.detail.selfBadge") }}
                 </Badge>
                 <Badge
                   :variant="ROLE_TONE[member.role]"
                   :data-test="`member-role-${member.user_id}`"
                 >
-                  {{ ROLE_LABELS[member.role] }}
+                  {{ roleLabel(member.role) }}
                 </Badge>
               </div>
               <p class="truncate text-xs text-muted-foreground">
-                {{ member.email }} · 加入于 {{ formatDate(member.joined_at) }}
+                {{ member.email }} · {{ t("settings.workspaces.detail.joinedAt", { date: formatDate(member.joined_at) }) }}
               </p>
             </div>
           </div>
@@ -586,8 +586,8 @@ function formatDate(value: string): string {
             <Select
               v-if="canEditRole(member)"
               :model-value="member.role"
-              :options="MEMBER_ROLE_OPTIONS"
-              :aria-label="`修改 ${member.username} 的角色`"
+              :options="memberRoleOptions"
+              :aria-label="t('settings.workspaces.detail.changeRoleAria', { username: member.username })"
               :disabled="isUserBusy(member.user_id)"
               :test-id="`member-role-select-${member.user_id}`"
               size="sm"
@@ -600,20 +600,20 @@ function formatDate(value: string): string {
               variant="ghost"
               size="sm"
               :disabled="isUserBusy(member.user_id)"
-              :aria-label="`移除 ${member.username}`"
+              :aria-label="t('settings.workspaces.detail.removeAria', { username: member.username })"
               :data-test="`member-remove-${member.user_id}`"
               @click="confirmRemoveUserId = member.user_id"
             >
               <UserMinus />
-              移除
+              {{ t("settings.workspaces.detail.removeBtn") }}
             </Button>
           </div>
           <ConfirmBar
             v-if="confirmRemoveUserId === member.user_id"
             class="mt-2 w-full"
-            :title="`确认将「${member.username}」移出团队？`"
-            consequence="移除后该成员将立即失去该工作区及共享任务的访问权限，需重新邀请才能加入。"
-            confirm-label="确认移除"
+            :title="t('settings.workspaces.detail.confirmRemoveTitle', { username: member.username })"
+            :consequence="t('settings.workspaces.detail.confirmRemoveConsequence')"
+            :confirm-label="t('settings.workspaces.detail.confirmRemoveLabel')"
             :loading="isUserBusy(member.user_id)"
             :confirm-testid="`member-remove-confirm-${member.user_id}`"
             :cancel-testid="`member-remove-cancel-${member.user_id}`"
@@ -626,7 +626,7 @@ function formatDate(value: string): string {
 
     <!-- 危险操作独立分区：退出是不可逆的成员变更，不该和「邀请」混在一起 -->
     <section v-if="myRole" class="mt-6 rounded-lg border border-destructive/25 p-3">
-      <h2 class="text-sm font-medium text-destructive">危险操作</h2>
+      <h2 class="text-sm font-medium text-destructive">{{ t("settings.workspaces.detail.dangerTitle") }}</h2>
       <div v-if="myRole !== 'owner'" class="mt-1.5 space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Button
@@ -636,17 +636,17 @@ function formatDate(value: string): string {
             :disabled="leaving"
             @click="confirmLeave = true"
           >
-            退出该团队
+            {{ t("settings.workspaces.detail.leaveBtn") }}
           </Button>
           <span class="text-xs text-muted-foreground">
-            退出后不再看到该团队的共享任务，可由拥有者重新邀请
+            {{ t("settings.workspaces.detail.leaveHint") }}
           </span>
         </div>
         <ConfirmBar
           v-if="confirmLeave"
-          title="确认退出该团队？"
-          consequence="退出后你将不再看到该团队的共享任务，需由拥有者重新邀请才能返回。"
-          confirm-label="确认退出"
+          :title="t('settings.workspaces.detail.confirmLeaveTitle')"
+          :consequence="t('settings.workspaces.detail.confirmLeaveConsequence')"
+          :confirm-label="t('settings.workspaces.detail.confirmLeaveLabel')"
           :loading="leaving"
           confirm-testid="workspace-leave-confirm"
           cancel-testid="workspace-leave-cancel"
@@ -665,17 +665,17 @@ function formatDate(value: string): string {
             @click="confirmDissolve = true"
           >
             <Trash2 />
-            解散团队
+            {{ t("settings.workspaces.detail.dissolveBtn") }}
           </Button>
           <span class="text-xs text-muted-foreground">
-            工作区与成员关系会被删除；团队任务会回落为个人任务，不会被删除
+            {{ t("settings.workspaces.detail.dissolveHint") }}
           </span>
         </div>
         <ConfirmBar
           v-if="confirmDissolve"
-          title="确认解散该团队？"
-          consequence="解散后成员立即失去访问权限，邀请码全部失效。团队任务会保留为发起人的个人任务，不会被删除。此操作不可撤销。"
-          confirm-label="确认解散"
+          :title="t('settings.workspaces.detail.confirmDissolveTitle')"
+          :consequence="t('settings.workspaces.detail.confirmDissolveConsequence')"
+          :confirm-label="t('settings.workspaces.detail.confirmDissolveLabel')"
           :loading="dissolving"
           confirm-testid="workspace-dissolve-confirm"
           cancel-testid="workspace-dissolve-cancel"

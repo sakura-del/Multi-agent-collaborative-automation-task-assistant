@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, MapPin, MessageSquare, Pencil, RotateCcw, Trash2 } from "lucide-vue-next";
 
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -8,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { getCurrentLocale } from "@/i18n";
 import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import {
   createAnnotation,
@@ -61,6 +63,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   locateAnchor: [annotation: Annotation];
 }>();
+
+const { t } = useI18n();
 
 const annotations = ref<Annotation[]>([]);
 const loading = ref(false);
@@ -131,7 +135,7 @@ async function refresh() {
   try {
     annotations.value = await listAnnotations(props.taskId);
   } catch (err) {
-    error.value = (err as Error).message || "批注加载失败";
+    error.value = (err as Error).message || t("settings.annotations.errors.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -151,9 +155,9 @@ async function submit() {
     });
     annotations.value = [...annotations.value, created];
     draft.value = "";
-    toastSuccess("已添加批注");
+    toastSuccess(t("settings.annotations.toast.created"));
   } catch (err) {
-    error.value = (err as Error).message || "批注提交失败";
+    error.value = (err as Error).message || t("settings.annotations.errors.submitFailed");
   } finally {
     submitting.value = false;
   }
@@ -177,7 +181,7 @@ async function toggleResolved(annotation: Annotation) {
   } catch (err) {
     annotation.resolved_at = prevResolvedAt;
     triggerRollbackFlash(id);
-    const msg = (err as Error).message || "状态更新失败";
+    const msg = (err as Error).message || t("settings.annotations.errors.statusFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -209,15 +213,15 @@ function removeWithUndo(annotation: Annotation) {
     onCommitError: (err) => {
       restoreAt(annotation, idx);
       triggerRollbackFlash(id);
-      const msg = (err as Error).message || "删除失败";
+      const msg = (err as Error).message || t("settings.annotations.errors.deleteFailed");
       error.value = msg;
       toastError(msg);
     },
   });
-  toastInfo("已删除批注", {
+  toastInfo(t("settings.annotations.toast.deleted"), {
     duration: 5000,
     action: {
-      label: "撤回",
+      label: t("settings.annotations.undoLabel"),
       onClick: () => {
         handle.undo();
       },
@@ -263,9 +267,9 @@ async function saveEdit(annotation: Annotation) {
       item.annotation_id === updated.annotation_id ? updated : item,
     );
     cancelEdit();
-    toastSuccess("已更新批注");
+    toastSuccess(t("settings.annotations.toast.updated"));
   } catch (err) {
-    const msg = (err as Error).message || "更新批注失败";
+    const msg = (err as Error).message || t("settings.annotations.errors.updateFailed");
     error.value = msg;
     toastError(msg);
   } finally {
@@ -275,7 +279,9 @@ async function saveEdit(annotation: Annotation) {
 
 function formatTime(value: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN");
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString(getCurrentLocale() === "en" ? "en-US" : "zh-CN");
 }
 </script>
 
@@ -288,20 +294,20 @@ function formatTime(value: string): string {
     >
       <h2 class="flex items-center gap-1.5 text-sm font-medium">
         <MessageSquare class="size-4" />
-        导师批注
+        {{ t("settings.annotations.title") }}
       </h2>
       <Badge v-if="unresolvedCount" variant="warning" class="tabular-nums">
-        {{ unresolvedCount }} 条待处理
+        {{ t("settings.annotations.unresolvedCount", { n: unresolvedCount }) }}
       </Badge>
-      <Badge v-else-if="annotations.length" variant="success">全部已处理</Badge>
+      <Badge v-else-if="annotations.length" variant="success">{{ t("settings.annotations.allResolved") }}</Badge>
     </header>
 
     <!-- bare 模式下把「待处理」计数放到内容顶部（信息不丢失） -->
     <div v-else-if="unresolvedCount || annotations.length" class="mb-2 flex justify-end">
       <Badge v-if="unresolvedCount" variant="warning" class="tabular-nums">
-        {{ unresolvedCount }} 条待处理
+        {{ t("settings.annotations.unresolvedCount", { n: unresolvedCount }) }}
       </Badge>
-      <Badge v-else variant="success">全部已处理</Badge>
+      <Badge v-else variant="success">{{ t("settings.annotations.allResolved") }}</Badge>
     </div>
 
     <div :class="props.bare ? '' : 'px-3 py-2'">
@@ -318,7 +324,7 @@ function formatTime(value: string): string {
         <textarea
           v-model="draft"
           rows="2"
-          placeholder="写一条批注（例如：请补充局限性讨论；Ctrl/Cmd + Enter 提交）"
+          :placeholder="t('settings.annotations.placeholder')"
           class="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
           data-test="annotation-input"
           @keydown.ctrl.enter.prevent="submit"
@@ -331,12 +337,12 @@ function formatTime(value: string): string {
             :disabled="submitting || !draft.trim()"
             data-test="annotation-submit"
           >
-            {{ submitting ? "提交中…" : "添加批注" }}
+            {{ submitting ? t("settings.annotations.submitting") : t("settings.annotations.submit") }}
           </Button>
         </div>
       </form>
 
-      <div v-if="annotations.length" class="mb-2 flex flex-wrap items-center gap-1" role="group" aria-label="批注筛选">
+      <div v-if="annotations.length" class="mb-2 flex flex-wrap items-center gap-1" role="group" :aria-label="t('settings.annotations.filterAria')">
         <button
           type="button"
           data-test="annotation-filter-all"
@@ -345,7 +351,7 @@ function formatTime(value: string): string {
           :class="filterMode === 'all' ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:text-foreground'"
           @click="filterMode = 'all'"
         >
-          全部 ({{ annotations.length }})
+          {{ t("settings.annotations.filterAll", { n: annotations.length }) }}
         </button>
         <button
           type="button"
@@ -355,7 +361,7 @@ function formatTime(value: string): string {
           :class="filterMode === 'unresolved' ? 'bg-warning/15 font-medium text-warning' : 'text-muted-foreground hover:text-foreground'"
           @click="filterMode = 'unresolved'"
         >
-          待处理 ({{ unresolvedCount }})
+          {{ t("settings.annotations.filterUnresolved", { n: unresolvedCount }) }}
         </button>
       </div>
 
@@ -367,8 +373,8 @@ function formatTime(value: string): string {
       <EmptyState
         v-else-if="!loading && !showSkeleton && !annotations.length && !error"
         data-test="annotation-empty"
-        title="还没有批注"
-        description="导师可在任务详情页写批注；学生处理完可标记为已解决。"
+        :title="t('settings.annotations.emptyTitle')"
+        :description="t('settings.annotations.emptyDesc')"
       />
 
       <p
@@ -376,7 +382,7 @@ function formatTime(value: string): string {
         data-test="annotation-filter-empty"
         class="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground"
       >
-        待处理批注已全部解决，可切回「全部」查看历史记录。
+        {{ t("settings.annotations.filterEmpty") }}
       </p>
 
       <ul v-else-if="visibleAnnotations.length" class="divide-y divide-border" data-test="annotation-list">
@@ -395,10 +401,10 @@ function formatTime(value: string): string {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-xs font-medium">
-                  {{ annotation.author_name ?? "成员" }}
+                  {{ annotation.author_name ?? t("settings.annotations.fallbackAuthor") }}
                 </span>
                 <Badge v-if="annotation.anchor_type === 'paragraph'" variant="outline">
-                  段落<span v-if="annotation.anchor_key" class="ml-1 font-mono text-[10px] opacity-75">#{{ annotation.anchor_key.slice(0, 8) }}</span>
+                  {{ t("settings.annotations.paragraphBadge") }}<span v-if="annotation.anchor_key" class="ml-1 font-mono text-[10px] opacity-75">#{{ annotation.anchor_key.slice(0, 8) }}</span>
                 </Badge>
                 <button
                   v-if="annotation.anchor_type === 'paragraph'"
@@ -408,14 +414,14 @@ function formatTime(value: string): string {
                   @click="emit('locateAnchor', annotation)"
                 >
                   <MapPin class="size-3" aria-hidden="true" />
-                  <span>定位原文</span>
+                  <span>{{ t("settings.annotations.locateAnchor") }}</span>
                 </button>
                 <Badge
                   v-if="annotation.resolved_at"
                   variant="success"
                   :data-test="`annotation-resolved-${annotation.annotation_id}`"
                 >
-                  已解决
+                  {{ t("settings.annotations.resolvedBadge") }}
                 </Badge>
                 <span class="text-xs text-muted-foreground tabular-nums">
                   {{ formatTime(annotation.created_at) }}
@@ -444,7 +450,7 @@ function formatTime(value: string): string {
                     :data-test="`annotation-edit-save-${annotation.annotation_id}`"
                     @click="saveEdit(annotation)"
                   >
-                    {{ savingEdit ? "保存中…" : "保存" }}
+                    {{ savingEdit ? t("settings.annotations.saving") : t("settings.annotations.save") }}
                   </Button>
                   <Button
                     type="button"
@@ -453,7 +459,7 @@ function formatTime(value: string): string {
                     :data-test="`annotation-edit-cancel-${annotation.annotation_id}`"
                     @click="cancelEdit"
                   >
-                    取消
+                    {{ t("settings.annotations.cancel") }}
                   </Button>
                 </div>
               </form>
@@ -468,7 +474,7 @@ function formatTime(value: string): string {
                 @click="toggleResolved(annotation)"
               >
                 <component :is="annotation.resolved_at ? RotateCcw : Check" />
-                {{ annotation.resolved_at ? "重新打开" : "标记已解决" }}
+                {{ annotation.resolved_at ? t("settings.annotations.reopen") : t("settings.annotations.resolve") }}
               </Button>
               <Button
                 v-if="canDelete(annotation) && editingId !== annotation.annotation_id"
@@ -479,7 +485,7 @@ function formatTime(value: string): string {
                 @click="startEdit(annotation)"
               >
                 <Pencil />
-                编辑
+                {{ t("settings.annotations.edit") }}
               </Button>
               <Button
                 v-if="canDelete(annotation)"
@@ -491,7 +497,7 @@ function formatTime(value: string): string {
                 @click="removeWithUndo(annotation)"
               >
                 <Trash2 :size="14" :stroke-width="1.5" />
-                删除
+                {{ t("settings.annotations.delete") }}
               </Button>
             </div>
           </div>

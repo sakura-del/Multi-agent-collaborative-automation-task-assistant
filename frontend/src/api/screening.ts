@@ -1,4 +1,5 @@
 import api from "./client";
+import { t } from "@/i18n";
 import type {
   PrismaCounts,
   ScreeningDecisionPayload,
@@ -49,7 +50,7 @@ export async function createDecision(
   );
   if (response.status === 400) {
     const detail = (response.data as { detail?: string } | undefined)?.detail;
-    throw new Error(detail || "筛选决策提交失败（400）");
+    throw new Error(detail || t("research.api.screeningDecisionFailed"));
   }
   return response.data;
 }
@@ -71,7 +72,7 @@ export async function undoLatestDecision(recordId: string): Promise<UndoDecision
   );
   if (response.status === 400) {
     const detail = (response.data as { detail?: string } | undefined)?.detail;
-    throw new Error(detail || "撤回筛选决策失败（400）");
+    throw new Error(detail || t("research.api.screeningUndoFailed"));
   }
   return response.data;
 }

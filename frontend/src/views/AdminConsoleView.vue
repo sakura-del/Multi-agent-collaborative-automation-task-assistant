@@ -21,6 +21,7 @@
  * `admin-prev` / `admin-next` / `admin-total` / `admin-error`。
  */
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Motion, useReducedMotion } from "motion-v";
 import { Loader2, RefreshCw, X } from "lucide-vue-next";
 
@@ -52,6 +53,7 @@ import PageHeader from "@/components/common/PageHeader.vue";
 import { useDebouncedCallback } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { useSearchShortcut } from "@/composables/useSearchShortcut";
+import { getCurrentLocale } from "@/i18n";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
 import { formatDateTime } from "@/utils/task-status";
@@ -61,6 +63,7 @@ const DAY_OPTIONS = [7, 30, 90] as const;
 const PAGE_SIZE = 20;
 const instanceId = useId();
 const reduced = useReducedMotion();
+const { locale, t } = useI18n();
 
 // ===== KPI =====
 const overview = ref<AdminOverview | null>(null);
@@ -110,11 +113,11 @@ const lightboxAttachment = ref<{ url: string; filename: string } | null>(null);
 
 // ===== 异常聚合（Issue #168）=====
 type ErrorSourceFilter = "" | "frontend" | "backend";
-const ERROR_SOURCE_OPTIONS: readonly { value: ErrorSourceFilter; label: string }[] = [
-  { value: "", label: "全部" },
-  { value: "frontend", label: "前端" },
-  { value: "backend", label: "后端" },
-];
+const errorSourceOptions = computed<{ value: ErrorSourceFilter; label: string }[]>(() => [
+  { value: "", label: t("settings.admin.console.growthTab.sourceAll") },
+  { value: "frontend", label: t("settings.admin.console.growthTab.sourceFrontend") },
+  { value: "backend", label: t("settings.admin.console.growthTab.sourceBackend") },
+]);
 const errorSource = ref<ErrorSourceFilter>("");
 const errorGroups = ref<AdminErrorsOut | null>(null);
 const errorGroupsLoading = ref(false);
@@ -123,7 +126,7 @@ const errorGroupsFailed = ref(false);
 /** UTM 渠道名：空字符串代表无归因（直接访问 / 站内直达）。 */
 function channelLabel(utmSource: string): string {
   const trimmed = utmSource.trim();
-  return trimmed === "" ? "直接访问（无归因）" : trimmed;
+  return trimmed === "" ? t("settings.admin.console.growthTab.directChannel") : trimmed;
 }
 
 const tasks = ref<AdminTaskRow[]>([]);
@@ -144,39 +147,54 @@ const usersLoading = ref(false);
 const showUsersSkeleton = useDelayedLoading(usersLoading);
 const usersLoaded = ref(false);
 
-const STATUS_OPTIONS = [
-  { value: "", label: "全部状态" },
-  { value: "planning", label: "规划中" },
-  { value: "waiting_approval", label: "待确认" },
-  { value: "running", label: "执行中" },
-  { value: "reviewing", label: "复盘中" },
-  { value: "paused", label: "已暂停" },
-  { value: "retrying", label: "重试中" },
-  { value: "waiting_human", label: "待人工" },
-  { value: "completed", label: "已完成" },
-  { value: "failed", label: "失败" },
-  { value: "cancelled", label: "已取消" },
+const STATUS_OPTION_VALUES = [
+  "",
+  "planning",
+  "waiting_approval",
+  "running",
+  "reviewing",
+  "paused",
+  "retrying",
+  "waiting_human",
+  "completed",
+  "failed",
+  "cancelled",
 ] as const;
 
-const USER_ROLE_OPTIONS: readonly SelectOption[] = [
-  { value: "", label: "全部角色" },
-  { value: "admin", label: "管理员" },
-  { value: "user", label: "普通用户" },
-];
+const statusOptions = computed<SelectOption[]>(() =>
+  STATUS_OPTION_VALUES.map((value) => ({
+    value,
+    label: value === ""
+      ? t("settings.admin.console.statusOptions.all")
+      : t(`settings.admin.console.statusOptions.${value}`),
+  })),
+);
 
-const STATUS_LABEL: Record<string, string> = {
-  created: "已创建",
-  planning: "规划中",
-  waiting_approval: "待确认",
-  running: "执行中",
-  reviewing: "复盘中",
-  paused: "已暂停",
-  retrying: "重试中",
-  waiting_human: "待人工",
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已取消",
-};
+const userRoleOptions = computed<SelectOption[]>(() => [
+  { value: "", label: t("settings.admin.allRoles") },
+  { value: "admin", label: t("settings.admin.roleAdmin") },
+  { value: "user", label: t("settings.admin.roleUser") },
+]);
+
+const KNOWN_STATUS_KEYS = new Set([
+  "created",
+  "planning",
+  "waiting_approval",
+  "running",
+  "reviewing",
+  "paused",
+  "retrying",
+  "waiting_human",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+function statusLabel(status: string): string {
+  return KNOWN_STATUS_KEYS.has(status)
+    ? t(`settings.admin.console.statusOptions.${status}`)
+    : status;
+}
 
 /** 状态色只表语义且都带文字；不用纯色点。 */
 function statusClass(status: string): string {
@@ -195,7 +213,8 @@ function percent(value: number | undefined): string {
 }
 
 function formatNumber(value: number | undefined): string {
-  return (value ?? 0).toLocaleString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return (value ?? 0).toLocaleString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 
 const taskPage = computed(() => Math.floor(taskOffset.value / PAGE_SIZE) + 1);
@@ -209,7 +228,7 @@ async function loadOverview(): Promise<void> {
   try {
     overview.value = await getAdminOverview(days.value);
   } catch (err) {
-    error.value = (err as Error).message || "概览加载失败";
+    error.value = (err as Error).message || t("settings.admin.console.errors.overviewFailed");
   } finally {
     overviewLoading.value = false;
   }
@@ -234,7 +253,7 @@ async function loadTasks(): Promise<void> {
     tasksLoaded.value = true;
   } catch (err) {
     if (reqId !== tasksRequestId) return;
-    error.value = (err as Error).message || "任务列表加载失败";
+    error.value = (err as Error).message || t("settings.admin.console.errors.tasksFailed");
   } finally {
     if (reqId === tasksRequestId) {
       tasksLoading.value = false;
@@ -258,7 +277,7 @@ async function loadUsers(): Promise<void> {
     usersLoaded.value = true;
   } catch (err) {
     if (reqId !== usersRequestId) return;
-    error.value = (err as Error).message || "用户列表加载失败";
+    error.value = (err as Error).message || t("settings.admin.console.errors.usersFailed");
   } finally {
     if (reqId === usersRequestId) {
       usersLoading.value = false;
@@ -326,7 +345,7 @@ async function loadGrowth(): Promise<void> {
     feedbacks.value = fbRes.items;
     feedbackTotal.value = fbRes.total;
   } catch (err) {
-    error.value = (err as Error).message || "漏斗与反馈数据加载失败";
+    error.value = (err as Error).message || t("settings.admin.console.errors.growthFailed");
   } finally {
     growthLoading.value = false;
   }
@@ -361,7 +380,7 @@ async function refreshManual(): Promise<void> {
     tab.value === "tasks" ? loadTasks() : tab.value === "users" ? loadUsers() : loadGrowth(),
   ]);
   if (!error.value) {
-    toastSuccess("已刷新后台数据");
+    toastSuccess(t("settings.admin.console.refreshedToast"));
   }
 }
 
@@ -383,9 +402,9 @@ onMounted(async () => {
 <template>
   <div data-test="admin-console">
     <PageHeader
-      eyebrow="管理后台"
-      title="后台管理"
-      description="全站概览与跨用户任务/用户查询（只读）。仅管理员可见。"
+      :eyebrow="t('settings.admin.console.eyebrow')"
+      :title="t('settings.admin.title')"
+      :description="t('settings.admin.console.description')"
     />
 
     <div class="mb-4 flex flex-wrap items-center gap-2">
@@ -398,7 +417,7 @@ onMounted(async () => {
         :data-test="`admin-days-${option}`"
         @click="days = option"
       >
-        近 {{ option }} 天
+        {{ t("settings.admin.console.daysOption", { n: option }) }}
       </Button>
       <Button
         type="button"
@@ -413,7 +432,7 @@ onMounted(async () => {
           :class="overviewLoading || tasksLoading || usersLoading ? 'animate-spin motion-reduce:animate-none' : ''"
           aria-hidden="true"
         />
-        刷新
+        {{ t("settings.admin.console.refresh") }}
       </Button>
     </div>
 
@@ -427,44 +446,44 @@ onMounted(async () => {
     >
       <StatCard
         v-if="overview"
-        label="用户总数"
+        :label="t('settings.admin.console.kpi.usersTotal')"
         :value="formatNumber(overview.users.total)"
-        :hint="`窗口新增 ${formatNumber(overview.users.new_in_window)} · 活跃 ${formatNumber(overview.users.active_in_window)}`"
+        :hint="t('settings.admin.console.kpi.usersHint', { newCount: formatNumber(overview.users.new_in_window), activeCount: formatNumber(overview.users.active_in_window) })"
         value-testid="admin-kpi-users"
       />
       <StatCard
         v-if="overview"
-        label="任务总数"
+        :label="t('settings.admin.console.kpi.tasksTotal')"
         :value="formatNumber(overview.tasks.total)"
-        :hint="`窗口内新增 ${formatNumber(overview.tasks.created_in_window)}`"
+        :hint="t('settings.admin.console.kpi.tasksHint', { createdCount: formatNumber(overview.tasks.created_in_window) })"
         value-testid="admin-kpi-tasks"
       />
       <StatCard
         v-if="overview"
-        label="失败率（窗口）"
+        :label="t('settings.admin.console.kpi.failureRate')"
         :value="percent(overview.tasks.failure_rate)"
-        :hint="`${formatNumber(overview.tasks.failed_in_window)} / ${formatNumber(overview.tasks.finished_in_window)} 已结束`"
+        :hint="t('settings.admin.console.kpi.failureHint', { failed: formatNumber(overview.tasks.failed_in_window), finished: formatNumber(overview.tasks.finished_in_window) })"
         value-testid="admin-kpi-failure"
       />
       <StatCard
         v-if="overview"
-        label="待人工处理"
+        :label="t('settings.admin.console.kpi.pendingAction')"
         :value="formatNumber(overview.tasks.pending_action)"
-        hint="待确认规划 + 待人工（不含已暂停）"
+        :hint="t('settings.admin.console.kpi.pendingHint')"
         value-testid="admin-kpi-pending"
       />
       <StatCard
         v-if="overview"
-        label="Token 消耗（窗口）"
+        :label="t('settings.admin.console.kpi.tokensWindow')"
         :value="formatNumber(overview.tokens_used_in_window)"
-        hint="按任务实际用量汇总"
+        :hint="t('settings.admin.console.kpi.tokensHint')"
         value-testid="admin-kpi-tokens"
       />
       <StatCard
         v-if="overview"
-        label="BYOK 任务占比"
+        :label="t('settings.admin.console.kpi.byokRatio')"
         :value="percent(overview.byok_ratio)"
-        :hint="`${formatNumber(overview.byok_tasks_in_window)} 个任务 · ${formatNumber(overview.active_credentials)} 把活跃凭据`"
+        :hint="t('settings.admin.console.kpi.byokHint', { tasks: formatNumber(overview.byok_tasks_in_window), creds: formatNumber(overview.active_credentials) })"
         value-testid="admin-kpi-byok"
       />
       <!-- 骨架屏：仅首屏无数据时占位，刷新时间窗保留旧值防 0~180ms 塌陷 -->
@@ -478,8 +497,8 @@ onMounted(async () => {
     <Card>
       <CardHeader class="pb-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle class="text-sm">全站数据</CardTitle>
-          <div class="inline-flex rounded-md border border-border p-0.5" role="tablist" aria-label="全站数据视角" @keydown="onAdminTabKeydown">
+          <CardTitle class="text-sm">{{ t("settings.admin.console.cardTitle") }}</CardTitle>
+          <div class="inline-flex rounded-md border border-border p-0.5" role="tablist" :aria-label="t('settings.admin.console.tabsAria')" @keydown="onAdminTabKeydown">
             <button
               type="button"
               role="tab"
@@ -496,7 +515,7 @@ onMounted(async () => {
                 aria-hidden="true"
                 class="absolute inset-0 rounded bg-primary/10"
               />
-              <span class="relative z-10">任务</span>
+              <span class="relative z-10">{{ t("settings.admin.console.tabs.tasks") }}</span>
             </button>
             <button
               type="button"
@@ -514,7 +533,7 @@ onMounted(async () => {
                 aria-hidden="true"
                 class="absolute inset-0 rounded bg-primary/10"
               />
-              <span class="relative z-10">用户</span>
+              <span class="relative z-10">{{ t("settings.admin.console.tabs.users") }}</span>
             </button>
             <button
               type="button"
@@ -532,7 +551,7 @@ onMounted(async () => {
                 aria-hidden="true"
                 class="absolute inset-0 rounded bg-primary/10"
               />
-              <span class="relative z-10">漏斗与反馈</span>
+              <span class="relative z-10">{{ t("settings.admin.console.tabs.growth") }}</span>
             </button>
           </div>
         </div>
@@ -543,9 +562,9 @@ onMounted(async () => {
           <div class="mb-3 flex flex-wrap items-center gap-2">
             <Select
               v-model="taskStatus"
-              :options="STATUS_OPTIONS"
+              :options="statusOptions"
               test-id="admin-task-status"
-              aria-label="按状态筛选任务"
+              :aria-label="t('settings.admin.console.tasksTab.statusAria')"
               size="sm"
               class="min-w-[116px]"
               @change="applyTaskFilter"
@@ -554,7 +573,7 @@ onMounted(async () => {
               v-model="taskQuery"
               data-test="admin-task-search"
               class="h-8 w-56 text-xs"
-              placeholder="按标题搜索（回车或按 / 聚焦）"
+              :placeholder="t('settings.admin.console.tasksTab.searchPlaceholder')"
               @keyup.enter="applyTaskFilter"
             />
             <Button
@@ -563,10 +582,10 @@ onMounted(async () => {
               size="sm"
               @click="applyTaskFilter"
             >
-              查询
+              {{ t("settings.admin.console.tasksTab.queryBtn") }}
             </Button>
             <span data-test="admin-total" class="ml-auto text-xs text-muted-foreground">
-              {{ tasksLoaded ? `共 ${formatNumber(taskTotal)} 条` : "加载中…" }}
+              {{ tasksLoaded ? t("settings.admin.console.tasksTab.totalCount", { n: formatNumber(taskTotal) }) : t("settings.admin.console.tasksTab.loading") }}
             </span>
           </div>
 
@@ -574,11 +593,11 @@ onMounted(async () => {
             v-if="!tasksLoaded && showTasksSkeleton"
             role="status"
             aria-busy="true"
-            aria-label="任务列表加载中"
+            :aria-label="t('settings.admin.console.tasksTab.skeletonAria')"
             data-test="admin-tasks-skeleton"
             class="space-y-2"
           >
-            <span class="sr-only">任务列表加载中…</span>
+            <span class="sr-only">{{ t("settings.admin.console.tasksTab.skeletonSr") }}</span>
             <div class="grid grid-cols-6 gap-3 border-b border-border pb-2">
               <div class="col-span-2 h-3.5 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
               <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
@@ -603,8 +622,8 @@ onMounted(async () => {
           </div>
           <EmptyState
             v-else-if="tasksLoaded && !tasksLoading && tasks.length === 0"
-            title="没有符合条件的任务"
-            description="换个状态或关键词试试。"
+            :title="t('settings.admin.console.tasksTab.emptyTitle')"
+            :description="t('settings.admin.console.tasksTab.emptyDesc')"
           />
           <div
             v-else-if="tasksLoaded"
@@ -614,12 +633,12 @@ onMounted(async () => {
             <table class="w-full min-w-[46rem] text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
-                  <th class="py-2 pr-3 font-medium whitespace-nowrap">任务</th>
-                  <th class="py-2 pr-3 font-medium whitespace-nowrap">所有者</th>
-                  <th class="py-2 pr-3 font-medium whitespace-nowrap">状态</th>
-                  <th class="py-2 pr-3 font-medium whitespace-nowrap">模型</th>
-                  <th class="py-2 pr-3 text-right font-medium whitespace-nowrap">Token</th>
-                  <th class="py-2 font-medium whitespace-nowrap">创建时间</th>
+                  <th class="py-2 pr-3 font-medium whitespace-nowrap">{{ t("settings.admin.console.tasksTab.colTask") }}</th>
+                  <th class="py-2 pr-3 font-medium whitespace-nowrap">{{ t("settings.admin.console.tasksTab.colOwner") }}</th>
+                  <th class="py-2 pr-3 font-medium whitespace-nowrap">{{ t("settings.admin.console.tasksTab.colStatus") }}</th>
+                  <th class="py-2 pr-3 font-medium whitespace-nowrap">{{ t("settings.admin.console.tasksTab.colModel") }}</th>
+                  <th class="py-2 pr-3 text-right font-medium whitespace-nowrap">{{ t("settings.admin.console.tasksTab.colTokens") }}</th>
+                  <th class="py-2 font-medium whitespace-nowrap">{{ t("settings.admin.console.tasksTab.colCreatedAt") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -641,16 +660,16 @@ onMounted(async () => {
                       class="inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px]"
                       :class="statusClass(row.status)"
                     >
-                      {{ STATUS_LABEL[row.status] ?? row.status }}
+                      {{ statusLabel(row.status) }}
                     </span>
                   </td>
                   <td class="max-w-[13rem] py-2 pr-3 text-xs">
                     <div class="flex items-center gap-1 min-w-0">
                       <span v-if="row.is_byok" class="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary">
-                        BYOK
+                        {{ t("settings.admin.console.tasksTab.byokTag") }}
                       </span>
-                      <span class="truncate text-muted-foreground" :title="row.model_label ?? '平台模型'">
-                        {{ row.model_label ?? "平台模型" }}
+                      <span class="truncate text-muted-foreground" :title="row.model_label ?? t('settings.admin.console.tasksTab.platformModel')">
+                        {{ row.model_label ?? t("settings.admin.console.tasksTab.platformModel") }}
                       </span>
                     </div>
                   </td>
@@ -672,7 +691,7 @@ onMounted(async () => {
               :disabled="tasksLoading"
               prev-testid="admin-prev"
               next-testid="admin-next"
-              aria-label="任务列表分页"
+              :aria-label="t('settings.admin.console.tasksTab.paginationAria')"
               @change="onTaskPageChange"
             />
           </div>
@@ -683,9 +702,9 @@ onMounted(async () => {
           <div class="mb-3 flex flex-wrap items-center gap-2">
             <Select
               v-model="userRole"
-              :options="USER_ROLE_OPTIONS"
+              :options="userRoleOptions"
               test-id="admin-user-role"
-              aria-label="按角色筛选用户"
+              :aria-label="t('settings.admin.console.usersTab.roleAria')"
               size="sm"
               class="min-w-[116px]"
               @change="applyUserFilter"
@@ -694,7 +713,7 @@ onMounted(async () => {
               v-model="userQuery"
               data-test="admin-user-search"
               class="h-8 w-56 text-xs"
-              placeholder="用户名 / 邮箱（回车或按 / 聚焦）"
+              :placeholder="t('settings.admin.console.usersTab.searchPlaceholder')"
               @keyup.enter="applyUserFilter"
             />
             <Button
@@ -703,10 +722,10 @@ onMounted(async () => {
               size="sm"
               @click="applyUserFilter"
             >
-              查询
+              {{ t("settings.admin.console.usersTab.queryBtn") }}
             </Button>
             <span class="ml-auto text-xs text-muted-foreground">
-              {{ usersLoaded ? `共 ${formatNumber(userTotal)} 人` : "加载中…" }}
+              {{ usersLoaded ? t("settings.admin.console.usersTab.totalCount", { n: formatNumber(userTotal) }) : t("settings.admin.console.usersTab.loading") }}
             </span>
           </div>
 
@@ -714,11 +733,11 @@ onMounted(async () => {
             v-if="!usersLoaded && showUsersSkeleton"
             role="status"
             aria-busy="true"
-            aria-label="用户列表加载中"
+            :aria-label="t('settings.admin.console.usersTab.skeletonAria')"
             data-test="admin-users-skeleton"
             class="space-y-2"
           >
-            <span class="sr-only">用户列表加载中…</span>
+            <span class="sr-only">{{ t("settings.admin.console.usersTab.skeletonSr") }}</span>
             <div class="grid grid-cols-7 gap-3 border-b border-border pb-2">
               <div class="col-span-2 h-3.5 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
               <div class="h-3.5 animate-pulse rounded bg-muted/40 motion-reduce:animate-none" />
@@ -745,8 +764,8 @@ onMounted(async () => {
           </div>
           <EmptyState
             v-else-if="usersLoaded && !usersLoading && users.length === 0"
-            title="没有符合条件的用户"
-            description="换个角色或关键词试试。"
+            :title="t('settings.admin.console.usersTab.emptyTitle')"
+            :description="t('settings.admin.console.usersTab.emptyDesc')"
           />
           <div
             v-else-if="usersLoaded"
@@ -756,13 +775,13 @@ onMounted(async () => {
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
-                  <th class="py-2 pr-3 font-medium">用户</th>
-                  <th class="py-2 pr-3 font-medium">角色</th>
-                  <th class="py-2 pr-3 font-medium">状态</th>
-                  <th class="py-2 pr-3 font-medium">套餐</th>
-                  <th class="py-2 pr-3 text-right font-medium">任务</th>
-                  <th class="py-2 pr-3 text-right font-medium">凭据</th>
-                  <th class="py-2 font-medium">注册时间</th>
+                  <th class="py-2 pr-3 font-medium">{{ t("settings.admin.console.usersTab.colUser") }}</th>
+                  <th class="py-2 pr-3 font-medium">{{ t("settings.admin.console.usersTab.colRole") }}</th>
+                  <th class="py-2 pr-3 font-medium">{{ t("settings.admin.console.usersTab.colStatus") }}</th>
+                  <th class="py-2 pr-3 font-medium">{{ t("settings.admin.console.usersTab.colPlan") }}</th>
+                  <th class="py-2 pr-3 text-right font-medium">{{ t("settings.admin.console.usersTab.colTasks") }}</th>
+                  <th class="py-2 pr-3 text-right font-medium">{{ t("settings.admin.console.usersTab.colCredentials") }}</th>
+                  <th class="py-2 font-medium">{{ t("settings.admin.console.usersTab.colRegisteredAt") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -778,12 +797,12 @@ onMounted(async () => {
                   </td>
                   <td class="py-2 pr-3">
                     <Badge :variant="row.role === 'admin' ? 'default' : 'secondary'" class="text-[10px]">
-                      {{ row.role === "admin" ? "管理员" : "用户" }}
+                      {{ row.role === "admin" ? t("settings.admin.console.usersTab.badgeAdmin") : t("settings.admin.console.usersTab.badgeUser") }}
                     </Badge>
                   </td>
                   <td class="py-2 pr-3 text-xs">
                     <span :class="row.is_active ? 'text-success' : 'text-destructive'">
-                      {{ row.is_active ? "正常" : "已停用" }}
+                      {{ row.is_active ? t("settings.admin.console.usersTab.statusActive") : t("settings.admin.console.usersTab.statusInactive") }}
                     </span>
                   </td>
                   <td class="py-2 pr-3 text-xs text-muted-foreground">
@@ -810,7 +829,7 @@ onMounted(async () => {
               :disabled="usersLoading"
               prev-testid="admin-user-prev"
               next-testid="admin-user-next"
-              aria-label="用户列表分页"
+              :aria-label="t('settings.admin.console.usersTab.paginationAria')"
               @change="onUserPageChange"
             />
           </div>
@@ -822,11 +841,11 @@ onMounted(async () => {
             v-if="growthLoading"
             role="status"
             aria-busy="true"
-            aria-label="漏斗与反馈加载中"
+            :aria-label="t('settings.admin.console.growthTab.skeletonAria')"
             data-test="admin-growth-skeleton"
             class="space-y-6 py-1"
           >
-            <span class="sr-only">漏斗与反馈加载中…</span>
+            <span class="sr-only">{{ t("settings.admin.console.growthTab.skeletonSr") }}</span>
             <div class="space-y-2">
               <div class="h-3.5 w-28 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
               <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -861,34 +880,35 @@ onMounted(async () => {
           <div v-else class="space-y-6">
             <div v-if="funnel" data-test="admin-funnel-panel" class="space-y-2">
               <h3 class="text-xs font-semibold text-muted-foreground">
-                近 {{ funnel.days }} 天转化漏斗
-              </h3>              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {{ t("settings.admin.console.growthTab.funnelTitle", { days: funnel.days }) }}
+              </h3>
+              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="rounded-lg border border-border px-3 py-2.5">
-                  <p class="text-[11px] text-muted-foreground">落地页 / 示例访客</p>
+                  <p class="text-[11px] text-muted-foreground">{{ t("settings.admin.console.growthTab.landingVisitors") }}</p>
                   <p class="mt-0.5 text-base font-semibold tabular-nums">
                     {{ formatNumber(funnel.landing_visitors) }}
                     <span class="text-xs font-normal text-muted-foreground">
-                      · 示例 {{ formatNumber(funnel.demo_views) }}
+                      {{ t("settings.admin.console.growthTab.demoViews", { n: formatNumber(funnel.demo_views) }) }}
                     </span>
                   </p>
                 </div>
                 <div class="rounded-lg border border-border px-3 py-2.5">
-                  <p class="text-[11px] text-muted-foreground">注册页访客 / 新注册用户</p>
+                  <p class="text-[11px] text-muted-foreground">{{ t("settings.admin.console.growthTab.registerConversion") }}</p>
                   <p class="mt-0.5 text-base font-semibold tabular-nums">
                     {{ formatNumber(funnel.register_views) }} → {{ formatNumber(funnel.registered_users) }}
                   </p>
                 </div>
                 <div class="rounded-lg border border-border px-3 py-2.5">
-                  <p class="text-[11px] text-muted-foreground">创建任务用户 / 一键示例点击</p>
+                  <p class="text-[11px] text-muted-foreground">{{ t("settings.admin.console.growthTab.taskCreators") }}</p>
                   <p class="mt-0.5 text-base font-semibold tabular-nums">
                     {{ formatNumber(funnel.task_creators) }}
                     <span class="text-xs font-normal text-muted-foreground">
-                      · 示例点击 {{ formatNumber(funnel.demo_task_clicks) }}
+                      {{ t("settings.admin.console.growthTab.demoTaskClicks", { n: formatNumber(funnel.demo_task_clicks) }) }}
                     </span>
                   </p>
                 </div>
                 <div class="rounded-lg border border-border px-3 py-2.5">
-                  <p class="text-[11px] text-muted-foreground">任务完成用户</p>
+                  <p class="text-[11px] text-muted-foreground">{{ t("settings.admin.console.growthTab.taskCompletedUsers") }}</p>
                   <p class="mt-0.5 text-base font-semibold text-success tabular-nums">
                     {{ formatNumber(funnel.task_completed_users) }}
                   </p>
@@ -899,17 +919,17 @@ onMounted(async () => {
             <!-- ===== 按推广渠道拆分（Issue #168 UTM 归因）===== -->
             <div v-if="funnel && funnel.channels.length > 0" class="space-y-2" data-test="admin-funnel-channels">
               <h3 class="text-xs font-semibold text-muted-foreground">
-                按推广渠道拆分（近 {{ funnel.days }} 天，utm_source）
+                {{ t("settings.admin.console.growthTab.channelsTitle", { days: funnel.days }) }}
               </h3>
               <div class="overflow-x-auto rounded-lg border border-border">
                 <table class="w-full text-left text-xs">
                   <thead class="border-b border-border bg-muted/30 text-muted-foreground">
                     <tr>
-                      <th class="px-3 py-2 font-medium">渠道</th>
-                      <th class="px-3 py-2 text-right font-medium">访客</th>
-                      <th class="px-3 py-2 text-right font-medium">注册用户</th>
-                      <th class="px-3 py-2 text-right font-medium">创建任务用户</th>
-                      <th class="px-3 py-2 text-right font-medium">完成过任务用户</th>
+                      <th class="px-3 py-2 font-medium">{{ t("settings.admin.console.growthTab.colChannel") }}</th>
+                      <th class="px-3 py-2 text-right font-medium">{{ t("settings.admin.console.growthTab.colVisitors") }}</th>
+                      <th class="px-3 py-2 text-right font-medium">{{ t("settings.admin.console.growthTab.colRegistered") }}</th>
+                      <th class="px-3 py-2 text-right font-medium">{{ t("settings.admin.console.growthTab.colTaskCreators") }}</th>
+                      <th class="px-3 py-2 text-right font-medium">{{ t("settings.admin.console.growthTab.colTaskCompleted") }}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-border">
@@ -942,17 +962,16 @@ onMounted(async () => {
             <!-- ===== 前后端异常聚合（Issue #168）===== -->
             <div class="space-y-2" data-test="admin-errors-panel">
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-xs font-semibold text-muted-foreground">前后端异常聚合</h3>
+                <h3 class="text-xs font-semibold text-muted-foreground">{{ t("settings.admin.console.growthTab.errorsTitle") }}</h3>
                 <span
                   v-if="errorGroups"
                   class="text-[11px] text-muted-foreground tabular-nums"
                 >
-                  近 {{ errorGroups.days }} 天 · 共 {{ formatNumber(errorGroups.total_reports) }} 条上报 ·
-                  {{ formatNumber(errorGroups.groups.length) }} 组
+                  {{ t("settings.admin.console.growthTab.errorsSummary", { days: errorGroups.days, reports: formatNumber(errorGroups.total_reports), groups: formatNumber(errorGroups.groups.length) }) }}
                 </span>
                 <div class="ml-auto flex gap-1">
                   <Button
-                    v-for="option in ERROR_SOURCE_OPTIONS"
+                    v-for="option in errorSourceOptions"
                     :key="option.value || 'all'"
                     type="button"
                     size="sm"
@@ -968,7 +987,7 @@ onMounted(async () => {
                 v-if="errorGroupsLoading"
                 role="status"
                 aria-busy="true"
-                aria-label="异常聚合加载中"
+                :aria-label="t('settings.admin.console.growthTab.errorsSkeletonAria')"
                 data-test="admin-errors-loading"
                 class="space-y-2 rounded-lg border border-border px-3 py-2.5"
               >
@@ -984,14 +1003,14 @@ onMounted(async () => {
               <EmptyState
                 v-else-if="errorGroupsFailed"
                 data-test="admin-errors-failed"
-                title="异常数据加载失败"
-                description="监控数据暂时不可用，可稍后点「刷新」重试；不影响其他后台数据。"
+                :title="t('settings.admin.console.growthTab.errorsFailedTitle')"
+                :description="t('settings.admin.console.growthTab.errorsFailedDesc')"
               />
               <EmptyState
                 v-else-if="!errorGroups || errorGroups.groups.length === 0"
                 data-test="admin-errors-empty"
-                title="暂无异常上报"
-                description="前端全局异常与后端未处理异常会自动聚合到这里，按指纹归组并脱敏。"
+                :title="t('settings.admin.console.growthTab.errorsEmptyTitle')"
+                :description="t('settings.admin.console.growthTab.errorsEmptyDesc')"
               />
               <ul v-else class="divide-y divide-border rounded-lg border border-border">
                 <li
@@ -1002,7 +1021,7 @@ onMounted(async () => {
                 >
                   <div class="flex flex-wrap items-center gap-2">
                     <Badge variant="outline" class="text-[10px]">
-                      {{ group.source === "frontend" ? "前端" : "后端" }}
+                      {{ group.source === "frontend" ? t("settings.admin.console.growthTab.sourceFrontend") : t("settings.admin.console.growthTab.sourceBackend") }}
                     </Badge>
                     <span class="font-mono text-[10px] text-muted-foreground">{{ group.error_type }}</span>
                     <span
@@ -1013,12 +1032,12 @@ onMounted(async () => {
                       {{ group.route }}
                     </span>
                     <span class="ml-auto text-[11px] text-muted-foreground tabular-nums">
-                      {{ formatNumber(group.count) }} 次 · 最近 {{ formatDateTime(group.last_seen) }}
+                      {{ t("settings.admin.console.growthTab.errorCountRecent", { count: formatNumber(group.count), time: formatDateTime(group.last_seen) }) }}
                     </span>
                   </div>
                   <p class="break-words leading-relaxed text-foreground">{{ group.message }}</p>
                   <p v-if="group.app_version" class="text-[10px] text-muted-foreground">
-                    版本 {{ group.app_version }}
+                    {{ t("settings.admin.console.growthTab.appVersion", { version: group.app_version }) }}
                   </p>
                 </li>
               </ul>
@@ -1027,13 +1046,13 @@ onMounted(async () => {
             <div class="space-y-2">
               <div class="flex items-center justify-between">
                 <h3 class="text-xs font-semibold text-muted-foreground">
-                  用户站内反馈（共 {{ formatNumber(feedbackTotal) }} 条）
+                  {{ t("settings.admin.console.growthTab.feedbackTitle", { n: formatNumber(feedbackTotal) }) }}
                 </h3>
               </div>
               <EmptyState
                 v-if="feedbacks.length === 0"
-                title="暂无站内反馈"
-                description="用户通过工作台左下角「意见反馈」提交的建议或问题会显示在这里。"
+                :title="t('settings.admin.console.growthTab.feedbackEmptyTitle')"
+                :description="t('settings.admin.console.growthTab.feedbackEmptyDesc')"
               />
               <ul v-else class="divide-y divide-border rounded-lg border border-border">
                 <li
@@ -1108,7 +1127,7 @@ onMounted(async () => {
 
           <MotionDialog
             :open="Boolean(lightboxAttachment)"
-            :aria-label="lightboxAttachment?.filename ?? '附件大图预览'"
+            :aria-label="lightboxAttachment?.filename ?? t('settings.admin.console.growthTab.lightboxFallbackAria')"
             class="max-w-3xl rounded-xl border border-border bg-card p-3 text-card-foreground shadow-raised"
             :panel-attrs="{ 'data-test': 'admin-feedback-lightbox' }"
             @update:open="
@@ -1121,7 +1140,7 @@ onMounted(async () => {
               </span>
               <button
                 type="button"
-                aria-label="关闭大图预览"
+                :aria-label="t('settings.admin.console.growthTab.lightboxCloseAria')"
                 class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                 @click="lightboxAttachment = null"
               >
@@ -1138,7 +1157,7 @@ onMounted(async () => {
         </template>
 
         <p v-if="tab === 'tasks' && tasksLoading" class="sr-only">
-          <Loader2 class="animate-spin motion-reduce:animate-none" /> 加载中
+          <Loader2 class="animate-spin motion-reduce:animate-none" /> {{ t("settings.admin.console.tasksTab.loading") }}
         </p>
       </CardContent>
     </Card>

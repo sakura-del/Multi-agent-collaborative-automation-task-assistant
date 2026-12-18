@@ -14,6 +14,7 @@
     "test:unit": "vitest",
     "test:e2e": "playwright test",
     "lint": "eslint src",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "deadcode": "knip --include files",
     "deadcode:report": "knip --no-exit-code"
   },
@@ -34,6 +35,7 @@
     "reka-ui": "2.11.0",
     "tailwind-merge": "3.7.0",
     "vue": "^3.4.21",
+    "vue-i18n": "^9.14.4",
     "vue-router": "^4.3.0",
     "vue-sonner": "^2.0.9"
   },

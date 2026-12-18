@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { BookOpen, Download, FileCode2, FileSearch, FileText } from "lucide-vue-next";
 import { Motion, useReducedMotion } from "motion-v";
 import { routerKey } from "vue-router";
@@ -69,6 +70,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ refresh: [] }>();
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 
 const optionalRouter = inject(routerKey, null);
 
@@ -105,12 +108,12 @@ const activeMatrixCell = ref<{
 /** 消毒后的正文 HTML（未做质量标记；`v-html` 的安全性由 renderMarkdown 保证）。 */
 const baseRenderedMarkdown = computed(() => renderMarkdown(props.report.final_markdown));
 
-const SCORE_LABELS: Record<string, string> = {
-  citation_traceability: "引用可追溯性",
-  quality: "质量",
-  coherence: "连贯性",
-  coverage: "覆盖面",
-};
+const KNOWN_SCORE_KEYS = new Set([
+  "citation_traceability",
+  "quality",
+  "coherence",
+  "coverage",
+]);
 
 const scores = computed(() =>
   Object.entries(props.report.scores ?? {}).map(([key, value]) => {
@@ -118,7 +121,7 @@ const scores = computed(() =>
     const valid = typeof value === "number" && Number.isFinite(numeric) && numeric >= 0 && numeric <= 1;
     return {
       key,
-      label: SCORE_LABELS[key] ?? key,
+      label: KNOWN_SCORE_KEYS.has(key) ? t(`tasks.result.scoreLabels.${key}`) : key,
       valid,
       percent: valid ? Math.round(numeric * 100) : null,
     };
@@ -293,7 +296,6 @@ const fulltextSummary = computed<FulltextSummary | null>(() =>
 // ===== 上传 PDF 升级全文核验（全文获取 Phase B · Task B5）=====
 
 const MAX_UPGRADE_PDF_BYTES = 30 * 1024 * 1024;
-const CAJ_HINT = "知网 CAJ 格式暂不支持，请先在官网下载 PDF 再上传";
 
 /** 当前正在上传的参考文献序号；null = 空闲。 */
 const upgradingIndex = ref<number | null>(null);
@@ -335,24 +337,24 @@ async function onUpgradePdfChange(event: Event) {
   }
   const fileName = file.name.toLowerCase();
   if (fileName.endsWith(".caj")) {
-    toastError(CAJ_HINT);
+    toastError(t("tasks.result.cajHint"));
     return;
   }
   if (!fileName.endsWith(".pdf")) {
-    toastError("仅支持上传 PDF 文件");
+    toastError(t("tasks.result.onlyPdfAllowed"));
     return;
   }
   if (file.size > MAX_UPGRADE_PDF_BYTES) {
-    toastError("文件超过 30 MB 上限");
+    toastError(t("tasks.result.fileTooLarge"));
     return;
   }
   upgradingIndex.value = entry.index;
   try {
     await knowledgeApi.upload(file, entry.title, "recursive", undefined, upgradeRefId(entry));
-    toastSuccess("已上传并关联，后续任务该文献将使用全文证据");
+    toastSuccess(t("tasks.result.uploadPdfSuccess"));
     emit("refresh");
   } catch (error) {
-    toastError((error as Error)?.message || "上传失败，请稍后重试");
+    toastError((error as Error)?.message || t("tasks.result.uploadPdfFailed"));
   } finally {
     upgradingIndex.value = null;
   }
@@ -367,7 +369,7 @@ const bibliography = computed<BibliographyEntry[]>(() =>
     const doiValue = record.doi ?? record.DOI;
     return {
       index,
-      title: String(record.title ?? record.source_id ?? `文献 ${index}`),
+      title: String(record.title ?? record.source_id ?? t("tasks.result.fallbackRefTitle", { index })),
       url: safeUrl(record.source_url ?? record.url),
       verification_status: parseVerificationStatus(record.verification_status),
       is_retracted: typeof record.is_retracted === "boolean" ? record.is_retracted : null,
@@ -408,20 +410,20 @@ const librarySaveSummary = computed(() => {
   if (!result) {
     return "";
   }
-  const parts = [`已新增 ${result.created} 条`];
+  const parts = [t("tasks.result.saveSummaryCreated", { count: result.created })];
   if (result.skipped) {
-    parts.push(`跳过已存在 ${result.skipped} 条`);
+    parts.push(t("tasks.result.saveSummarySkipped", { count: result.skipped }));
   }
   if (result.merged) {
-    parts.push(`合并 ${result.merged} 条`);
+    parts.push(t("tasks.result.saveSummaryMerged", { count: result.merged }));
   }
   if (result.skipped_retracted) {
-    parts.push(`已过滤撤稿 ${result.skipped_retracted} 条`);
+    parts.push(t("tasks.result.saveSummaryRetracted", { count: result.skipped_retracted }));
   }
   if (result.rejected.length) {
-    parts.push(`${result.rejected.length} 条未通过入库校验`);
+    parts.push(t("tasks.result.saveSummaryRejected", { count: result.rejected.length }));
   }
-  return parts.join("，");
+  return parts.join(isEn.value ? ", " : "，");
 });
 
 async function handleSaveToLibrary(): Promise<void> {
@@ -432,9 +434,9 @@ async function handleSaveToLibrary(): Promise<void> {
   librarySaveError.value = null;
   try {
     librarySaveResult.value = await taskApi.saveReferencesToLibrary(props.taskId);
-    toastSuccess("参考文献已写入引用库");
+    toastSuccess(t("tasks.result.saveToLibraryToast"));
   } catch (error) {
-    librarySaveError.value = (error as Error)?.message || "存入引用库失败，请稍后重试";
+    librarySaveError.value = (error as Error)?.message || t("tasks.result.saveToLibraryFailed");
   } finally {
     savingToLibrary.value = false;
   }
@@ -500,17 +502,13 @@ const drawerOpen = computed(
   () => activeCitation.value !== null || activeMatrixCell.value !== null,
 );
 
-const BUCKET_LABELS: Record<EvidenceMatrixCell["bucket"], string> = {
-  strong: "强支持",
-  weak_or_caveat: "弱支持 / 存疑",
-  conflicting: "冲突",
-  gap: "空白 / 无法核验",
-};
-
 const drawerTitle = computed(() => {
   if (!activeMatrixCell.value) return null;
   const { cell } = activeMatrixCell.value;
-  return `证据矩阵 · Q${cell.question_index + 1} · ${BUCKET_LABELS[cell.bucket]}`;
+  return t("tasks.result.matrixDrawerTitle", {
+    q: cell.question_index + 1,
+    bucket: t(`tasks.result.matrixBuckets.${cell.bucket}`),
+  });
 });
 
 const drawerSubtitle = computed(() => activeMatrixCell.value?.question ?? null);
@@ -637,7 +635,7 @@ function sendToManuscriptReview() {
       MANUSCRIPT_REVIEW_PREFILL_KEY,
       JSON.stringify({
         taskId: props.taskId,
-        title: (props.taskTitle ?? "").trim() || "文献综述",
+        title: (props.taskTitle ?? "").trim() || t("tasks.presets.literature_review.label"),
         markdown,
       }),
     );
@@ -662,11 +660,18 @@ async function handleFillGap(questionIndex: number, query: string | null) {
     });
     gapNotice.value =
       res.added_count > 0
-        ? `已为 Q${questionIndex + 1} 定向补充 ${res.added_count} 篇文献（去重 ${res.duplicate_count} 篇）。`
-        : `Q${questionIndex + 1} 未检出更多新文献（命中 ${res.duplicate_count} 篇已有文献）。`;
+        ? t("tasks.result.gapAdded", {
+            q: questionIndex + 1,
+            added: res.added_count,
+            dup: res.duplicate_count,
+          })
+        : t("tasks.result.gapNone", {
+            q: questionIndex + 1,
+            dup: res.duplicate_count,
+          });
     emit("refresh");
   } catch (error) {
-    errorMessage.value = (error as Error).message || "补检索失败";
+    errorMessage.value = (error as Error).message || t("tasks.result.gapFailed");
   } finally {
     fillingQuestionIndex.value = null;
   }
@@ -690,11 +695,19 @@ function onPaperClick(event: MouseEvent) {
 
 const retractedBannerText = computed(() => {
   const items = retractedEntries.value.map((entry) => {
-    const reason = entry.retraction_reason ? `（${entry.retraction_reason}）` : "";
-    const notice = entry.retraction_notice_doi ? `，撤稿声明 ${entry.retraction_notice_doi}` : "";
+    const reason = entry.retraction_reason
+      ? isEn.value
+        ? ` (${entry.retraction_reason})`
+        : `（${entry.retraction_reason}）`
+      : "";
+    const notice = entry.retraction_notice_doi
+      ? t("tasks.result.retractedNoticeDoi", { doi: entry.retraction_notice_doi })
+      : "";
     return `[${entry.index}] ${entry.title}${reason}${notice}`;
   });
-  return `以下文献已被撤稿：${items.join("；")}。正文对这些来源的引用不能作为论据，请移除相关论断或更换来源后再导出。`;
+  return t("tasks.result.retractedBanner", {
+    items: items.join(isEn.value ? "; " : "；"),
+  });
 });
 
 const QUALITY_TONES: Record<QualityFlag, string> = {
@@ -706,7 +719,7 @@ const QUALITY_TONES: Record<QualityFlag, string> = {
 /** 低被引标签带具体次数；撤稿标签悬停给出原因/声明 DOI。 */
 function qualityBadgeLabel(flag: QualityFlag, entry: BibliographyEntry): string {
   if (flag === "low_citation" && typeof entry.cited_by_count === "number") {
-    return `低被引 · ${entry.cited_by_count} 次`;
+    return t("tasks.result.lowCitationBadge", { count: entry.cited_by_count });
   }
   return QUALITY_FLAG_LABELS[flag];
 }
@@ -716,12 +729,12 @@ function qualityBadgeTitle(flag: QualityFlag, entry: BibliographyEntry): string 
     return undefined;
   }
   if (entry.retraction_reason) {
-    return `撤稿原因：${entry.retraction_reason}`;
+    return t("tasks.result.retractedReasonTitle", { reason: entry.retraction_reason });
   }
   if (entry.retraction_notice_doi) {
-    return `撤稿声明：${entry.retraction_notice_doi}`;
+    return t("tasks.result.retractedNoticeTitle", { doi: entry.retraction_notice_doi });
   }
-  return "该文献已被撤稿";
+  return t("tasks.result.retractedDefaultTitle");
 }
 
 function findArtifact(kind: "markdown" | "docx"): Artifact | undefined {
@@ -745,9 +758,13 @@ async function download(kind: "markdown" | "docx") {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    toastSuccess(kind === "markdown" ? "已导出 Markdown" : "已导出 DOCX");
+    toastSuccess(
+      kind === "markdown"
+        ? t("tasks.result.exportedMarkdownToast")
+        : t("tasks.result.exportedDocxToast"),
+    );
   } catch (error) {
-    errorMessage.value = (error as Error).message || "下载失败";
+    errorMessage.value = (error as Error).message || t("tasks.result.downloadFailed");
     toastError(errorMessage.value);
   } finally {
     if (objectUrl) {
@@ -774,9 +791,9 @@ async function downloadProvenance(format: "markdown" | "json") {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    toastSuccess("已导出可审计溯源包");
+    toastSuccess(t("tasks.result.exportedProvenanceToast"));
   } catch (error) {
-    errorMessage.value = (error as Error).message || "溯源包导出失败";
+    errorMessage.value = (error as Error).message || t("tasks.result.provenanceFailed");
     toastError(errorMessage.value);
   } finally {
     if (objectUrl) {
@@ -790,27 +807,29 @@ async function downloadProvenance(format: "markdown" | "json") {
 const latexDialogOpen = ref(false);
 const latexTemplate = ref<"generic_ctex" | "ieee" | "acl">("generic_ctex");
 const exportingLatex = ref(false);
-const LATEX_TEMPLATE_OPTIONS: ReadonlyArray<{
-  value: "generic_ctex" | "ieee" | "acl";
-  label: string;
-  hint: string;
-}> = [
+const latexTemplateOptions = computed<
+  ReadonlyArray<{
+    value: "generic_ctex" | "ieee" | "acl";
+    label: string;
+    hint: string;
+  }>
+>(() => [
   {
     value: "generic_ctex",
-    label: "通用中文（XeLaTeX）",
-    hint: "article + ctex + gbt7714，中英混排零乱码",
+    label: t("tasks.result.latexDialog.templates.generic_ctex.label"),
+    hint: t("tasks.result.latexDialog.templates.generic_ctex.hint"),
   },
   {
     value: "ieee",
-    label: "IEEE 会议双栏",
-    hint: "IEEEtran + cite，适配电类/计算机会议投稿",
+    label: t("tasks.result.latexDialog.templates.ieee.label"),
+    hint: t("tasks.result.latexDialog.templates.ieee.hint"),
   },
   {
     value: "acl",
-    label: "ACL 会议双栏",
-    hint: "article 双栏 + natbib，Overleaf 直接可编",
+    label: t("tasks.result.latexDialog.templates.acl.label"),
+    hint: t("tasks.result.latexDialog.templates.acl.hint"),
   },
-];
+]);
 
 function openLatexDialog(): void {
   latexDialogOpen.value = true;
@@ -832,10 +851,10 @@ async function confirmLatexExport(): Promise<void> {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    toastSuccess("已导出 LaTeX 工程包");
+    toastSuccess(t("tasks.result.latexDialog.exportedToast"));
     latexDialogOpen.value = false;
   } catch (error) {
-    errorMessage.value = (error as Error).message || "LaTeX 工程包导出失败";
+    errorMessage.value = (error as Error).message || t("tasks.result.latexDialog.exportFailed");
     toastError(errorMessage.value);
   } finally {
     if (objectUrl) {
@@ -854,7 +873,9 @@ const isProposalTask = computed(() => props.workflowPreset === "thesis_proposal"
 const activeThesisTemplateId = computed(() =>
   isProposalTask.value ? BUILTIN_PROPOSAL_TEMPLATE_ID : BUILTIN_THESIS_TEMPLATE_ID,
 );
-const thesisExportSuffix = computed(() => (isProposalTask.value ? "开题报告" : "高校标准综述"));
+const thesisExportSuffix = computed(() =>
+  isProposalTask.value ? t("tasks.result.proposalSuffix") : t("tasks.result.thesisSuffix"),
+);
 const thesisDialogOpen = ref(false);
 const exportingThesis = ref(false);
 const coverMeta = reactive({
@@ -867,7 +888,12 @@ const coverMeta = reactive({
 
 const defaultThesisTitle = computed(() => {
   const match = /^\s*#\s+(.+)$/m.exec(props.report.final_markdown ?? "");
-  return match?.[1]?.trim() || (isProposalTask.value ? "开题报告" : "文献综述");
+  return (
+    match?.[1]?.trim() ||
+    (isProposalTask.value
+      ? t("tasks.presets.thesis_proposal.label")
+      : t("tasks.presets.literature_review.label"))
+  );
 });
 
 /** Phase 2：从综述结果页一键生成开题报告（携带来源任务 ID 与选题）。 */
@@ -887,13 +913,16 @@ function createProposalTask() {
 
 /** Issue #85：把一张选题构思卡片带入开题任务（痛点/洞见/方案/验证一并作为初始上下文）。 */
 function createProposalFromIdea(card: IdeaCard) {
+  const sep = isEn.value ? ", " : "、";
   const summary = [
-    `选题痛点：${card.problem}`,
-    `文献洞见：${card.insight}`,
-    `拟采用方案：${card.proposed_mechanism}`,
-    `验证思路：${card.validation_plan}`,
-    card.novelty_rationale ? `新颖性：${card.novelty_rationale}` : "",
-    `来源引用：${card.cited_ref_ids.join("、")}`,
+    t("tasks.result.ideaSummaryLines.problem", { text: card.problem }),
+    t("tasks.result.ideaSummaryLines.insight", { text: card.insight }),
+    t("tasks.result.ideaSummaryLines.mechanism", { text: card.proposed_mechanism }),
+    t("tasks.result.ideaSummaryLines.validation", { text: card.validation_plan }),
+    card.novelty_rationale
+      ? t("tasks.result.ideaSummaryLines.novelty", { text: card.novelty_rationale })
+      : "",
+    t("tasks.result.ideaSummaryLines.sources", { text: card.cited_ref_ids.join(sep) }),
   ]
     .filter(Boolean)
     .join("\n")
@@ -955,7 +984,7 @@ function formatBibliographyLines(): string[] {
   return (props.report.bibliography ?? []).map((item, position) => {
     const record = item as Record<string, unknown>;
     const idx = Number(record.index ?? position + 1);
-    const title = String(record.title ?? record.source_id ?? `文献 ${idx}`).trim();
+    const title = String(record.title ?? record.source_id ?? t("tasks.result.fallbackRefTitle", { index: idx })).trim();
     const rawAuthors = record.authors;
     const authors = Array.isArray(rawAuthors)
       ? rawAuthors.map((a) => String(a).trim()).filter(Boolean).slice(0, 3).join(", ")
@@ -1003,10 +1032,12 @@ async function confirmThesisTemplateExport() {
     anchor.remove();
     thesisDialogOpen.value = false;
     toastSuccess(
-      isProposalTask.value ? "已按高校标准开题报告母版导出 DOCX" : "已按高校标准母版导出 DOCX",
+      isProposalTask.value
+        ? t("tasks.result.thesisDialog.exportedProposalToast")
+        : t("tasks.result.thesisDialog.exportedThesisToast"),
     );
   } catch (error) {
-    errorMessage.value = (error as Error).message || "高校标准母版导出失败";
+    errorMessage.value = (error as Error).message || t("tasks.result.thesisDialog.exportFailed");
     toastError(errorMessage.value);
   } finally {
     if (objectUrl) {
@@ -1024,13 +1055,13 @@ async function confirmThesisTemplateExport() {
       <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <div>
-            <p class="text-[9px] font-semibold tracking-[0.16em] text-primary">终稿复盘</p>
-            <h2 class="mt-1 text-base font-semibold tracking-tight">最终综述</h2>
+            <p class="text-[9px] font-semibold tracking-[0.16em] text-primary">{{ t("tasks.result.eyebrow") }}</p>
+            <h2 class="mt-1 text-base font-semibold tracking-tight">{{ t("tasks.result.heading") }}</h2>
           </div>
           <div
             v-if="hasMatrix"
             role="tablist"
-            aria-label="结果展示切换"
+            :aria-label="t('tasks.result.viewSwitchAria')"
             class="inline-flex gap-1 rounded-lg bg-muted p-0.5 text-xs"
           >
             <button
@@ -1046,7 +1077,7 @@ async function confirmThesisTemplateExport() {
               ]"
               @click="resultView = 'paper'"
             >
-              综述正文
+              {{ t("tasks.result.tabPaper") }}
               <Motion
                 v-if="resultView === 'paper'"
                 :layout-id="reduced ? undefined : `result-tab-pill-${tabGroupId}`"
@@ -1067,7 +1098,7 @@ async function confirmThesisTemplateExport() {
               ]"
               @click="resultView = 'matrix'"
             >
-              证据矩阵
+              {{ t("tasks.result.tabMatrix") }}
               <Motion
                 v-if="resultView === 'matrix'"
                 :layout-id="reduced ? undefined : `result-tab-pill-${tabGroupId}`"
@@ -1085,7 +1116,7 @@ async function confirmThesisTemplateExport() {
           class="rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           @click="showSource = !showSource"
         >
-          {{ showSource ? "渲染视图" : "源码" }}
+          {{ showSource ? t("tasks.result.showRendered") : t("tasks.result.showSource") }}
         </button>
       </div>
 
@@ -1105,7 +1136,7 @@ async function confirmThesisTemplateExport() {
             data-test="matrix-gap-goto-screening"
             @click="goToScreeningForGap"
           >
-            前往 PRISMA 筛选查看新增文献 →
+            {{ t("tasks.result.gapGotoScreening") }}
           </Button>
         </template>
       </Alert>
@@ -1117,7 +1148,7 @@ async function confirmThesisTemplateExport() {
         :dismissible="false"
         class="mb-4"
         data-test="retracted-banner"
-        :title="`本文引用了 ${retractedEntries.length} 篇已撤稿文献`"
+        :title="t('tasks.result.retractedTitle', { count: retractedEntries.length })"
         :description="retractedBannerText"
       >
         <template #action>
@@ -1131,7 +1162,7 @@ async function confirmThesisTemplateExport() {
             :data-test="`retracted-locate-${entry.index}`"
             @click="openCitationByIndex(entry.index)"
           >
-            核验 [{{ entry.index }}]
+            {{ t("tasks.result.retractedLocateBtn", { index: entry.index }) }}
           </Button>
         </template>
       </Alert>
@@ -1172,24 +1203,28 @@ async function confirmThesisTemplateExport() {
         data-test="fulltext-summary"
       >
         <div class="mb-2 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-medium">全文证据占比</h3>
-          <span class="text-[9px] tracking-wider text-muted-foreground">开放获取抓取</span>
+          <h3 class="text-sm font-medium">{{ t("tasks.result.fulltextTitle") }}</h3>
+          <span class="text-[9px] tracking-wider text-muted-foreground">{{ t("tasks.result.fulltextTag") }}</span>
         </div>
         <p class="text-xs leading-5 tabular-nums" data-test="fulltext-summary-counts">
-          全文证据 {{ fulltextSummary.succeeded }} 篇 / 仅题录摘要
-          {{ fulltextSummary.fallback_metadata }} 篇
+          {{
+            t("tasks.result.fulltextCounts", {
+              succeeded: fulltextSummary.succeeded,
+              fallback: fulltextSummary.fallback_metadata,
+            })
+          }}
           <span
             v-if="fulltextSummary.scanned_skipped > 0"
             class="text-muted-foreground"
           >
-            · 扫描件跳过 {{ fulltextSummary.scanned_skipped }} 篇
+            {{ t("tasks.result.fulltextScannedSkipped", { count: fulltextSummary.scanned_skipped }) }}
           </span>
           <span v-if="fulltextSummary.failed > 0" class="text-muted-foreground">
-            · 抓取失败 {{ fulltextSummary.failed }} 篇
+            {{ t("tasks.result.fulltextFailed", { count: fulltextSummary.failed }) }}
           </span>
         </p>
         <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
-          全文来自开放获取自动抓取；中文付费文献可用剪藏扩展附带 PDF 上传。
+          {{ t("tasks.result.fulltextHint") }}
         </p>
       </section>
 
@@ -1199,8 +1234,8 @@ async function confirmThesisTemplateExport() {
 
       <section class="border-b border-border pb-5">
         <div class="mb-3 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-medium">质量检查</h3>
-          <span class="text-[9px] tracking-wider text-muted-foreground">百分制评分</span>
+          <h3 class="text-sm font-medium">{{ t("tasks.result.qualityTitle") }}</h3>
+          <span class="text-[9px] tracking-wider text-muted-foreground">{{ t("tasks.result.qualityUnit") }}</span>
         </div>
         <ul v-if="scores.length" class="flex flex-col gap-2.5" data-test="result-scores">
           <li
@@ -1230,21 +1265,21 @@ async function confirmThesisTemplateExport() {
               data-test="result-score-unavailable"
               class="col-span-2 text-right text-muted-foreground"
             >
-              不可用
+              {{ t("tasks.result.scoreUnavailable") }}
             </span>
           </li>
         </ul>
         <p v-else data-test="result-scores-empty" class="text-xs leading-5 text-muted-foreground">
-          暂无评分。当前报告未提供可用的质量分数。
+          {{ t("tasks.result.scoresEmpty") }}
         </p>
       </section>
 
       <section class="border-b border-border pb-5">
         <div class="mb-3 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-medium">参考文献</h3>
+          <h3 class="text-sm font-medium">{{ t("tasks.result.bibliographyTitle") }}</h3>
           <div class="flex items-center gap-2">
             <span v-if="bibliography.length" class="text-[9px] tracking-wider text-muted-foreground tabular-nums">
-              共 {{ bibliography.length }} 条
+              {{ t("tasks.result.bibliographyCount", { count: bibliography.length }) }}
             </span>
             <Button
               v-if="bibliography.length"
@@ -1255,7 +1290,13 @@ async function confirmThesisTemplateExport() {
               :disabled="savingToLibrary"
               @click="handleSaveToLibrary"
             >
-              {{ savingToLibrary ? "存入中…" : librarySaveResult ? "已存入引用库" : "存入引用库" }}
+              {{
+                savingToLibrary
+                  ? t("tasks.result.savingToLibrary")
+                  : librarySaveResult
+                    ? t("tasks.result.savedToLibrary")
+                    : t("tasks.result.saveToLibrary")
+              }}
             </Button>
           </div>
         </div>
@@ -1266,7 +1307,7 @@ async function confirmThesisTemplateExport() {
         >
           <span>{{ librarySaveSummary }}</span>
           <RouterLink to="/reference-library" class="text-primary underline-offset-4 hover:underline">
-            查看引用库
+            {{ t("tasks.result.viewLibrary") }}
           </RouterLink>
         </div>
         <div
@@ -1313,17 +1354,17 @@ async function confirmThesisTemplateExport() {
                   v-if="evidenceScopeByIndex.get(entry.index) === 'full_text'"
                   class="inline-flex items-center rounded-full border border-success/30 bg-success/10 px-1.5 py-0.5 text-[10px] leading-3 font-medium text-success"
                   :data-test="`bibliography-scope-${entry.index}`"
-                  title="已结合 PDF 全文片段开展句级核验"
+                  :title="t('tasks.result.scopeFulltextTitle')"
                 >
-                  全文
+                  {{ t("tasks.result.scopeFulltext") }}
                 </span>
                 <span
                   v-else-if="evidenceScopeByIndex.get(entry.index) === 'abstract_only'"
                   class="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] leading-3 font-medium text-warning"
                   :data-test="`bibliography-scope-${entry.index}`"
-                  title="当前仅基于题录摘要核验，可上传 PDF 升级为全文核验"
+                  :title="t('tasks.result.scopeAbstractTitle')"
                 >
-                  仅摘要
+                  {{ t("tasks.result.scopeAbstract") }}
                 </span>
                 <span
                   v-for="flag in entry.quality_flags"
@@ -1344,7 +1385,7 @@ async function confirmThesisTemplateExport() {
                   :data-test="`bibliography-verify-${entry.index}`"
                   @click="openCitationByIndex(entry.index)"
                 >
-                  核验详情
+                  {{ t("tasks.result.verifyDetailBtn") }}
                 </button>
                 <button
                   type="button"
@@ -1353,17 +1394,17 @@ async function confirmThesisTemplateExport() {
                   :disabled="upgradingIndex !== null"
                   :title="
                     evidenceScopeByIndex.get(entry.index) === 'full_text'
-                      ? '重新上传 PDF 替换当前全文缓存'
-                      : '补充上传全文 PDF 以升级句级核验'
+                      ? t('tasks.result.replacePdfTitle')
+                      : t('tasks.result.uploadPdfTitle')
                   "
                   @click="pickUpgradePdf(entry)"
                 >
                   {{
                     upgradingIndex === entry.index
-                      ? "上传中…"
+                      ? t("tasks.result.uploadingPdfBtn")
                       : evidenceScopeByIndex.get(entry.index) === "full_text"
-                        ? "替换 PDF"
-                        : "上传 PDF"
+                        ? t("tasks.result.replacePdfBtn")
+                        : t("tasks.result.uploadPdfBtn")
                   }}
                 </button>
               </div>
@@ -1375,25 +1416,25 @@ async function confirmThesisTemplateExport() {
           data-test="result-bibliography-empty"
           class="text-xs leading-5 text-muted-foreground"
         >
-          暂无参考文献。当前报告没有提供可展示的条目。
+          {{ t("tasks.result.bibliographyEmpty") }}
         </p>
       </section>
 
       <section v-if="props.report.issues?.length" class="border-b border-border pb-5">
-        <h3 class="mb-2 text-sm font-medium">待改进</h3>
+        <h3 class="mb-2 text-sm font-medium">{{ t("tasks.result.issuesTitle") }}</h3>
         <ul class="list-disc space-y-1 pl-4 text-xs leading-5 text-muted-foreground" data-test="result-issues">
           <li v-for="issue in props.report.issues" :key="issue">{{ issue }}</li>
         </ul>
       </section>
 
       <section>
-        <h3 class="mb-2 text-sm font-medium">导出与交付</h3>
+        <h3 class="mb-2 text-sm font-medium">{{ t("tasks.result.exportTitle") }}</h3>
         <p
           v-if="retractedEntries.length"
           data-test="export-retracted-warning"
           class="mb-2 rounded-md border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-[11px] leading-snug text-destructive tabular-nums"
         >
-          注意：当前综述仍引用了 {{ retractedEntries.length }} 篇已撤稿文献，建议先核查撤稿提示后再导出交付。
+          {{ t("tasks.result.exportRetractedWarning", { count: retractedEntries.length }) }}
         </p>
         <div class="flex flex-wrap gap-1.5">
           <Button
@@ -1402,7 +1443,7 @@ async function confirmThesisTemplateExport() {
             data-test="download-markdown"
             type="button"
             :disabled="!findArtifact('markdown') || downloading !== null"
-            :title="!findArtifact('markdown') ? '当前任务未生成 Markdown 产物' : '下载 Markdown 原文'"
+            :title="!findArtifact('markdown') ? t('tasks.result.noMarkdownArtifact') : t('tasks.result.downloadMarkdownTitle')"
             @click="download('markdown')"
           >
             <Download :size="15" aria-hidden="true" /> Markdown
@@ -1413,7 +1454,7 @@ async function confirmThesisTemplateExport() {
             data-test="download-docx"
             type="button"
             :disabled="!findArtifact('docx') || downloading !== null"
-            :title="!findArtifact('docx') ? '当前任务未生成 DOCX 产物' : '下载 Word (.docx) 文稿'"
+            :title="!findArtifact('docx') ? t('tasks.result.noDocxArtifact') : t('tasks.result.downloadDocxTitle')"
             @click="download('docx')"
           >
             <Download :size="15" aria-hidden="true" /> DOCX
@@ -1427,7 +1468,7 @@ async function confirmThesisTemplateExport() {
             :disabled="downloading !== null || exportingProvenance !== null"
             @click="downloadProvenance('markdown')"
           >
-            <Download :size="15" aria-hidden="true" /> 溯源附录 (MD)
+            <Download :size="15" aria-hidden="true" /> {{ t("tasks.result.provenanceMd") }}
           </Button>
           <Button
             variant="outline"
@@ -1437,7 +1478,7 @@ async function confirmThesisTemplateExport() {
             :disabled="downloading !== null || exportingProvenance !== null"
             @click="downloadProvenance('json')"
           >
-            <Download :size="15" aria-hidden="true" /> 溯源附录 (JSON)
+            <Download :size="15" aria-hidden="true" /> {{ t("tasks.result.provenanceJson") }}
           </Button>
           <Button
             variant="outline"
@@ -1448,7 +1489,7 @@ async function confirmThesisTemplateExport() {
             @click="openThesisTemplateDialog"
           >
             <BookOpen :size="15" aria-hidden="true" />
-            {{ isProposalTask ? "开题报告母版" : "高校标准母版" }}
+            {{ isProposalTask ? t("tasks.result.proposalTemplateBtn") : t("tasks.result.thesisTemplateBtn") }}
           </Button>
           <!-- Phase 1（#106）：Overleaf-ready LaTeX 工程包 -->
           <Button
@@ -1459,7 +1500,7 @@ async function confirmThesisTemplateExport() {
             :disabled="downloading !== null || exportingThesis || exportingLatex"
             @click="openLatexDialog"
           >
-            <FileCode2 :size="15" aria-hidden="true" /> LaTeX 工程包
+            <FileCode2 :size="15" aria-hidden="true" /> {{ t("tasks.result.latexBundleBtn") }}
           </Button>
           <!-- Phase 2：文献综述结果页一键生成开题报告（继承研究空白与参考文献基线） -->
           <Button
@@ -1471,7 +1512,7 @@ async function confirmThesisTemplateExport() {
             :disabled="downloading !== null"
             @click="createProposalTask"
           >
-            <FileText :size="15" aria-hidden="true" /> 生成开题报告
+            <FileText :size="15" aria-hidden="true" /> {{ t("tasks.result.createProposalBtn") }}
           </Button>
           <!-- #148 #4：站内一键送草稿预审，无需手工下载再上传 -->
           <Button
@@ -1483,7 +1524,7 @@ async function confirmThesisTemplateExport() {
             :disabled="downloading !== null"
             @click="sendToManuscriptReview"
           >
-            <FileSearch :size="15" aria-hidden="true" /> 送草稿预审
+            <FileSearch :size="15" aria-hidden="true" /> {{ t("tasks.result.sendToReviewBtn") }}
           </Button>
         </div>
         <ErrorBanner :message="errorMessage" class="mt-2" @dismiss="errorMessage = null" />
@@ -1516,72 +1557,80 @@ async function confirmThesisTemplateExport() {
     <!-- 高校标准综述母版封面信息弹窗（记住除标题外的常用信息） -->
     <MotionDialog
       v-model:open="thesisDialogOpen"
-      :title="isProposalTask ? '按高校标准开题报告母版导出 Word' : '按高校标准母版导出 Word'"
-      :aria-label="isProposalTask ? '高校标准开题报告母版封面信息' : '高校标准综述母版封面信息'"
+      :title="
+        isProposalTask
+          ? t('tasks.result.thesisDialog.proposalTitle')
+          : t('tasks.result.thesisDialog.thesisTitle')
+      "
+      :aria-label="
+        isProposalTask
+          ? t('tasks.result.thesisDialog.proposalAria')
+          : t('tasks.result.thesisDialog.thesisAria')
+      "
       initial-focus="#thesis-cover-title"
       :panel-attrs="{ 'data-test': 'thesis-template-dialog', class: 'p-4' }"
     >
       <p class="mb-3 text-xs leading-relaxed text-muted-foreground">
         {{
           isProposalTask
-            ? "生成符合高校开题报告规范的可打印 .docx（中仿宋 + 英 Times New Roman、技术路线流程图、进度三线表、奇数页起章）。"
-            : "生成符合高校开题/学位论文规范的可打印 .docx（中仿宋 + 英 Times New Roman、三线表、学术插图、奇数页起章）。"
+            ? t("tasks.result.thesisDialog.proposalDesc")
+            : t("tasks.result.thesisDialog.thesisDesc")
         }}
       </p>
       <div class="grid gap-2.5">
         <div class="grid gap-1">
-          <Label for="thesis-cover-title">论文题目</Label>
+          <Label for="thesis-cover-title">{{ t("tasks.result.thesisDialog.titleLabel") }}</Label>
           <Input
             id="thesis-cover-title"
             v-model="coverMeta.title"
             data-test="thesis-cover-title"
-            placeholder="输入综述题目"
+            :placeholder="t('tasks.result.thesisDialog.titlePlaceholder')"
           />
         </div>
         <div class="grid gap-2 sm:grid-cols-2">
           <div class="grid gap-1">
-            <Label for="thesis-cover-author">作者姓名</Label>
+            <Label for="thesis-cover-author">{{ t("tasks.result.thesisDialog.authorLabel") }}</Label>
             <Input
               id="thesis-cover-author"
               v-model="coverMeta.author"
               data-test="thesis-cover-author"
-              placeholder="如 张三"
+              :placeholder="t('tasks.result.thesisDialog.authorPlaceholder')"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="thesis-cover-advisor">指导教师</Label>
+            <Label for="thesis-cover-advisor">{{ t("tasks.result.thesisDialog.advisorLabel") }}</Label>
             <Input
               id="thesis-cover-advisor"
               v-model="coverMeta.advisor"
               data-test="thesis-cover-advisor"
-              placeholder="如 李四 教授"
+              :placeholder="t('tasks.result.thesisDialog.advisorPlaceholder')"
             />
           </div>
         </div>
         <div class="grid gap-2 sm:grid-cols-2">
           <div class="grid gap-1">
-            <Label for="thesis-cover-major">专业</Label>
+            <Label for="thesis-cover-major">{{ t("tasks.result.thesisDialog.majorLabel") }}</Label>
             <Input
               id="thesis-cover-major"
               v-model="coverMeta.major"
               data-test="thesis-cover-major"
-              placeholder="如 计算机科学与技术"
+              :placeholder="t('tasks.result.thesisDialog.majorPlaceholder')"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="thesis-cover-college">学院</Label>
+            <Label for="thesis-cover-college">{{ t("tasks.result.thesisDialog.collegeLabel") }}</Label>
             <Input
               id="thesis-cover-college"
               v-model="coverMeta.college"
               data-test="thesis-cover-college"
-              placeholder="如 计算机学院"
+              :placeholder="t('tasks.result.thesisDialog.collegePlaceholder')"
             />
           </div>
         </div>
       </div>
       <div class="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" type="button" @click="thesisDialogOpen = false">
-          取消
+          {{ t("common.actions.cancel") }}
         </Button>
         <Button
           size="sm"
@@ -1590,7 +1639,11 @@ async function confirmThesisTemplateExport() {
           :disabled="exportingThesis"
           @click="confirmThesisTemplateExport"
         >
-          {{ exportingThesis ? "生成中…" : "确认导出 DOCX" }}
+          {{
+            exportingThesis
+              ? t("tasks.result.thesisDialog.exporting")
+              : t("tasks.result.thesisDialog.confirm")
+          }}
         </Button>
       </div>
     </MotionDialog>
@@ -1598,16 +1651,15 @@ async function confirmThesisTemplateExport() {
     <!-- LaTeX 工程包模板选择弹窗（Issue #106 Phase 1） -->
     <MotionDialog
       v-model:open="latexDialogOpen"
-      title="导出 Overleaf-ready LaTeX 工程包"
+      :title="t('tasks.result.latexDialog.title')"
       :panel-attrs="{ 'data-test': 'latex-template-dialog', class: 'p-4' }"
     >
       <p class="mb-3 text-xs leading-relaxed text-muted-foreground">
-        生成可直接上传 Overleaf 的 .zip（main.tex + references.bib + README.txt），正文
-        [n] 引用会自动映射为 \cite 键。
+        {{ t("tasks.result.latexDialog.desc") }}
       </p>
-      <div class="grid gap-1.5" role="radiogroup" aria-label="LaTeX 模板">
+      <div class="grid gap-1.5" role="radiogroup" :aria-label="t('tasks.result.latexDialog.groupAria')">
         <button
-          v-for="option in LATEX_TEMPLATE_OPTIONS"
+          v-for="option in latexTemplateOptions"
           :key="option.value"
           type="button"
           role="radio"
@@ -1631,7 +1683,7 @@ async function confirmThesisTemplateExport() {
       </div>
       <div class="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" type="button" @click="latexDialogOpen = false">
-          取消
+          {{ t("common.actions.cancel") }}
         </Button>
         <Button
           size="sm"
@@ -1640,7 +1692,11 @@ async function confirmThesisTemplateExport() {
           :disabled="exportingLatex"
           @click="confirmLatexExport"
         >
-          {{ exportingLatex ? "打包中…" : "确认导出 ZIP" }}
+          {{
+            exportingLatex
+              ? t("tasks.result.latexDialog.exporting")
+              : t("tasks.result.latexDialog.confirm")
+          }}
         </Button>
       </div>
     </MotionDialog>

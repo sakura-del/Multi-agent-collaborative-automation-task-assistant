@@ -32,6 +32,9 @@ export const authApi = {
       .then((response) => response.data),
 
   me: () => api.get<UserOut>("/auth/me").then((response) => response.data),
+
+  updatePreferences: (payload: { preferred_locale: "zh-CN" | "en" }) =>
+    api.patch<UserOut>("/auth/me/preferences", payload).then((response) => response.data),
 };
 
 export default authApi;

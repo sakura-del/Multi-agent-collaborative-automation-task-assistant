@@ -1,4 +1,5 @@
 import api from "./client";
+import { isEnglishLocale, t } from "@/i18n";
 import type {
   TemplateListResponse,
   TemplateOut,
@@ -33,7 +34,7 @@ export async function uploadTemplate(file: File, name: string): Promise<Template
     validateStatus: (status) => status < 400 || status === 400,
   });
   if (response.status === 400) {
-    throw new Error(templateRejectionDetail(response.data) ?? "模板上传失败（400）");
+    throw new Error(templateRejectionDetail(response.data) ?? t("research.api.templateUploadFailed"));
   }
   return response.data;
 }
@@ -73,7 +74,7 @@ export async function renderTemplate(
   if (response.status === 400) {
     // 以 blob 请求时错误体也是 blob，需读回文本再解析
     const detail = await blobErrorDetail(response.data);
-    throw new Error(detail ?? "模板渲染失败（400）");
+    throw new Error(detail ?? t("research.api.templateRenderFailed"));
   }
   return response.data;
 }
@@ -108,7 +109,7 @@ export function templateRejectionDetail(data: unknown): string | null {
     const reasons = detail
       .map((item) => (item && typeof item === "object" ? (item as { msg?: unknown }).msg : item))
       .filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-    return reasons.length ? reasons.join("；") : null;
+    return reasons.length ? reasons.join(isEnglishLocale() ? "; " : "；") : null;
   }
   return null;
 }

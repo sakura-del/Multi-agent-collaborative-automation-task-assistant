@@ -14,6 +14,7 @@ export default defineConfig({
   outputDir: "e2e/.artifacts",
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1",
+    locale: "zh-CN",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "off",

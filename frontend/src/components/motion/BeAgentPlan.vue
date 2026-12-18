@@ -18,6 +18,7 @@
  * draft 拖拽/重命名不做；生命周期动作通过事件上抛（approve / regenerate）。
  */
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { AnimatePresence, motion, useReducedMotion } from "motion-v";
 import {
   Bot,
@@ -66,7 +67,7 @@ const props = withDefaults(
     showActions?: boolean;
   }>(),
   {
-    title: "执行计划",
+    title: undefined,
     planStatus: "ready",
     revision: 1,
     pending: false,
@@ -74,7 +75,10 @@ const props = withDefaults(
   }
 );
 
+const { t } = useI18n();
 const emit = defineEmits<{ approve: []; regenerate: []; retry: [stepId: string] }>();
+
+const resolvedTitle = computed(() => props.title ?? t("common.motion.agentPlan.defaultTitle"));
 
 // ===== 卡片折叠 & 行展开 =====
 const expanded = ref(true);
@@ -86,27 +90,74 @@ function toggleStep(step: AgentPlanStep) {
   expandedId.value = expandedId.value === step.id ? null : step.id;
 }
 
-/** 工具徽章色与中文标签：kind → tailwind 类（浅色用 800 色阶确保对比度 >= 4.5） */
-const KIND_STYLE: Record<string, { pill: string; icon: typeof Search; label: string }> = {
-  planner: { pill: "bg-sky-500/10 text-sky-800 dark:text-sky-400", icon: Brain, label: "规划" },
-  search: { pill: "bg-amber-500/10 text-amber-800 dark:text-amber-400", icon: Search, label: "检索" },
-  extract: { pill: "bg-orange-500/10 text-orange-800 dark:text-orange-400", icon: Wrench, label: "抽取" },
-  write: { pill: "bg-orange-500/10 text-orange-800 dark:text-orange-400", icon: Wrench, label: "写作" },
-  validate: { pill: "bg-lime-500/10 text-lime-800 dark:text-lime-400", icon: FlaskConical, label: "校验" },
-  review: { pill: "bg-teal-500/10 text-teal-800 dark:text-teal-400", icon: FlaskConical, label: "复盘" },
+/** 工具徽章色与动态标签：kind → tailwind 类（浅色用 800 色阶确保对比度 >= 4.5） */
+const KIND_STYLE_BASE: Record<string, { pill: string; icon: typeof Search; labelKey: string }> = {
+  planner: {
+    pill: "bg-sky-500/10 text-sky-800 dark:text-sky-400",
+    icon: Brain,
+    labelKey: "common.motion.agentPlan.kinds.planner",
+  },
+  search: {
+    pill: "bg-amber-500/10 text-amber-800 dark:text-amber-400",
+    icon: Search,
+    labelKey: "common.motion.agentPlan.kinds.search",
+  },
+  extract: {
+    pill: "bg-orange-500/10 text-orange-800 dark:text-orange-400",
+    icon: Wrench,
+    labelKey: "common.motion.agentPlan.kinds.extract",
+  },
+  write: {
+    pill: "bg-orange-500/10 text-orange-800 dark:text-orange-400",
+    icon: Wrench,
+    labelKey: "common.motion.agentPlan.kinds.write",
+  },
+  validate: {
+    pill: "bg-lime-500/10 text-lime-800 dark:text-lime-400",
+    icon: FlaskConical,
+    labelKey: "common.motion.agentPlan.kinds.validate",
+  },
+  review: {
+    pill: "bg-teal-500/10 text-teal-800 dark:text-teal-400",
+    icon: FlaskConical,
+    labelKey: "common.motion.agentPlan.kinds.review",
+  },
 };
 
 function kindStyle(kind: string) {
-  return KIND_STYLE[kind] ?? KIND_STYLE.write;
+  const entry = KIND_STYLE_BASE[kind] ?? KIND_STYLE_BASE.write;
+  return {
+    pill: entry.pill,
+    icon: entry.icon,
+    label: t(entry.labelKey),
+  };
 }
 
-const STATUS_BADGE: Record<string, { text: string; cls: string }> = {
-  ready: { text: "等待确认", cls: "bg-primary/10 text-primary" },
-  running: { text: "执行中", cls: "bg-primary/10 text-primary" },
-  completed: { text: "已完成", cls: "bg-success/10 text-success" },
-  failed: { text: "需要处理", cls: "bg-warning/15 text-warning" },
-  draft: { text: "草稿", cls: "bg-muted text-muted-foreground" },
+const STATUS_BADGE_CLASSES: Record<string, { labelKey: string; cls: string }> = {
+  ready: { labelKey: "common.motion.agentPlan.statuses.ready", cls: "bg-primary/10 text-primary" },
+  running: {
+    labelKey: "common.motion.agentPlan.statuses.running",
+    cls: "bg-primary/10 text-primary",
+  },
+  completed: {
+    labelKey: "common.motion.agentPlan.statuses.completed",
+    cls: "bg-success/10 text-success",
+  },
+  failed: {
+    labelKey: "common.motion.agentPlan.statuses.failed",
+    cls: "bg-warning/15 text-warning",
+  },
+  draft: {
+    labelKey: "common.motion.agentPlan.statuses.draft",
+    cls: "bg-muted text-muted-foreground",
+  },
 };
+
+function statusBadge(status: string): { text: string; cls: string } {
+  const entry = STATUS_BADGE_CLASSES[status];
+  if (!entry) return { text: status, cls: "" };
+  return { text: t(entry.labelKey), cls: entry.cls };
+}
 
 const completedCount = computed(
   () => props.steps.filter((step) => step.status === "completed").length
@@ -122,10 +173,16 @@ const totalDurationMs = computed(() =>
   props.steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0)
 );
 const summaryText = computed(() => {
-  if (props.planStatus === "failed") return "执行遇阻，请展开查看详情";
+  if (props.planStatus === "failed") return t("common.motion.agentPlan.summaryFailed");
   if (completedCount.value === props.steps.length && props.steps.length)
-    return `共 ${props.steps.length} 步 · 耗时 ${totalDurationMs.value > 0 ? formatDuration(totalDurationMs.value) : "—"}`;
-  return `已完成 ${completedCount.value}/${props.steps.length} 步`;
+    return t("common.motion.agentPlan.summaryCompleted", {
+      count: props.steps.length,
+      duration: totalDurationMs.value > 0 ? formatDuration(totalDurationMs.value) : "—",
+    });
+  return t("common.motion.agentPlan.summaryProgress", {
+    completed: completedCount.value,
+    total: props.steps.length,
+  });
 });
 
 function stepDotClass(status: AgentStepStatus): string {
@@ -147,19 +204,23 @@ function stepDotClass(status: AgentStepStatus): string {
         <span class="flex size-5 items-center justify-center rounded-full bg-muted">
           <Bot class="size-3 text-muted-foreground" />
         </span>
-        <span class="text-[11px] text-muted-foreground">智能体 · 执行计划</span>
+        <span class="text-[11px] text-muted-foreground">{{ t("common.motion.agentPlan.headerTag") }}</span>
         <span
           data-test="agent-plan-status"
           class="ml-auto rounded-full px-2 py-0.5 text-[10px] font-medium"
-          :class="STATUS_BADGE[planStatus]?.cls"
+          :class="statusBadge(planStatus).cls"
         >
-          {{ STATUS_BADGE[planStatus]?.text ?? planStatus }}
+          {{ statusBadge(planStatus).text }}
         </span>
         <button
           type="button"
           data-test="agent-plan-collapse"
           :aria-expanded="expanded"
-          :aria-label="expanded ? '收起执行计划' : '展开执行计划'"
+          :aria-label="
+            expanded
+              ? t('common.motion.agentPlan.collapseAria')
+              : t('common.motion.agentPlan.expandAria')
+          "
           class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           @click="expanded = !expanded"
         >
@@ -170,7 +231,7 @@ function stepDotClass(status: AgentStepStatus): string {
         </button>
       </div>
       <h2 class="mt-2 text-sm font-medium leading-5">
-        {{ title }}
+        {{ resolvedTitle }}
         <span class="text-muted-foreground">· v{{ revision }}</span>
       </h2>
       <!-- 分步进度条 -->
@@ -268,7 +329,7 @@ function stepDotClass(status: AgentStepStatus): string {
               class="ml-7 mt-1 flex items-start justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-2"
             >
               <p class="min-w-0 break-words text-[11px] leading-4 text-destructive">
-                {{ step.error || "节点仍在执行中…" }}
+                {{ step.error || t("common.motion.agentPlan.stepRunningFallback") }}
               </p>
               <button
                 v-if="step.status === 'failed'"
@@ -279,12 +340,14 @@ function stepDotClass(status: AgentStepStatus): string {
                 @click.stop="emit('retry', step.id)"
               >
                 <RefreshCw class="size-3" />
-                重试节点
+                {{ t("common.motion.agentPlan.retryNode") }}
               </button>
             </motion.div>
           </AnimatePresence>
         </li>
-        <li v-if="!steps.length" class="py-3 text-sm text-muted-foreground">暂无执行步骤</li>
+        <li v-if="!steps.length" class="py-3 text-sm text-muted-foreground">
+          {{ t("common.motion.agentPlan.emptySteps") }}
+        </li>
       </ol>
 
       <!-- Footer：摘要 + 生命周期动作 -->
@@ -299,7 +362,7 @@ function stepDotClass(status: AgentStepStatus): string {
             type="button"
             class="inline-flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             :disabled="pending"
-            aria-label="重新生成规划"
+            :aria-label="t('common.motion.agentPlan.regenerateAria')"
             @click="emit('regenerate')"
           >
             <RefreshCw class="size-3.5" />
@@ -313,7 +376,7 @@ function stepDotClass(status: AgentStepStatus): string {
             @click="emit('approve')"
           >
             <Check class="size-3.5" />
-            确认规划
+            {{ t("common.motion.agentPlan.approvePlan") }}
           </button>
         </div>
       </footer>

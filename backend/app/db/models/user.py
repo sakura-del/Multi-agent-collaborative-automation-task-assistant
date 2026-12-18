@@ -55,4 +55,13 @@ class User(Base):
         DateTime(timezone=True), nullable=True, comment="邮箱验证时间"
     )
 
+    # 界面语言偏好（zh-CN / en），用于跨设备与异步通知邮件双语输出
+    preferred_locale: Mapped[str] = mapped_column(
+        String(16),
+        default="zh-CN",
+        server_default="zh-CN",
+        nullable=False,
+        comment="用户界面语言偏好（zh-CN / en）",
+    )
+
     # Base 已提供 created_at / updated_at，此处不重复声明

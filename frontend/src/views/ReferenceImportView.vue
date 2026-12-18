@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { Motion, useReducedMotion } from "motion-v";
 import { CircleCheck, FileInput, FileUp, Loader2, RotateCcw, Save } from "lucide-vue-next";
@@ -45,6 +46,8 @@ import { MAX_IMPORT_FILE_BYTES, decodeReferenceFile } from "@/utils/reference-fi
 // 知网/维普/万方导出的 .net 文件在 Windows 上常是 GBK 编码，
 // 只按 UTF-8 解码会得到一堆替换字符（`�`），用户会以为文件坏了。
 const router = useRouter();
+const { t, locale } = useI18n();
+const isEn = computed(() => locale.value === "en");
 const reduced = useReducedMotion();
 
 const content = ref("");
@@ -73,21 +76,33 @@ onMounted(() => {
   }
 });
 
-const FORMAT_OPTIONS: { value: ReferenceImportFormat; label: string }[] = [
-  { value: "auto", label: "自动识别" },
-  { value: "bibtex", label: "BibTeX" },
-  { value: "ris", label: "RIS" },
-  { value: "noteexpress", label: "NoteExpress" },
-];
+// 决策 4.B：英文模式下隐藏 NoteExpress 选项，并回退 auto
+const formatOptions = computed<{ value: ReferenceImportFormat; label: string }[]>(() => {
+  const base: { value: ReferenceImportFormat; label: string }[] = [
+    { value: "auto", label: t("research.importPage.formats.auto") },
+    { value: "bibtex", label: t("research.importPage.formats.bibtex") },
+    { value: "ris", label: t("research.importPage.formats.ris") },
+  ];
+  if (!isEn.value) {
+    base.push({ value: "noteexpress", label: t("research.importPage.formats.noteexpress") });
+  }
+  return base;
+});
 
-const FORMAT_LABELS: Record<Exclude<ReferenceImportFormat, "auto">, string> = {
-  bibtex: "BibTeX",
-  ris: "RIS",
-  noteexpress: "NoteExpress",
-};
+watch(isEn, (en) => {
+  if (en && format.value === "noteexpress") {
+    format.value = "auto";
+  }
+});
+
+const formatLabels = computed<Record<Exclude<ReferenceImportFormat, "auto">, string>>(() => ({
+  bibtex: t("research.importPage.formats.bibtex"),
+  ris: t("research.importPage.formats.ris"),
+  noteexpress: t("research.importPage.formats.noteexpress"),
+}));
 
 const formatLabel = computed(() =>
-  result.value ? FORMAT_LABELS[result.value.format] : "BibTeX"
+  result.value ? formatLabels.value[result.value.format] : t("research.importPage.formats.bibtex")
 );
 const hasResult = computed(() => result.value !== null);
 const isEmpty = computed(() => result.value !== null && result.value.count === 0);
@@ -102,18 +117,18 @@ const saveSummary = computed(() => {
   if (!value) {
     return "";
   }
-  const parts = [`新增 ${value.created} 条`];
+  const parts = [t("research.importPage.summaryCreated", { count: value.created })];
   // `merged` 与 `skipped` 是两种不同的去重，分开说：
   // 「合并」意味着库里已有同一篇文献（不同写法），用户可能需要去引用库核对；
   // 「已存在」意味着完全重复，用户不需要做任何事。
   if (value.merged > 0) {
-    parts.push(`合并 ${value.merged} 条（库中已有同一篇）`);
+    parts.push(t("research.importPage.summaryMerged", { count: value.merged }));
   }
   if (value.skipped > 0) {
-    parts.push(`已存在 ${value.skipped} 条`);
+    parts.push(t("research.importPage.summarySkipped", { count: value.skipped }));
   }
   if (value.rejected.length > 0) {
-    parts.push(`未能入库 ${value.rejected.length} 条`);
+    parts.push(t("research.importPage.summaryRejected", { count: value.rejected.length }));
   }
   return parts.join(" · ");
 });
@@ -131,7 +146,7 @@ async function handleFileChange(event: Event) {
     return;
   }
   if (file.size > MAX_IMPORT_FILE_BYTES) {
-    error.value = "文件过大（上限 5 MB），题录文件通常只有几十 KB，请确认选对了文件";
+    error.value = t("research.importPage.fileTooLarge");
     return;
   }
   try {
@@ -142,7 +157,7 @@ async function handleFileChange(event: Event) {
     saveError.value = null;
     saveResult.value = null;
   } catch {
-    error.value = "读取文件失败，请确认文件未损坏，或直接粘贴文本内容";
+    error.value = t("research.importPage.fileReadFailed");
   }
 }
 
@@ -151,7 +166,7 @@ async function handleImport() {
   saveError.value = null;
   saveResult.value = null;
   if (!content.value.trim()) {
-    error.value = "请先选择文件或粘贴 BibTeX / RIS / NoteExpress 内容";
+    error.value = t("research.importPage.emptyContentError");
     return;
   }
   importing.value = true;
@@ -159,7 +174,7 @@ async function handleImport() {
     result.value = await importReferences({ content: content.value, format: format.value });
   } catch (err) {
     // 后端 400 的 detail（带定位信息）在这里展示
-    error.value = (err as Error).message || "导入失败";
+    error.value = (err as Error).message || t("research.importPage.importFailed");
     result.value = null;
   } finally {
     importing.value = false;
@@ -180,15 +195,15 @@ async function handleSave() {
   saveResult.value = null;
   const payloads = toCslItemPayloads(result.value.items);
   if (payloads.length === 0) {
-    saveError.value = "没有可保存的条目（缺题名的条目无法入库）";
+    saveError.value = t("research.importPage.noSavableItems");
     return;
   }
   saving.value = true;
   try {
     saveResult.value = await saveLibraryItems(payloads);
-    toastSuccess("已保存到引用库");
+    toastSuccess(t("research.importPage.saveSuccessToast"));
   } catch (err) {
-    saveError.value = (err as Error).message || "保存失败";
+    saveError.value = (err as Error).message || t("research.importPage.saveFailed");
   } finally {
     saving.value = false;
   }
@@ -221,7 +236,9 @@ function onImportTextareaKeydown(event: KeyboardEvent) {
 }
 
 function authorText(item: ImportedReferenceItem): string {
-  return item.authors.length ? item.authors.join("；") : "（无作者）";
+  return item.authors.length
+    ? item.authors.join(isEn.value ? "; " : "；")
+    : t("research.importPage.noAuthors");
 }
 
 function metaText(item: ImportedReferenceItem): string {
@@ -233,13 +250,13 @@ function metaText(item: ImportedReferenceItem): string {
     parts.push(String(item.year));
   }
   if (item.volume) {
-    parts.push(`第 ${item.volume} 卷`);
+    parts.push(t("research.importPage.volume", { vol: item.volume }));
   }
   if (item.issue) {
-    parts.push(`第 ${item.issue} 期`);
+    parts.push(t("research.importPage.issue", { issue: item.issue }));
   }
   if (item.page) {
-    parts.push(`页 ${item.page}`);
+    parts.push(t("research.importPage.page", { page: item.page }));
   }
   return parts.join(" · ");
 }
@@ -248,14 +265,14 @@ function metaText(item: ImportedReferenceItem): string {
 <template>
   <section class="min-w-0">
     <PageHeader
-      eyebrow="导入文献"
-      title="导入参考文献"
-      description="粘贴 BibTeX / RIS / NoteExpress 文本，或选择知网/维普/万方导出的 .net / .txt 文件；支持从 Zotero / EndNote / 知网 / 维普 / 万方导出。解析后可以保存到引用库，创建任务时选择「我的引用库」就会用这些文献。"
+      :eyebrow="t('research.importPage.eyebrow')"
+      :title="t('research.importPage.title')"
+      :description="t('research.importPage.pageDescription')"
     />
 
     <Card as="form" class="mb-3 min-w-0 gap-3 p-4" data-test="import-form" @submit.prevent="handleImport">
       <div class="grid min-w-0 gap-1.5">
-        <Label for="import-content">引用文本</Label>
+        <Label for="import-content">{{ t("research.importPage.contentLabel") }}</Label>
         <!-- Issue #78 #2：原来内嵌 BePromptInput 自带发送键，和下方「解析预览」构成双提交；
              这里改回普通 textarea，唯一的提交入口是表单里的「解析预览」按钮。 -->
         <textarea
@@ -263,19 +280,19 @@ function metaText(item: ImportedReferenceItem): string {
           v-model="content"
           data-test="import-content"
           rows="10"
-          placeholder="粘贴 BibTeX（@article{...}）、RIS（TY  - JOUR ... ER  - ）或 NoteExpress（{Reference Type}: ...）"
+          :placeholder="t('research.importPage.contentPlaceholder')"
           class="min-h-40 w-full resize-y rounded-lg border border-input bg-background p-3 text-sm text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
           @keydown="onImportTextareaKeydown"
         />
         <p class="text-xs text-muted-foreground">
-          支持 @article / @inproceedings 等；RIS 以 TY  - 开头；NoteExpress 为 {Tag}: 值 形式（Ctrl/Cmd + Enter 快捷解析）
+          {{ t("research.importPage.contentHint") }}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <input
           ref="fileInput"
           type="file"
-          accept=".bib,.ris,.net,.txt"
+          :accept="isEn ? '.bib,.ris,.txt' : '.bib,.ris,.net,.txt'"
           class="hidden"
           data-test="import-file"
           @change="handleFileChange"
@@ -287,24 +304,24 @@ function metaText(item: ImportedReferenceItem): string {
           @click="triggerFilePick"
         >
           <FileUp :size="15" aria-hidden="true" />
-          <span>选择本地文件</span>
+          <span>{{ t("research.importPage.pickFile") }}</span>
         </Button>
         <span v-if="pickedFileName" class="text-xs text-muted-foreground" data-test="import-file-name">
-          已读取 {{ pickedFileName }}（UTF-8 / GB18030 自动识别）
+          {{ t("research.importPage.pickedFileNote", { name: pickedFileName }) }}
         </span>
         <span v-else class="text-xs text-muted-foreground">
-          支持 .bib / .ris / .net / .txt；中文导出文件按 UTF-8 → GB18030 自动回退
+          {{ t("research.importPage.fileSupportNote") }}
         </span>
       </div>
       <div class="flex flex-wrap items-end gap-3">
         <div class="grid gap-1.5">
-          <Label for="import-format">格式</Label>
+          <Label for="import-format">{{ t("research.importPage.formatLabel") }}</Label>
           <Select
             id="import-format"
             :model-value="format"
-            :options="FORMAT_OPTIONS"
+            :options="formatOptions"
             test-id="import-format"
-            aria-label="选择导入格式"
+            :aria-label="t('research.importPage.formatAria')"
             size="md"
             class="min-w-[180px]"
             @update:model-value="format = $event as ReferenceImportFormat"
@@ -313,11 +330,11 @@ function metaText(item: ImportedReferenceItem): string {
         <Button data-test="import-submit" type="submit" :disabled="importing">
           <Loader2 v-if="importing" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <FileInput v-else :size="15" aria-hidden="true" />
-          <span>{{ importing ? "解析中…" : "解析预览" }}</span>
+          <span>{{ importing ? t("research.importPage.parsing") : t("research.importPage.parsePreview") }}</span>
         </Button>
         <Button v-if="hasResult" variant="ghost" data-test="import-reset" type="button" @click="handleReset">
           <RotateCcw :size="15" aria-hidden="true" />
-          <span>重新开始</span>
+          <span>{{ t("research.importPage.reset") }}</span>
         </Button>
       </div>
     </Card>
@@ -326,7 +343,7 @@ function metaText(item: ImportedReferenceItem): string {
 
     <Alert v-if="hasResult" variant="success" class="mb-3" data-test="import-summary">
       <CircleCheck />
-      <span>识别为 {{ formatLabel }}，共 {{ result?.count }} 条</span>
+      <span>{{ t("research.importPage.recognizedSummary", { format: formatLabel, count: result?.count ?? 0 }) }}</span>
     </Alert>
 
     <!-- 保存到引用库：这是本页的真实出口（此前解析完什么也做不了） -->
@@ -334,10 +351,10 @@ function metaText(item: ImportedReferenceItem): string {
       <Button data-test="import-save" :disabled="saving || savableCount === 0" @click="handleSave">
         <Loader2 v-if="saving" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <Save v-else :size="15" aria-hidden="true" />
-        <span>{{ saving ? "保存中…" : `保存 ${savableCount} 条到引用库` }}</span>
+        <span>{{ saving ? t("research.importPage.saving") : t("research.importPage.saveWithCount", { count: savableCount }) }}</span>
       </Button>
       <span class="text-xs text-muted-foreground">
-        保存后可在创建任务时选择「我的引用库」，任务将只用这些文献、不外呼检索。
+        {{ t("research.importPage.saveHint") }}
       </span>
     </Card>
 
@@ -350,7 +367,7 @@ function metaText(item: ImportedReferenceItem): string {
         <!-- 逐条拒绝原因必须展示：用户要知道哪些没进去、为什么 -->
         <ul v-if="saveResult.rejected.length" class="ml-4 list-disc text-xs">
           <li v-for="item in saveResult.rejected" :key="item.ref_id">
-            {{ item.title || item.ref_id }}：{{ item.reason }}
+            {{ item.title || item.ref_id }}{{ isEn ? ": " : "：" }}{{ item.reason }}
           </li>
         </ul>
         <Button
@@ -361,7 +378,7 @@ function metaText(item: ImportedReferenceItem): string {
           class="h-auto w-fit p-0 text-xs"
           @click="goToLibrary"
         >
-          去引用库查看 →
+          {{ t("research.importPage.viewInLibrary") }}
         </Button>
         <div class="mt-1 flex flex-wrap items-center gap-3">
           <Button
@@ -370,10 +387,10 @@ function metaText(item: ImportedReferenceItem): string {
             data-test="import-goto-task-create"
             @click="goToCreateTask"
           >
-            返回创建任务 →
+            {{ t("research.importPage.backToCreateTask") }}
           </Button>
           <span class="text-xs text-muted-foreground">
-            返回后之前的建任务草稿会自动恢复，不用重新填写。
+            {{ t("research.importPage.restoreDraftHint") }}
           </span>
         </div>
       </div>
@@ -382,8 +399,8 @@ function metaText(item: ImportedReferenceItem): string {
     <EmptyState
       v-if="isEmpty"
       testid="import-empty"
-      title="未解析出任何条目"
-      description="请检查内容是否为合法 BibTeX / RIS 格式。"
+      :title="t('research.importPage.emptyTitle')"
+      :description="t('research.importPage.emptyDesc')"
     />
 
     <Motion
@@ -401,15 +418,15 @@ function metaText(item: ImportedReferenceItem): string {
         class="rounded-lg border border-border bg-card px-3 py-2.5"
         :data-test="`import-item-${index}`"
       >
-        <div class="text-sm font-medium">{{ item.title || "（无标题）" }}</div>
+        <div class="text-sm font-medium">{{ item.title || t("research.importPage.untitled") }}</div>
         <div class="mt-0.5 text-xs text-muted-foreground">{{ authorText(item) }}</div>
         <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="muted" data-test="import-item-type">{{ enumLabel(CSL_TYPE_LABELS, item.type) }}</Badge>
           <Badge v-if="!item.title?.trim()" variant="warning" data-test="import-missing-title-badge">
-            缺题名 · 入库时跳过
+            {{ t("research.importPage.missingTitleBadge") }}
           </Badge>
           <Badge v-if="item.abstract?.trim()" variant="success" data-test="abstract-badge">
-            有摘要
+            {{ t("research.importPage.hasAbstractBadge") }}
           </Badge>
           <span v-if="metaText(item)">{{ metaText(item) }}</span>
         </div>

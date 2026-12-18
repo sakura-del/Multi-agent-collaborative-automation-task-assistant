@@ -18,10 +18,12 @@ const BIBTEX_RE = /@[a-zA-Z]+\s*\{/;
 const RIS_RE = /(?:^|\n)TY\s{1,2}-\s/;
 const NOTEEXPRESS_RE = /\{Reference Type\}\s*:/i;
 const DOI_RE = /\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+\b/;
+/* i18n-ignore-start */
 const SNOWBALL_HINT_RE = /滚雪球|引文追踪|snowball/i;
-const IMPORT_HINT_RE = /导入|解析|入库|bib|ris/i;
+const IMPORT_HINT_RE = /导入|解析|入库|bib|ris|import|parse/i;
 const REVIEW_HINT_RE =
-  /(?:草稿预审|审稿|预审(?:我的)?(?:草稿|论文|稿件)|评审(?:我的)?(?:草稿|论文|稿件))/i;
+  /(?:草稿预审|审稿|预审(?:我的)?(?:草稿|论文|稿件)|评审(?:我的)?(?:草稿|论文|稿件)|manuscript\s+review|(?:review|audit|check)\s+(?:my\s+)?(?:draft|manuscript|paper))/i;
+/* i18n-ignore-end */
 
 /**
  * 识别无需走综述任务创建的直达高意图（题录/DOI 导入、草稿预审）。

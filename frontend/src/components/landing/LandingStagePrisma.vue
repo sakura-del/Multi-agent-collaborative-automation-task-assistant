@@ -1,34 +1,46 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useIntersectionObserver } from "@vueuse/core";
 import { Check, Clock3, HelpCircle, Layers, X } from "lucide-vue-next";
 import { Motion } from "motion-v";
 
+import type { AppLocale } from "@/i18n";
 import LandingSourceLogo from "./LandingSourceLogo.vue";
 import {
   DEMO_PRISMA_COUNTS,
   DEMO_SCREENING_PAPERS,
-  DEMO_SOURCE_PILLS,
+  getLandingDemoData,
   type DemoScreeningPaper,
+  type DemoSourcePillId,
   type DemoVerdict,
 } from "./landing-demo-data";
 import { LANDING_SPRING, useLandingMotion } from "./useLandingMotion";
 
-type SourcePillId = (typeof DEMO_SOURCE_PILLS)[number]["id"];
+const { t, locale } = useI18n();
+const demoData = computed(() => getLandingDemoData(locale.value as AppLocale));
 
-const SOURCE_TO_PAPER_SOURCE: Record<SourcePillId, DemoScreeningPaper["source"] | null> = {
+const SOURCE_TO_PAPER_SOURCE: Record<DemoSourcePillId, DemoScreeningPaper["source"] | null> = {
   arxiv: "arXiv",
   pubmed: "PubMed",
   openalex: "OpenAlex",
+  "semantic-scholar": "Semantic Scholar",
   cnki: null,
 };
 
-const SOURCE_PARTICLE_PATHS: { id: SourcePillId; d: string; dur: string; begin: string }[] = [
-  { id: "arxiv", d: "M 0 24 C 32 24, 38 116, 72 116", dur: "2.6s", begin: "0s" },
-  { id: "pubmed", d: "M 0 85 C 32 85, 38 116, 72 116", dur: "2.3s", begin: "0.6s" },
-  { id: "openalex", d: "M 0 147 C 32 147, 38 116, 72 116", dur: "2.8s", begin: "1.1s" },
-  { id: "cnki", d: "M 0 208 C 32 208, 38 116, 72 116", dur: "2.5s", begin: "1.6s" },
-];
+const BRANCH_GEOMETRY = [
+  { d: "M 0 24 C 32 24, 38 116, 72 116", dur: "2.6s", begin: "0s" },
+  { d: "M 0 85 C 32 85, 38 116, 72 116", dur: "2.3s", begin: "0.6s" },
+  { d: "M 0 147 C 32 147, 38 116, 72 116", dur: "2.8s", begin: "1.1s" },
+  { d: "M 0 208 C 32 208, 38 116, 72 116", dur: "2.5s", begin: "1.6s" },
+] as const;
+
+const sourceParticlePaths = computed(() =>
+  demoData.value.sourcePills.map((pill, idx) => ({
+    id: pill.id,
+    ...BRANCH_GEOMETRY[idx % BRANCH_GEOMETRY.length],
+  })),
+);
 
 const { reduced, skipEntranceMotion } = useLandingMotion();
 
@@ -39,10 +51,23 @@ const verdicts = ref<Record<string, DemoVerdict>>(
 
 const deckPage = ref<0 | 1>(0);
 const showAllPapers = ref(false);
-const hoveredSource = ref<SourcePillId | null>(null);
-const pinnedSource = ref<SourcePillId | null>(null);
+const hoveredSource = ref<DemoSourcePillId | null>(null);
+const pinnedSource = ref<DemoSourcePillId | null>(null);
 
-const activeSourceId = computed<SourcePillId | null>(() => hoveredSource.value ?? pinnedSource.value);
+watch(
+  () => locale.value,
+  () => {
+    const validIds = new Set(demoData.value.sourcePills.map((p) => p.id));
+    if (pinnedSource.value && !validIds.has(pinnedSource.value)) {
+      pinnedSource.value = null;
+    }
+    if (hoveredSource.value && !validIds.has(hoveredSource.value)) {
+      hoveredSource.value = null;
+    }
+  },
+);
+
+const activeSourceId = computed<DemoSourcePillId | null>(() => hoveredSource.value ?? pinnedSource.value);
 
 const includedCount = computed(() => {
   const inDemo = Object.values(verdicts.value).filter((v) => v === "include").length;
@@ -123,10 +148,11 @@ const includedRatioPct = computed(() =>
 );
 
 const visiblePapers = computed<DemoScreeningPaper[]>(() => {
+  const papers = demoData.value.screeningPapers;
   if (showAllPapers.value) {
-    return DEMO_SCREENING_PAPERS;
+    return papers;
   }
-  const byId = new Map(DEMO_SCREENING_PAPERS.map((paper) => [paper.id, paper]));
+  const byId = new Map(papers.map((paper) => [paper.id, paper]));
   const ids = deckPage.value === 0 ? ["p1", "p3"] : ["p2", "p4"];
   return ids.map((id) => byId.get(id)).filter((item): item is DemoScreeningPaper => Boolean(item));
 });
@@ -151,14 +177,14 @@ function setVerdict(paperId: string, next: DemoVerdict) {
   }, 200);
 }
 
-function toggleSourcePin(id: SourcePillId) {
+function toggleSourcePin(id: DemoSourcePillId) {
   if (pinnedSource.value === id) {
     pinnedSource.value = null;
     return;
   }
   pinnedSource.value = id;
   if (!showAllPapers.value) {
-    if (id === "pubmed") {
+    if (id === "pubmed" || id === "semantic-scholar") {
       deckPage.value = 1;
     } else if (id === "arxiv" || id === "openalex") {
       deckPage.value = 0;
@@ -181,9 +207,9 @@ function toggleShowAll() {
 }
 
 function verdictBadgeText(verdict: DemoVerdict, score: number): string {
-  if (verdict === "include") return `纳入 · ${score}%`;
-  if (verdict === "maybe") return `待定 · ${score}%`;
-  return `排除 · ${score}%`;
+  if (verdict === "include") return t("public.landing.prisma.badgeInclude", { score });
+  if (verdict === "maybe") return t("public.landing.prisma.badgeMaybe", { score });
+  return t("public.landing.prisma.badgeExclude", { score });
 }
 
 function applyTourStep() {
@@ -221,19 +247,19 @@ onBeforeUnmount(() => {
     <!-- 章节眉标（双语学术副标） -->
     <div class="mb-6">
       <p class="font-mono text-[10px] font-semibold tracking-[0.16em] text-[#0F4C3A]/75 uppercase dark:text-[#8A8F98]">
-        PRISMA 2020 SCREENING
+        {{ t("public.landing.prisma.eyebrow") }}
       </p>
       <div class="mt-1 flex flex-wrap items-center gap-2.5">
         <h2
           id="stage-prisma-heading"
           class="font-display text-xl font-semibold tracking-tight text-[#111827] tabular-nums sm:text-2xl dark:text-[#F7F8F8]"
         >
-          01 · PRISMA 2020 智能筛选
+          {{ t("public.landing.prisma.title") }}
         </h2>
         <span
           class="inline-flex items-center rounded-full border border-[#10B981]/30 bg-[#EBFBF5] px-2.5 py-0.5 text-xs font-semibold text-[#0F4C3A] dark:border-[#6E95FF]/30 dark:bg-[#5B8AF5]/12 dark:text-[#A5C0FF]"
         >
-          AI 纳排引擎
+          {{ t("public.landing.prisma.heading") }}
         </span>
       </div>
     </div>
@@ -251,10 +277,10 @@ onBeforeUnmount(() => {
       >
         <!-- 四枚可交互数据源胶囊 -->
         <ul
-          aria-label="多源文献检索入口"
+          :aria-label="t('public.landing.prisma.sourcesAria')"
           class="flex list-none flex-wrap gap-2 pl-0 sm:flex-col sm:flex-nowrap sm:gap-3"
         >
-          <li v-for="pill in DEMO_SOURCE_PILLS" :key="pill.id">
+          <li v-for="pill in demoData.sourcePills" :key="pill.id">
             <button
               type="button"
               :data-test="`prisma-source-pill-${pill.id}`"
@@ -282,7 +308,7 @@ onBeforeUnmount(() => {
         <!-- 桌面端四源分支光丝 + 流动文献光粒 SVG -->
         <div class="pointer-events-none hidden h-[232px] w-[76px] shrink-0 sm:block" aria-hidden="true">
           <svg viewBox="0 0 76 232" fill="none" class="h-full w-full overflow-visible">
-            <g v-for="branch in SOURCE_PARTICLE_PATHS" :key="branch.id">
+            <g v-for="branch in sourceParticlePaths" :key="branch.id">
               <path
                 v-if="activeSourceId === branch.id"
                 :d="branch.d"
@@ -328,9 +354,9 @@ onBeforeUnmount(() => {
           <div class="space-y-2">
             <!-- 阶梯 1：多库检索 -->
             <div class="flex items-center justify-between rounded-xl border border-[#E5E7EB]/80 bg-[#FAF9F6] px-3.5 py-2 dark:border-white/[0.06] dark:bg-[#14171C]">
-              <span class="text-xs text-[#4B5563] dark:text-[#8A8F98]">多库检索</span>
+              <span class="text-xs text-[#4B5563] dark:text-[#8A8F98]">{{ t("public.landing.prisma.stepSearched") }}</span>
               <span class="font-mono text-sm font-semibold text-[#111827] tabular-nums dark:text-[#F7F8F8]">
-                {{ displaySearched.toLocaleString("en-US") }} <span class="font-sans text-[11px] font-normal text-[#6B7280] dark:text-[#717784]">篇</span>
+                {{ displaySearched.toLocaleString(locale === "en" ? "en-US" : "zh-CN") }} <span class="font-sans text-[11px] font-normal text-[#6B7280] dark:text-[#717784]">{{ t("public.landing.prisma.unitPapers") }}</span>
               </span>
             </div>
 
@@ -351,9 +377,9 @@ onBeforeUnmount(() => {
 
             <!-- 阶梯 2：自动去重 -->
             <div class="mx-1.5 flex items-center justify-between rounded-xl border border-[#E5E7EB]/80 bg-[#FAF9F6] px-3.5 py-2 dark:border-white/[0.06] dark:bg-[#14171C]">
-              <span class="text-xs text-[#4B5563] dark:text-[#8A8F98]">自动去重</span>
+              <span class="text-xs text-[#4B5563] dark:text-[#8A8F98]">{{ t("public.landing.prisma.stepDeduped") }}</span>
               <span class="font-mono text-sm font-semibold text-[#111827] tabular-nums dark:text-[#F7F8F8]">
-                {{ displayDeduped }} <span class="font-sans text-[11px] font-normal text-[#6B7280] dark:text-[#717784]">篇</span>
+                {{ displayDeduped }} <span class="font-sans text-[11px] font-normal text-[#6B7280] dark:text-[#717784]">{{ t("public.landing.prisma.unitPapers") }}</span>
               </span>
             </div>
 
@@ -374,9 +400,9 @@ onBeforeUnmount(() => {
 
             <!-- 阶梯 3：标题/摘要初筛 -->
             <div class="mx-3 flex items-center justify-between rounded-xl border border-[#E5E7EB]/80 bg-[#FAF9F6] px-3.5 py-2 dark:border-white/[0.06] dark:bg-[#14171C]">
-              <span class="text-xs text-[#4B5563] dark:text-[#8A8F98]">标题/摘要初筛</span>
+              <span class="text-xs text-[#4B5563] dark:text-[#8A8F98]">{{ t("public.landing.prisma.stepScreened") }}</span>
               <span class="font-mono text-sm font-semibold text-[#111827] tabular-nums dark:text-[#F7F8F8]">
-                {{ displayScreened }} <span class="font-sans text-[11px] font-normal text-[#6B7280] dark:text-[#717784]">篇</span>
+                {{ displayScreened }} <span class="font-sans text-[11px] font-normal text-[#6B7280] dark:text-[#717784]">{{ t("public.landing.prisma.unitPapers") }}</span>
               </span>
             </div>
 
@@ -403,7 +429,7 @@ onBeforeUnmount(() => {
                 class="inline-flex w-full items-center justify-center rounded-xl border border-[#10B981]/40 bg-[#EBFBF5] px-3 py-2 font-mono text-sm font-semibold text-[#0F4C3A] shadow-[0_6px_18px_-8px_rgba(16,185,129,0.4)] tabular-nums transition-transform duration-200 ease-out motion-reduce:transition-none dark:border-emerald-400/25 dark:bg-emerald-500/12 dark:text-emerald-300 dark:shadow-none"
                 :class="counterPulse ? 'scale-105' : 'scale-100'"
               >
-                最终纳入 {{ displayIncluded }} 篇
+                {{ t("public.landing.prisma.includedCounter", { n: displayIncluded }) }}
               </span>
             </div>
           </div>
@@ -411,7 +437,7 @@ onBeforeUnmount(() => {
           <!-- 底部四段转化收敛比例光条 -->
           <div class="mt-4 border-t border-[#E5E7EB]/80 pt-3 dark:border-white/[0.07]">
             <div class="flex items-center justify-between text-[11px] text-[#6B7280] dark:text-[#8A8F98]">
-              <span>{{ activeSourceId === "cnki" ? "中文库支持万方 BYOK / 知网题录与 PDF 导入" : "初筛收敛比例" }}</span>
+              <span>{{ activeSourceId === "cnki" ? t("public.landing.prisma.cnkiFootNote") : t("public.landing.prisma.convergenceRate") }}</span>
               <span class="font-mono font-semibold text-[#0F4C3A] tabular-nums dark:text-[#93B4FF]">{{ includedRatioPct }}%</span>
             </div>
             <div class="mt-1.5 grid grid-cols-4 gap-1" aria-hidden="true">
@@ -475,13 +501,13 @@ onBeforeUnmount(() => {
                 </p>
 
                 <p class="mt-1 text-xs leading-relaxed text-[#4B5563] dark:text-[#9CA3AF]">
-                  <span class="font-medium text-[#0F4C3A] dark:text-[#7AA2FF]">AI 初筛理由：</span>{{ paper.reason }}
+                  <span class="font-medium text-[#0F4C3A] dark:text-[#7AA2FF]">{{ t("public.landing.prisma.reasonPrefix") }}</span>{{ paper.reason }}
                 </p>
 
                 <div
                   class="mt-3 flex flex-wrap items-center gap-1.5"
                   role="group"
-                  :aria-label="`筛选决策：${paper.title}`"
+                  :aria-label="t('public.landing.prisma.decisionAria', { title: paper.title })"
                 >
                   <button
                     type="button"
@@ -496,7 +522,7 @@ onBeforeUnmount(() => {
                     @click="setVerdict(paper.id, 'include')"
                   >
                     <Check :size="12" aria-hidden="true" />
-                    纳入
+                    {{ t("public.landing.prisma.include") }}
                   </button>
 
                   <button
@@ -512,7 +538,7 @@ onBeforeUnmount(() => {
                     @click="setVerdict(paper.id, 'maybe')"
                   >
                     <HelpCircle :size="12" aria-hidden="true" />
-                    待定
+                    {{ t("public.landing.prisma.maybe") }}
                   </button>
 
                   <button
@@ -528,7 +554,7 @@ onBeforeUnmount(() => {
                     @click="setVerdict(paper.id, 'exclude')"
                   >
                     <X :size="12" aria-hidden="true" />
-                    排除
+                    {{ t("public.landing.prisma.exclude") }}
                   </button>
                 </div>
               </li>
@@ -574,7 +600,7 @@ onBeforeUnmount(() => {
                 "
               />
             </span>
-            <span>{{ deckPage === 0 ? "查看下一批 (1/2)" : "返回首批 (2/2)" }}</span>
+            <span>{{ deckPage === 0 ? t("public.landing.prisma.nextBatch") : t("public.landing.prisma.backToFirst") }}</span>
           </button>
 
           <button
@@ -585,7 +611,7 @@ onBeforeUnmount(() => {
             @click="toggleShowAll"
           >
             <Layers :size="12" aria-hidden="true" />
-            <span>{{ showAllPapers ? "收起为 2 张精选队列" : `展开全部 ${DEMO_SCREENING_PAPERS.length} 篇` }}</span>
+            <span>{{ showAllPapers ? t("public.landing.prisma.collapse") : t("public.landing.prisma.expandAll", { n: demoData.screeningPapers.length }) }}</span>
           </button>
         </div>
       </Motion>

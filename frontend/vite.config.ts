@@ -70,7 +70,14 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return;
-          if (id.includes("vue-router") || id.includes("pinia") || id.includes("/vue/") || id.includes("@vue/")) {
+          if (
+            id.includes("vue-router") ||
+            id.includes("vue-i18n") ||
+            id.includes("@intlify/") ||
+            id.includes("pinia") ||
+            id.includes("/vue/") ||
+            id.includes("@vue/")
+          ) {
             return "vendor-vue";
           }
           if (id.includes("lucide-vue-next")) {

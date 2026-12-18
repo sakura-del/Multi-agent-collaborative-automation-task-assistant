@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue";
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { Paperclip } from "lucide-vue-next";
 
 import { cn } from "@/lib/utils";
@@ -32,33 +33,44 @@ const props = withDefaults(
     multiple?: boolean;
     class?: HTMLAttributes["class"];
   }>(),
-  { placeholder: "未选择文件", multiple: false, class: undefined }
+  { placeholder: undefined, multiple: false, class: undefined }
 );
 
 // attrs（含 data-test / accept / @change / disabled）必须透传到 input，故禁用自动继承
 defineOptions({ inheritAttrs: false });
 
+const { t } = useI18n();
 const fileName = ref("");
+const selectedCount = ref(0);
 const input = ref<HTMLInputElement | null>(null);
 
 /** 仅用于展示选中文件名；父组件的 @change 会照常触发（同一元素上可挂多个监听器） */
 function trackName(event: Event) {
   const target = event.target as HTMLInputElement;
   const count = target.files?.length ?? 0;
+  selectedCount.value = count;
   if (count > 1) {
-    fileName.value = `已选择 ${count} 个文件`;
+    fileName.value = "";
   } else {
     fileName.value = target.files?.[0]?.name ?? "";
   }
 }
 
-const displayName = computed(() => fileName.value || props.placeholder);
+const resolvedPlaceholder = computed(() => props.placeholder ?? t("common.actions.noFileChosen"));
+const selectedSummary = computed(() => {
+  if (selectedCount.value > 1) {
+    return t("common.actions.filesSelected", { count: selectedCount.value });
+  }
+  return fileName.value;
+});
+const displayName = computed(() => selectedSummary.value || resolvedPlaceholder.value);
 
 // `ref` 不会透传给 input（组件 ref 拿到的是实例），故显式暴露
 defineExpose({
   /** 清空选择与展示（上传成功后调用，避免再选同一文件不触发 change） */
   reset() {
     fileName.value = "";
+    selectedCount.value = 0;
     if (input.value) {
       input.value.value = "";
     }
@@ -83,12 +95,12 @@ defineExpose({
       class="pointer-events-none inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium transition-colors peer-hover:bg-muted/60 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-background"
     >
       <Paperclip :size="14" aria-hidden="true" />
-      <span>选择文件</span>
+      <span>{{ t("common.actions.chooseFile") }}</span>
     </span>
     <span
       class="pointer-events-none min-w-0 max-w-52 truncate text-xs"
-      :class="fileName ? 'text-foreground' : 'text-muted-foreground'"
-      :title="fileName || undefined"
+      :class="selectedSummary ? 'text-foreground' : 'text-muted-foreground'"
+      :title="selectedSummary || undefined"
     >
       {{ displayName }}
     </span>

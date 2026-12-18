@@ -21,13 +21,19 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.core.config import get_settings, settings
 from app.core.exceptions import ValidationException
+from app.core.i18n import (
+    SupportedLocale,
+    render_reset_email,
+    render_verify_email,
+    resolve_locale,
+)
 from app.core.logging import get_logger
 from app.core.security import hash_password
 from app.db.models.email_token import EmailToken, EmailTokenPurpose
@@ -174,22 +180,6 @@ async def consume_email_token(
 # ===== 发信 =====
 
 
-def _verify_body(token: str, ttl_hours: int) -> str:
-    return (
-        "你好，请点击下面的链接完成邮箱验证：\n\n"
-        f"{_frontend_base_url()}/verify-email?token={token}\n\n"
-        f"该链接 {ttl_hours} 小时内有效，且只能使用一次。如非本人操作，请忽略本邮件。"
-    )
-
-
-def _reset_body(token: str, ttl_hours: int) -> str:
-    return (
-        "你好，我们收到了你的密码重置请求，请点击下面的链接设置新密码：\n\n"
-        f"{_frontend_base_url()}/reset-password?token={token}\n\n"
-        f"该链接 {ttl_hours} 小时内有效，且只能使用一次。如非本人操作，请忽略本邮件。"
-    )
-
-
 async def _deliver(sender: EmailSender, *, to: str, subject: str, body: str) -> bool:
     """发送邮件并兜住一切异常（邮件失败不得影响账号流程）。"""
     try:
@@ -200,7 +190,11 @@ async def _deliver(sender: EmailSender, *, to: str, subject: str, body: str) -> 
 
 
 async def issue_verification_email(
-    db: AsyncSession, user: User, sender: EmailSender | None = None
+    db: AsyncSession,
+    user: User,
+    sender: EmailSender | None = None,
+    *,
+    locale: SupportedLocale | None = None,
 ) -> bool:
     """给未验证用户签发并发送验证邮件；返回是否真的发送。
 
@@ -214,29 +208,37 @@ async def issue_verification_email(
     token = await _issue_token(
         db, user_id=user.id, purpose=EmailTokenPurpose.VERIFY, ttl_hours=ttl_hours
     )
+    target_locale = locale or resolve_locale(user_locale=getattr(user, "preferred_locale", None))
+    subject, body = render_verify_email(_frontend_base_url(), token, ttl_hours, target_locale)
     sent = await _deliver(
         sender or get_email_sender(),
         to=user.email,
-        subject="验证你的邮箱",
-        body=_verify_body(token, ttl_hours),
+        subject=subject,
+        body=body,
     )
     logger.info("verify_email_issued", user_id=str(user.id), email_sent=sent)
     return sent
 
 
 async def issue_password_reset_email(
-    db: AsyncSession, user: User, sender: EmailSender | None = None
+    db: AsyncSession,
+    user: User,
+    sender: EmailSender | None = None,
+    *,
+    locale: SupportedLocale | None = None,
 ) -> bool:
     """给用户签发并发送密码重置邮件；返回是否真的发送。"""
     ttl_hours = _ttl_hours("reset_token_ttl_hours")
     token = await _issue_token(
         db, user_id=user.id, purpose=EmailTokenPurpose.RESET, ttl_hours=ttl_hours
     )
+    target_locale = locale or resolve_locale(user_locale=getattr(user, "preferred_locale", None))
+    subject, body = render_reset_email(_frontend_base_url(), token, ttl_hours, target_locale)
     sent = await _deliver(
         sender or get_email_sender(),
         to=user.email,
-        subject="重置你的密码",
-        body=_reset_body(token, ttl_hours),
+        subject=subject,
+        body=body,
     )
     logger.info("password_reset_email_issued", user_id=str(user.id), email_sent=sent)
     return sent
@@ -252,6 +254,7 @@ async def issue_password_reset_email(
 )
 async def request_email_verification(
     payload: EmailVerificationRequest,
+    request: Request,
     db: DbDep,
     sender: SenderDep,
 ) -> LifecycleMessageOut:
@@ -266,6 +269,7 @@ async def request_email_verification(
     限制；枚举不存在的邮箱零发信、零成本差異。
     """
     cooldown = timedelta(seconds=settings.email.verification_resend_cooldown_seconds)
+    locale = resolve_locale(request.headers.get("accept-language"))
 
     result = await db.execute(select(User).where(func.lower(User.email) == payload.email.lower()))
     user = result.scalar_one_or_none()
@@ -274,8 +278,17 @@ async def request_email_verification(
         last_created = await token_repo.latest_created_at(user.id, EmailTokenPurpose.VERIFY)
         # 冷却判断放在时间线最前：now 必须晚于 last_created（同毫秒提交也算在冷却内）
         if last_created is None or datetime.now(UTC) - _as_utc(last_created) >= cooldown:
-            await issue_verification_email(db, user, sender=sender)
-    return LifecycleMessageOut(message=MSG_VERIFY_SENT)
+            await issue_verification_email(
+                db,
+                user,
+                sender=sender,
+                locale=resolve_locale(
+                    request.headers.get("accept-language"),
+                    getattr(user, "preferred_locale", None),
+                ),
+            )
+    msg = "Verification email sent. Please check your inbox." if locale == "en" else MSG_VERIFY_SENT
+    return LifecycleMessageOut(message=msg)
 
 
 @router.post(
@@ -305,6 +318,7 @@ async def confirm_email_verification(
 )
 async def request_password_reset(
     payload: PasswordResetRequest,
+    request: Request,
     db: DbDep,
     sender: SenderDep,
 ) -> LifecycleMessageOut:
@@ -313,10 +327,24 @@ async def request_password_reset(
     **恒定响应**：账号存在 / 不存在 / 已禁用一律返回同一状态码与同一响应体，
     仅「存在且启用」时才真的发信——攻击者无法据此枚举注册邮箱。
     """
+    locale = resolve_locale(request.headers.get("accept-language"))
     user = await UserRepository(db).get_by_email(payload.email)
     if user is not None and user.is_active:
-        await issue_password_reset_email(db, user, sender=sender)
-    return LifecycleMessageOut(message=MSG_RESET_REQUESTED)
+        await issue_password_reset_email(
+            db,
+            user,
+            sender=sender,
+            locale=resolve_locale(
+                request.headers.get("accept-language"),
+                getattr(user, "preferred_locale", None),
+            ),
+        )
+    msg = (
+        "If an account exists for that email, a password reset link has been sent."
+        if locale == "en"
+        else MSG_RESET_REQUESTED
+    )
+    return LifecycleMessageOut(message=msg)
 
 
 @router.post(

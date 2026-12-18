@@ -4,6 +4,7 @@
 // 安全设计：后端只在「创建」响应里返回一次明文 token，之后只能看到元信息；
 // 因此这里把「重新生成」明示为轮换（旧链接立即失效），不做不可实现的「再次查看链接」。
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { Check, Copy, Link2, Loader2, Share2, Trash2 } from "lucide-vue-next";
 
 import { MotionDialog } from "@/components/ui/dialog";
@@ -16,6 +17,7 @@ import type { TaskShareLink, TaskShareMeta } from "@/api/types";
 import { toastError, toastSuccess } from "@/lib/toast";
 
 const props = defineProps<{ taskId: string }>();
+const { t } = useI18n();
 
 const open = ref(false);
 const busy = ref(false);
@@ -29,15 +31,15 @@ const shareUrl = computed(() =>
   created.value ? `${window.location.origin}${created.value.share_path}` : "",
 );
 
-const EXPIRY_OPTIONS: readonly SelectOption[] = [
-  { value: "7", label: "7 天" },
-  { value: "30", label: "30 天" },
-  { value: "0", label: "长期有效" },
-];
+const expiryOptions = computed<readonly SelectOption[]>(() => [
+  { value: "7", label: t("tasks.share.days7") },
+  { value: "30", label: t("tasks.share.days30") },
+  { value: "0", label: t("tasks.share.permanent") },
+]);
 
 const expiryLabel = computed(() => {
   const days = Number.parseInt(expiresDays.value, 10);
-  return days === 0 ? "长期有效" : `${days} 天`;
+  return days === 0 ? t("tasks.share.permanent") : t("tasks.share.daysUnit", { days });
 });
 
 async function loadMeta(): Promise<void> {
@@ -65,9 +67,9 @@ async function generate(): Promise<void> {
     const days = Number.parseInt(expiresDays.value, 10);
     created.value = await createTaskShareLink(props.taskId, days > 0 ? days : null);
     meta.value = null;
-    toastSuccess("只读分享链接已生成，请立即复制");
+    toastSuccess(t("tasks.share.createdToast"));
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "生成分享链接失败";
+    error.value = err instanceof Error ? err.message : t("tasks.share.createFailed");
   } finally {
     busy.value = false;
   }
@@ -78,12 +80,12 @@ async function copyLink(): Promise<void> {
   try {
     await navigator.clipboard.writeText(shareUrl.value);
     copied.value = true;
-    toastSuccess("分享链接已复制");
+    toastSuccess(t("tasks.share.copiedToast"));
     window.setTimeout(() => {
       copied.value = false;
     }, 2000);
   } catch {
-    toastError("复制失败，请手动选中链接复制");
+    toastError(t("tasks.share.copyFailedToast"));
   }
 }
 
@@ -95,9 +97,9 @@ async function revoke(): Promise<void> {
     await revokeTaskShareLinks(props.taskId);
     created.value = null;
     await loadMeta();
-    toastSuccess("已撤销分享：旧链接立即失效");
+    toastSuccess(t("tasks.share.revokedToast"));
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "撤销分享链接失败";
+    error.value = err instanceof Error ? err.message : t("tasks.share.revokeFailed");
   } finally {
     busy.value = false;
   }
@@ -114,25 +116,24 @@ async function revoke(): Promise<void> {
     @click="openDialog"
   >
     <Share2 :size="14" aria-hidden="true" />
-    <span>分享</span>
+    <span>{{ t("tasks.share.button") }}</span>
   </Button>
 
   <MotionDialog
     v-model:open="open"
-    title="只读分享链接"
-    aria-label="只读分享链接"
+    :title="t('tasks.share.title')"
+    :aria-label="t('tasks.share.title')"
     :panel-attrs="{ 'data-test': 'task-share-dialog', class: 'p-4' }"
   >
     <p class="text-xs leading-relaxed text-muted-foreground">
-      分享页只展示综述正文、参考文献、句级核验与 PRISMA 筛选统计；不包含账号、任务配置、配额或
-      API 凭据。任何拿到链接的人都可以只读访问（可设有效期，可随时撤销）。
+      {{ t("tasks.share.description") }}
     </p>
 
     <ErrorBanner :message="error" class="mt-3" @dismiss="error = null" />
 
     <!-- 刚生成：展示一次性明文链接 -->
     <div v-if="created" class="mt-4 grid gap-2" data-test="share-created-panel">
-      <Label for="share-link">分享链接（只显示这一次，请立即复制）</Label>
+      <Label for="share-link">{{ t("tasks.share.createdLabel") }}</Label>
       <div class="flex flex-wrap items-center gap-2">
         <input
           id="share-link"
@@ -151,7 +152,7 @@ async function revoke(): Promise<void> {
         >
           <Check v-if="copied" :size="14" aria-hidden="true" />
           <Copy v-else :size="14" aria-hidden="true" />
-          {{ copied ? "已复制" : "复制" }}
+          {{ copied ? t("common.actions.copied") : t("common.actions.copy") }}
         </Button>
         <a
           :href="shareUrl"
@@ -159,10 +160,10 @@ async function revoke(): Promise<void> {
           rel="noopener noreferrer"
           class="text-xs text-primary underline underline-offset-2"
           data-test="share-open"
-        >新标签打开 ↗</a>
+        >{{ t("tasks.share.openNewTab") }}</a>
       </div>
       <p class="text-xs text-muted-foreground">
-        有效期：{{ created.expires_at ? created.expires_at.slice(0, 19).replace("T", " ") : "长期有效" }}
+        {{ t("tasks.share.expiresAtPrefix") }}{{ created.expires_at ? created.expires_at.slice(0, 19).replace("T", " ") : t("tasks.share.permanent") }}
       </p>
     </div>
 
@@ -173,26 +174,32 @@ async function revoke(): Promise<void> {
         class="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
         data-test="share-existing-panel"
       >
-        <p class="font-medium text-foreground">当前已有活跃分享链接</p>
+        <p class="font-medium text-foreground">{{ t("tasks.share.existingTitle") }}</p>
         <p class="mt-1 text-muted-foreground">
-          创建于 {{ meta.created_at ? meta.created_at.slice(0, 19).replace("T", " ") : "—" }} ·
-          已被浏览 {{ meta.view_count ?? 0 }} 次 ·
-          {{ meta.expires_at ? `到期 ${meta.expires_at.slice(0, 10)}` : "长期有效" }}
+          {{
+            t("tasks.share.existingMeta", {
+              created: meta.created_at ? meta.created_at.slice(0, 19).replace("T", " ") : "—",
+              views: meta.view_count ?? 0,
+              expiry: meta.expires_at
+                ? t("tasks.share.existingExpiryDate", { date: meta.expires_at.slice(0, 10) })
+                : t("tasks.share.permanent"),
+            })
+          }}
         </p>
         <p class="mt-1 text-muted-foreground">
-          出于安全考虑，已生成的链接无法再次查看明文；重新生成会立即吊销旧链接。
+          {{ t("tasks.share.existingSecurityNote") }}
         </p>
       </div>
 
       <div class="flex flex-wrap items-end gap-2">
         <div class="grid gap-1.5">
-          <Label for="share-expiry">有效期</Label>
+          <Label for="share-expiry">{{ t("tasks.share.expiry") }}</Label>
           <Select
             id="share-expiry"
             :model-value="expiresDays"
-            :options="EXPIRY_OPTIONS"
+            :options="expiryOptions"
             test-id="share-expiry-select"
-            aria-label="有效期"
+            :aria-label="t('tasks.share.expiry')"
             size="md"
             placement="top"
             class="min-w-[116px]"
@@ -209,7 +216,11 @@ async function revoke(): Promise<void> {
         >
           <Loader2 v-if="busy" :size="14" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <Link2 v-else :size="14" aria-hidden="true" />
-          {{ meta?.exists ? "重新生成（轮换）" : `生成「${expiryLabel}」链接` }}
+          {{
+            meta?.exists
+              ? t("tasks.share.rotate")
+              : t("tasks.share.generate", { expiry: expiryLabel })
+          }}
         </Button>
         <Button
           v-if="meta?.exists"
@@ -222,7 +233,7 @@ async function revoke(): Promise<void> {
           @click="revoke"
         >
           <Trash2 :size="14" aria-hidden="true" />
-          撤销分享
+          {{ t("tasks.share.revoke") }}
         </Button>
       </div>
     </div>

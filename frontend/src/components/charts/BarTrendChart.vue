@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 
 export interface BarTrendItem {
   key: string;
@@ -21,11 +22,13 @@ const props = withDefaults(
   }>(),
   {
     height: 168,
-    totalLabel: "总量",
-    primaryLabel: "核心",
     clickable: false,
   },
 );
+
+const { t } = useI18n();
+const totalLabelText = computed(() => props.totalLabel ?? t("research.charts.barTotal"));
+const primaryLabelText = computed(() => props.primaryLabel ?? t("research.charts.barPrimary"));
 
 const emit = defineEmits<{
   (event: "select", key: string): void;
@@ -111,17 +114,17 @@ function formatCompact(value: number): string {
       <div class="flex items-center gap-3">
         <span class="inline-flex items-center gap-1.5">
           <span class="size-2 rounded-xs bg-primary" aria-hidden="true" />
-          {{ hasPrimarySeries ? props.primaryLabel : props.totalLabel }}
+          {{ hasPrimarySeries ? primaryLabelText : totalLabelText }}
         </span>
         <span v-if="hasPrimarySeries" class="inline-flex items-center gap-1.5">
           <span class="size-2 rounded-xs bg-primary/25" aria-hidden="true" />
-          {{ props.totalLabel }}
+          {{ totalLabelText }}
         </span>
       </div>
       <div v-if="hoveredBar" class="font-medium text-foreground tabular-nums">
         {{ hoveredBar.label }} · {{ formatCompact(hoveredBar.total) }}
         <template v-if="hasPrimarySeries && typeof hoveredBar.primary === 'number'">
-          ({{ props.primaryLabel }} {{ formatCompact(hoveredBar.primary) }})
+          ({{ primaryLabelText }} {{ formatCompact(hoveredBar.primary) }})
         </template>
         <template v-if="hoveredBar.meta"> · {{ hoveredBar.meta }}</template>
       </div>
@@ -131,7 +134,7 @@ function formatCompact(value: number): string {
       :viewBox="`0 0 ${chartWidth} ${props.height}`"
       class="w-full overflow-visible"
       role="img"
-      :aria-label="props.totalLabel"
+      :aria-label="totalLabelText"
     >
       <!-- 水平参考线与 Y 轴刻度 -->
       <g v-for="tick in yTicks" :key="tick.ratio">

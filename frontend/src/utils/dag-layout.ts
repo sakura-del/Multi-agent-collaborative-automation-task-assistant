@@ -1,4 +1,5 @@
 import type { PlanNode, SubtaskStatus } from "@/api/types";
+import { t } from "@/i18n";
 
 // DAG 几何：固定节点尺寸，按拓扑深度分列、同层按出现次序分行（确定性、不受状态影响）
 export const DAG_NODE_WIDTH = 200;
@@ -166,20 +167,6 @@ export function layoutDagAdaptive(
   };
 }
 
-const STATUS_LABELS: Record<SubtaskStatus, string> = {
-  pending: "待调度",
-  ready: "就绪",
-  running: "执行中",
-  validating: "校验中",
-  completed: "已完成",
-  failed: "失败",
-  retrying: "重试中",
-  waiting_human: "待人工介入",
-  paused: "已暂停",
-  terminated: "已终止",
-  cancelled: "已取消",
-};
-
 const STATUS_TONES: Record<SubtaskStatus, string> = {
   pending: "neutral",
   ready: "neutral",
@@ -194,8 +181,25 @@ const STATUS_TONES: Record<SubtaskStatus, string> = {
   cancelled: "neutral",
 };
 
+const KNOWN_SUBTASK_STATUSES: ReadonlySet<string> = new Set([
+  "pending",
+  "ready",
+  "running",
+  "validating",
+  "completed",
+  "failed",
+  "retrying",
+  "waiting_human",
+  "paused",
+  "terminated",
+  "cancelled",
+]);
+
 export function nodeStatusLabel(status: SubtaskStatus | undefined): string {
-  return status ? STATUS_LABELS[status] ?? status : "待调度";
+  if (!status) {
+    return t("tasks.dag.status.pending");
+  }
+  return KNOWN_SUBTASK_STATUSES.has(status) ? t(`tasks.dag.status.${status}`) : status;
 }
 
 export function nodeStatusTone(status: SubtaskStatus | undefined): string {
@@ -204,7 +208,11 @@ export function nodeStatusTone(status: SubtaskStatus | undefined): string {
 
 /** 无障碍标签：状态必须在标签里可区分（测试与读屏都依赖它） */
 export function nodeAriaLabel(nodeId: string, title: string, status: SubtaskStatus | undefined): string {
-  return `节点 ${nodeId} ${title}（${nodeStatusLabel(status)}）`;
+  return t("tasks.dag.ariaLabel", {
+    id: nodeId,
+    title,
+    status: nodeStatusLabel(status),
+  });
 }
 
 /** 内容包围盒，用于"适应窗口" */

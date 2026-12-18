@@ -5,6 +5,7 @@
  * - 拖拽文件夹：优先通过 `DataTransferItem.webkitGetAsEntry()` 递归遍历；
  * - 单元测试 / 无 webkitGetAsEntry 环境：平滑回退读取 `dataTransfer.files`。
  */
+import { t } from "@/i18n";
 
 export const MAX_BATCH_FILES = 50;
 
@@ -125,15 +126,18 @@ export function filterSupportedFiles(
     seen.add(dedupKey);
 
     if (!acceptedExtensions.includes(extensionOf(file.name))) {
-      skipped.push({ name: file.name, reason: "格式不支持" });
+      skipped.push({ name: file.name, reason: t("common.fileDrop.unsupportedFormat") });
       continue;
     }
     if (file.size > maxBytes) {
-      skipped.push({ name: file.name, reason: "超过 30 MB 上限" });
+      skipped.push({ name: file.name, reason: t("common.fileDrop.exceedsLimit") });
       continue;
     }
     if (valid.length >= maxCount) {
-      skipped.push({ name: file.name, reason: `单批最多 ${maxCount} 个文件` });
+      skipped.push({
+        name: file.name,
+        reason: t("common.fileDrop.tooManyFiles", { max: maxCount }),
+      });
       continue;
     }
     valid.push(file);

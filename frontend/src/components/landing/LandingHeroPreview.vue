@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { CheckCircle2, FileSearch } from "lucide-vue-next";
 import { Motion } from "motion-v";
 
 import { LANDING_SPRING, useLandingMotion } from "./useLandingMotion";
+
+const { t } = useI18n();
 
 const emit = defineEmits<{
   (event: "inspect", citationIndex: number): void;
@@ -22,34 +25,32 @@ interface HeroClaimSlide {
   verifyBadge: string;
 }
 
-const HERO_SLIDES: readonly HeroClaimSlide[] = [
+const heroSlides = computed<readonly HeroClaimSlide[]>(() => [
   {
     index: 1,
-    prefix: "在本系统性文献综述中，引入句级证据绑定与外部题录核验后，模型生成文本的不可追溯引用率由 ",
-    metricFrom: "18.6%",
-    connector: " 显著下降至 ",
-    metricHighlight: "1.2%",
-    suffix: "。",
-    locator: "ACL 2025 · Section 5.1 · p. 1142",
-    paperTitle:
-      "Evaluating Faithfulness and Citation Grounding in Retrieval-Augmented Literature Synthesis",
-    paperMeta: "— Lin Y, Chen W, Patel R (ACL Findings) · Crossref 双库核验",
-    verifyBadge: "98.8% 引文实证核验",
+    prefix: t("public.landing.hero.slide1.prefix"),
+    metricFrom: t("public.landing.hero.slide1.metricFrom"),
+    connector: t("public.landing.hero.slide1.connector"),
+    metricHighlight: t("public.landing.hero.slide1.metricHighlight"),
+    suffix: t("public.landing.hero.slide1.suffix"),
+    locator: t("public.landing.hero.slide1.locator"),
+    paperTitle: t("public.landing.hero.slide1.paperTitle"),
+    paperMeta: t("public.landing.hero.slide1.paperMeta"),
+    verifyBadge: t("public.landing.hero.slide1.verifyBadge"),
   },
   {
     index: 2,
-    prefix: "针对 12 项临床系统综述共 14,380 条题录的回溯评估表明，多智能体分工辩论初筛在保持 ",
-    metricFrom: "97.4%",
-    connector: " 高召回率下将人工审阅工时降低 ",
-    metricHighlight: "68.2%",
-    suffix: "。",
-    locator: "JBI 2025 · Section 3.3 · p. 7",
-    paperTitle:
-      "Automated PRISMA 2020 Screening via Multi-Agent Deliberation and Active Prioritization",
-    paperMeta: "— Zhou H, Miller K, Sato T (JBI) · PubMed + Crossref 核验",
-    verifyBadge: "97.4% 召回实证核验",
+    prefix: t("public.landing.hero.slide2.prefix"),
+    metricFrom: t("public.landing.hero.slide2.metricFrom"),
+    connector: t("public.landing.hero.slide2.connector"),
+    metricHighlight: t("public.landing.hero.slide2.metricHighlight"),
+    suffix: t("public.landing.hero.slide2.suffix"),
+    locator: t("public.landing.hero.slide2.locator"),
+    paperTitle: t("public.landing.hero.slide2.paperTitle"),
+    paperMeta: t("public.landing.hero.slide2.paperMeta"),
+    verifyBadge: t("public.landing.hero.slide2.verifyBadge"),
   },
-] as const;
+]);
 
 const { reduced, skipEntranceMotion } = useLandingMotion();
 
@@ -61,7 +62,7 @@ const badgePop = ref(false);
 let popTimer: ReturnType<typeof setTimeout> | null = null;
 
 const currentSlide = computed<HeroClaimSlide>(
-  () => HERO_SLIDES.find((slide) => slide.index === activeIndex.value) ?? HERO_SLIDES[0],
+  () => heroSlides.value.find((slide) => slide.index === activeIndex.value) ?? heroSlides.value[0],
 );
 
 function selectSlide(next: 1 | 2) {
@@ -167,7 +168,7 @@ onBeforeUnmount(() => {
           </button>
 
           <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB]/70 pt-2.5 text-[11px] text-[#6B7280] dark:border-white/[0.08] dark:text-[#8A8F98]">
-            <div class="inline-flex items-center gap-1.5" role="group" aria-label="切换首屏实证句示例">
+            <div class="inline-flex items-center gap-1.5" role="group" :aria-label="t('public.landing.hero.previewSwitchAria')">
               <button
                 type="button"
                 data-test="hero-claim-switch-1"
@@ -198,7 +199,7 @@ onBeforeUnmount(() => {
               </button>
               <span class="ml-0.5 hidden items-center gap-1 font-medium text-[#0F4C3A] sm:inline-flex dark:text-[#8FAFFF]">
                 <FileSearch :size="12" aria-hidden="true" />
-                句级锚定
+                {{ t("public.landing.hero.sentenceGrounding") }}
               </span>
             </div>
 
@@ -208,7 +209,7 @@ onBeforeUnmount(() => {
               @click="emit('inspect', currentSlide.index)"
             >
               <span class="relative">
-                定位完整综述与原文
+                {{ t("public.landing.hero.locateFull") }}
                 <span
                   aria-hidden="true"
                   class="absolute inset-x-0 -bottom-0.5 h-px origin-left scale-x-0 bg-current transition-transform duration-200 ease-out group-hover/link:scale-x-100 motion-reduce:transition-none"

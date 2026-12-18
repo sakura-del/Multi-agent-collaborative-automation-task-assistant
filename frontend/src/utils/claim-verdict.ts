@@ -6,8 +6,10 @@
  * 不把「看不懂的判定」伪装成 supported。
  */
 import type { ClaimCheckResult, ClaimVerdict, EvidenceLocator } from "@/api/types";
+import { isEnglishLocale } from "@/i18n";
 
-export const CLAIM_VERDICT_LABELS: Record<ClaimVerdict, string> = {
+/* i18n-ignore-start */
+const CLAIM_VERDICT_LABELS_ZH: Record<ClaimVerdict, string> = {
   supported: "支持",
   weakly_supported: "弱支持",
   overstated: "夸大",
@@ -15,6 +17,25 @@ export const CLAIM_VERDICT_LABELS: Record<ClaimVerdict, string> = {
   contradicted: "矛盾",
   unverifiable: "无法核验",
 };
+/* i18n-ignore-end */
+
+const CLAIM_VERDICT_LABELS_EN: Record<ClaimVerdict, string> = {
+  supported: "Supported",
+  weakly_supported: "Weak Support",
+  overstated: "Overstated",
+  misrepresented: "Misrepresented",
+  contradicted: "Contradicted",
+  unverifiable: "Unverifiable",
+};
+
+export const CLAIM_VERDICT_LABELS: Record<ClaimVerdict, string> = new Proxy(
+  CLAIM_VERDICT_LABELS_ZH,
+  {
+    get(_, prop: ClaimVerdict) {
+      return (isEnglishLocale() ? CLAIM_VERDICT_LABELS_EN : CLAIM_VERDICT_LABELS_ZH)[prop];
+    },
+  },
+);
 
 /** 徽章配色：只有 contradicted 用强警示，其余按严重度递减 */
 export const CLAIM_VERDICT_TONES: Record<ClaimVerdict, string> = {
@@ -69,7 +90,11 @@ export function formatEvidenceLocator(locator?: EvidenceLocator | null): string 
   if (locator.page_start) {
     const end =
       locator.page_end && locator.page_end > locator.page_start ? `–${locator.page_end}` : "";
-    parts.push(`PDF 第 ${locator.page_start}${end} 页`);
+    parts.push(
+      isEnglishLocale()
+        ? `PDF p. ${locator.page_start}${end}`
+        : `PDF 第 ${locator.page_start}${end} 页`, // i18n-ignore
+    );
   }
   if (locator.section_title) parts.push(locator.section_title);
   if (locator.table_ref) parts.push(locator.table_ref);

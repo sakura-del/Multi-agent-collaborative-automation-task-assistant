@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -28,11 +29,14 @@ const props = withDefaults(
   {
     testid: "error-banner",
     retryable: false,
-    retryLabel: "重试",
+    retryLabel: undefined,
     retrying: false,
     class: undefined,
   },
 );
+
+const { t } = useI18n();
+const resolvedRetryLabel = computed(() => props.retryLabel ?? t("common.actions.retry"));
 
 const emit = defineEmits<{
   (event: "dismiss"): void;
@@ -86,7 +90,7 @@ function onUpdateOpen(open: boolean) {
         :disabled="props.retrying"
         @click="emit('retry')"
       >
-        {{ props.retrying ? "重试中…" : props.retryLabel }}
+        {{ props.retrying ? t("common.actions.retrying") : resolvedRetryLabel }}
       </Button>
       <slot name="action" />
     </template>

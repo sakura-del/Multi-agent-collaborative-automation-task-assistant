@@ -1,32 +1,65 @@
+import { isEnglishLocale } from "@/i18n";
+
 /**
- * 英文枚举 → 中文文案（Issue #78 #6）。
+ * 英文枚举 → 界面展示文案（Issue #78 #6 + i18n 双语支持）。
  *
- * 为什么集中在一个文件：
- * - CSL 编号/排序/locale、文献类型、反馈分类、任务事件类型在多个页面重复出现；
- * - 各页面各写一份映射必然漂移（一处改中文、另一处继续露英文）；
- * - 后端契约里这些字段仍是英文值（不改后端），只在展示层翻译。
- *
- * 未知值一律回退原值（不要吞成空串：未知枚举比英文更值得被看见）。
+ * - 默认返回中文，英文模式下动态返回对应英文学术表达；
+ * - 未知值一律回退原值。
  */
 
-export const CSL_NUMBERING_LABELS: Record<string, string> = {
+/* i18n-ignore-start */
+const CSL_NUMBERING_LABELS_ZH: Record<string, string> = {
   "citation-number": "顺序编码",
   none: "无编号",
 };
+/* i18n-ignore-end */
+const CSL_NUMBERING_LABELS_EN: Record<string, string> = {
+  "citation-number": "Numeric",
+  none: "Unnumbered",
+};
+export const CSL_NUMBERING_LABELS: Record<string, string> = new Proxy(CSL_NUMBERING_LABELS_ZH, {
+  get(_, prop: string) {
+    return (isEnglishLocale() ? CSL_NUMBERING_LABELS_EN : CSL_NUMBERING_LABELS_ZH)[prop];
+  },
+});
 
-export const CSL_ORDERING_LABELS: Record<string, string> = {
+/* i18n-ignore-start */
+const CSL_ORDERING_LABELS_ZH: Record<string, string> = {
   "citation-order": "按引用顺序",
   "author-date": "著者-出版年",
 };
+/* i18n-ignore-end */
+const CSL_ORDERING_LABELS_EN: Record<string, string> = {
+  "citation-order": "Citation order",
+  "author-date": "Author-date",
+};
+export const CSL_ORDERING_LABELS: Record<string, string> = new Proxy(CSL_ORDERING_LABELS_ZH, {
+  get(_, prop: string) {
+    return (isEnglishLocale() ? CSL_ORDERING_LABELS_EN : CSL_ORDERING_LABELS_ZH)[prop];
+  },
+});
 
-export const LOCALE_LABELS: Record<string, string> = {
+/* i18n-ignore-start */
+const LOCALE_LABELS_ZH: Record<string, string> = {
   "zh-CN": "中文",
   "en-US": "英文（美国）",
   "en-GB": "英文（英国）",
 };
+/* i18n-ignore-end */
+const LOCALE_LABELS_EN: Record<string, string> = {
+  "zh-CN": "Chinese (zh-CN)",
+  "en-US": "English (US)",
+  "en-GB": "English (UK)",
+};
+export const LOCALE_LABELS: Record<string, string> = new Proxy(LOCALE_LABELS_ZH, {
+  get(_, prop: string) {
+    return (isEnglishLocale() ? LOCALE_LABELS_EN : LOCALE_LABELS_ZH)[prop];
+  },
+});
 
-/** CSL 文献类型（`CslItem.type`）→ 中文。 */
-export const CSL_TYPE_LABELS: Record<string, string> = {
+/** CSL 文献类型（`CslItem.type`）→ 展示文案。 */
+/* i18n-ignore-start */
+const CSL_TYPE_LABELS_ZH: Record<string, string> = {
   article: "期刊论文",
   "article-journal": "期刊论文",
   "article-magazine": "期刊论文",
@@ -46,17 +79,60 @@ export const CSL_TYPE_LABELS: Record<string, string> = {
   "post-weblog": "网页",
   dataset: "数据集",
 };
+/* i18n-ignore-end */
+const CSL_TYPE_LABELS_EN: Record<string, string> = {
+  article: "Journal Article",
+  "article-journal": "Journal Article",
+  "article-magazine": "Magazine Article",
+  "article-newspaper": "Newspaper Article",
+  "paper-conference": "Conference Paper",
+  "article-conference": "Conference Paper",
+  thesis: "Thesis",
+  book: "Book",
+  "book-section": "Book Section",
+  chapter: "Book Chapter",
+  report: "Report",
+  speech: "Presentation",
+  patent: "Patent",
+  standard: "Standard",
+  manuscript: "Preprint",
+  webpage: "Web Page",
+  "post-weblog": "Web Article",
+  dataset: "Dataset",
+};
+export const CSL_TYPE_LABELS: Record<string, string> = new Proxy(CSL_TYPE_LABELS_ZH, {
+  get(_, prop: string) {
+    return (isEnglishLocale() ? CSL_TYPE_LABELS_EN : CSL_TYPE_LABELS_ZH)[prop];
+  },
+});
 
-/** 站内反馈分类（Issue #8）→ 中文。 */
-export const FEEDBACK_CATEGORY_LABELS: Record<string, string> = {
+/** 站内反馈分类（Issue #8）→ 展示文案。 */
+/* i18n-ignore-start */
+const FEEDBACK_CATEGORY_LABELS_ZH: Record<string, string> = {
   bug: "缺陷反馈",
   feature: "功能建议",
   ux: "体验优化",
   other: "其他",
 };
+/* i18n-ignore-end */
+const FEEDBACK_CATEGORY_LABELS_EN: Record<string, string> = {
+  bug: "Bug Report",
+  feature: "Feature Request",
+  ux: "UX Polish",
+  other: "Other",
+};
+export const FEEDBACK_CATEGORY_LABELS: Record<string, string> = new Proxy(
+  FEEDBACK_CATEGORY_LABELS_ZH,
+  {
+    get(_, prop: string) {
+      return (isEnglishLocale() ? FEEDBACK_CATEGORY_LABELS_EN : FEEDBACK_CATEGORY_LABELS_ZH)[prop];
+    },
+  },
+);
 
-/** 任务事件类型（`TaskEvent.event_type`）→ 中文，覆盖 TaskLog 与任务详情时间线。 */
-export const TASK_EVENT_LABELS: Record<string, string> = {
+/** 任务事件类型（`TaskEvent.event_type`）→ 展示文案，覆盖 TaskLog 与任务详情时间线。 */
+/* i18n-ignore-start */
+const TASK_EVENT_LABELS_ZH: Record<string, string> = {
   task_created: "任务创建",
   plan_ready: "规划就绪",
   plan_progress: "规划进度",
@@ -77,6 +153,33 @@ export const TASK_EVENT_LABELS: Record<string, string> = {
   stage_progress: "阶段进度",
   ready: "已就绪",
 };
+/* i18n-ignore-end */
+const TASK_EVENT_LABELS_EN: Record<string, string> = {
+  task_created: "Task Created",
+  plan_ready: "Plan Ready",
+  plan_progress: "Planning Progress",
+  plan_approved: "Plan Approved",
+  task_status: "Task Status Changed",
+  task_waiting_human: "Awaiting Intervention",
+  task_completed: "Task Completed",
+  task_failed: "Task Failed",
+  task_cancelled: "Task Cancelled",
+  subtask_state_transition: "Subtask Transition",
+  subtask_status: "Subtask Status",
+  subtask_started: "Subtask Started",
+  subtask_completed: "Subtask Completed",
+  subtask_failed: "Subtask Failed",
+  node_status: "Node Status",
+  node_completed: "Node Completed",
+  node_failed: "Node Failed",
+  stage_progress: "Stage Progress",
+  ready: "Ready",
+};
+export const TASK_EVENT_LABELS: Record<string, string> = new Proxy(TASK_EVENT_LABELS_ZH, {
+  get(_, prop: string) {
+    return (isEnglishLocale() ? TASK_EVENT_LABELS_EN : TASK_EVENT_LABELS_ZH)[prop];
+  },
+});
 
 /** 取映射文案；空值显示占位符，未知值保留原值便于发现遗漏。 */
 export function enumLabel(

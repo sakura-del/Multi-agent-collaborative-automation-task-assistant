@@ -19,6 +19,7 @@
  * `byok-provider-<provider>-<model>` / `byok-top-user-<username>` / `byok-empty`。
  */
 import { computed, defineComponent, h, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { RefreshCw, ShieldCheck } from "lucide-vue-next";
 
 import { getByokOverview } from "@/api/admin";
@@ -33,8 +34,10 @@ import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
 import { useAnimatedNumber } from "@/composables/useAnimatedNumber";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
+import { getCurrentLocale } from "@/i18n";
 import { toastSuccess } from "@/lib/toast";
 
+const { locale, t } = useI18n();
 const overview = ref<ByokOverview | null>(null);
 // 与后台管理（/admin）统一默认统计近 7 天窗口（Issue #56）
 const days = ref(7);
@@ -74,18 +77,20 @@ const isEmpty = computed(() => (overview.value?.totals.tasks ?? 0) === 0);
 /** 趋势只画最近 14 天：90 天全画在行内会变成噪音，完整数据在接口里。 */
 const trend = computed(() => (overview.value?.trend ?? []).slice(-14));
 
-const trendBars = computed<BarTrendItem[]>(() =>
-  trend.value.map((point) => ({
+const trendBars = computed<BarTrendItem[]>(() => {
+  void locale.value;
+  return trend.value.map((point) => ({
     key: point.date,
     label: point.date.slice(5),
     total: point.tokens,
     primary: point.byok_tokens,
-    meta: `${point.byok_tasks}/${point.tasks} 任务`,
+    meta: t("settings.admin.byok.trend.pointMeta", { byok: point.byok_tasks, total: point.tasks }),
     testid: `byok-trend-row-${point.date}`,
-  })),
-);
+  }));
+});
 
 const costSegments = computed<DonutSegment[]>(() => {
+  void locale.value;
   const c = overview.value?.cost;
   if (!c) return [];
   const byok = Number(c.byok ?? 0);
@@ -94,14 +99,14 @@ const costSegments = computed<DonutSegment[]>(() => {
   return [
     {
       id: "byok",
-      label: "用户自费 (BYOK)",
+      label: t("settings.admin.byok.cost.donutByok"),
       value: byok,
       color: "var(--primary)",
       hint: formatUsd(c.byok),
     },
     {
       id: "platform",
-      label: "平台承担",
+      label: t("settings.admin.byok.cost.donutPlatform"),
       value: platform,
       color: "var(--muted-foreground)",
       hint: formatUsd(c.platform),
@@ -114,13 +119,14 @@ function percent(value: number | undefined): string {
 }
 
 function formatTokens(tokens: number): string {
-  return tokens.toLocaleString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return tokens.toLocaleString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 
 /** 金额：小额 6 位、大额 4 位；null 是「未收录单价」，不是 0。 */
 function formatUsd(value: string | null | undefined): string {
   if (value === null || value === undefined) {
-    return "未收录单价";
+    return t("settings.admin.byok.cost.unpriced");
   }
   const amount = Number(value);
   if (!Number.isFinite(amount)) {
@@ -132,7 +138,10 @@ function formatUsd(value: string | null | undefined): string {
 function formatDate(value: string | null): string {
   if (!value) return "—";
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleDateString("zh-CN");
+  const activeLocale = locale.value || getCurrentLocale();
+  return Number.isNaN(parsed.getTime())
+    ? "—"
+    : parsed.toLocaleDateString(activeLocale === "en" ? "en-US" : "zh-CN");
 }
 
 async function load(manual = false): Promise<void> {
@@ -141,10 +150,10 @@ async function load(manual = false): Promise<void> {
   try {
     overview.value = await getByokOverview(days.value);
     if (manual) {
-      toastSuccess("已更新 BYOK 统计");
+      toastSuccess(t("settings.admin.byok.refreshedToast"));
     }
   } catch (err) {
-    error.value = (err as Error).message || "看板加载失败";
+    error.value = (err as Error).message || t("settings.admin.byok.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -162,9 +171,9 @@ onMounted(() => void load(false));
 <template>
   <section>
     <PageHeader
-      eyebrow="管理后台 · 自带模型"
-      title="BYOK 渗透率"
-      description="用户自带模型的接入与使用情况。只统计窗口内数据，管理员可见。"
+      :eyebrow="t('settings.admin.byok.eyebrow')"
+      :title="t('settings.admin.byok.title')"
+      :description="t('settings.admin.byok.description')"
     >
       <div class="flex items-center gap-2">
         <div class="flex rounded-md border border-border p-0.5">
@@ -178,7 +187,7 @@ onMounted(() => void load(false));
             class="h-7 px-2 text-xs"
             @click="selectDays(option)"
           >
-            {{ option }} 天
+            {{ t("settings.admin.byok.daysOption", { n: option }) }}
           </Button>
         </div>
         <Button
@@ -194,7 +203,7 @@ onMounted(() => void load(false));
             :class="loading ? 'animate-spin motion-reduce:animate-none' : ''"
             aria-hidden="true"
           />
-          {{ loading ? "刷新中…" : "刷新" }}
+          {{ loading ? t("settings.admin.byok.refreshing") : t("settings.admin.byok.refresh") }}
         </Button>
       </div>
     </PageHeader>
@@ -202,7 +211,7 @@ onMounted(() => void load(false));
     <ErrorBanner :message="error" testid="byok-error" @dismiss="error = ''" />
 
     <!-- 延迟骨架屏：匹配 4 卡渗透率 KPI + 成本与双栏图表 -->
-    <div v-if="showSkeleton && !overview" class="mt-3 space-y-3" aria-busy="true" aria-label="加载中">
+    <div v-if="showSkeleton && !overview" class="mt-3 space-y-3" aria-busy="true" :aria-label="t('settings.admin.byok.loadingAria')">
       <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div
           v-for="idx in 4"
@@ -222,39 +231,39 @@ onMounted(() => void load(false));
     <EmptyState
       v-else-if="!loading && !showSkeleton && overview && isEmpty"
       data-test="byok-empty"
-      title="窗口内还没有任务"
-      description="等有任务跑过之后，这里会显示 BYOK 任务占比与用户渗透率。"
+      :title="t('settings.admin.byok.emptyTitle')"
+      :description="t('settings.admin.byok.emptyDesc')"
     />
 
     <template v-else-if="overview">
       <!-- 四个渗透率：每个数字都带分母，避免「0%」歧义 -->
       <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <AnimatedPercentStatCard
-          label="BYOK 任务占比"
+          :label="t('settings.admin.byok.kpi.taskShare')"
           :share="overview.totals.byok_task_share"
           value-testid="byok-task-share"
-          :hint="`${overview.totals.byok_tasks} / ${overview.totals.tasks} 个任务`"
+          :hint="t('settings.admin.byok.kpi.taskShareHint', { byok: overview.totals.byok_tasks, total: overview.totals.tasks })"
         />
 
         <AnimatedPercentStatCard
-          label="BYOK Token 占比"
+          :label="t('settings.admin.byok.kpi.tokenShare')"
           :share="overview.totals.byok_token_share"
           value-testid="byok-token-share"
-          :hint="`${formatTokens(overview.totals.byok_tokens)} / ${formatTokens(overview.totals.tokens)} tokens`"
+          :hint="t('settings.admin.byok.kpi.tokenShareHint', { byok: formatTokens(overview.totals.byok_tokens), total: formatTokens(overview.totals.tokens) })"
         />
 
         <AnimatedPercentStatCard
-          label="BYOK 用户渗透率"
+          :label="t('settings.admin.byok.kpi.userPenetration')"
           :share="overview.users.byok_penetration"
           value-testid="byok-user-penetration"
-          :hint="`跑过 BYOK：${overview.users.byok_active} / 活跃 ${overview.users.active} 人`"
+          :hint="t('settings.admin.byok.kpi.userPenetrationHint', { byok: overview.users.byok_active, active: overview.users.active })"
         />
 
         <AnimatedPercentStatCard
-          label="有凭据用户占比"
+          :label="t('settings.admin.byok.kpi.credPenetration')"
           :share="overview.users.credential_penetration"
           value-testid="byok-credential-penetration"
-          :hint="`有凭据：${overview.users.with_credentials} / 活跃 ${overview.users.active} 人`"
+          :hint="t('settings.admin.byok.kpi.credPenetrationHint', { withCreds: overview.users.with_credentials, active: overview.users.active })"
         />
       </div>
 
@@ -265,15 +274,15 @@ onMounted(() => void load(false));
       >
         <span class="inline-flex items-center gap-1 font-medium text-foreground">
           <ShieldCheck :size="13" aria-hidden="true" />
-          凭据 {{ overview.credentials.total }} 把
+          {{ t("settings.admin.byok.credentialsSummary.total", { n: overview.credentials.total }) }}
         </span>
-        <span>可用 {{ overview.credentials.active }}</span>
+        <span>{{ t("settings.admin.byok.credentialsSummary.active", { n: overview.credentials.active }) }}</span>
         <span :class="overview.credentials.invalid > 0 ? 'text-warning' : ''">
-          失效 {{ overview.credentials.invalid }}
+          {{ t("settings.admin.byok.credentialsSummary.invalid", { n: overview.credentials.invalid }) }}
         </span>
-        <span>已停用 {{ overview.credentials.disabled }}</span>
+        <span>{{ t("settings.admin.byok.credentialsSummary.disabled", { n: overview.credentials.disabled }) }}</span>
         <span class="ml-auto">
-          有可用凭据的用户：{{ overview.users.with_active_credentials }}
+          {{ t("settings.admin.byok.credentialsSummary.usersWithActive", { n: overview.users.with_active_credentials }) }}
         </span>
       </div>
 
@@ -281,21 +290,21 @@ onMounted(() => void load(false));
       <div class="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-stretch">
         <div data-test="byok-cost" class="grid gap-2 sm:grid-cols-3">
           <StatCard
-            label="用户自费成本（估算）"
+            :label="t('settings.admin.byok.cost.byokLabel')"
             size="md"
             :value="formatUsd(overview.cost.byok)"
             value-testid="byok-cost-byok"
-            hint="BYOK 任务的等值成本"
+            :hint="t('settings.admin.byok.cost.byokHint')"
           />
           <StatCard
-            label="平台承担成本（估算）"
+            :label="t('settings.admin.byok.cost.platformLabel')"
             size="md"
             :value="formatUsd(overview.cost.platform)"
             value-testid="byok-cost-platform"
-            hint="平台模型任务"
+            :hint="t('settings.admin.byok.cost.platformHint')"
           />
           <StatCard
-            label="合计"
+            :label="t('settings.admin.byok.cost.totalLabel')"
             size="md"
             :value="formatUsd(overview.cost.total)"
             value-testid="byok-cost-total"
@@ -305,15 +314,15 @@ onMounted(() => void load(false));
                 v-if="overview.cost.unpriced_byok_tokens + overview.cost.unpriced_platform_tokens > 0"
                 class="mt-0.5 text-[11px] text-warning"
               >
-                有
                 {{
-                  formatTokens(
-                    overview.cost.unpriced_byok_tokens + overview.cost.unpriced_platform_tokens,
-                  )
+                  t("settings.admin.byok.cost.unpricedNotice", {
+                    tokens: formatTokens(
+                      overview.cost.unpriced_byok_tokens + overview.cost.unpriced_platform_tokens,
+                    ),
+                  })
                 }}
-                tokens 未收录单价
               </p>
-              <p v-else class="mt-0.5 text-[11px] text-muted-foreground">USD · 公开标价估算</p>
+              <p v-else class="mt-0.5 text-[11px] text-muted-foreground">{{ t("settings.admin.byok.cost.usdPublicNotice") }}</p>
             </template>
           </StatCard>
         </div>
@@ -322,14 +331,14 @@ onMounted(() => void load(false));
           <DonutChart
             :segments="costSegments"
             :center-value="formatUsd(overview.cost.total)"
-            center-label="估算总成本"
+            :center-label="t('settings.admin.byok.cost.donutCenterLabel')"
             :size="108"
             :stroke-width="12"
           />
         </Card>
       </div>
       <p class="mt-1 text-[11px] text-muted-foreground">
-        按厂商公开标价估算，不含折扣、缓存命中与批处理优惠；平台任务按默认模型估算。
+        {{ t("settings.admin.byok.cost.disclaimer") }}
       </p>
 
       <div class="mt-4 grid gap-4 lg:grid-cols-2">
@@ -337,38 +346,38 @@ onMounted(() => void load(false));
         <Card class="rounded-lg">
           <CardHeader>
             <CardTitle class="flex items-baseline justify-between gap-2 text-base">
-              <span>最近 14 天趋势</span>
-              <span class="text-xs font-normal text-muted-foreground">按 token</span>
+              <span>{{ t("settings.admin.byok.trend.title") }}</span>
+              <span class="text-xs font-normal text-muted-foreground">{{ t("settings.admin.byok.trend.unit") }}</span>
             </CardTitle>
           </CardHeader>
           <CardContent>
             <BarTrendChart
               v-if="trendBars.length"
               :items="trendBars"
-              total-label="总 Token"
-              primary-label="BYOK Token"
+              :total-label="t('settings.admin.byok.trend.totalLabel')"
+              :primary-label="t('settings.admin.byok.trend.primaryLabel')"
             />
-            <p v-else class="text-sm text-muted-foreground">暂无趋势数据。</p>
+            <p v-else class="text-sm text-muted-foreground">{{ t("settings.admin.byok.trend.empty") }}</p>
           </CardContent>
         </Card>
 
         <!-- 厂商分布：只统计 BYOK 任务 -->
         <Card class="rounded-lg">
           <CardHeader>
-            <CardTitle class="text-base">BYOK 厂商 / 模型</CardTitle>
+            <CardTitle class="text-base">{{ t("settings.admin.byok.providers.title") }}</CardTitle>
           </CardHeader>
           <CardContent>
             <p v-if="overview.providers.length === 0" class="text-sm text-muted-foreground">
-              窗口内没有 BYOK 任务。
+              {{ t("settings.admin.byok.providers.empty") }}
             </p>
             <div v-else class="overflow-x-auto">
               <table class="w-full text-sm">
                 <thead>
                   <tr class="border-b border-border text-left text-xs text-muted-foreground">
-                    <th class="py-1.5 pr-3 font-medium">厂商 / 模型</th>
-                    <th class="py-1.5 pr-3 text-right font-medium">任务</th>
-                    <th class="py-1.5 pr-3 text-right font-medium">Tokens</th>
-                    <th class="py-1.5 text-right font-medium">成本</th>
+                    <th class="py-1.5 pr-3 font-medium">{{ t("settings.admin.byok.providers.colProviderModel") }}</th>
+                    <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.providers.colTasks") }}</th>
+                    <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.providers.colTokens") }}</th>
+                    <th class="py-1.5 text-right font-medium">{{ t("settings.admin.byok.providers.colCost") }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -387,7 +396,7 @@ onMounted(() => void load(false));
                       {{ formatTokens(row.tokens) }}
                     </td>
                     <td class="py-1.5 text-right tabular-nums">
-                      {{ row.cost === null ? "未收录" : formatUsd(row.cost) }}
+                      {{ row.cost === null ? t("settings.admin.byok.providers.unpricedShort") : formatUsd(row.cost) }}
                     </td>
                   </tr>
                 </tbody>
@@ -402,11 +411,11 @@ onMounted(() => void load(false));
         <CardHeader>
           <CardTitle class="flex flex-wrap items-baseline justify-between gap-2 text-base">
             <span class="flex items-center gap-2">
-              配了但没用
+              {{ t("settings.admin.byok.dormant.title") }}
               <Badge variant="warning">{{ overview.dormant_count }}</Badge>
             </span>
             <span class="text-xs font-normal text-muted-foreground">
-              已配置凭据、但从未在任务里选择自己的模型（全站历史）
+              {{ t("settings.admin.byok.dormant.subtitle") }}
             </span>
           </CardTitle>
         </CardHeader>
@@ -416,17 +425,17 @@ onMounted(() => void load(false));
             data-test="byok-dormant-empty"
             class="text-sm text-muted-foreground"
           >
-            没有这类用户。
+            {{ t("settings.admin.byok.dormant.empty") }}
           </p>
           <div v-else class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
-                  <th class="py-1.5 pr-3 font-medium">用户</th>
-                  <th class="py-1.5 pr-3 text-right font-medium">可用 / 凭据</th>
-                  <th class="py-1.5 pr-3 font-medium">最近配置</th>
-                  <th class="py-1.5 pr-3 text-right font-medium">平台任务</th>
-                  <th class="py-1.5 text-right font-medium">平台 Tokens</th>
+                  <th class="py-1.5 pr-3 font-medium">{{ t("settings.admin.byok.dormant.colUser") }}</th>
+                  <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.dormant.colCreds") }}</th>
+                  <th class="py-1.5 pr-3 font-medium">{{ t("settings.admin.byok.dormant.colRecent") }}</th>
+                  <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.dormant.colPlatformTasks") }}</th>
+                  <th class="py-1.5 text-right font-medium">{{ t("settings.admin.byok.dormant.colPlatformTokens") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -443,7 +452,7 @@ onMounted(() => void load(false));
                   <td class="py-1.5 pr-3 text-muted-foreground">
                     {{ formatDate(user.latest_credential_at) }}
                     <span v-if="user.days_since_credential !== null" class="text-[11px]">
-                      （{{ user.days_since_credential }} 天前）
+                      {{ t("settings.admin.byok.dormant.daysAgo", { days: user.days_since_credential }) }}
                     </span>
                   </td>
                   <td class="py-1.5 pr-3 text-right tabular-nums">{{ user.platform_tasks }}</td>
@@ -461,23 +470,23 @@ onMounted(() => void load(false));
       <Card class="mt-4 rounded-lg">
         <CardHeader>
           <CardTitle class="flex items-baseline justify-between gap-2 text-base">
-            <span>BYOK Top 用户</span>
-            <Badge variant="outline">按 BYOK token 排序</Badge>
+            <span>{{ t("settings.admin.byok.topUsers.title") }}</span>
+            <Badge variant="outline">{{ t("settings.admin.byok.topUsers.badge") }}</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent>
           <p v-if="overview.top_users.length === 0" class="text-sm text-muted-foreground">
-            窗口内没有用户使用自带模型。
+            {{ t("settings.admin.byok.topUsers.empty") }}
           </p>
           <div v-else class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-border text-left text-xs text-muted-foreground">
-                  <th class="py-1.5 pr-3 font-medium">用户</th>
-                  <th class="py-1.5 pr-3 text-right font-medium">BYOK 任务 / 总任务</th>
-                  <th class="py-1.5 pr-3 text-right font-medium">BYOK Tokens</th>
-                  <th class="py-1.5 pr-3 text-right font-medium">自费成本</th>
-                  <th class="py-1.5 text-right font-medium">自身 token 占比</th>
+                  <th class="py-1.5 pr-3 font-medium">{{ t("settings.admin.byok.topUsers.colUser") }}</th>
+                  <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.topUsers.colTasks") }}</th>
+                  <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.topUsers.colTokens") }}</th>
+                  <th class="py-1.5 pr-3 text-right font-medium">{{ t("settings.admin.byok.topUsers.colCost") }}</th>
+                  <th class="py-1.5 text-right font-medium">{{ t("settings.admin.byok.topUsers.colShare") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -495,7 +504,7 @@ onMounted(() => void load(false));
                     {{ formatTokens(user.byok_tokens) }}
                   </td>
                   <td class="py-1.5 pr-3 text-right tabular-nums">
-                    {{ user.byok_cost === null ? "未收录" : formatUsd(user.byok_cost) }}
+                    {{ user.byok_cost === null ? t("settings.admin.byok.topUsers.unpricedShort") : formatUsd(user.byok_cost) }}
                   </td>
                   <td class="py-1.5 text-right tabular-nums">
                     {{ percent(user.byok_token_share) }}

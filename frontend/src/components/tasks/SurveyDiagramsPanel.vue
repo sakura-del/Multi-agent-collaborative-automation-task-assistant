@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Copy, Download, Maximize2, RefreshCw, TriangleAlert, X } from "lucide-vue-next";
 
 import { taskApi, type SurveyDiagramItem } from "@/api/tasks";
@@ -45,10 +46,10 @@ function loadMermaid(): Promise<MermaidModule> {
   return mermaidLoader;
 }
 
-function renderErrorMessage(caught: unknown): string {
+function renderErrorMessage(caught: unknown, fallback: string): string {
   const message = caught instanceof Error ? caught.message : String(caught ?? "");
   const normalized = message.replace(/\s+/g, " ").trim();
-  return normalized.length > 160 ? `${normalized.slice(0, 159)}…` : normalized || "未知错误";
+  return normalized.length > 160 ? `${normalized.slice(0, 159)}…` : normalized || fallback;
 }
 
 interface TimelineItem {
@@ -89,6 +90,7 @@ interface HeatmapData {
 }
 
 const { isDark } = useTheme();
+const { t, locale } = useI18n();
 const loading = ref(true);
 const error = ref<string | null>(null);
 const diagrams = ref<SurveyDiagramItem[]>([]);
@@ -121,28 +123,25 @@ const exportTimelineSvg = computed(() => buildTimelineSvg(timelineData.value, fa
 const exportHeatmapSvg = computed(() => buildHeatmapSvg(heatmapData.value, false));
 
 // 禁用按钮的提示必须说清「为什么不能点」：无数据 ≠ 渲染失败（Issue #190）。
-const TIMELINE_EMPTY_HINT = "暂无带年份的文献数据，无法生成时间轴";
+const timelineEmptyHint = computed(() => t("tasks.diagrams.timelineEmptyHint"));
 const heatmapEmptyHint = computed(
-  () => heatmapData.value.empty_hint || "任务报告尚未包含研究空白矩阵。",
+  () => heatmapData.value.empty_hint || t("tasks.diagrams.heatmapEmptyHint"),
 );
 const taxonomyActionHint = computed(() => {
   if (taxonomySvg.value) return undefined;
-  if (!taxonomy.value?.mermaid_code) return "报告暂无可分类章节";
+  if (!taxonomy.value?.mermaid_code) return t("tasks.diagrams.taxonomyEmptyHint");
   return taxonomyRenderFailed.value
-    ? "图形渲染未成功，请复制 Mermaid 源码使用"
-    : "图形渲染中…";
+    ? t("tasks.diagrams.taxonomyFailedHint")
+    : t("tasks.diagrams.taxonomyRenderingHint");
 });
 
 type DiagramKind = "timeline" | "heatmap" | "taxonomy";
 
-const ZOOM_TITLES: Record<DiagramKind, string> = {
-  timeline: "研究演进时间轴",
-  heatmap: "证据强度与空白热力图",
-  taxonomy: "方法分类树",
-};
 /** 放大查看的图种；null 表示弹窗关闭。 */
 const zoomKind = ref<DiagramKind | null>(null);
-const zoomTitle = computed(() => (zoomKind.value ? ZOOM_TITLES[zoomKind.value] : ""));
+const zoomTitle = computed(() =>
+  zoomKind.value ? t(`tasks.diagrams.titles.${zoomKind.value}`) : "",
+);
 const zoomSvg = computed(() => {
   switch (zoomKind.value) {
     case "timeline":
@@ -273,11 +272,18 @@ function buildTimelineSvg(data: TimelineData, dark = false): string {
   const width = 760;
   const top = 52;
   const height = top + buckets.length * rowHeight + 16;
+  const timelineTitle = t("tasks.diagrams.titles.timeline");
+  const timelineMeta = t("tasks.diagrams.timelineMeta", {
+    total: data.total ?? 0,
+    min: data.min_year ?? "—",
+    max: data.max_year ?? "—",
+  });
+  const itemSep = locale.value === "en" ? "; " : "；";
   const parts: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="研究演进时间轴">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(timelineTitle)}">`,
     `<rect width="${width}" height="${height}" fill="${bg}"/>`,
-    `<text x="24" y="30" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">研究演进时间轴</text>`,
-    `<text x="24" y="48" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="11" fill="${metaColor}">共 ${data.total ?? 0} 篇文献 · ${data.min_year ?? "—"}–${data.max_year ?? "—"}</text>`,
+    `<text x="24" y="30" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">${escapeXml(timelineTitle)}</text>`,
+    `<text x="24" y="48" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="11" fill="${metaColor}">${escapeXml(timelineMeta)}</text>`,
     `<line x1="112" y1="${top - 6}" x2="112" y2="${height - 16}" stroke="${lineColor}" stroke-width="2"/>`,
   ];
   buckets.forEach((bucket, index) => {
@@ -285,12 +291,12 @@ function buildTimelineSvg(data: TimelineData, dark = false): string {
     parts.push(
       `<circle cx="112" cy="${y + 18}" r="7" fill="${accentColor}"/>`,
       `<text x="24" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="16" font-weight="700" fill="${accentColor}">${bucket.year}</text>`,
-      `<text x="140" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${countColor}">${bucket.count} 篇</text>`,
+      `<text x="140" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${countColor}">${escapeXml(t("tasks.diagrams.timelineBucketCount", { count: bucket.count }))}</text>`,
     );
     const labels = bucket.items
       .slice(0, 2)
       .map((item) => truncate(item.label, 40))
-      .join("；");
+      .join(itemSep);
     if (labels) {
       parts.push(
         `<text x="190" y="${y + 23}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="12" fill="${itemColor}">${escapeXml(labels)}</text>`,
@@ -327,10 +333,11 @@ function buildHeatmapSvg(data: HeatmapData, dark = false): string {
     second.set(`${cell.question_index}:${cell.bucket}`, cell);
   }
   const labels = data.bucket_labels ?? {};
+  const heatmapTitle = t("tasks.diagrams.titles.heatmap");
   const parts: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="证据强度与空白热力图">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(heatmapTitle)}">`,
     `<rect width="${width}" height="${height}" fill="${bg}"/>`,
-    `<text x="24" y="28" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">证据强度与空白热力图</text>`,
+    `<text x="24" y="28" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="${titleColor}">${escapeXml(heatmapTitle)}</text>`,
   ];
   buckets.forEach((bucket, index) => {
     const x = 24 + HEATMAP_LABEL_WIDTH + index * HEATMAP_CELL_WIDTH;
@@ -359,7 +366,7 @@ function buildHeatmapSvg(data: HeatmapData, dark = false): string {
       const textColor = count > 0 ? BUCKET_TEXT[bucket] ?? "#FFFFFF" : emptyText;
       parts.push(
         `<rect x="${x + 4}" y="${y + 4}" width="${HEATMAP_CELL_WIDTH - 8}" height="${rowHeight - 8}" rx="6" fill="${fill}" ${count > 0 ? "" : `stroke="${emptyStroke}"`}/>`,
-        `<text x="${x + 16}" y="${y + rowHeight / 2 + 5}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="${textColor}">${count > 0 ? `${count} 条` : "—"}</text>`,
+        `<text x="${x + 16}" y="${y + rowHeight / 2 + 5}" font-family="Arial, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="${textColor}">${count > 0 ? escapeXml(t("tasks.diagrams.heatmapCellCount", { count })) : "—"}</text>`,
       );
     });
   });
@@ -400,7 +407,7 @@ async function renderTaxonomyMermaid(): Promise<void> {
         continue;
       }
       taxonomyRenderFailed.value = true;
-      taxonomyRenderError.value = renderErrorMessage(caught);
+      taxonomyRenderError.value = renderErrorMessage(caught, t("tasks.diagrams.unknownError"));
       taxonomySvg.value = null;
     }
   }
@@ -422,7 +429,7 @@ async function load(): Promise<void> {
     void renderTaxonomyMermaid();
   } catch (caught) {
     if (seq !== loadSeq || targetTaskId !== props.taskId) return;
-    error.value = (caught as Error).message || "综述配图加载失败";
+    error.value = (caught as Error).message || t("tasks.diagrams.loadFailed");
   } finally {
     if (seq === loadSeq) {
       loading.value = false;
@@ -445,7 +452,7 @@ function svgSize(svgText: string): { width: number; height: number } {
 
 async function downloadSvgAsPng(svgText: string, filename: string): Promise<void> {
   if (!svgText) {
-    toastError("该图暂无数据，无法导出");
+    toastError(t("tasks.diagrams.exportEmptyToast"));
     return;
   }
   const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }));
@@ -453,7 +460,7 @@ async function downloadSvgAsPng(svgText: string, filename: string): Promise<void
     const image = new Image();
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () => reject(new Error("SVG 渲染失败"));
+      image.onerror = () => reject(new Error(t("tasks.diagrams.svgRenderError")));
       image.src = url;
     });
     const { width, height } = svgSize(svgText);
@@ -463,7 +470,7 @@ async function downloadSvgAsPng(svgText: string, filename: string): Promise<void
     canvas.height = Math.round(height * scale);
     const context = canvas.getContext("2d");
     if (!context) {
-      throw new Error("浏览器不支持 Canvas");
+      throw new Error(t("tasks.diagrams.canvasNotSupported"));
     }
     context.fillStyle = "#FFFFFF";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -472,7 +479,7 @@ async function downloadSvgAsPng(svgText: string, filename: string): Promise<void
       canvas.toBlob((value) => resolve(value), "image/png"),
     );
     if (!blob) {
-      throw new Error("PNG 生成失败");
+      throw new Error(t("tasks.diagrams.pngFailed"));
     }
     const href = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -482,9 +489,9 @@ async function downloadSvgAsPng(svgText: string, filename: string): Promise<void
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(href), 1000);
-    toastSuccess("已导出 PNG");
+    toastSuccess(t("tasks.diagrams.exportedPngToast"));
   } catch (caught) {
-    toastError((caught as Error).message || "导出 PNG 失败");
+    toastError((caught as Error).message || t("tasks.diagrams.exportPngFailedToast"));
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -493,14 +500,14 @@ async function downloadSvgAsPng(svgText: string, filename: string): Promise<void
 async function copyMermaid(): Promise<void> {
   const code = taxonomy.value?.mermaid_code;
   if (!code) {
-    toastError("该任务暂无可复制的 Mermaid 源码");
+    toastError(t("tasks.diagrams.noMermaidToast"));
     return;
   }
   try {
     await navigator.clipboard.writeText(code);
-    toastSuccess("已复制 Mermaid 源码");
+    toastSuccess(t("tasks.diagrams.copiedMermaidToast"));
   } catch {
-    toastError("复制失败，请手动选择文本");
+    toastError(t("tasks.diagrams.copyFailedToast"));
   }
 }
 
@@ -522,19 +529,19 @@ watch(isDark, () => {
 <template>
   <section class="@container rounded-xl border border-border bg-card p-4" data-test="survey-diagrams">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h3 class="text-sm font-medium">综述配图（声明式）</h3>
-      <span class="text-[11px] text-muted-foreground">零代码沙箱 · 可导出 PNG</span>
+      <h3 class="text-sm font-medium">{{ t("tasks.diagrams.title") }}</h3>
+      <span class="text-[11px] text-muted-foreground">{{ t("tasks.diagrams.subtitle") }}</span>
     </div>
 
     <div
       v-if="loading"
       role="status"
       aria-busy="true"
-      aria-label="正在生成配图数据"
+      :aria-label="t('tasks.diagrams.loadingAria')"
       data-test="diagrams-skeleton"
       class="grid gap-3"
     >
-      <span class="sr-only">正在生成配图数据…</span>
+      <span class="sr-only">{{ t("tasks.diagrams.loadingSr") }}</span>
       <div
         v-for="idx in 3"
         :key="`diagram-skeleton-${idx}`"
@@ -561,7 +568,7 @@ watch(isDark, () => {
         @click="load()"
       >
         <RefreshCw class="mr-1 size-3.5" aria-hidden="true" />
-        重试
+        {{ t("common.actions.retry") }}
       </Button>
     </div>
 
@@ -572,11 +579,11 @@ watch(isDark, () => {
         data-test="diagram-timeline"
       >
         <div class="min-w-0">
-          <p class="mb-2 text-xs font-medium">研究演进时间轴</p>
+          <p class="mb-2 text-xs font-medium">{{ t("tasks.diagrams.titles.timeline") }}</p>
           <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="timelineSvg" v-html="timelineSvg" />
             <p v-else class="text-xs text-muted-foreground" data-test="timeline-empty">
-              暂无带年份的文献数据，无法生成时间轴。
+              {{ t("tasks.diagrams.timelineEmptyText") }}
             </p>
           </div>
         </div>
@@ -587,10 +594,10 @@ watch(isDark, () => {
             type="button"
             data-test="download-diagram-timeline"
             :disabled="!exportTimelineSvg"
-            :title="!exportTimelineSvg ? TIMELINE_EMPTY_HINT : undefined"
+            :title="!exportTimelineSvg ? timelineEmptyHint : undefined"
             @click="downloadSvgAsPng(exportTimelineSvg, 'timeline.png')"
           >
-            <Download :size="14" aria-hidden="true" /> 下载 PNG
+            <Download :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.downloadPng") }}
           </Button>
           <Button
             variant="outline"
@@ -598,10 +605,10 @@ watch(isDark, () => {
             type="button"
             data-test="zoom-diagram-timeline"
             :disabled="!timelineSvg"
-            :title="!timelineSvg ? TIMELINE_EMPTY_HINT : undefined"
+            :title="!timelineSvg ? timelineEmptyHint : undefined"
             @click="zoomKind = 'timeline'"
           >
-            <Maximize2 :size="14" aria-hidden="true" /> 放大
+            <Maximize2 :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.zoom") }}
           </Button>
         </div>
       </div>
@@ -612,11 +619,11 @@ watch(isDark, () => {
         data-test="diagram-heatmap"
       >
         <div class="min-w-0">
-          <p class="mb-2 text-xs font-medium">证据强度与空白热力图</p>
+          <p class="mb-2 text-xs font-medium">{{ t("tasks.diagrams.titles.heatmap") }}</p>
           <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="heatmapSvg" v-html="heatmapSvg" />
             <p v-else class="text-xs text-muted-foreground">
-              {{ heatmapData.empty_hint || "任务报告尚未包含研究空白矩阵。" }}
+              {{ heatmapData.empty_hint || t("tasks.diagrams.heatmapEmptyHint") }}
             </p>
           </div>
         </div>
@@ -630,7 +637,7 @@ watch(isDark, () => {
             :title="!exportHeatmapSvg ? heatmapEmptyHint : undefined"
             @click="downloadSvgAsPng(exportHeatmapSvg, 'evidence-heatmap.png')"
           >
-            <Download :size="14" aria-hidden="true" /> 下载 PNG
+            <Download :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.downloadPng") }}
           </Button>
           <Button
             variant="outline"
@@ -641,7 +648,7 @@ watch(isDark, () => {
             :title="!heatmapSvg ? heatmapEmptyHint : undefined"
             @click="zoomKind = 'heatmap'"
           >
-            <Maximize2 :size="14" aria-hidden="true" /> 放大
+            <Maximize2 :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.zoom") }}
           </Button>
         </div>
       </div>
@@ -652,7 +659,7 @@ watch(isDark, () => {
         data-test="diagram-taxonomy"
       >
         <div class="min-w-0">
-          <p class="mb-2 text-xs font-medium">方法分类树</p>
+          <p class="mb-2 text-xs font-medium">{{ t("tasks.diagrams.titles.taxonomy") }}</p>
           <div class="min-w-0 overflow-x-auto [&_svg]:h-auto">
             <div v-if="taxonomySvg" v-html="taxonomySvg" />
             <pre
@@ -660,14 +667,19 @@ watch(isDark, () => {
               class="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 text-[11px] leading-4"
               data-test="taxonomy-mermaid-source"
             >{{ taxonomy.mermaid_code }}</pre>
-            <p v-else class="text-xs text-muted-foreground">报告暂无可分类章节。</p>
+            <p v-else class="text-xs text-muted-foreground">{{ t("tasks.diagrams.taxonomyEmptyText") }}</p>
             <div
               v-if="taxonomyRenderFailed"
               class="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-warning"
             >
               <p data-test="taxonomy-render-error">
-                图形渲染失败{{ taxonomyRenderError ? `：${taxonomyRenderError}` : "" }}，已展示
-                Mermaid 源码。
+                {{
+                  t("tasks.diagrams.taxonomyRenderError", {
+                    detail: taxonomyRenderError
+                      ? (locale === "en" ? `: ${taxonomyRenderError}` : `：${taxonomyRenderError}`)
+                      : "",
+                  })
+                }}
               </p>
               <Button
                 type="button"
@@ -678,7 +690,7 @@ watch(isDark, () => {
                 @click="renderTaxonomyMermaid()"
               >
                 <RefreshCw class="mr-1 size-3" aria-hidden="true" />
-                重试渲染
+                {{ t("tasks.diagrams.taxonomyRetryRender") }}
               </Button>
             </div>
           </div>
@@ -698,7 +710,7 @@ watch(isDark, () => {
               )
             "
           >
-            <Download :size="14" aria-hidden="true" /> 下载 PNG
+            <Download :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.downloadPng") }}
           </Button>
           <Button
             variant="outline"
@@ -708,7 +720,7 @@ watch(isDark, () => {
             :disabled="!taxonomy?.mermaid_code"
             @click="copyMermaid"
           >
-            <Copy :size="14" aria-hidden="true" /> 复制 Mermaid
+            <Copy :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.copyMermaid") }}
           </Button>
           <Button
             variant="outline"
@@ -719,7 +731,7 @@ watch(isDark, () => {
             :title="taxonomyActionHint"
             @click="zoomKind = 'taxonomy'"
           >
-            <Maximize2 :size="14" aria-hidden="true" /> 放大
+            <Maximize2 :size="14" aria-hidden="true" /> {{ t("tasks.diagrams.zoom") }}
           </Button>
         </div>
       </div>
@@ -728,7 +740,7 @@ watch(isDark, () => {
     <MotionDialog
       :open="zoomKind !== null"
       :title="zoomTitle"
-      :aria-label="`放大查看：${zoomTitle}`"
+      :aria-label="t('tasks.diagrams.zoomAria', { title: zoomTitle })"
       :panel-attrs="{
         'data-test': 'diagram-zoom-dialog',
         class: 'max-w-[min(94vw,1400px)] p-4',
@@ -745,12 +757,12 @@ watch(isDark, () => {
           @click="zoomKind = null"
         >
           <X :size="16" aria-hidden="true" />
-          <span class="sr-only">关闭</span>
+          <span class="sr-only">{{ t("common.actions.close") }}</span>
         </Button>
       </div>
       <div class="max-h-[78vh] overflow-auto rounded-md border border-border bg-background p-3">
         <div v-if="zoomSvg" :data-test="`zoom-diagram-${zoomKind}`" v-html="zoomSvg" />
-        <p v-else class="text-xs text-muted-foreground">该图暂无可放大的内容。</p>
+        <p v-else class="text-xs text-muted-foreground">{{ t("tasks.diagrams.zoomEmpty") }}</p>
       </div>
     </MotionDialog>
   </section>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from "vue";
 import type { HTMLAttributes } from "vue";
+import { useI18n } from "vue-i18n";
 import { AlertTriangle, Loader2 } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
@@ -37,8 +38,8 @@ const props = withDefaults(
   {
     open: true,
     consequence: undefined,
-    confirmLabel: "确认",
-    cancelLabel: "取消",
+    confirmLabel: undefined,
+    cancelLabel: undefined,
     confirmTestid: undefined,
     cancelTestid: undefined,
     loading: false,
@@ -46,6 +47,10 @@ const props = withDefaults(
     class: undefined,
   },
 );
+
+const { t } = useI18n();
+const resolvedConfirmLabel = computed(() => props.confirmLabel ?? t("common.actions.confirm"));
+const resolvedCancelLabel = computed(() => props.cancelLabel ?? t("common.actions.cancel"));
 
 const emit = defineEmits<{
   (event: "confirm"): void;
@@ -240,7 +245,7 @@ onBeforeUnmount(() => {
           :disabled="isBusy"
           @click="handleCancel"
         >
-          {{ props.cancelLabel }}
+          {{ resolvedCancelLabel }}
         </Button>
         <Button
           type="button"
@@ -255,7 +260,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
             class="size-3.5 animate-spin motion-reduce:animate-none"
           />
-          <span>{{ props.confirmLabel }}</span>
+          <span>{{ resolvedConfirmLabel }}</span>
         </Button>
       </div>
     </div>
