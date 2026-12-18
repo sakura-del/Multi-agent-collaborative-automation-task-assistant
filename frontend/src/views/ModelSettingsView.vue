@@ -295,7 +295,7 @@ const filteredCredentials = computed(() => {
 function onDocumentPointerDown(event: Event) {
     if (!openActionMenuId.value) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('[data-test^="model-actions-wrap-"]')) return;
+    if (target?.closest('[data-test^="model-row-actions-container-"]')) return;
     openActionMenuId.value = null;
 }
 
@@ -1157,7 +1157,7 @@ function statusOf(credential: LLMCredentialInfo): {
 
                                     <!-- 精简操作区：仅保留「测试」+「⋯ 更多」 -->
                                     <div
-                                        :data-test="`model-actions-wrap-${credential.credential_id}`"
+                                        :data-test="`model-row-actions-container-${credential.credential_id}`"
                                         class="relative flex shrink-0 items-center justify-end gap-1.5"
                                     >
                                         <Button

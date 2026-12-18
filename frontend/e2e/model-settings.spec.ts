@@ -73,14 +73,14 @@ test("我的模型：接入 / 脱敏 / 测试失败不伪装 / 二次确认删�
     await expect(row).toContainText("sk-");
 
     // ④ 删除：从「⋯ 更多操作」展开后进入 ConfirmBar，取消保留，再确认删除
-    await row.locator('[data-test^="model-actions-"]').click();
+    await row.locator('button[data-test^="model-actions-"]').click();
     await row.getByRole("menuitem", { name: "删除" }).click();
     await expect(row.getByRole("button", { name: /确认删除/ })).toBeVisible();
     await row.getByRole("button", { name: "取消" }).click();
     await expect(row.getByRole("button", { name: /确认删除/ })).toHaveCount(0);
     await expect(page.locator('[data-test="models-list"] li', { hasText: name })).toHaveCount(1);
 
-    await row.locator('[data-test^="model-actions-"]').click();
+    await row.locator('button[data-test^="model-actions-"]').click();
     await row.getByRole("menuitem", { name: "删除" }).click();
     await expect(row.getByRole("button", { name: /确认删除/ })).toBeVisible();
     await row.getByRole("button", { name: /确认删除/ }).click();
