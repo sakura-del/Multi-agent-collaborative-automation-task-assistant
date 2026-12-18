@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.9.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.8.0...v0.9.0) (2026-12-18)
+
+
+### Features
+
+* **auth:** 认证页补齐开关灯主题切换、鼠标微光、密码显隐并修复深色自动填充 ([7f4b25b](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/7f4b25bc60cf461caeb4718160f039296eee86f8))
+* **i18n:** add full-stack English localization, /en SEO routes, and locale preference sync ([ce107ec](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/ce107ecf42e912297b72acc83ae326ea0f47c17a))
+* **landing:** 重构公开落地页三合一滚动溯源与 Linear 曜石黑深色体系 ([dc673e5](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/dc673e57a7c75a0f8d3a866b26c27ca5766ef5a2))
+* **ui:** 重构工作台核心界面与全站自定义下拉，支持反馈图片视频附件 ([e841a76](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/e841a763c2239cfd645d87a57a5420e4896f3c61))
+
+
+### Bug Fixes
+
+* **e2e:** 消除 model-actions 前缀选择器冲突，修复模型设置 E2E ([8238bd1](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/8238bd19f6b0b01c0bb733ec126c85dbd3b73b84))
+* **landing:** 清理开关灯 View Transition 残留动画并修复深切浅爆闪 ([12ebdf4](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/12ebdf4b36acb319417504e33d5c833da36d89af))
+* **ui:** 区分引文核验与纳入文献口径并标注节选题录（Issue [#213](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/213)） ([#224](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/224)) ([5fecf58](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/5fecf58b20e3165f08f2bb0ebd4d8f4af202201b))
+
+
+### Reverts
+
+* **ui:** 完整回滚前端与 AGENTS.md 至原始基线 52377da ([#221](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/221)) ([19375e2](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/19375e26025d0a8a7ed83ea9181489000e9ddbb7))
+
 ## [0.8.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.7.1...v0.8.0) (2026-12-16)
 
 
