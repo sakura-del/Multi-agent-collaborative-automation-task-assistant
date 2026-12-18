@@ -51,7 +51,8 @@ test("我的模型：接入 / 脱敏 / 测试失败不伪装 / 二次确认删�
     // ① 接入：自定义端点 + 假 key（保存不做联网校验，所以能存进去）
     await page.locator('[data-test="model-create-open"]').click();
     await page.locator('[data-test="model-name"]').fill(name);
-    await page.locator('[data-test="model-provider"]').selectOption("custom");
+    await page.locator('[data-test="model-provider"]').click();
+    await page.locator('[data-test="model-provider-option-custom"]').click();
     await page.locator('[data-test="model-base-url"]').fill("https://byok-e2e.invalid/v1");
     await page.locator('[data-test="model-id"]').fill("e2e-model");
     await page.locator('[data-test="model-key"]').fill(PLAINTEXT);
@@ -71,14 +72,16 @@ test("我的模型：接入 / 脱敏 / 测试失败不伪装 / 二次确认删�
     await expect(row).not.toContainText(PLAINTEXT);
     await expect(row).toContainText("sk-");
 
-    // ④ 删除：第一次点击进入 ConfirmBar，取消保留，再确认删除
-    await row.getByRole("button", { name: "删除" }).click();
+    // ④ 删除：从「⋯ 更多操作」展开后进入 ConfirmBar，取消保留，再确认删除
+    await row.locator('[data-test^="model-actions-"]').click();
+    await row.getByRole("menuitem", { name: "删除" }).click();
     await expect(row.getByRole("button", { name: /确认删除/ })).toBeVisible();
     await row.getByRole("button", { name: "取消" }).click();
     await expect(row.getByRole("button", { name: /确认删除/ })).toHaveCount(0);
     await expect(page.locator('[data-test="models-list"] li', { hasText: name })).toHaveCount(1);
 
-    await row.getByRole("button", { name: "删除" }).click();
+    await row.locator('[data-test^="model-actions-"]').click();
+    await row.getByRole("menuitem", { name: "删除" }).click();
     await expect(row.getByRole("button", { name: /确认删除/ })).toBeVisible();
     await row.getByRole("button", { name: /确认删除/ }).click();
     await expect(page.locator('[data-test="models-list"] li', { hasText: name })).toHaveCount(0, {

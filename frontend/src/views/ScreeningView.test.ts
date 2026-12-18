@@ -297,7 +297,8 @@ describe("ScreeningView", () => {
     expect(wrapper.find('[data-test="screening-row-r1"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="screening-row-r2"]').exists()).toBe(true);
 
-    await wrapper.find('[data-test="screening-stage-filter"]').setValue("fulltext");
+    await wrapper.find('[data-test="screening-stage-filter"]').trigger("click");
+    await wrapper.find('[data-test="screening-stage-filter-option-fulltext"]').trigger("click");
     await flushPromises();
 
     expect(listScreeningRecords).toHaveBeenLastCalledWith("task-1", "fulltext");
@@ -487,7 +488,8 @@ describe("ScreeningView", () => {
     await wrapper.find('[data-test="screening-priority-toggle"]').trigger("click");
     await flushPromises();
 
-    await wrapper.find('[data-test="screening-stage-filter"]').setValue("fulltext");
+    await wrapper.find('[data-test="screening-stage-filter"]').trigger("click");
+    await wrapper.find('[data-test="screening-stage-filter-option-fulltext"]').trigger("click");
     await flushPromises();
 
     const toggle = wrapper.find('[data-test="screening-priority-toggle"]');
@@ -1115,7 +1117,8 @@ describe("ScreeningView", () => {
     expect(toggleBtn.text()).toContain("收起摘要");
 
     // 切换到「全文」筛选，返回空数组
-    await wrapper.get('[data-test="screening-stage-filter"]').setValue("fulltext");
+    await wrapper.get('[data-test="screening-stage-filter"]').trigger("click");
+    await wrapper.get('[data-test="screening-stage-filter-option-fulltext"]').trigger("click");
     await flushPromises();
 
     const empty = wrapper.get('[data-test="screening-empty"]');
@@ -1208,7 +1211,8 @@ describe("ScreeningView", () => {
 
     const wrapper = mount(ScreeningView, { props: { taskId: "task-1" } });
     await flushPromises();
-    await wrapper.get('[data-test="screening-stage-filter"]').setValue("title_abstract");
+    await wrapper.get('[data-test="screening-stage-filter"]').trigger("click");
+    await wrapper.get('[data-test="screening-stage-filter-option-title_abstract"]').trigger("click");
     await flushPromises();
     const listCallsBefore = vi.mocked(listScreeningRecords).mock.calls.length;
 

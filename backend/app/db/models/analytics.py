@@ -57,6 +57,9 @@ class UserFeedback(Base):
     )
     content: Mapped[str] = mapped_column(Text, nullable=False, comment="反馈正文")
     page_path: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="来源页面")
+    attachments: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        _JSON_TYPE, nullable=True, comment="反馈附件元数据列表（图片/MP4）"
+    )
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="open", comment="open/reviewed/resolved"
     )

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { KnowledgeDocument } from "@/api/types";
 import {
+  docSourceLabel,
   docTypeLabel,
+  formatShortDate,
   needsAttention,
   shouldShowOriginalName,
   shouldShowSourceColumn,
@@ -133,5 +135,23 @@ describe("needsAttention", () => {
   it("就绪 / 索引中都不需要用户动手", () => {
     expect(needsAttention(doc({ index_status: "ready" }))).toBe(false);
     expect(needsAttention(doc({ index_status: "indexing" }))).toBe(false);
+  });
+});
+
+describe("docSourceLabel & formatShortDate（方案 C 卡片元信息）", () => {
+  it("常见来源枚举映射为自然中文，未知值原样保留", () => {
+    expect(docSourceLabel("fulltext_oa")).toBe("OA 全文");
+    expect(docSourceLabel("upload")).toBe("本地上传");
+    expect(docSourceLabel("arxiv")).toBe("arxiv");
+    expect(docSourceLabel(null)).toBe("本地上传");
+  });
+
+  it("HTML 类型标签与短日期格式化安全处理空值与跨年", () => {
+    expect(docTypeLabel("html")).toBe("HTML");
+    expect(formatShortDate("")).toBe("");
+    expect(formatShortDate("invalid")).toBe("");
+    const currentYearIso = `${new Date().getFullYear()}-05-08T12:00:00Z`;
+    expect(formatShortDate(currentYearIso)).toBe("05/08");
+    expect(formatShortDate("2022-11-09T00:00:00Z")).toBe("2022/11/09");
   });
 });

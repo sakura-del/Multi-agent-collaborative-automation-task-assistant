@@ -4,7 +4,6 @@ import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
 
 import AppLayout from "@/layouts/AppLayout.vue";
-import { hasActiveOverlays } from "@/lib/overlay";
 
 enableAutoUnmount(afterEach);
 
@@ -66,45 +65,56 @@ describe("AppLayout 侧栏", () => {
     expect(wrapper.find(".app-nav__links").exists()).toBe(true);
   });
 
-  it("导航目的地齐全：两个叶子 + 三个可展开分组", async () => {
+  it("导航目的地齐全：五个主轨直达入口 + 「更多」浮层分组（素材、协作与账户）", async () => {
     const wrapper = await mountLayout();
-    // 叶子项直接渲染
-    // E2E 登录后按 role=link 等「任务」，叶子项必须是 <a>，不能是按钮
     const tasksLink = wrapper.get('[data-test="nav-tasks"]');
     expect(tasksLink.element.tagName).toBe("A");
     expect(tasksLink.text()).toContain("任务");
     expect(wrapper.get('[data-test="nav-knowledge"]').text()).toContain("知识库");
     expect(wrapper.get('[data-test="nav-manuscript-review"]').text()).toContain("草稿预审");
+    expect(wrapper.get('[data-test="nav-reference-library"]').text()).toContain("引用库");
+    expect(wrapper.get('[data-test="nav-models"]').text()).toContain("我的模型");
 
-    // 分组默认收起；展开后子项才进入 DOM（morph 菜单）
+    // 低频功能默认收进 X 式「更多」浮层，主轨不显式堆叠子分组
+    expect(wrapper.find('[data-test="nav-more-popover"]').exists()).toBe(false);
+    await wrapper.get('[data-test="nav-more-trigger"]').trigger("click");
+    await flushPromises();
+
+    const popover = wrapper.get('[data-test="nav-more-popover"]');
     for (const [group, children] of [
-      ["素材", ["引用样式", "Word 模板", "导入文献", "引用库"]],
-      ["协作", ["团队", "用量"]],
-      ["设置", ["我的模型", "API Key", "我的套餐", "账号设置"]],
+      ["素材", ["引用样式", "Word 模板", "导入文献"]],
+      ["协作与账户", ["团队", "用量", "API Key", "我的套餐", "账号设置"]],
     ] as const) {
-      const groupButton = wrapper.get(`[data-test="nav-group-${group}"] button`);
-      expect(groupButton.text()).toContain(group);
-      await groupButton.trigger("click");
-      await flushPromises();
-      const text = wrapper.get(`[data-test="nav-group-${group}"]`).text();
-      for (const child of children) expect(text).toContain(child);
+      const groupEl = popover.get(`[data-test="nav-group-${group}"]`);
+      expect(groupEl.text()).toContain(group);
+      for (const child of children) expect(groupEl.text()).toContain(child);
     }
+    expect(popover.find('[data-test="nav-group-管理"]').exists()).toBe(false);
+
+    // Esc 关闭浮层
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(wrapper.find('[data-test="nav-more-popover"]').exists()).toBe(false);
+    wrapper.unmount();
   });
 
-  it("分组顺序：素材 → 协作 → 设置，设置排最后", async () => {
+  it("「更多」浮层分组顺序：素材 → 协作与账户", async () => {
     const wrapper = await mountLayout();
-    const groups = wrapper.findAll(".app-nav__links > div");
-    expect(groups).toHaveLength(3);
-    expect(groups[0].text()).toContain("素材");
-    expect(groups[1].text()).toContain("协作");
-    expect(groups[2].text()).toContain("设置");
-
-    await wrapper.get('[data-test="nav-group-设置"] button').trigger("click");
+    await wrapper.get('[data-test="nav-more-trigger"]').trigger("click");
     await flushPromises();
-    const last = wrapper.get('[data-test="nav-group-设置"]').text();
-    expect(last).toContain("我的模型");
-    expect(last).toContain("API Key");
-    expect(last).toContain("我的套餐");
+
+    const groups = wrapper.findAll('[data-test="nav-more-popover"] > div');
+    expect(groups).toHaveLength(2);
+    expect(groups[0].text()).toContain("素材");
+    expect(groups[1].text()).toContain("协作与账户");
+
+    const accountGroup = wrapper.get('[data-test="nav-group-协作与账户"]').text();
+    expect(accountGroup).toContain("API Key");
+    expect(accountGroup).toContain("我的套餐");
+    expect(accountGroup).toContain("账号设置");
+    wrapper.unmount();
   });
 
   it("当前路由项标记为当前页（aria-current）", async () => {
@@ -220,9 +230,19 @@ describe("AppLayout 侧栏折叠", () => {
     expect(wrapper.find('[data-test="nav-picker-trigger"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="nav-arc-picker"]').exists()).toBe(false);
 
-    // 折叠态底部只有头像：登出按钮不能留在 68px 窄轨里（会溢出成半截图标）
+    // 折叠态底部只有头像：登出按钮不能留在 64px 窄轨里（会溢出成半截图标）
     expect(wrapper.find('[data-test="nav-avatar"]').exists()).toBe(true);
     expect(wrapper.find('button[aria-label="退出登录"]').exists()).toBe(false);
+
+    // 折叠态仍保留唯一的搜索入口、「更多」触发器与主题切换图标
+    expect(wrapper.findAll('[data-test="open-command-palette"]').length).toBe(1);
+    expect(wrapper.findAll('[data-test="nav-more-trigger"]').length).toBe(1);
+    expect(wrapper.findAll('[data-test="sidebar-theme-mode-select"]').length).toBe(1);
+
+    // 折叠态支持向右侧弹出「更多」浮层
+    await wrapper.get('[data-test="nav-more-trigger"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="nav-more-popover"]').exists()).toBe(true);
 
     // 折叠态图标仍是链接，点击可直接切页
     await wrapper.get('[data-test="nav-knowledge"]').trigger("click");
@@ -231,26 +251,33 @@ describe("AppLayout 侧栏折叠", () => {
   });
 });
 
-describe("Linear / Notion 顶栏与命令面板", () => {
-  it("展示顶栏面包屑与主题切换按钮，点击可切换 dark 类", async () => {
+describe("桌面零顶栏、侧栏命令入口与无框主题切换", () => {
+  it("一级页桌面隐藏顶栏且无冗余面包屑，侧栏底部支持无框三态主题开关", async () => {
     document.documentElement.classList.remove("dark");
     localStorage.clear();
     const wrapper = await mountLayout();
 
-    const breadcrumb = wrapper.get('nav[aria-label="面包屑"]');
-    expect(breadcrumb.text()).toContain("研究任务");
+    const topbarClasses = wrapper.get('[data-test="app-topbar"]').classes();
+    expect(topbarClasses).toContain("md:hidden");
+    expect(wrapper.find('[data-test="topbar-back"]').exists()).toBe(false);
+    expect(wrapper.find('nav[aria-label="面包屑"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="topbar-theme-mode-select"]').exists()).toBe(false);
 
-    const toggle = wrapper.get('[data-test="theme-toggle"]');
-    await toggle.trigger("click");
+    const trigger = wrapper.get('[data-test="sidebar-theme-mode-select"]');
+    await trigger.trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="sidebar-theme-mode-dark"]').trigger("click");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(localStorage.getItem("vp:theme")).toBe("dark");
 
-    await toggle.trigger("click");
+    await trigger.trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-test="sidebar-theme-mode-light"]').trigger("click");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(localStorage.getItem("vp:theme")).toBe("light");
   });
 
-  it("点击顶栏命令按钮可打开命令面板（Teleport 到 body）", async () => {
+  it("点击侧栏顶部搜索图标可打开命令面板（Teleport 到 body）", async () => {
     const wrapper = await mountLayout();
     await wrapper.get('[data-test="open-command-palette"]').trigger("click");
     await flushPromises();
@@ -523,11 +550,14 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     }
   });
 
-  it("桌面侧栏消除 transition-all 与 max-w-0；移动端抽屉补齐快速搜索、全局 AI 入口与可折叠分组", async () => {
+  it("桌面侧栏移除冗余问答入口与重复搜索框；移动端抽屉展示平铺分组与命令搜索", async () => {
     const wrapper = await mountLayout();
-    const desktopHtml = wrapper.get('[data-test="app-sidebar"]').html();
+    const desktopSidebar = wrapper.get('[data-test="app-sidebar"]');
+    const desktopHtml = desktopSidebar.html();
     expect(desktopHtml).not.toContain("transition-all");
     expect(desktopHtml).not.toContain("max-w-0");
+    expect(desktopSidebar.find('[data-test="global-prompt"]').exists()).toBe(false);
+    expect(desktopSidebar.text()).not.toContain("快速跳转");
 
     await wrapper.get('[data-test="nav-mobile-trigger"]').trigger("click");
     await flushPromises();
@@ -538,27 +568,14 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     expect(dialog.textContent).toContain("证据驱动的学术综述");
     expect(dialog.textContent).not.toContain("EVIDENCE-LED WRITING");
 
-    // 移动端抽屉内包含 GlobalPromptEntry 输入框
-    const mobilePrompt = dialog.querySelector('[data-test="global-prompt"]') as HTMLTextAreaElement;
-    expect(mobilePrompt).not.toBeNull();
-
-    // 移动端分组可点击展开/收起（先展开设置组）
+    // 移动端抽屉移除问答框，但平铺展示所有二级菜单与命令搜索入口
+    expect(dialog.querySelector('[data-test="global-prompt"]')).toBeNull();
     const mobileNav = dialog.querySelector('[aria-label="移动端导航"]') as HTMLElement;
-    const settingsBtn = Array.from(mobileNav.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("设置"),
-    );
-    expect(settingsBtn).toBeDefined();
-    expect(mobileNav.textContent).not.toContain("我的模型");
-    settingsBtn?.click();
-    await flushPromises();
     expect(mobileNav.textContent).toContain("我的模型");
 
-    // 点击移动端快速搜索按钮：关闭抽屉并打开命令面板
-    const mobileCmdBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("快速搜索"),
-    );
-    expect(mobileCmdBtn).toBeDefined();
-    mobileCmdBtn?.click();
+    const mobileCmdBtn = dialog.querySelector('[data-test="mobile-open-command"]') as HTMLButtonElement;
+    expect(mobileCmdBtn).not.toBeNull();
+    mobileCmdBtn.click();
     await flushPromises();
 
     expect(document.body.querySelector('[role="dialog"][aria-label="导航"]')).toBeNull();
@@ -598,78 +615,6 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
 
     expect(document.body.querySelector('[data-test="command-palette"]')).toBeNull();
     expect(document.body.querySelector('[role="dialog"][aria-label="导航"]')).toBeNull();
-    expect(document.body.style.overflow).toBe("");
-    wrapper.unmount();
-  });
-
-  it("移动抽屉内点击 GlobalPromptEntry 任务条跳转路由后自动关闭抽屉并释放滚动锁（D2-c）", async () => {
-    document.body.style.overflow = "";
-    sessionStorage.setItem(
-      "vp:global-prompt:active-tasks",
-      JSON.stringify([{ task_id: "tid-nav-1", title: "抽屉内导航任务", status: "completed" }]),
-    );
-    setActivePinia(createPinia());
-    const router = buildRouter();
-    await router.push("/tasks");
-    await router.isReady();
-
-    const wrapper = mount(AppLayout, {
-      global: { plugins: [router], stubs: { RouterView: true } },
-    });
-    await flushPromises();
-
-    await wrapper.get('[data-test="nav-mobile-trigger"]').trigger("click");
-    await flushPromises();
-
-    const dialog = document.body.querySelector('[role="dialog"][aria-label="导航"]');
-    expect(dialog).not.toBeNull();
-    expect(hasActiveOverlays()).toBe(true);
-    expect(document.body.style.overflow).toBe("hidden");
-
-    const taskRow = dialog?.querySelector('[data-test="global-prompt-task"]') as HTMLElement | null;
-    expect(taskRow).not.toBeNull();
-    taskRow?.click();
-    await flushPromises();
-
-    expect(router.currentRoute.value.path).toBe("/tasks/tid-nav-1");
-    expect(document.body.querySelector('[role="dialog"][aria-label="导航"]')).toBeNull();
-    expect(hasActiveOverlays()).toBe(false);
-    expect(document.body.style.overflow).toBe("");
-    wrapper.unmount();
-  });
-
-  it("已处于目标任务路由 /tasks/tid-same 时，移动抽屉内点击同一 GlobalPromptEntry 任务条仍自动关闭抽屉并释放滚动锁（E4-b）", async () => {
-    document.body.style.overflow = "";
-    sessionStorage.setItem(
-      "vp:global-prompt:active-tasks",
-      JSON.stringify([{ task_id: "tid-same", title: "当前页同路由任务", status: "completed" }]),
-    );
-    setActivePinia(createPinia());
-    const router = buildRouter();
-    await router.push("/tasks/tid-same");
-    await router.isReady();
-
-    const wrapper = mount(AppLayout, {
-      global: { plugins: [router], stubs: { RouterView: true } },
-    });
-    await flushPromises();
-
-    await wrapper.get('[data-test="nav-mobile-trigger"]').trigger("click");
-    await flushPromises();
-
-    const dialog = document.body.querySelector('[role="dialog"][aria-label="导航"]');
-    expect(dialog).not.toBeNull();
-    expect(hasActiveOverlays()).toBe(true);
-    expect(document.body.style.overflow).toBe("hidden");
-
-    const taskRow = dialog?.querySelector('[data-test="global-prompt-task"]') as HTMLElement | null;
-    expect(taskRow).not.toBeNull();
-    taskRow?.click();
-    await flushPromises();
-
-    expect(router.currentRoute.value.path).toBe("/tasks/tid-same");
-    expect(document.body.querySelector('[role="dialog"][aria-label="导航"]')).toBeNull();
-    expect(hasActiveOverlays()).toBe(false);
     expect(document.body.style.overflow).toBe("");
     wrapper.unmount();
   });
@@ -767,22 +712,30 @@ describe("AppLayout M2 UX 与动效改造验证", () => {
     });
     await flushPromises();
 
-    // 子路由 /tasks/t-wave2b 高亮父级任务导航
+    // 子路由 /tasks/t-wave2b 高亮父级任务导航且 TopBar 展示返航导航（桌面可见）
     expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sidebar-accent");
     expect(wrapper.get('[data-test="nav-badge-tasks"]').text()).toBe("4");
+    expect(wrapper.get('[data-test="app-topbar"]').classes()).not.toContain("md:hidden");
+    expect(wrapper.get('[data-test="topbar-back"]').text()).toContain("返回研究任务");
+    expect(wrapper.get('nav[aria-label="返回导航"]').text()).toContain("多智能体 RAG 综述实验");
 
-    // 切到筛选子路由仍高亮任务，且面包屑包含指向任务详情的真实标题
+    // 切到筛选子路由仍高亮任务，且 TopBar 显示返回任务详情引导
     await router.push("/tasks/t-wave2b/screening");
     await flushPromises();
     expect(wrapper.get('[data-test="nav-tasks"]').classes().join(" ")).toContain("bg-sidebar-accent");
-    const breadcrumb = wrapper.get('nav[aria-label="面包屑"]');
-    expect(breadcrumb.text()).toContain("多智能体 RAG 综述实验");
-    expect(breadcrumb.text()).toContain("PRISMA 筛选");
+    const backNav = wrapper.get('nav[aria-label="返回导航"]');
+    expect(backNav.text()).toContain("返回任务详情");
+    expect(backNav.text()).toContain("PRISMA 筛选");
 
-    // /workspaces/w1 高亮团队分组导航
+    // /workspaces/w1 高亮主轨「更多」入口（并显示当前子页名称），打开浮层后高亮「团队」
     await router.push("/workspaces/w1");
     await flushPromises();
-    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-sidebar-accent");
+    const moreTrigger = wrapper.get('[data-test="nav-more-trigger"]');
+    expect(moreTrigger.classes().join(" ")).toContain("bg-sidebar-accent");
+    expect(moreTrigger.text()).toContain("团队");
+    await moreTrigger.trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-test="nav-workspaces"]').classes().join(" ")).toContain("bg-accent");
     wrapper.unmount();
   });
 

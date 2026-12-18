@@ -752,8 +752,8 @@ describe("TaskCorpusPanel 复制题名（WebVPN 下载用）", () => {
     const wrapper = mountPanel();
     await flushPromises();
 
-    const select = wrapper.get('[data-test="corpus-bind-i1"]');
-    await select.setValue("doc-9");
+    await wrapper.get('[data-test="corpus-bind-i1"]').trigger("click");
+    await wrapper.get('[data-test="corpus-bind-i1-option-doc-9"]').trigger("click");
     await wrapper.vm.$nextTick();
 
     const badge = wrapper.get('[data-test="corpus-status"]');

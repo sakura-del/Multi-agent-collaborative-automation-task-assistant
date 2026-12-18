@@ -37,9 +37,10 @@
  * `style-preview-error` / `style-preview-note`。
  */
 import { computed, onMounted, ref } from "vue";
-import { CircleCheck, Loader2, Trash2, Upload } from "lucide-vue-next";
+import { CircleCheck, Loader2, Upload } from "lucide-vue-next";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
+import DeleteIconButton from "@/components/common/DeleteIconButton.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import FilePicker from "@/components/common/FilePicker.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -337,18 +338,16 @@ async function confirmDelete(styleId: string) {
                 >
               </div>
             </div>
-            <Button
+            <DeleteIconButton
               v-if="style.source === 'custom'"
-              variant="ghost"
-              size="icon-sm"
+              size="sm"
+              :icon-size="15"
               :data-test="`style-delete-${style.style_id}`"
               :disabled="deletingId === style.style_id"
               :title="`删除 ${style.title}`"
               :aria-label="`删除 ${style.title}`"
               @click="requestDelete(style.style_id)"
-            >
-              <Trash2 :size="15" />
-            </Button>
+            />
           </div>
 
           <!-- 删除确认：后端会 unlink 磁盘文件，误点就得重新上传 -->

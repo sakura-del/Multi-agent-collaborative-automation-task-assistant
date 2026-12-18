@@ -29,6 +29,7 @@ import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, type SelectOption } from "@/components/ui/select";
 import {
   Card,
   CardContent,
@@ -240,6 +241,9 @@ const docOptions = computed(() => {
   }
   return [...map.entries()].map(([id, title]) => ({ id, title }));
 });
+const corpusBindOptions = computed<SelectOption[]>(() =>
+  docOptions.value.map((doc) => ({ value: doc.id, label: doc.title })),
+);
 
 const confirmAbstractIds = computed(() =>
   keptItems.value
@@ -729,10 +733,7 @@ function undoRemove(item: CorpusItem) {
 }
 
 /** 手动关联 PDF：把选中文档与该条目绑定（后端手动绑定优先于自动匹配） */
-async function onBindDocument(item: CorpusItem, event: Event) {
-  const select = event.target as HTMLSelectElement;
-  const documentId = select.value;
-  select.value = "";
+async function onBindDocument(item: CorpusItem, documentId: string) {
   if (!documentId) return;
   const matchedDoc = docOptions.value.find((doc) => doc.id === documentId);
   bindingItemId.value = item.item_id;
@@ -1186,7 +1187,7 @@ async function confirmCorpus() {
             </thead>
             <tbody>
               <tr
-                v-for="item in filteredListItems"
+                v-for="(item, index) in filteredListItems"
                 :key="item.item_id"
                 class="border-b border-border/60 align-top"
                 :class="removedIds.has(item.item_id) ? 'opacity-50' : ''"
@@ -1257,22 +1258,22 @@ async function confirmCorpus() {
                       <span>撤销移除</span>
                     </Button>
                     <div v-else class="flex flex-wrap items-center gap-1">
-                      <select
+                      <Select
                         v-if="item.status === 'pending_pdf' && !abstractIds.has(item.item_id)"
-                        class="h-8 max-w-44 rounded-md border border-input bg-background px-2 text-xs shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        :data-test="`corpus-bind-${item.item_id}`"
+                        model-value=""
+                        :options="corpusBindOptions"
+                        :placeholder="bindingItemId === item.item_id ? '关联中…' : '手动关联 PDF…'"
+                        :test-id="`corpus-bind-${item.item_id}`"
                         :disabled="bindingItemId === item.item_id || docOptions.length === 0"
                         :title="docOptions.length === 0 ? '先上传 PDF 后才能手动关联' : '手动关联到刚上传的 PDF'"
                         aria-label="手动关联 PDF"
+                        size="sm"
+                        align="right"
+                        :placement="index >= filteredListItems.length - 2 && filteredListItems.length > 2 ? 'top' : 'bottom'"
+                        class="w-44 max-w-44"
+                        menu-class="min-w-[220px]"
                         @change="onBindDocument(item, $event)"
-                      >
-                        <option value="">
-                          {{ bindingItemId === item.item_id ? "关联中…" : "手动关联 PDF…" }}
-                        </option>
-                        <option v-for="doc in docOptions" :key="doc.id" :value="doc.id">
-                          {{ doc.title }}
-                        </option>
-                      </select>
+                      />
                       <Button
                         v-if="abstractIds.has(item.item_id)"
                         type="button"

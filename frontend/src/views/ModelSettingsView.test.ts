@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 
 import ModelSettingsView from "@/views/ModelSettingsView.vue";
@@ -90,20 +90,21 @@ function credential(overrides: Record<string, unknown> = {}) {
 }
 
 function mountView() {
-    return mount(ModelSettingsView);
+    return mount(ModelSettingsView, {
+        global: {
+            stubs: {
+                Teleport: true,
+            },
+        },
+    });
+}
+
+async function openRowActions(wrapper: ReturnType<typeof mountView>, credentialId: string) {
+    await wrapper.get(`[data-test="model-actions-${credentialId}"]`).trigger("click");
 }
 
 async function openCreate(wrapper: ReturnType<typeof mountView>) {
-    await wrapper
-        .findAll("button")
-        .find((button) => button.text().includes("添加模型"))!
-        .trigger("click");
-}
-
-function findButton(wrapper: ReturnType<typeof mountView>, text: string) {
-    return wrapper
-        .findAll("button")
-        .find((button) => button.text().includes(text));
+    await wrapper.get('[data-test="model-create-open"]').trigger("click");
 }
 
 beforeEach(() => {
@@ -206,7 +207,8 @@ describe("ModelSettingsView", () => {
         await openCreate(wrapper);
 
         await wrapper.get('[data-test="model-name"]').setValue("中继站");
-        await wrapper.get('[data-test="model-provider"]').setValue("custom");
+        await wrapper.get('[data-test="model-provider"]').trigger("click");
+        await wrapper.get('[data-test="model-provider-option-custom"]').trigger("click");
         await wrapper.get('[data-test="model-id"]').setValue("gpt-4o-mini");
         await wrapper
             .get('[data-test="model-key"]')
@@ -233,6 +235,7 @@ describe("ModelSettingsView", () => {
         const wrapper = mountView();
         await flushPromises();
 
+        await openRowActions(wrapper, "c2");
         await wrapper
             .get('[data-test="model-set-default-c2"]')
             .trigger("click");
@@ -252,6 +255,7 @@ describe("ModelSettingsView", () => {
         const wrapper = mountView();
         await flushPromises();
 
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-delete-c1"]').trigger("click");
         await flushPromises();
         expect(deleteLLMCredential).not.toHaveBeenCalled();
@@ -276,6 +280,7 @@ describe("ModelSettingsView", () => {
         const wrapper = mountView();
         await flushPromises();
 
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-edit-c1"]').trigger("click");
         expect(
             wrapper.get('[data-test="model-provider"]').attributes("disabled"),
@@ -335,14 +340,14 @@ describe("ModelSettingsView", () => {
         expect(
             wrapper.get('[data-test="model-probe-result"]').text(),
         ).toContain("42ms");
-        // 拉到模型后「模型名」变成真下拉，并替用户选第一个（省得手打错名字 404）
-        const select = wrapper.get('[data-test="model-select"]')
-            .element as HTMLSelectElement;
-        expect(select.value).toBe("deepseek-chat");
-        // 1 个「请选择」+ 2 个真实模型 + 1 个「自定义…」
+        // 拉到模型后「模型名」变成自定义下拉，并替用户选第一个（省得手打错名字 404）
+        const selectTrigger = wrapper.get('[data-test="model-select"]');
+        expect(selectTrigger.attributes("data-value")).toBe("deepseek-chat");
+        await selectTrigger.trigger("click");
+        // 2 个真实模型 + 1 个「自定义…」
         expect(
-            wrapper.findAll('[data-test="model-select"] option'),
-        ).toHaveLength(4);
+            wrapper.findAll('[data-test^="model-select-option-"]'),
+        ).toHaveLength(3);
         expect(createLLMCredential).not.toHaveBeenCalled();
     });
 
@@ -367,7 +372,8 @@ describe("ModelSettingsView", () => {
         await flushPromises();
 
         // 厂商 /models 列不全时选「自定义」手填
-        await wrapper.get('[data-test="model-select"]').setValue("__custom__");
+        await wrapper.get('[data-test="model-select"]').trigger("click");
+        await wrapper.get('[data-test="model-select-option-__custom__"]').trigger("click");
         const input = wrapper.get('[data-test="model-id"]');
         await input.setValue("my-relay-model");
         expect(
@@ -436,6 +442,7 @@ describe("ModelSettingsView", () => {
 
         const wrapper = mountView();
         await flushPromises();
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-edit-c1"]').trigger("click");
 
         await wrapper.get('[data-test="model-context"]').setValue("");
@@ -511,6 +518,7 @@ describe("ModelSettingsView", () => {
 
         const wrapper = mountView();
         await flushPromises();
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-edit-c1"]').trigger("click");
         await wrapper.get('[data-test="model-probe"]').trigger("click");
         await flushPromises();
@@ -642,9 +650,9 @@ describe("ModelSettingsView", () => {
         const wrapper = mountView();
 
         // 加载态下每个节点路由下拉框默认选中空值「跟随任务勾选的模型」
-        const firstSelect = wrapper.get('[data-test="routing-planner"] select')
-            .element as HTMLSelectElement;
-        expect(firstSelect.value).toBe("");
+        const firstSelect = wrapper.get('[data-test="routing-select-planner"]');
+        expect(firstSelect.attributes("data-value")).toBe("");
+        expect(firstSelect.text()).toContain("跟随任务勾选的模型");
 
         const meter = wrapper.get('[data-test="context-meter"]').text();
         expect(meter).toContain("节点路由覆盖");
@@ -662,6 +670,7 @@ describe("ModelSettingsView", () => {
         const wrapper = mountView();
         await flushPromises();
 
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-delete-c1"]').trigger("click");
         await flushPromises();
 
@@ -679,6 +688,7 @@ describe("ModelSettingsView", () => {
         expect(deleteLLMCredential).not.toHaveBeenCalled();
 
         // 再次点击删除并确认，失败时保留确认条且展示 ErrorBanner
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-delete-c1"]').trigger("click");
         await flushPromises();
         await wrapper.get('[data-test="model-confirm-delete-c1"]').trigger("click");
@@ -871,6 +881,7 @@ describe("ModelSettingsView", () => {
         await flushPromises();
 
         // 1) 编辑高权限凭据后取消，再点添加模型：必须复位 allow_platform_fallback 与 json_mode
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-edit-c1"]').trigger("click");
         expect(wrapper.find('[data-test="model-editing-badge"]').exists()).toBe(true);
         await wrapper.get('[data-test="model-cancel"]').trigger("click");
@@ -882,7 +893,8 @@ describe("ModelSettingsView", () => {
         expect(wrapper.find('[data-test="model-probe-result"]').exists()).toBe(true);
 
         // 切换厂商：自动清空上一家探测结果
-        await wrapper.get('[data-test="model-provider"]').setValue("openai");
+        await wrapper.get('[data-test="model-provider"]').trigger("click");
+        await wrapper.get('[data-test="model-provider-option-openai"]').trigger("click");
         await flushPromises();
         expect(wrapper.find('[data-test="model-probe-result"]').exists()).toBe(false);
 
@@ -936,13 +948,13 @@ describe("ModelSettingsView", () => {
         expect(wrapper.get('[data-test="model-capacity-badge"]').text()).toContain("128K / 16K");
         expect(wrapper.get('[data-test="model-fallback-badge"]').text()).toContain("允许回退平台");
 
-        const plannerSelect = wrapper.get('[data-test="routing-planner"] select');
-        const plannerOptions = plannerSelect.findAll("option");
-        const noJsonOption = plannerOptions.find((o) => o.attributes("value") === "c-nojson");
-        const readyOption = plannerOptions.find((o) => o.attributes("value") === "c-ready");
-        expect(noJsonOption?.attributes("disabled")).toBeDefined();
-        expect(noJsonOption?.text()).toContain("需先探测 JSON");
-        expect(readyOption?.attributes("disabled")).toBeUndefined();
+        const plannerTrigger = wrapper.get('[data-test="routing-select-planner"]');
+        await plannerTrigger.trigger("click");
+        const noJsonOption = wrapper.get('[data-test="routing-select-planner-option-c-nojson"]');
+        const readyOption = wrapper.get('[data-test="routing-select-planner-option-c-ready"]');
+        expect(noJsonOption.attributes("disabled")).toBeDefined();
+        expect(noJsonOption.text()).toContain("需先探测 JSON");
+        expect(readyOption.attributes("disabled")).toBeUndefined();
 
         // 3) 打开新增表单：高级区默认折叠，勾选回退开关后底部提示动态更新
         await openCreate(wrapper);
@@ -971,20 +983,20 @@ describe("ModelSettingsView", () => {
         const providerCallsBefore = vi.mocked(listLLMProviders).mock.calls.length;
 
         // 1) 点击设为默认：请求未返回前，0ms 即见 c2 切为默认且不再显示「设为默认」按钮
+        await openRowActions(wrapper, "c2");
         await wrapper.get('[data-test="model-set-default-c2"]').trigger("click");
         expect(wrapper.get('[data-test="model-row-c2"]').text()).toContain("默认");
         expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
-        expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
 
         resolveSetDefault({ ...c2, is_default: true });
         await flushPromises();
         expect(vi.mocked(listLLMProviders).mock.calls.length).toBe(providerCallsBefore);
 
         // 2) 切回 c1 失败：回滚为 c2 默认，并展示错误信息
+        await openRowActions(wrapper, "c1");
         await wrapper.get('[data-test="model-set-default-c1"]').trigger("click");
         await flushPromises();
-        expect(wrapper.find('[data-test="model-set-default-c2"]').exists()).toBe(false);
-        expect(wrapper.find('[data-test="model-set-default-c1"]').exists()).toBe(true);
+        expect(wrapper.get('[data-test="model-row-c2"]').text()).toContain("默认");
         expect(wrapper.get('[data-test="models-error"]').text()).toContain("设置默认失败");
     });
 
@@ -1003,5 +1015,36 @@ describe("ModelSettingsView", () => {
         await flushPromises();
         expect(wrapper.find('[data-test="routing-error"]').exists()).toBe(false);
         expect(wrapper.get('[data-test="routing-save"]').attributes("disabled")).toBeUndefined();
+    });
+
+    it("方案 B：空态点击快捷厂商卡片预选厂商打开居中弹窗，万方已配置态默认收起替换框", async () => {
+        vi.mocked(listLLMCredentials).mockResolvedValue([] as never);
+        vi.mocked(listDataSourceCredentials).mockResolvedValue([
+            {
+                provider: "wanfang",
+                configured: true,
+                key_mask: "38704_****02cc",
+                status: "active",
+                updated_at: "2026-11-26T06:00:00Z",
+            },
+        ] as never);
+
+        const wrapper = mountView();
+        await flushPromises();
+
+        // 已配置万方默认只展示脱敏掩码，不暴露输入框；点「更换 Key」才展开
+        expect(wrapper.find('[data-test="wanfang-key"]').exists()).toBe(false);
+        await wrapper.get('[data-test="wanfang-replace-toggle"]').trigger("click");
+        expect(wrapper.find('[data-test="wanfang-key"]').exists()).toBe(true);
+
+        // 点击空态快捷厂商卡片 -> 打开弹窗并预选对应厂商（且渲染官方 SVG 徽标）
+        const openaiQuickBtn = wrapper.get('[data-test="quick-provider-openai"]');
+        expect(openaiQuickBtn.find("svg").exists()).toBe(true);
+        await openaiQuickBtn.trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-test="model-form-dialog"]').exists()).toBe(true);
+        expect(wrapper.get('[data-test="model-provider"]').attributes("data-value")).toBe(
+            "openai",
+        );
     });
 });

@@ -71,11 +71,14 @@ test("引用库页与导入页保存入口在真实浏览器里可用", async ({
   const createBtn = page.locator('[data-test="new-task"], button:has-text("新建任务")').first();
   if ((await createBtn.count()) > 0) {
     await createBtn.click();
-    const sourceCheckbox = page.locator('[data-test="reference-library"]');
-    await expect(sourceCheckbox).toBeVisible({ timeout: 15_000 });
-    expect(await sourceCheckbox.isChecked()).toBe(false);
+    const sourceLibrary = page.locator('[data-test="source-mode-library"]');
+    await expect(sourceLibrary).toBeVisible({ timeout: 15_000 });
+    await expect(sourceLibrary).toHaveAttribute("aria-checked", "false");
 
-    // 标签必须说明「不访问外部检索源」这件事
+    // 启用或空库提示必须说明「不访问外部检索源」这件事
+    if (await sourceLibrary.isEnabled()) {
+      await sourceLibrary.click();
+    }
     const labelText = await page.locator('[data-test="reference-library-label"]').innerText();
     expect(labelText).toMatch(/引用库/);
     expect(labelText).toMatch(/不访问外部|不访问/);

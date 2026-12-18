@@ -11,11 +11,21 @@ import { useTheme, type ThemeMode } from "@/composables/useTheme";
 const props = withDefaults(
   defineProps<{
     testPrefix?: string;
+    variant?: "pill" | "icon";
+    placement?: "bottom-end" | "top-end" | "top-start";
   }>(),
   {
     testPrefix: "theme-mode",
+    variant: "pill",
+    placement: "bottom-end",
   },
 );
+
+const menuPositionClass = computed(() => {
+  if (props.placement === "top-end") return "right-0 bottom-full mb-1.5";
+  if (props.placement === "top-start") return "left-0 bottom-full mb-1.5";
+  return "right-0 top-full mt-1.5";
+});
 
 interface ViewTransitionLike {
   ready: Promise<void>;
@@ -251,15 +261,25 @@ onBeforeUnmount(() => {
       :aria-expanded="themeMenuOpen"
       :aria-label="`主题模式：${themeModeLabel}`"
       :title="`主题模式：${themeModeLabel}`"
-      class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-[#E5E7EB] bg-white/85 px-2 text-[11px] font-medium text-[#4B5563] transition-[border-color,color,box-shadow] duration-200 hover:border-[#0F4C3A]/30 hover:text-[#111827] dark:border-white/[0.1] dark:bg-[#14171C] dark:text-[#B4BAC5] dark:hover:border-white/[0.2] dark:hover:text-[#F7F8F8]"
-      :class="themeSwitchPulse ? 'ring-2 ring-[#10B981]/45 dark:ring-[#6E95FF]/55' : ''"
+      :class="[
+        props.variant === 'icon'
+          ? 'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+          : 'inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-[#E5E7EB] bg-white/85 px-2 text-[11px] font-medium text-[#4B5563] transition-[border-color,color,box-shadow] duration-200 hover:border-[#0F4C3A]/30 hover:text-[#111827] dark:border-white/[0.1] dark:bg-[#14171C] dark:text-[#B4BAC5] dark:hover:border-white/[0.2] dark:hover:text-[#F7F8F8]',
+        themeSwitchPulse
+          ? props.variant === 'icon'
+            ? 'ring-2 ring-primary/40'
+            : 'ring-2 ring-[#10B981]/45 dark:ring-[#6E95FF]/55'
+          : '',
+      ]"
       @click="themeMenuOpen = !themeMenuOpen"
     >
-      <Monitor v-if="mode === 'system'" :size="13" aria-hidden="true" />
-      <Moon v-else-if="mode === 'dark'" :size="13" aria-hidden="true" />
-      <Sun v-else :size="13" aria-hidden="true" />
-      <span class="hidden sm:inline">{{ themeModeLabel }}</span>
-      <ChevronDown :size="11" aria-hidden="true" />
+      <Monitor v-if="mode === 'system'" :size="props.variant === 'icon' ? 16 : 13" aria-hidden="true" />
+      <Moon v-else-if="mode === 'dark'" :size="props.variant === 'icon' ? 16 : 13" aria-hidden="true" />
+      <Sun v-else :size="props.variant === 'icon' ? 16 : 13" aria-hidden="true" />
+      <template v-if="props.variant === 'pill'">
+        <span class="hidden sm:inline">{{ themeModeLabel }}</span>
+        <ChevronDown :size="11" aria-hidden="true" />
+      </template>
     </button>
 
     <Transition name="vp-fade-micro">
@@ -268,7 +288,8 @@ onBeforeUnmount(() => {
         key="theme-mode-menu"
         role="listbox"
         aria-label="选择主题模式"
-        class="absolute right-0 top-full z-40 mt-1.5 w-32 rounded-lg border border-[#E5E7EB] bg-white p-1 text-[#111827] shadow-raised dark:border-white/[0.12] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_40px_-12px_rgba(0,0,0,0.85)]"
+        class="absolute z-50 w-32 rounded-lg border border-[#E5E7EB] bg-white p-1 text-[#111827] shadow-raised dark:border-white/[0.12] dark:bg-[#14171C] dark:text-[#F7F8F8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_40px_-12px_rgba(0,0,0,0.85)]"
+        :class="menuPositionClass"
         @keydown="onListboxKeydown"
       >
         <li

@@ -11,6 +11,8 @@ import { useRoute, useRouter } from "vue-router";
 import { AnimatePresence, Motion, useReducedMotion } from "motion-v";
 import {
   Archive,
+  ArrowUp,
+  ArrowUpRight,
   FileText,
   Loader2,
   Maximize2,
@@ -25,13 +27,12 @@ import {
   RotateCcw,
   Sparkles,
   Square,
-  Trash2,
   Wrench,
   X,
 } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
-import BePromptInput from "@/components/motion/BePromptInput.vue";
+import DeleteIconButton from "@/components/common/DeleteIconButton.vue";
 import ChatMessageItem from "@/components/chat/ChatMessageItem.vue";
 import { useDeferredUndo } from "@/composables/useDeferredUndo";
 import { DEFAULT_CHAT_SEED_PROMPTS, usePageContext } from "@/composables/usePageContext";
@@ -126,7 +127,37 @@ const draft = computed({
     store.draft = value;
   },
 });
-const promptInputRef = ref<{ focus: () => void } | null>(null);
+const composerFocused = ref(false);
+const textareaEl = ref<HTMLTextAreaElement | null>(null);
+let growRafId: number | null = null;
+
+function applyComposerGrow() {
+  const el = textareaEl.value;
+  if (!el) return;
+  const rawMin = typeof window !== "undefined" ? getComputedStyle(el).minHeight : "";
+  const minPx = rawMin.endsWith("px") ? Number.parseFloat(rawMin) || 44 : 44;
+  el.style.height = "auto";
+  const nextHeight = Math.max(el.scrollHeight, minPx);
+  el.style.height = `${nextHeight}px`;
+}
+
+function scheduleComposerGrow() {
+  if (typeof window === "undefined" || typeof requestAnimationFrame !== "function") {
+    applyComposerGrow();
+    return;
+  }
+  if (growRafId !== null) cancelAnimationFrame(growRafId);
+  growRafId = requestAnimationFrame(() => {
+    growRafId = null;
+    applyComposerGrow();
+  });
+}
+
+watch(draft, () => {
+  scheduleComposerGrow();
+});
+
+const hasDraft = computed(() => draft.value.trim().length > 0);
 const deferredUndo = useDeferredUndo();
 const editingConvId = ref<string | null>(null);
 const editingTitle = ref("");
@@ -417,7 +448,7 @@ watch(
         if (target) void store.open(target);
       }
       await nextTick();
-      promptInputRef.value?.focus();
+      textareaEl.value?.focus();
     }
   },
   { immediate: true },
@@ -447,6 +478,9 @@ onBeforeUnmount(() => {
   recognition?.stop();
   if (scrollRafId !== null && typeof cancelAnimationFrame === "function") {
     cancelAnimationFrame(scrollRafId);
+  }
+  if (growRafId !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(growRafId);
   }
 });
 
@@ -506,11 +540,21 @@ async function submit(value: string) {
   }
 }
 
+function onComposerKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  const isCtrlEnter = (event.ctrlKey || event.metaKey) && event.key === "Enter";
+  const isBareEnter = event.key === "Enter" && !event.shiftKey;
+  if (isCtrlEnter || isBareEnter) {
+    event.preventDefault();
+    void submit(draft.value);
+  }
+}
+
 async function handleSeed(seed: { label: string; action: "submit" | "prefill" }) {
   if (seed.action === "prefill") {
     draft.value = BIBTEX_TEMPLATE;
     await nextTick();
-    promptInputRef.value?.focus();
+    textareaEl.value?.focus();
     return;
   }
   await submit(seed.label);
@@ -678,12 +722,14 @@ function toDock() {
 
 const panelClass = computed(() => {
   // ⚠️ 只有 full 需要 `relative` 作为拖放遮罩的定位基准；
-  // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative。
-  if (activeVariant.value === "full") return "relative flex min-h-0 h-full w-full flex-1 flex-col";
-  if (activeVariant.value === "dock") {
-    return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background shadow-raised";
+  // floating/dock 靠 `fixed` 自身就建立了定位上下文，绝不追加 relative；显式带上 text-foreground 保障 Teleport 在深色模式文字高对比。
+  if (activeVariant.value === "full") {
+    return "relative flex min-h-0 h-full w-full flex-1 flex-col bg-background text-foreground";
   }
-  return "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(580px,calc(100svh-2rem))] max-h-[min(580px,calc(100svh-2rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-raised";
+  if (activeVariant.value === "dock") {
+    return "fixed right-0 top-0 z-40 flex h-svh w-full md:w-[360px] xl:w-[440px] flex-col border-l border-border-strong bg-background text-foreground shadow-raised";
+  }
+  return "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(640px,calc(100svh-2rem))] max-h-[min(640px,calc(100svh-2rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border-strong bg-background text-foreground shadow-raised";
 });
 
 const panelInitial = computed(() => {
@@ -769,32 +815,44 @@ const panelTransition = computed(() => {
 
         <!-- 头部 -->
         <header
-          class="flex items-center gap-1.5 border-b border-border px-3 py-2"
-          :class="activeVariant === 'full' ? 'shrink-0' : ''"
+          class="flex h-12 shrink-0 items-center gap-1.5 border-b border-border/80 bg-background/95 px-3.5"
         >
           <button
             type="button"
             data-test="chat-toggle-list"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="会话列表"
+            title="历史会话"
             @click="showList = !showList"
           >
             <MessageSquare class="size-4" />
           </button>
-          <h2 class="min-w-0 flex-1 truncate text-sm font-medium">
+          <h2 class="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-foreground">
             {{ store.detail?.title ?? "新会话" }}
           </h2>
           <span
             v-if="isStreaming"
-            class="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+            class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-medium text-primary"
           >
-            <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 生成中
+            <Loader2 class="size-3 animate-spin motion-reduce:animate-none" />
+            生成中
           </span>
+          <button
+            type="button"
+            data-test="chat-header-new"
+            class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+            aria-label="新建会话"
+            title="开启新会话"
+            :disabled="store.creating"
+            @click="newConversation"
+          >
+            <Plus class="size-4" />
+          </button>
           <button
             type="button"
             data-test="chat-start-task"
             :disabled="!startTaskTopic"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
             aria-label="基于当前需求发起任务"
             :title="
               startTaskTopic
@@ -808,7 +866,7 @@ const panelTransition = computed(() => {
           <button
             type="button"
             data-test="chat-variant-toggle"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             :aria-label="
               isFull ? '切回右侧面板' : activeVariant === 'dock' ? '切回浮窗' : '展开为右侧面板'
             "
@@ -824,7 +882,7 @@ const panelTransition = computed(() => {
             v-if="activeVariant !== 'full'"
             type="button"
             data-test="chat-fullscreen"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="全屏打开"
             title="全屏打开"
             @click="goFullscreen"
@@ -835,7 +893,7 @@ const panelTransition = computed(() => {
             v-if="activeVariant !== 'full'"
             type="button"
             data-test="chat-close"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="收起会话"
             title="收起"
             @click="open = false"
@@ -932,15 +990,15 @@ const panelTransition = computed(() => {
                   >
                     <Archive class="size-3" />
                   </button>
-                  <button
-                    type="button"
+                  <DeleteIconButton
+                    size="xs"
+                    :icon-size="12"
                     data-test="chat-delete-btn"
-                    class="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
+                    class="opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
                     aria-label="删除会话"
+                    title="删除会话"
                     @click="deleteConversationWithUndo(item)"
-                  >
-                    <Trash2 class="size-3" />
-                  </button>
+                  />
                 </template>
               </li>
               <li
@@ -958,56 +1016,71 @@ const panelTransition = computed(() => {
           <div
             ref="messagesEl"
             data-test="chat-messages"
-            class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3"
+            class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4"
             @scroll.passive="onMessagesScroll"
           >
             <div
-              v-if="store.loading && !store.activePath.length"
-              data-test="chat-loading-skeleton"
-              class="flex flex-1 flex-col items-center justify-center gap-3"
-              aria-busy="true"
+              class="flex min-h-full flex-col gap-4"
+              :class="activeVariant === 'full' ? 'mx-auto w-full max-w-3xl' : 'w-full'"
             >
-              <div class="h-8 w-8 animate-pulse rounded-full bg-muted/60 motion-reduce:animate-none" />
-              <div class="h-3.5 w-40 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-              <div class="h-3 w-64 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-            </div>
-            <div
-              v-else-if="!store.activePath.length"
-              class="flex flex-1 flex-col items-center justify-center gap-2 text-center"
-            >
-              <MessageSquare class="size-8 text-muted-foreground/50" />
-              <p class="text-sm font-medium">说一句话开始</p>
-              <p class="max-w-[26rem] text-xs leading-5 text-muted-foreground">
-                可以直接让我写一篇文献综述（会自动检索、规划并执行），也可以问检索方法、查配额、管理引用库。
-              </p>
-              <div class="mt-1 flex flex-wrap justify-center gap-1.5">
-                <button
-                  v-for="seed in activeSeedPrompts"
-                  :key="seed.label"
-                  type="button"
-                  :disabled="isBusy"
-                  class="rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-50"
-                  @click="handleSeed(seed)"
-                >
-                  {{ seed.label }}
-                </button>
+              <div
+                v-if="store.loading && !store.activePath.length"
+                data-test="chat-loading-skeleton"
+                class="flex flex-1 flex-col items-center justify-center gap-3"
+                aria-busy="true"
+              >
+                <div class="h-8 w-8 animate-pulse rounded-full bg-muted/60 motion-reduce:animate-none" />
+                <div class="h-3.5 w-40 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+                <div class="h-3 w-64 animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
               </div>
-            </div>
+              <div
+                v-else-if="!store.activePath.length"
+                class="flex flex-1 flex-col items-center justify-center gap-3 py-4 text-center"
+              >
+                <div class="grid size-11 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
+                  <Sparkles class="size-5" aria-hidden="true" />
+                </div>
+                <div class="space-y-1">
+                  <p class="text-[15px] font-semibold tracking-tight text-foreground">
+                    有什么研究问题，直接开口
+                  </p>
+                  <p class="max-w-[24rem] text-xs leading-5 text-muted-foreground">
+                    可以直接让我写一篇文献综述（会自动检索、规划并执行），也可以问检索方法、查配额、管理引用库。
+                  </p>
+                </div>
+                <div class="mt-1 flex w-full max-w-[24rem] flex-col gap-1.5">
+                  <button
+                    v-for="seed in activeSeedPrompts"
+                    :key="seed.label"
+                    type="button"
+                    :disabled="isBusy"
+                    class="group/seed flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-card/60 px-3.5 py-2.5 text-left text-xs text-foreground/90 transition-colors hover:border-border-strong hover:bg-muted/65 hover:text-foreground disabled:opacity-50"
+                    @click="handleSeed(seed)"
+                  >
+                    <span class="min-w-0 flex-1 truncate">{{ seed.label }}</span>
+                    <ArrowUpRight
+                      class="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 group-hover/seed:translate-x-0.5 group-hover/seed:-translate-y-0.5 group-hover/seed:text-foreground motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              </div>
 
-            <ChatMessageItem
-              v-for="message in store.activePath"
-              :key="message.id"
-              :message="message"
-              :branch="store.branchInfo(message.id)"
-              :streaming-text="isStreamingMessage(message) ? store.streamingText : null"
-              :streaming-tools="isStreamingMessage(message) ? store.streamingTools : null"
-              :editable="message.role === 'user' && !isStreaming"
-              :confirming-tool="store.isConfirmingTool(message.id)"
-              @switch-branch="store.switchBranch"
-              @edit-resend="editResend"
-              @retry="retryAssistant"
-              @confirm-tool="store.confirmTool"
-            />
+              <ChatMessageItem
+                v-for="message in store.activePath"
+                :key="message.id"
+                :message="message"
+                :branch="store.branchInfo(message.id)"
+                :streaming-text="isStreamingMessage(message) ? store.streamingText : null"
+                :streaming-tools="isStreamingMessage(message) ? store.streamingTools : null"
+                :editable="message.role === 'user' && !isStreaming"
+                :confirming-tool="store.isConfirmingTool(message.id)"
+                @switch-branch="store.switchBranch"
+                @edit-resend="editResend"
+                @retry="retryAssistant"
+                @confirm-tool="store.confirmTool"
+              />
+            </div>
           </div>
 
           <AnimatePresence :initial="false">
@@ -1079,164 +1152,207 @@ const panelTransition = computed(() => {
           </div>
         </div>
 
-        <!-- 输入区 -->
-        <div class="border-t border-border p-2">
-          <!-- 当前页面上下文感知胶囊（#147 #1） -->
-          <div
-            v-if="activeContext"
-            data-test="chat-page-context"
-            class="mb-1.5 flex items-center justify-between gap-1.5 rounded-md border border-primary/25 bg-primary/6 px-2 py-1 text-[10px] text-primary"
-          >
-            <span class="min-w-0 flex-1 truncate" :title="activeContext.badgeLabel">
-              {{ activeContext.badgeLabel }}
-            </span>
-            <button
-              type="button"
-              data-test="chat-page-context-dismiss"
-              class="shrink-0 rounded p-0.5 text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="本次不使用页面上下文"
-              title="本次不附带页面上下文"
-              @click="dismissedContextKey = activeContext.key"
-            >
-              <X class="size-3" />
-            </button>
-          </div>
-          <!-- 已选附件 / 上传状态 / 错误（P2） -->
-          <div v-if="attachments.length || uploadingCount || attachmentError" class="mb-1.5 px-1">
-            <div v-if="attachments.length || uploadingCount" class="flex flex-wrap gap-1">
-              <span
-                v-for="(attachment, index) in attachments"
-                :key="attachment.document_id"
-                data-test="chat-attachment-chip"
-                class="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                :title="attachment.title"
-              >
-                <FileText class="size-3 shrink-0" />
-                <span class="truncate">{{ attachment.title }}</span>
-                <button
-                  type="button"
-                  class="ml-0.5 text-muted-foreground hover:text-destructive"
-                  :aria-label="`移除附件 ${attachment.title}`"
-                  @click="removeAttachment(index)"
-                >
-                  <X class="size-3" />
-                </button>
-              </span>
-              <span v-if="uploadingCount" class="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 上传中 {{ uploadingCount }}
-              </span>
-            </div>
+        <!-- 统一集成输入底座（Claude / ChatGPT / Cursor 风格） -->
+        <div class="shrink-0 px-3 pt-1.5 pb-3">
+          <div :class="activeVariant === 'full' ? 'mx-auto w-full max-w-3xl' : 'w-full'">
             <div
-              v-if="attachmentError"
-              data-test="chat-attachment-error"
-              role="alert"
-              class="mt-1 flex items-start justify-between gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1 text-[10px] leading-4 text-destructive"
+              data-test="prompt-input"
+              class="min-w-0 w-full overflow-hidden rounded-2xl border bg-card/85 transition-[border-color,box-shadow] duration-150"
+              :class="
+                composerFocused
+                  ? 'border-ring/70 ring-2 ring-ring/20'
+                  : 'border-border-strong/70 hover:border-border-strong'
+              "
             >
-              <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="attachmentError">{{
-                attachmentError
-              }}</span>
-              <button
-                type="button"
-                data-test="chat-attachment-error-dismiss"
-                class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="关闭附件错误提示"
-                @click="attachmentError = null"
+              <!-- 顶槽：页面上下文与文档附件 -->
+              <div
+                v-if="activeContext || attachments.length || uploadingCount || attachmentError"
+                class="flex flex-col gap-1.5 border-b border-border/60 px-3 py-2"
               >
-                <X class="size-3" />
-              </button>
+                <div
+                  v-if="activeContext"
+                  data-test="chat-page-context"
+                  class="flex items-center justify-between gap-1.5 rounded-lg bg-primary/8 px-2 py-1 text-[11px] text-primary"
+                >
+                  <span class="min-w-0 flex-1 truncate" :title="activeContext.badgeLabel">
+                    {{ activeContext.badgeLabel }}
+                  </span>
+                  <button
+                    type="button"
+                    data-test="chat-page-context-dismiss"
+                    class="shrink-0 rounded p-0.5 text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="本次不使用页面上下文"
+                    title="本次不附带页面上下文"
+                    @click="dismissedContextKey = activeContext.key"
+                  >
+                    <X class="size-3" />
+                  </button>
+                </div>
+
+                <div v-if="attachments.length || uploadingCount" class="flex flex-wrap gap-1">
+                  <span
+                    v-for="(attachment, index) in attachments"
+                    :key="attachment.document_id"
+                    data-test="chat-attachment-chip"
+                    class="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] text-foreground/85"
+                    :title="attachment.title"
+                  >
+                    <FileText class="size-3 shrink-0 text-muted-foreground" />
+                    <span class="truncate">{{ attachment.title }}</span>
+                    <button
+                      type="button"
+                      class="ml-0.5 text-muted-foreground hover:text-destructive"
+                      :aria-label="`移除附件 ${attachment.title}`"
+                      @click="removeAttachment(index)"
+                    >
+                      <X class="size-3" />
+                    </button>
+                  </span>
+                  <span v-if="uploadingCount" class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Loader2 class="size-3 animate-spin motion-reduce:animate-none" /> 上传中 {{ uploadingCount }}
+                  </span>
+                </div>
+
+                <div
+                  v-if="attachmentError"
+                  data-test="chat-attachment-error"
+                  role="alert"
+                  class="flex items-start justify-between gap-1.5 rounded-lg border border-destructive/25 bg-destructive/8 px-2 py-1 text-[11px] leading-4 text-destructive"
+                >
+                  <span class="min-w-0 flex-1 line-clamp-3 break-words" :title="attachmentError">{{
+                    attachmentError
+                  }}</span>
+                  <button
+                    type="button"
+                    data-test="chat-attachment-error-dismiss"
+                    class="shrink-0 rounded p-0.5 text-destructive/80 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="关闭附件错误提示"
+                    @click="attachmentError = null"
+                  >
+                    <X class="size-3" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- 中区：自适应纯净输入域 -->
+              <textarea
+                ref="textareaEl"
+                v-model="draft"
+                data-test="chat-input"
+                placeholder="向 VeriPaper 提问，或输入研究主题…"
+                :disabled="isBusy"
+                class="block max-h-40 min-h-[48px] w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-6 text-foreground placeholder:text-muted-foreground/70 focus:outline-none disabled:opacity-50"
+                spellcheck="false"
+                @focus="composerFocused = true"
+                @blur="composerFocused = false"
+                @keydown="onComposerKeydown"
+              />
+
+              <!-- 底栏：精简工具胶囊 + 圆形主发送/停止键 -->
+              <div class="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2">
+                <div class="flex items-center gap-1">
+                  <input
+                    ref="fileInput"
+                    data-test="chat-file-input"
+                    type="file"
+                    class="hidden"
+                    multiple
+                    accept=".pdf,.docx,.md,.markdown,.txt"
+                    @change="onFilePicked"
+                  />
+                  <button
+                    type="button"
+                    data-test="chat-attach"
+                    class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                    :disabled="isStreaming || uploadingCount > 0"
+                    aria-label="上传附件文档"
+                    title="上传文档到知识库（支持 PDF/DOCX/MD/TXT，也可直接拖入）"
+                    @click="fileInput?.click()"
+                  >
+                    <Paperclip class="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    data-test="chat-tools-toggle"
+                    class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors"
+                    :class="
+                      store.toolsEnabled
+                        ? 'bg-primary/12 text-primary hover:bg-primary/18'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    "
+                    :aria-pressed="store.toolsEnabled"
+                    :title="
+                      store.toolsEnabled
+                        ? '工具已开启：可检索文献/查询配额/创建任务（写操作会先请你确认）'
+                        : '工具已关闭：纯聊天模式'
+                    "
+                    @click="store.toolsEnabled = !store.toolsEnabled"
+                  >
+                    <Wrench class="size-3" />
+                    <span>工具{{ store.toolsEnabled ? "开" : "关" }}</span>
+                  </button>
+                  <button
+                    v-if="voiceSupported"
+                    type="button"
+                    data-test="chat-voice"
+                    class="inline-flex size-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40"
+                    :class="
+                      listening
+                        ? 'bg-destructive/12 text-destructive'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    "
+                    :disabled="isStreaming"
+                    :aria-pressed="listening"
+                    :aria-label="listening ? '停止语音输入' : '语音输入（语音仅本机识别）'"
+                    :title="listening ? '点击停止语音输入' : '语音输入（语音仅本机识别，不上传音频）'"
+                    @click="toggleVoice"
+                  >
+                    <MicOff v-if="listening" class="size-3.5" />
+                    <Mic v-else class="size-3.5" />
+                    <span class="sr-only">语音仅本机识别</span>
+                  </button>
+                </div>
+
+                <div class="flex shrink-0 items-center gap-2">
+                  <span
+                    data-test="chat-footer-model"
+                    class="max-w-[148px] truncate font-mono text-[10.5px] tabular-nums text-muted-foreground/75"
+                    :title="lastAssistantModel || '平台模型'"
+                  >
+                    {{ store.detail?.message_count ?? 0 }} 条 · {{ lastAssistantModel || "平台模型" }}
+                  </span>
+                  <button
+                    v-if="isStreaming"
+                    type="button"
+                    data-test="chat-stop"
+                    aria-label="停止生成"
+                    title="停止生成"
+                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90"
+                    @click="store.stopStream"
+                  >
+                    <Square class="size-3 fill-current" />
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    data-test="chat-send"
+                    aria-label="发送消息"
+                    title="Enter 发送 · Shift+Enter 换行"
+                    :disabled="!hasDraft || isBusy"
+                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    :class="
+                      hasDraft && !isBusy
+                        ? 'bg-primary text-primary-foreground shadow-sm hover:opacity-90'
+                        : 'cursor-not-allowed bg-muted text-muted-foreground/60'
+                    "
+                    @click="submit(draft)"
+                  >
+                    <Loader2 v-if="isBusy" class="size-3.5 animate-spin motion-reduce:animate-none" />
+                    <ArrowUp v-else class="size-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-
-          <div class="mb-1 flex items-center gap-1 px-1">
-            <input
-              ref="fileInput"
-              data-test="chat-file-input"
-              type="file"
-              class="hidden"
-              multiple
-              accept=".pdf,.docx,.md,.markdown,.txt"
-              @change="onFilePicked"
-            />
-            <button
-              type="button"
-              data-test="chat-attach"
-              class="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-              :disabled="isStreaming || uploadingCount > 0"
-              title="上传文档到知识库（也可直接拖进窗口）"
-              @click="fileInput?.click()"
-            >
-              <Paperclip class="size-3" /> 附件
-            </button>
-            <button
-              type="button"
-              data-test="chat-tools-toggle"
-              class="inline-flex items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] transition-colors"
-              :class="
-                store.toolsEnabled
-                  ? 'border-primary/50 bg-primary/10 text-primary'
-                  : 'border-border text-muted-foreground hover:text-foreground'
-              "
-              :aria-pressed="store.toolsEnabled"
-              :title="
-                store.toolsEnabled
-                  ? '工具已开启：可查询/建任务，写操作会先请你确认'
-                  : '工具已关闭：纯聊天（更快）'
-              "
-              @click="store.toolsEnabled = !store.toolsEnabled"
-            >
-              <Wrench class="size-3" /> 工具{{ store.toolsEnabled ? "开" : "关" }}
-            </button>
-            <button
-              v-if="voiceSupported"
-              type="button"
-              data-test="chat-voice"
-              class="inline-flex items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] transition-colors disabled:opacity-40"
-              :class="
-                listening
-                  ? 'border-destructive text-destructive'
-                  : 'border-border text-muted-foreground hover:text-foreground'
-              "
-              :disabled="isStreaming"
-              :aria-pressed="listening"
-              :title="listening ? '停止语音输入' : '语音输入（浏览器识别，不上传音频）'"
-              @click="toggleVoice"
-            >
-              <MicOff v-if="listening" class="size-3" />
-              <Mic v-else class="size-3" />
-              {{ listening ? "停止" : "语音" }}
-            </button>
-            <span v-if="voiceSupported" class="text-[10px] text-muted-foreground">
-              语音仅本机识别
-            </span>
-          </div>
-
-          <BePromptInput
-            ref="promptInputRef"
-            v-model="draft"
-            data-test="chat-input"
-            placeholder="说一句话…"
-            hint="Enter 发送 · Shift+Enter 换行"
-            min-height="4rem"
-            :submit-on-enter="true"
-            :submitting="isBusy"
-            @submit="submit"
-          />
-          <div class="mt-1.5 flex items-center justify-between px-1">
-            <span
-              data-test="chat-footer-model"
-              class="font-mono text-[10px] tabular-nums text-muted-foreground"
-            >
-              {{ store.detail?.message_count ?? 0 }} 条 · {{ lastAssistantModel || "平台模型" }}
-            </span>
-            <button
-              v-if="isStreaming"
-              type="button"
-              data-test="chat-stop"
-              class="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-              @click="store.stopStream"
-            >
-              <Square class="size-3" /> 停止
-            </button>
           </div>
         </div>
       </Motion>

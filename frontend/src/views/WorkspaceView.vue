@@ -10,6 +10,7 @@ import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastSuccess } from "@/lib/toast";
 import {
@@ -95,6 +96,11 @@ const ROLE_LABELS: Record<WorkspaceRole, string> = {
   member: "成员",
   viewer: "只读",
 };
+
+const WORKSPACE_INVITE_ROLE_OPTIONS: readonly SelectOption[] = [
+  { value: "member", label: "成员" },
+  { value: "viewer", label: "只读（导师）" },
+];
 
 const ROLE_TONE: Record<WorkspaceRole, NonNullable<BadgeVariants["variant"]>> = {
   owner: "default",
@@ -492,17 +498,16 @@ const summary = computed(() => {
           <!-- 席位已满时禁用：生成的码对方也兑不了（accept 会因超席位被拒），
                详情页早已如此处理，列表页原来漏了。 -->
           <template v-if="workspace.my_role === 'owner' || workspace.my_role === 'admin'">
-            <select
-              :value="inviteRoleFor(workspace.workspace_id)"
-              :data-test="`workspace-invite-role-${workspace.workspace_id}`"
+            <Select
+              :model-value="inviteRoleFor(workspace.workspace_id)"
+              :options="WORKSPACE_INVITE_ROLE_OPTIONS"
+              :test-id="`workspace-invite-role-${workspace.workspace_id}`"
               aria-label="受邀者角色"
               :disabled="isSeatFull(workspace)"
-              class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-              @change="setInviteRole(workspace.workspace_id, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="member">成员</option>
-              <option value="viewer">只读（导师）</option>
-            </select>
+              size="sm"
+              class="min-w-[110px]"
+              @change="setInviteRole(workspace.workspace_id, $event)"
+            />
             <Button
               variant="secondary"
               size="sm"

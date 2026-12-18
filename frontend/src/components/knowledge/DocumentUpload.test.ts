@@ -194,15 +194,39 @@ describe("DocumentUpload", () => {
     expect(wrapper.find('[data-test="upload-error"]').text()).toBeTruthy();
   });
 
-  it("分块策略选项以中文展示并保留标准 value", () => {
+  it("分块策略选项以中文展示并保留标准 value", async () => {
     const wrapper = mount(DocumentUpload);
-    const options = wrapper.findAll('[data-test="document-strategy"] option');
-    expect(options.map((o) => o.attributes("value"))).toEqual(["recursive", "fixed", "semantic"]);
-    expect(options.map((o) => o.text())).toEqual([
-      "智能分段（推荐）",
-      "固定长度分段",
-      "按语义分段",
+    const trigger = wrapper.get('[data-test="document-strategy"]');
+    expect(trigger.text()).toContain("智能分段");
+
+    await trigger.trigger("click");
+    const menu = wrapper.get('[data-test="document-strategy-menu"]');
+    const options = menu.findAll('[role="option"]');
+    expect(options.map((o) => o.attributes("data-value"))).toEqual([
+      "recursive",
+      "fixed",
+      "semantic",
     ]);
+    expect(options[0].attributes("aria-selected")).toBe("true");
+    expect(options[0].text()).toContain("智能分段");
+    expect(options[0].text()).toContain("推荐");
+    expect(options[1].text()).toContain("固定长度分段");
+    expect(options[2].text()).toContain("按语义分段");
+
+    await wrapper.get('[data-test="document-strategy-option-semantic"]').trigger("click");
+    expect(wrapper.find('[data-test="document-strategy-menu"]').exists()).toBe(false);
+    expect(trigger.text()).toContain("按语义分段");
+  });
+
+  it("分块策略下拉菜单支持 Escape 关闭", async () => {
+    const wrapper = mount(DocumentUpload);
+    const trigger = wrapper.get('[data-test="document-strategy"]');
+    await trigger.trigger("click");
+    expect(trigger.attributes("aria-expanded")).toBe("true");
+
+    await wrapper.get('[data-test="document-strategy-menu"]').trigger("keydown", { key: "Escape" });
+    expect(trigger.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find('[data-test="document-strategy-menu"]').exists()).toBe(false);
   });
 
   it("文件上传到 100% 且仍在等待服务端索引时展示阶段提示", () => {
@@ -295,9 +319,10 @@ describe("DocumentTable", () => {
     expect(wrapper.find('[data-test="doc-col-source"]').exists()).toBe(false);
   });
 
-  it("keeps the source column when sources actually differ", () => {
+  it("keeps the source column in list view when sources actually differ", () => {
     const wrapper = mount(DocumentTable, {
       props: {
+        viewMode: "list",
         documents: [
           documentRow(),
           { ...documentRow(), id: "doc-2", source: "arxiv", title: "另一篇" },
@@ -309,11 +334,12 @@ describe("DocumentTable", () => {
     expect(wrapper.find('[data-test="document-row-doc-2"]').text()).toContain("arxiv");
   });
 
-  it("requires confirmation before deleting", async () => {
+  it("requires confirmation inside action menu before deleting", async () => {
     const wrapper = mount(DocumentTable, {
       props: { documents: [documentRow()] },
     });
 
+    await wrapper.find('[data-test="document-actions-doc-1"]').trigger("click");
     await wrapper.find('[data-test="document-delete-doc-1"]').trigger("click");
     expect(wrapper.emitted("remove")).toBeUndefined();
 
@@ -326,6 +352,7 @@ describe("DocumentTable", () => {
       props: { documents: [documentRow()] },
     });
 
+    await wrapper.find('[data-test="document-actions-doc-1"]').trigger("click");
     await wrapper.find('[data-test="document-delete-doc-1"]').trigger("click");
     expect(wrapper.find('[data-test="document-delete-confirm-doc-1"]').exists()).toBe(true);
     await wrapper.find('[data-test="document-delete-cancel-doc-1"]').trigger("click");
@@ -357,7 +384,8 @@ describe("DocumentTable", () => {
     const wrapper = mount(DocumentUpload);
 
     expect(wrapper.get('[data-test="strategy-hint"]').text()).toContain("通用学术论文首选");
-    await wrapper.get('[data-test="document-strategy"]').setValue("semantic");
+    await wrapper.get('[data-test="document-strategy"]').trigger("click");
+    await wrapper.get('[data-test="document-strategy-option-semantic"]').trigger("click");
     expect(wrapper.get('[data-test="strategy-hint"]').text()).toContain("公式密集");
 
     const fileInput = wrapper.get('[data-test="document-file"]');

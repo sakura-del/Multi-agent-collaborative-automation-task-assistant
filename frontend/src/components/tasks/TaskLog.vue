@@ -6,6 +6,7 @@ import type { BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
 import type { TaskEvent } from "@/api/types";
 import { formatDateTime, taskStatusLabel } from "@/utils/task-status";
 
@@ -108,6 +109,21 @@ const page = ref(1);
 const agents = computed(() => [...new Set(rows.value.map((row) => row.agent))].filter((v) => v !== "—"));
 const nodes = computed(() => [...new Set(rows.value.map((row) => row.node))].filter((v) => v !== "—"));
 
+const agentOptions = computed<SelectOption[]>(() => [
+  { value: "", label: "全部" },
+  ...agents.value.map((agent) => ({ value: agent, label: agent })),
+]);
+const nodeOptions = computed<SelectOption[]>(() => [
+  { value: "", label: "全部" },
+  ...nodes.value.map((node) => ({ value: node, label: node })),
+]);
+const LEVEL_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "全部" },
+  { value: "info", label: "信息" },
+  { value: "warning", label: "警告" },
+  { value: "error", label: "错误" },
+];
+
 const filtered = computed(() =>
   rows.value.filter(
     (row) =>
@@ -148,41 +164,39 @@ function resetFilters() {
     <div class="flex flex-wrap items-end gap-3">
       <div class="grid gap-1">
         <Label for="log-filter-agent">执行角色</Label>
-        <select
+        <Select
           id="log-filter-agent"
           v-model="agentFilter"
-          data-test="log-filter-agent"
-          class="flex h-8 rounded-md border border-input bg-background px-2 text-xs shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-        >
-          <option value="">全部</option>
-          <option v-for="agent in agents" :key="agent" :value="agent">{{ agent }}</option>
-        </select>
+          :options="agentOptions"
+          test-id="log-filter-agent"
+          aria-label="执行角色"
+          size="sm"
+          class="min-w-[116px]"
+        />
       </div>
       <div class="grid gap-1">
         <Label for="log-filter-node">节点</Label>
-        <select
+        <Select
           id="log-filter-node"
           v-model="nodeFilter"
-          data-test="log-filter-node"
-          class="flex h-8 rounded-md border border-input bg-background px-2 text-xs shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-        >
-          <option value="">全部</option>
-          <option v-for="node in nodes" :key="node" :value="node">{{ node }}</option>
-        </select>
+          :options="nodeOptions"
+          test-id="log-filter-node"
+          aria-label="节点"
+          size="sm"
+          class="min-w-[116px]"
+        />
       </div>
       <div class="grid gap-1">
         <Label for="log-filter-level">级别</Label>
-        <select
+        <Select
           id="log-filter-level"
           v-model="levelFilter"
-          data-test="log-filter-level"
-          class="flex h-8 rounded-md border border-input bg-background px-2 text-xs shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-        >
-          <option value="">全部</option>
-          <option value="info">信息</option>
-          <option value="warning">警告</option>
-          <option value="error">错误</option>
-        </select>
+          :options="LEVEL_FILTER_OPTIONS"
+          test-id="log-filter-level"
+          aria-label="级别"
+          size="sm"
+          class="min-w-[104px]"
+        />
       </div>
       <span class="ml-auto text-xs text-muted-foreground" data-test="log-count">
         {{ filtered.length }} 条

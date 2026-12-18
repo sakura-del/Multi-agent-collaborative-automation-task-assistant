@@ -22,7 +22,7 @@
  */
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { Motion, useReducedMotion } from "motion-v";
-import { Loader2, RefreshCw } from "lucide-vue-next";
+import { Loader2, RefreshCw, X } from "lucide-vue-next";
 
 import {
   getAdminErrors,
@@ -38,11 +38,14 @@ import {
   type AdminTaskRow,
   type AdminUserRow,
 } from "@/api/admin";
+import { resolveFeedbackAttachmentUrl } from "@/api/growth";
+import { MotionDialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
+import { Select, type SelectOption } from "@/components/ui/select";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -103,6 +106,7 @@ const funnel = ref<AdminFunnelOut | null>(null);
 const feedbacks = ref<AdminFeedbackRow[]>([]);
 const feedbackTotal = ref(0);
 const growthLoading = ref(false);
+const lightboxAttachment = ref<{ url: string; filename: string } | null>(null);
 
 // ===== 异常聚合（Issue #168）=====
 type ErrorSourceFilter = "" | "frontend" | "backend";
@@ -153,6 +157,12 @@ const STATUS_OPTIONS = [
   { value: "failed", label: "失败" },
   { value: "cancelled", label: "已取消" },
 ] as const;
+
+const USER_ROLE_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "全部角色" },
+  { value: "admin", label: "管理员" },
+  { value: "user", label: "普通用户" },
+];
 
 const STATUS_LABEL: Record<string, string> = {
   created: "已创建",
@@ -531,16 +541,15 @@ onMounted(async () => {
         <template v-if="tab === 'tasks'">
           <!-- ===== 任务 ===== -->
           <div class="mb-3 flex flex-wrap items-center gap-2">
-            <select
+            <Select
               v-model="taskStatus"
-              data-test="admin-task-status"
-              class="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              :options="STATUS_OPTIONS"
+              test-id="admin-task-status"
+              aria-label="按状态筛选任务"
+              size="sm"
+              class="min-w-[116px]"
               @change="applyTaskFilter"
-            >
-              <option v-for="option in STATUS_OPTIONS" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
+            />
             <Input
               v-model="taskQuery"
               data-test="admin-task-search"
@@ -672,16 +681,15 @@ onMounted(async () => {
         <template v-else-if="tab === 'users'">
           <!-- ===== 用户 ===== -->
           <div class="mb-3 flex flex-wrap items-center gap-2">
-            <select
+            <Select
               v-model="userRole"
-              data-test="admin-user-role"
-              class="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              :options="USER_ROLE_OPTIONS"
+              test-id="admin-user-role"
+              aria-label="按角色筛选用户"
+              size="sm"
+              class="min-w-[116px]"
               @change="applyUserFilter"
-            >
-              <option value="">全部角色</option>
-              <option value="admin">管理员</option>
-              <option value="user">普通用户</option>
-            </select>
+            />
             <Input
               v-model="userQuery"
               data-test="admin-user-search"
@@ -1048,10 +1056,85 @@ onMounted(async () => {
                     </span>
                   </div>
                   <p class="leading-relaxed text-foreground">{{ fb.content }}</p>
+                  <div
+                    v-if="fb.attachments && fb.attachments.length > 0"
+                    data-test="admin-feedback-attachments"
+                    class="mt-2 grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2 md:grid-cols-3"
+                  >
+                    <template v-for="att in fb.attachments" :key="att.id">
+                      <button
+                        v-if="att.kind === 'image'"
+                        type="button"
+                        data-test="admin-feedback-image-btn"
+                        class="group relative overflow-hidden rounded-lg border border-border bg-muted/30 text-left transition-colors hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        @click="
+                          lightboxAttachment = {
+                            url: resolveFeedbackAttachmentUrl(att.url),
+                            filename: att.filename,
+                          }
+                        "
+                      >
+                        <img
+                          :src="resolveFeedbackAttachmentUrl(att.url)"
+                          :alt="att.filename"
+                          class="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.02] motion-reduce:transform-none"
+                        />
+                        <span class="block truncate px-2 py-1 text-[10px] text-muted-foreground">
+                          {{ att.filename }}
+                        </span>
+                      </button>
+
+                      <div
+                        v-else
+                        data-test="admin-feedback-video-card"
+                        class="overflow-hidden rounded-lg border border-border bg-muted/30"
+                      >
+                        <video
+                          :src="resolveFeedbackAttachmentUrl(att.url)"
+                          controls
+                          preload="metadata"
+                          class="max-h-56 w-full bg-black"
+                        />
+                        <p class="truncate px-2 py-1 text-[10px] text-muted-foreground" :title="att.filename">
+                          {{ att.filename }}
+                        </p>
+                      </div>
+                    </template>
+                  </div>
                 </li>
               </ul>
             </div>
           </div>
+
+          <MotionDialog
+            :open="Boolean(lightboxAttachment)"
+            :aria-label="lightboxAttachment?.filename ?? '附件大图预览'"
+            class="max-w-3xl rounded-xl border border-border bg-card p-3 text-card-foreground shadow-raised"
+            :panel-attrs="{ 'data-test': 'admin-feedback-lightbox' }"
+            @update:open="
+              if (!$event) lightboxAttachment = null;
+            "
+          >
+            <div class="mb-2 flex items-center justify-between gap-2 px-1">
+              <span class="truncate text-xs font-medium text-foreground">
+                {{ lightboxAttachment?.filename }}
+              </span>
+              <button
+                type="button"
+                aria-label="关闭大图预览"
+                class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                @click="lightboxAttachment = null"
+              >
+                <X :size="15" aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              v-if="lightboxAttachment"
+              :src="lightboxAttachment.url"
+              :alt="lightboxAttachment.filename"
+              class="max-h-[75vh] w-full rounded-lg object-contain bg-black/5 dark:bg-black/40"
+            />
+          </MotionDialog>
         </template>
 
         <p v-if="tab === 'tasks' && tasksLoading" class="sr-only">

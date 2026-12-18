@@ -593,11 +593,12 @@ function formatTime(value: string | null): string {
             v-if="!key.revoked_at && confirmRevokeId !== key.key_id"
             variant="ghost"
             size="sm"
+            class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             :disabled="busyId === key.key_id"
             :data-test="`apikey-revoke-${key.key_id}`"
             @click="confirmRevokeId = key.key_id"
           >
-            <Trash2 />
+            <Trash2 :size="14" :stroke-width="1.5" />
             吊销
           </Button>
         </div>

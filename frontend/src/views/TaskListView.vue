@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ChevronRight, ChevronUp, Clock, List, Loader2, Plus, Search, Sparkles, X } from "lucide-vue-next";
+import { ChevronRight, Clock, List, Loader2, Plus, Search, Sparkles, X } from "lucide-vue-next";
 
-import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import BeTimeline from "@/components/motion/BeTimeline.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -11,6 +10,7 @@ import StatusBadge from "@/components/common/StatusBadge.vue";
 import TaskCreateForm from "@/components/tasks/TaskCreateForm.vue";
 import TaskStatusIcon from "@/components/tasks/TaskStatusIcon.vue";
 import { Button } from "@/components/ui/button";
+import { MotionDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
@@ -653,9 +653,8 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <Button size="sm" data-test="new-task" @click="toggleCreateForm">
-          <!-- Issue #78 #4：展开态用向上箭头，与「收起」语义一致，避免 + 号暗示「继续新建」。 -->
-          <component :is="showForm ? ChevronUp : Plus" :size="14" aria-hidden="true" />
-          <span>{{ showForm ? "收起" : "新建任务" }}</span>
+          <Plus :size="14" aria-hidden="true" />
+          <span>新建任务</span>
         </Button>
       </div>
     </header>
@@ -700,10 +699,16 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <AnimatedCollapse :open="showForm">
+    <MotionDialog
+      v-model:open="showForm"
+      title="新建研究任务"
+      initial-focus='[data-test="topic"]'
+      backdrop-class="bg-black/60 p-3 backdrop-blur-[2px] sm:p-6"
+      class="max-w-[680px] overflow-hidden rounded-2xl border border-border-strong/90 bg-card p-0 shadow-raised dark:border-white/[0.11] dark:bg-[#12151C] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_28px_70px_-14px_rgba(0,0,0,0.85)]"
+      :panel-attrs="{ 'data-test': 'task-create-dialog' }"
+    >
       <TaskCreateForm
         ref="formRef"
-        class="mb-5"
         :pending="submitting"
         :error="errorMessage"
         :show-byok-hint="errorByokHint"
@@ -716,9 +721,10 @@ onBeforeUnmount(() => {
         :initial-document-ids="derivedDocIds"
         :initial-use-reference-library="derivedSource === 'library'"
         @submit="handleCreate"
+        @cancel="showForm = false"
         @dismiss-error="dismissError"
       />
-    </AnimatedCollapse>
+    </MotionDialog>
 
     <!-- 可选时间线视图（默认收起，切换到时间线模式时展示） -->
     <div

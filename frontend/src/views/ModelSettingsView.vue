@@ -5,19 +5,40 @@ import {
   listNodeRouting,
   updateNodeRouting,
 } from "@/api/llm-routing";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useReducedMotion } from "motion-v";
-import { ChevronDown, Cpu, FileJson, Pencil, Plus, Star, Trash2, Wifi, X } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+    ChevronDown,
+    Cpu,
+    Ellipsis,
+    ExternalLink,
+    Eye,
+    EyeOff,
+    FileJson,
+    HelpCircle,
+    History,
+    Loader2,
+    Lock,
+    Pencil,
+    Plus,
+    Search,
+    ShieldCheck,
+    Star,
+    Trash2,
+    X,
+    Zap,
+} from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
-import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
-import PageHeader from "@/components/common/PageHeader.vue";
+import ProviderIcon from "@/components/models/ProviderIcon.vue";
+import ProviderSelect from "@/components/models/ProviderSelect.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MotionDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useDebouncedRef } from "@/composables/useDebouncedRef";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { useSearchShortcut } from "@/composables/useSearchShortcut";
@@ -144,9 +165,28 @@ const error = ref<string | null>(null);
 const showForm = ref(false);
 const editingId = ref<string | null>(null);
 const submitting = ref(false);
-const formElRef = ref<HTMLFormElement | null>(null);
-const reducedMotion = useReducedMotion();
+const showApiKey = ref(false);
+const openActionMenuId = ref<string | null>(null);
 let skipProviderWatch = false;
+
+interface QuickProviderItem {
+    provider: LLMProviderKey;
+    label: string;
+    subtitle: string;
+}
+
+const QUICK_PROVIDERS: readonly QuickProviderItem[] = [
+    { provider: "deepseek", label: "DeepSeek", subtitle: "推理与长文" },
+    { provider: "openai", label: "OpenAI", subtitle: "GPT 系列模型" },
+    { provider: "moonshot", label: "Kimi", subtitle: "超长上下文" },
+    { provider: "qwen", label: "通义千问", subtitle: "中文学术友好" },
+    { provider: "siliconflow", label: "硅基流动", subtitle: "开源模型聚合" },
+    { provider: "custom", label: "自定义兼容", subtitle: "OpenAI 兼容接口" },
+];
+
+const routedStageCount = computed(
+    () => ROUTABLE_NODE_TYPES.filter((node) => Boolean(routeDraft.value[node.value])).length,
+);
 
 const PROVIDER_MODEL_PLACEHOLDERS: Partial<Record<LLMProviderKey, string>> = {
     deepseek: "例如：deepseek-chat / deepseek-reasoner",
@@ -252,9 +292,38 @@ const filteredCredentials = computed(() => {
     );
 });
 
+function onDocumentPointerDown(event: Event) {
+    if (!openActionMenuId.value) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-test^="model-actions-wrap-"]')) return;
+    openActionMenuId.value = null;
+}
+
+function onWindowKeydown(event: KeyboardEvent) {
+    if (!openActionMenuId.value || event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+        openActionMenuId.value = null;
+    }
+}
+
 onMounted(() => {
     void refresh();
     void loadWanfangCredential();
+    if (typeof document !== "undefined") {
+        document.addEventListener("pointerdown", onDocumentPointerDown);
+    }
+    if (typeof window !== "undefined") {
+        window.addEventListener("keydown", onWindowKeydown);
+    }
+});
+
+onBeforeUnmount(() => {
+    if (typeof document !== "undefined") {
+        document.removeEventListener("pointerdown", onDocumentPointerDown);
+    }
+    if (typeof window !== "undefined") {
+        window.removeEventListener("keydown", onWindowKeydown);
+    }
 });
 
 /** 下拉里「自定义」的哨兵值：不能与真实模型名冲突。 */
@@ -319,6 +388,23 @@ function isRoutingOptionDisabled(cred: LLMCredentialInfo, nodeValue: string): bo
     return false;
 }
 
+/** 构造各执行阶段模型的自定义下拉选项列表。 */
+function routingSelectOptions(nodeValue: string): SelectOption[] {
+    return [
+        { value: "", label: "跟随任务勾选的模型" },
+        ...credentials.value.map((cred) => ({
+            value: cred.credential_id,
+            label: routingOptionLabel(cred, nodeValue),
+            disabled: isRoutingOptionDisabled(cred, nodeValue),
+        })),
+    ];
+}
+
+const probeModelSelectOptions = computed<SelectOption[]>(() => [
+    ...modelOptions.value.map((item) => ({ value: item, label: item })),
+    { value: CUSTOM_MODEL, label: "自定义…" },
+]);
+
 function formatTokens(value: number | null | undefined): string {
     if (value === null || value === undefined) {
         return "未设置";
@@ -368,6 +454,7 @@ async function refresh() {
 
 function resetForm() {
     editingId.value = null;
+    showApiKey.value = false;
     advancedModelOpen.value = false;
     formName.value = "";
     skipProviderWatch = true;
@@ -398,9 +485,15 @@ watch(formProvider, () => {
     customModel.value = false;
 });
 
-function openCreate() {
+function openCreate(presetProvider?: LLMProviderKey) {
     resetForm();
-    if (providers.value.length > 0) {
+    openActionMenuId.value = null;
+    if (presetProvider) {
+        const matched = providers.value.find((item) => item.provider === presetProvider);
+        skipProviderWatch = true;
+        formProvider.value = matched ? matched.provider : presetProvider;
+        skipProviderWatch = false;
+    } else if (providers.value.length > 0) {
         skipProviderWatch = true;
         formProvider.value = providers.value[0].provider;
         skipProviderWatch = false;
@@ -410,6 +503,8 @@ function openCreate() {
 }
 
 function openEdit(credential: LLMCredentialInfo) {
+    openActionMenuId.value = null;
+    showApiKey.value = false;
     editingId.value = credential.credential_id;
     formName.value = credential.name;
     skipProviderWatch = true;
@@ -443,12 +538,6 @@ function openEdit(credential: LLMCredentialInfo) {
     modelOptions.value = [];
     customModel.value = false;
     showForm.value = true;
-    void nextTick(() => {
-        formElRef.value?.scrollIntoView?.({
-            behavior: reducedMotion.value ? "auto" : "smooth",
-            block: "nearest",
-        });
-    });
 }
 
 function closeForm() {
@@ -747,6 +836,7 @@ async function setDefault(credential: LLMCredentialInfo) {
 }
 
 function requestRemoveCredential(credential: LLMCredentialInfo) {
+    openActionMenuId.value = null;
     confirmDeleteId.value = credential.credential_id;
 }
 
@@ -774,6 +864,8 @@ const wanfangSaving = ref(false);
 const wanfangError = ref<string | null>(null);
 const wanfangMessage = ref<string | null>(null);
 const confirmRemoveWanfang = ref(false);
+const wanfangReplacing = ref(false);
+const wanfangGuideOpen = ref(false);
 
 async function loadWanfangCredential() {
     try {
@@ -798,6 +890,7 @@ async function saveWanfangKey() {
     try {
         wanfangCredential.value = await saveDataSourceCredential("wanfang", apiKey);
         wanfangKeyInput.value = "";
+        wanfangReplacing.value = false;
         wanfangMessage.value = "已保存，密钥加密存储（只显示脱敏掩码）";
         toastSuccess("万方 Key 已保存");
     } catch (err) {
@@ -839,24 +932,31 @@ function statusOf(credential: LLMCredentialInfo): {
 </script>
 
 <template>
-    <section>
-        <PageHeader
-            eyebrow="模型配置"
-            title="我的模型"
-            description="接入你自己的模型 API Key。任务会使用你选择的模型，密钥加密存储、只进不出。"
-        >
+    <section class="space-y-5">
+        <!-- 顶部页眉：左标题 + 单行副标，右主动作 -->
+        <header class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+                <h1 class="text-lg font-semibold tracking-tight text-foreground">
+                    我的模型
+                </h1>
+                <p class="mt-0.5 text-xs text-muted-foreground">
+                    自带模型与学术数据源配置 · 密钥加密存储、只进不出
+                </p>
+            </div>
             <Button
-                variant="secondary"
                 size="sm"
                 data-test="model-create-open"
-                @click="openCreate"
+                class="h-8 gap-1.5 rounded-lg px-3 text-xs"
+                @click="openCreate()"
             >
-                <Plus />
-                添加模型
+                <Plus :size="14" aria-hidden="true" />
+                <span>添加模型</span>
             </Button>
-        </PageHeader>
+        </header>
 
+        <!-- 页面级错误横幅（弹窗关闭时展示在此，避免与弹窗内错误条重复） -->
         <ErrorBanner
+            v-if="!showForm"
             :message="error"
             testid="models-error"
             :retryable="true"
@@ -865,117 +965,870 @@ function statusOf(credential: LLMCredentialInfo): {
             @retry="refresh()"
         />
 
-        <!-- 新增 / 编辑表单（平滑折叠展开） -->
-        <AnimatedCollapse :open="showForm">
+        <!-- 方案 B：2:1 Bento 宽屏双列配置面板 -->
+        <div class="grid gap-5 xl:grid-cols-[minmax(0,1.9fr)_minmax(320px,1fr)] xl:items-start">
+            <!-- ===== 左主列：自定义模型 + 阶段模型路由 ===== -->
+            <div class="min-w-0 space-y-5">
+                <!-- Bento 卡 1：自定义模型 -->
+                <section class="rounded-2xl border border-border/85 bg-card p-5 dark:border-white/[0.08] dark:bg-[#11141B]">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
+                                自定义模型
+                            </h2>
+                            <span
+                                data-test="model-count"
+                                class="inline-flex h-5 items-center rounded-full border border-border/80 bg-muted/60 px-2 text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/[0.08] dark:bg-white/[0.05]"
+                            >
+                                {{ credentials.length ? `共 ${credentials.length} 把` : "0" }}
+                            </span>
+                        </div>
+
+                        <div v-if="!loading && !isEmpty" class="relative w-full sm:w-56">
+                            <Search
+                                :size="13"
+                                class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                v-model="search"
+                                data-test="model-search"
+                                class="h-8 rounded-lg pl-8 text-xs dark:bg-[#0D1016]"
+                                placeholder="搜索名称 / 厂商 / 模型…"
+                                aria-label="搜索模型凭据"
+                            />
+                        </div>
+                    </div>
+
+                    <!-- 骨架屏 -->
+                    <div v-if="showSkeleton" class="mt-4 space-y-2.5" aria-busy="true" aria-label="加载中">
+                        <div class="h-14 animate-pulse rounded-xl border border-border/60 bg-muted/40 motion-reduce:animate-none" />
+                        <div class="h-14 animate-pulse rounded-xl border border-border/60 bg-muted/40 motion-reduce:animate-none" />
+                    </div>
+
+                    <!-- 空态：精致说明 + 6 厂商快捷接入网格 -->
+                    <div
+                        v-else-if="!loading && !showSkeleton && isEmpty && !error"
+                        data-test="models-empty"
+                        class="mt-4 rounded-xl border border-dashed border-border/80 bg-muted/15 p-4 dark:border-white/[0.08] dark:bg-[#0D1016]/70"
+                    >
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="text-sm font-medium text-foreground">
+                                    还没有接入自己的模型
+                                </p>
+                                <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                    添加一把 API Key 后，建任务时就能选择它；不添加则一切照旧使用平台默认模型。
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            <button
+                                v-for="item in QUICK_PROVIDERS"
+                                :key="item.provider"
+                                type="button"
+                                :data-test="`quick-provider-${item.provider}`"
+                                class="group flex items-center gap-2.5 rounded-xl border border-border/80 bg-background/80 px-3 py-2.5 text-left transition-colors hover:border-primary/45 hover:bg-primary/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-white/[0.07] dark:bg-[#141821] dark:hover:border-[#4F7DF3]/45"
+                                @click="openCreate(item.provider)"
+                            >
+                                <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/40 dark:border-white/[0.08] dark:bg-[#191E2A]">
+                                    <ProviderIcon :provider="item.provider" :size="18" />
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-xs font-medium text-foreground group-hover:text-primary">
+                                        {{ item.label }}
+                                    </span>
+                                    <span class="block truncate text-[11px] text-muted-foreground">
+                                        {{ item.subtitle }}
+                                    </span>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 已接入凭据列表 -->
+                    <template v-else-if="!loading && !showSkeleton">
+                        <ul
+                            v-if="filteredCredentials.length > 0"
+                            class="mt-4 divide-y divide-border/70 rounded-xl border border-border/75 bg-background/50 dark:divide-white/[0.06] dark:border-white/[0.07] dark:bg-[#0D1016]/80"
+                            data-test="models-list"
+                        >
+                            <li
+                                v-for="credential in filteredCredentials"
+                                :key="credential.credential_id"
+                                :class="[
+                                    'flex flex-col gap-2.5 px-4 py-3.5 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl',
+                                    showForm && editingId === credential.credential_id
+                                        ? 'bg-primary/[0.06] ring-1 ring-inset ring-primary/35'
+                                        : 'hover:bg-muted/25 dark:hover:bg-white/[0.02]',
+                                ]"
+                                :data-test="`model-row-${credential.credential_id}`"
+                            >
+                                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div class="flex min-w-0 flex-1 items-start gap-3">
+                                        <span
+                                            class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-muted/35 dark:border-white/[0.08] dark:bg-[#161B26]"
+                                            aria-hidden="true"
+                                        >
+                                            <ProviderIcon :provider="credential.provider" :size="20" />
+                                        </span>
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="truncate text-sm font-medium text-foreground">
+                                                    {{ credential.name }}
+                                                </span>
+                                                <Badge
+                                                    v-if="showForm && editingId === credential.credential_id"
+                                                    variant="secondary"
+                                                    data-test="model-editing-badge"
+                                                >
+                                                    编辑中
+                                                </Badge>
+                                                <Badge v-if="credential.is_default" variant="default">
+                                                    默认
+                                                </Badge>
+                                                <span
+                                                    :class="[
+                                                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                                                        statusOf(credential).variant === 'success'
+                                                            ? 'bg-success/10 text-success'
+                                                            : statusOf(credential).variant === 'warning'
+                                                              ? 'bg-warning/10 text-warning'
+                                                              : 'bg-muted text-muted-foreground',
+                                                    ]"
+                                                >
+                                                    <span
+                                                        :class="[
+                                                            'size-1.5 rounded-full',
+                                                            statusOf(credential).variant === 'success'
+                                                                ? 'bg-success'
+                                                                : statusOf(credential).variant === 'warning'
+                                                                  ? 'bg-warning'
+                                                                  : 'bg-muted-foreground',
+                                                        ]"
+                                                        aria-hidden="true"
+                                                    />
+                                                    {{ statusOf(credential).label }}
+                                                </span>
+                                            </div>
+                                            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                                <span class="font-medium text-foreground/85">
+                                                    {{ credential.provider_label }}
+                                                </span>
+                                                <span aria-hidden="true">·</span>
+                                                <span class="font-mono text-[11px]">{{ credential.model }}</span>
+                                                <span
+                                                    data-test="model-capabilities-badge"
+                                                    class="inline-flex items-center rounded bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                                                >
+                                                    {{ capabilitiesLabel(credential) }}
+                                                </span>
+                                                <span
+                                                    v-if="credential.context_window || credential.max_output_tokens"
+                                                    data-test="model-capacity-badge"
+                                                    class="inline-flex items-center rounded bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums"
+                                                >
+                                                    {{ formatTokens(credential.context_window) }} / {{ formatTokens(credential.max_output_tokens) }}
+                                                </span>
+                                                <span
+                                                    v-if="credential.allow_platform_fallback"
+                                                    data-test="model-fallback-badge"
+                                                    class="inline-flex items-center rounded border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning"
+                                                >
+                                                    允许回退平台
+                                                </span>
+                                                <code class="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[11px]">
+                                                    {{ credential.masked_key }}
+                                                </code>
+                                            </div>
+                                            <div
+                                                v-if="credential.provider === 'custom'"
+                                                class="mt-1 break-all text-[11px] text-muted-foreground"
+                                                :title="credential.base_url"
+                                            >
+                                                {{ credential.base_url }}
+                                            </div>
+                                            <p v-if="credential.last_error" class="mt-1 text-xs text-warning">
+                                                {{ credential.last_error }}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <!-- 精简操作区：仅保留「测试」+「⋯ 更多」 -->
+                                    <div
+                                        :data-test="`model-actions-wrap-${credential.credential_id}`"
+                                        class="relative flex shrink-0 items-center justify-end gap-1.5"
+                                    >
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            class="h-7 gap-1 rounded-lg px-2.5 text-xs"
+                                            :disabled="testingId === credential.credential_id"
+                                            :data-test="`model-test-${credential.credential_id}`"
+                                            @click="probeSaved(credential)"
+                                        >
+                                            <Loader2
+                                                v-if="testingId === credential.credential_id"
+                                                :size="12"
+                                                class="animate-spin motion-reduce:animate-none"
+                                                aria-hidden="true"
+                                            />
+                                            <Zap v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
+                                            <span>
+                                                {{ testingId === credential.credential_id ? "测试中…" : "测试" }}
+                                            </span>
+                                        </Button>
+
+                                        <button
+                                            type="button"
+                                            :data-test="`model-actions-${credential.credential_id}`"
+                                            aria-label="更多操作"
+                                            aria-haspopup="menu"
+                                            :aria-expanded="openActionMenuId === credential.credential_id"
+                                            class="inline-flex size-7 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            @click="
+                                                openActionMenuId =
+                                                    openActionMenuId === credential.credential_id
+                                                        ? null
+                                                        : credential.credential_id
+                                            "
+                                        >
+                                            <Ellipsis :size="14" aria-hidden="true" />
+                                        </button>
+
+                                        <Transition name="vp-fade-micro">
+                                            <div
+                                                v-if="openActionMenuId === credential.credential_id"
+                                                role="menu"
+                                                aria-label="模型凭据操作"
+                                                class="absolute top-full right-0 z-30 mt-1.5 w-44 rounded-xl border border-border-strong bg-popover p-1 text-xs text-popover-foreground shadow-raised dark:border-white/[0.11] dark:bg-[#151922]"
+                                            >
+                                                <button
+                                                    v-if="!credential.is_default"
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                                                    :disabled="busyId === credential.credential_id"
+                                                    :data-test="`model-set-default-${credential.credential_id}`"
+                                                    @click="
+                                                        openActionMenuId = null;
+                                                        void setDefault(credential);
+                                                    "
+                                                >
+                                                    <Star :size="13" aria-hidden="true" />
+                                                    <span>设为默认</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                                                    :disabled="probingGenId === credential.credential_id"
+                                                    :data-test="`model-probe-gen-${credential.credential_id}`"
+                                                    title="用你的 key 发一次约 100 token 的真实请求，验证能否按指令输出 JSON"
+                                                    @click="
+                                                        openActionMenuId = null;
+                                                        void probeGenerationFor(credential);
+                                                    "
+                                                >
+                                                    <FileJson :size="13" aria-hidden="true" />
+                                                    <span>
+                                                        {{ probingGenId === credential.credential_id ? "探测中…" : "探测 JSON" }}
+                                                    </span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-muted"
+                                                    :data-test="`model-edit-${credential.credential_id}`"
+                                                    @click="openEdit(credential)"
+                                                >
+                                                    <Pencil :size="13" aria-hidden="true" />
+                                                    <span>编辑</span>
+                                                </button>
+                                                <div
+                                                    v-if="confirmDeleteId !== credential.credential_id"
+                                                    class="my-1 border-t border-border/70"
+                                                />
+                                                <button
+                                                    v-if="confirmDeleteId !== credential.credential_id"
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                                                    :disabled="busyId === credential.credential_id"
+                                                    :data-test="`model-delete-${credential.credential_id}`"
+                                                    @click="requestRemoveCredential(credential)"
+                                                >
+                                                    <Trash2 :size="13" :stroke-width="1.6" aria-hidden="true" />
+                                                    <span>删除</span>
+                                                </button>
+                                            </div>
+                                        </Transition>
+                                    </div>
+                                </div>
+
+                                <p
+                                    v-if="rowFeedback[credential.credential_id]"
+                                    :data-test="`model-row-feedback-${credential.credential_id}`"
+                                    :class="[
+                                        'rounded-lg border px-2.5 py-1.5 text-xs',
+                                        rowFeedback[credential.credential_id].ok
+                                            ? 'border-success/30 bg-success/10 text-success'
+                                            : 'border-destructive/30 bg-destructive/10 text-destructive',
+                                    ]"
+                                >
+                                    {{ rowFeedback[credential.credential_id].message }}
+                                </p>
+
+                                <ConfirmBar
+                                    v-if="confirmDeleteId === credential.credential_id"
+                                    title="确认删除该模型凭据？"
+                                    consequence="删除后无法恢复该密钥，但不影响历史任务中已保存的模型快照。"
+                                    confirm-label="确认删除"
+                                    cancel-label="取消"
+                                    :confirm-testid="`model-confirm-delete-${credential.credential_id}`"
+                                    :cancel-testid="`model-cancel-delete-${credential.credential_id}`"
+                                    :loading="busyId === credential.credential_id"
+                                    @confirm="confirmRemoveCredential(credential)"
+                                    @cancel="confirmDeleteId = null"
+                                />
+                            </li>
+                        </ul>
+
+                        <div
+                            v-if="filteredCredentials.length === 0"
+                            data-test="models-no-match"
+                            class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-xs text-muted-foreground"
+                        >
+                            <span>没有匹配「{{ debouncedSearch.trim() }}」的凭据。</span>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                class="h-7 text-xs"
+                                data-test="models-clear-search"
+                                @click="search = ''"
+                            >
+                                清除搜索
+                            </Button>
+                        </div>
+
+                        <!-- 底行极轻快捷接入条 -->
+                        <div class="mt-3.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                            <span>+ 快速接入：</span>
+                            <button
+                                v-for="(item, idx) in QUICK_PROVIDERS"
+                                :key="item.provider"
+                                type="button"
+                                :data-test="`quick-provider-link-${item.provider}`"
+                                class="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors hover:bg-muted/60 hover:text-foreground"
+                                @click="openCreate(item.provider)"
+                            >
+                                <ProviderIcon :provider="item.provider" :size="12" />
+                                <span>{{ item.label }}</span>
+                                <span v-if="idx < QUICK_PROVIDERS.length - 1" aria-hidden="true" class="ml-0.5 opacity-40">·</span>
+                            </button>
+                        </div>
+                    </template>
+                </section>
+
+                <!-- Bento 卡 2：阶段模型路由（3×2 紧凑宫格） -->
+                <section
+                    data-test="node-routing"
+                    class="rounded-2xl border border-border/85 bg-card p-5 dark:border-white/[0.08] dark:bg-[#11141B]"
+                >
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
+                                    阶段模型路由
+                                </h2>
+                                <span
+                                    v-if="credentials.length > 0"
+                                    class="inline-flex h-5 items-center rounded-full border border-border/80 bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums dark:border-white/[0.08] dark:bg-white/[0.05]"
+                                >
+                                    已指定 {{ routedStageCount }} / {{ ROUTABLE_NODE_TYPES.length }}
+                                </span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                给不同执行阶段分配独立模型；未配置阶段继续使用任务勾选模型。
+                            </p>
+                        </div>
+                        <Button
+                            v-if="loading || credentials.length > 0"
+                            data-test="routing-save"
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            class="h-8 rounded-lg px-3 text-xs"
+                            :disabled="routeSaving || !routingLoaded || Boolean(routeLoadError)"
+                            @click="saveRouting"
+                        >
+                            {{ routeSaving ? "保存中…" : "保存路由" }}
+                        </Button>
+                    </div>
+
+                    <div
+                        v-if="!loading && credentials.length === 0"
+                        data-test="node-routing-empty"
+                        class="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border/80 bg-muted/15 px-3.5 py-3 text-xs text-muted-foreground dark:border-white/[0.08] dark:bg-[#0D1016]/70"
+                    >
+                        <span>先添加至少一把自定义模型凭据，即可按规划、抽取、写作等 6 个阶段独立分配模型。</span>
+                        <button
+                            type="button"
+                            class="shrink-0 font-medium text-primary hover:underline"
+                            @click="openCreate()"
+                        >
+                            添加模型 →
+                        </button>
+                    </div>
+
+                    <template v-else>
+                        <BeContextMeter
+                            class="mt-3.5"
+                            :capacity="ROUTABLE_NODE_TYPES.length"
+                            :categories="routingMeterCategories"
+                            model="按执行阶段独立指定模型"
+                        />
+                        <ErrorBanner
+                            :message="routeLoadError || routeError"
+                            testid="routing-error"
+                            class="mt-3 mb-0"
+                            :retryable="Boolean(routeLoadError)"
+                            :retrying="routeLoading"
+                            @dismiss="routeLoadError = null; routeError = null"
+                            @retry="loadRouting()"
+                        />
+                        <p
+                            v-if="routeSuccess"
+                            data-test="routing-message"
+                            class="mt-2 text-xs text-muted-foreground"
+                        >
+                            {{ routeSuccess }}
+                        </p>
+
+                        <!-- 3×2 精致阶段小卡宫格 -->
+                        <div class="mt-3.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                            <div
+                                v-for="node in ROUTABLE_NODE_TYPES"
+                                :key="node.value"
+                                :data-test="`routing-${node.value}`"
+                                class="flex flex-col justify-between gap-2 rounded-xl border border-border/80 bg-muted/20 p-3 dark:border-white/[0.07] dark:bg-[#0D1016]"
+                            >
+                                <div>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <label
+                                            :for="`routing-select-${node.value}`"
+                                            class="text-xs font-medium text-foreground"
+                                        >
+                                            {{ node.label }}
+                                        </label>
+                                        <span
+                                            :class="[
+                                                'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                                                routeDraft[node.value]
+                                                    ? 'bg-primary/12 text-primary'
+                                                    : 'bg-muted/70 text-muted-foreground',
+                                            ]"
+                                        >
+                                            {{ routeDraft[node.value] ? "已指定" : "默认" }}
+                                        </span>
+                                    </div>
+                                    <p class="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground" :title="node.hint">
+                                        {{ node.hint }}
+                                    </p>
+                                </div>
+                                <div>
+                                    <Select
+                                        :id="`routing-select-${node.value}`"
+                                        v-model="routeDraft[node.value]"
+                                        :options="routingSelectOptions(node.value)"
+                                        :test-id="`routing-select-${node.value}`"
+                                        :aria-label="`${node.label}节点模型`"
+                                        size="sm"
+                                        class="w-full"
+                                    />
+                                    <span
+                                        v-if="node.value === 'planner'"
+                                        data-test="routing-planner-hint"
+                                        class="mt-1 block text-[10px] leading-4 text-muted-foreground"
+                                    >
+                                        需通过「探测 JSON」才可选作规划模型
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </section>
+            </div>
+
+            <!-- ===== 右辅列：文献数据源连接器 + 安全与计费约定 ===== -->
+            <aside class="min-w-0 space-y-5">
+                <!-- Bento 卡 3：文献数据源连接器 -->
+                <section
+                    id="literature-sources"
+                    data-test="wanfang-byok-card"
+                    class="rounded-2xl border border-border/85 bg-card p-5 dark:border-white/[0.08] dark:bg-[#11141B]"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
+                            文献数据源
+                        </h2>
+                        <span class="text-[11px] text-muted-foreground">检索源连接器</span>
+                    </div>
+
+                    <!-- 万方中文（BYOK）连接器子卡 -->
+                    <div class="mt-3.5 rounded-xl border border-border/80 bg-muted/20 p-3.5 dark:border-white/[0.07] dark:bg-[#0D1016]">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-semibold text-foreground">万方中文文献源（BYOK）</span>
+                            <span
+                                :class="[
+                                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                                    wanfangCredential?.configured
+                                        ? 'bg-success/12 text-success'
+                                        : 'bg-muted text-muted-foreground',
+                                ]"
+                            >
+                                <span
+                                    v-if="wanfangCredential?.configured"
+                                    class="size-1.5 rounded-full bg-success"
+                                    aria-hidden="true"
+                                />
+                                {{ wanfangCredential?.configured ? "已配置" : "未配置" }}
+                            </span>
+                        </div>
+
+                        <ErrorBanner
+                            :message="wanfangError"
+                            testid="wanfang-error"
+                            class="mt-2.5 mb-0"
+                            @dismiss="wanfangError = null"
+                        />
+                        <p
+                            v-if="wanfangMessage"
+                            data-test="wanfang-message"
+                            class="mt-2 text-xs text-muted-foreground"
+                        >
+                            {{ wanfangMessage }}
+                        </p>
+
+                        <!-- 已配置态：只露脱敏掩码 + 更换/移除，零教程堆砌 -->
+                        <div v-if="wanfangCredential?.configured" class="mt-3 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <code class="rounded-md border border-border/70 bg-background px-2 py-1 font-mono text-xs text-foreground">
+                                    {{ wanfangCredential.key_mask }}
+                                </code>
+                                <span v-if="wanfangCredential.updated_at" class="text-[11px] text-muted-foreground tabular-nums">
+                                    更新于 {{ wanfangCredential.updated_at.slice(0, 10) }}
+                                </span>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-test="wanfang-replace-toggle"
+                                    class="h-7 rounded-lg px-2.5 text-xs"
+                                    @click="wanfangReplacing = !wanfangReplacing"
+                                >
+                                    {{ wanfangReplacing ? "收起更换" : "更换 Key" }}
+                                </Button>
+                                <Button
+                                    v-if="!confirmRemoveWanfang"
+                                    data-test="wanfang-delete"
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    class="h-7 rounded-lg px-2 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                    :disabled="wanfangSaving"
+                                    @click="confirmRemoveWanfang = true"
+                                >
+                                    <Trash2 :size="12" :stroke-width="1.6" aria-hidden="true" />
+                                    <span>移除</span>
+                                </Button>
+                                <button
+                                    type="button"
+                                    data-test="wanfang-guide-toggle"
+                                    class="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                                    @click="wanfangGuideOpen = !wanfangGuideOpen"
+                                >
+                                    <HelpCircle :size="12" aria-hidden="true" />
+                                    <span>指引与计费</span>
+                                </button>
+                            </div>
+
+                            <ConfirmBar
+                                v-if="confirmRemoveWanfang"
+                                data-test="wanfang-confirm-delete"
+                                title="确认删除万方 Key？"
+                                consequence="删除后任务不再调用万方，中文主题自动回落 arXiv + OpenAlex。"
+                                confirm-label="确认删除"
+                                :loading="wanfangSaving"
+                                confirm-testid="wanfang-confirm-delete-confirm"
+                                cancel-testid="wanfang-confirm-delete-cancel"
+                                @cancel="confirmRemoveWanfang = false"
+                                @confirm="removeWanfangKey"
+                            />
+
+                            <div v-if="wanfangReplacing" class="flex items-center gap-1.5 pt-1">
+                                <Input
+                                    id="wanfang-key-replace"
+                                    v-model="wanfangKeyInput"
+                                    data-test="wanfang-key"
+                                    type="password"
+                                    placeholder="粘贴新的万方 App Key"
+                                    class="h-8 flex-1 text-xs"
+                                />
+                                <Button
+                                    data-test="wanfang-save"
+                                    type="button"
+                                    size="sm"
+                                    class="h-8 shrink-0 px-3 text-xs"
+                                    :disabled="wanfangSaving"
+                                    @click="saveWanfangKey"
+                                >
+                                    {{ wanfangSaving ? "保存中…" : "保存" }}
+                                </Button>
+                            </div>
+                        </div>
+
+                        <!-- 未配置态：直接简洁录入框 + 外链 + 折叠计费 -->
+                        <div v-else class="mt-2.5 space-y-2.5">
+                            <p class="text-xs leading-relaxed text-muted-foreground">
+                                配置万方 App Key 后，中文课题自动加入万方期刊、学位与会议论文检索。
+                            </p>
+                            <div class="flex items-center gap-1.5">
+                                <Input
+                                    v-model="wanfangKeyInput"
+                                    data-test="wanfang-key"
+                                    type="password"
+                                    placeholder="粘贴万方 App Key（如 38704_xxxx）"
+                                    class="h-8 flex-1 text-xs"
+                                />
+                                <Button
+                                    data-test="wanfang-save"
+                                    type="button"
+                                    size="sm"
+                                    class="h-8 shrink-0 px-3 text-xs"
+                                    :disabled="wanfangSaving"
+                                    @click="saveWanfangKey"
+                                >
+                                    {{ wanfangSaving ? "保存中…" : "保存" }}
+                                </Button>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <a
+                                    href="https://www.wfdata.com/skill-api?tab=mine"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    data-test="wanfang-get-key-link"
+                                    class="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+                                >
+                                    <span>前往万方 AI HUB 获取 App Key</span>
+                                    <ExternalLink :size="11" aria-hidden="true" />
+                                </a>
+                                <button
+                                    type="button"
+                                    data-test="wanfang-guide-toggle"
+                                    class="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+                                    @click="wanfangGuideOpen = !wanfangGuideOpen"
+                                >
+                                    <HelpCircle :size="12" aria-hidden="true" />
+                                    <span>指引与计费</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 按需展开的获取步骤与计费说明 -->
+                        <AnimatedCollapse :open="wanfangGuideOpen">
+                            <div class="mt-3 space-y-2 border-t border-border/70 pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                                <ol class="list-decimal space-y-0.5 pl-4">
+                                    <li>打开万方 AI HUB「我的订阅」查看或创建 App Key（形如 <code>38704_xxxxxxxx</code>）。</li>
+                                    <li>保存后系统加密存储，建任务时中文主题自动启用万方 + OpenAlex。</li>
+                                </ol>
+                                <p>
+                                    计费：基础检索约 ¥0.01/次，单任务最多 5 次（封顶 ¥0.05）；全文向量检索不额外调用。
+                                </p>
+                                <a
+                                    v-if="wanfangCredential?.configured"
+                                    href="https://www.wfdata.com/skill-api?tab=mine"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    data-test="wanfang-get-key-link"
+                                    class="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+                                >
+                                    <span>前往万方 AI HUB 获取 App Key</span>
+                                    <ExternalLink :size="11" aria-hidden="true" />
+                                </a>
+                            </div>
+                        </AnimatedCollapse>
+                    </div>
+
+                    <!-- 内置免费学术源 -->
+                    <div class="mt-3.5 flex items-center justify-between gap-2 border-t border-border/70 pt-3.5 dark:border-white/[0.06]">
+                        <div class="min-w-0">
+                            <p class="text-xs font-medium text-foreground">免费学术检索源</p>
+                            <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                arXiv · OpenAlex · PubMed · Semantic Scholar
+                            </p>
+                        </div>
+                        <span class="shrink-0 rounded-full border border-border/80 bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
+                            自动就绪
+                        </span>
+                    </div>
+                </section>
+
+                <!-- Bento 卡 4：安全与计费约定微卡 -->
+                <section class="rounded-2xl border border-border/80 bg-card/70 p-4 dark:border-white/[0.07] dark:bg-[#11141B]/75">
+                    <h2 class="text-xs font-semibold tracking-tight text-foreground">
+                        安全与计费约定
+                    </h2>
+                    <ul class="mt-2.5 space-y-2 text-xs text-muted-foreground">
+                        <li class="flex items-start gap-2">
+                            <Lock :size="13" class="mt-0.5 shrink-0 text-primary/80" aria-hidden="true" />
+                            <span>密钥加密存储、只进不出，保存后仅显示脱敏掩码。</span>
+                        </li>
+                        <li class="flex items-start gap-2">
+                            <ShieldCheck :size="13" class="mt-0.5 shrink-0 text-success/80" aria-hidden="true" />
+                            <span>默认不回退平台模型，Key 失效时直接提示原因而不误扣额度。</span>
+                        </li>
+                        <li class="flex items-start gap-2">
+                            <History :size="13" class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span>删除凭据不影响历史任务：历史记录保留当时的模型快照。</span>
+                        </li>
+                    </ul>
+                </section>
+            </aside>
+        </div>
+
+        <!-- ===== 居中聚焦弹窗：添加 / 编辑模型凭据 ===== -->
+        <MotionDialog
+            v-model:open="showForm"
+            :title="isEditing ? '编辑模型凭据' : '添加模型凭据'"
+            initial-focus='[data-test="model-name"]'
+            backdrop-class="bg-black/60 p-3 backdrop-blur-[2px] sm:p-6"
+            class="max-w-[580px] overflow-hidden rounded-2xl border border-border-strong/90 bg-card p-0 shadow-raised dark:border-white/[0.11] dark:bg-[#12151C] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_28px_70px_-14px_rgba(0,0,0,0.85)]"
+            :panel-attrs="{ 'data-test': 'model-form-dialog' }"
+            @close="closeForm"
+        >
             <form
-                ref="formElRef"
-                class="mb-4 grid gap-3 rounded-lg border border-border bg-card p-3"
+                class="flex max-h-[min(86vh,720px)] min-w-0 flex-col"
                 data-test="model-form"
                 @submit.prevent="submitForm"
             >
-                <div class="grid gap-2 sm:grid-cols-2">
-                    <div class="grid gap-1.5">
-                        <Label for="model-name">名称（用于辨认）</Label>
-                        <Input
-                            id="model-name"
-                            v-model="formName"
-                            data-test="model-name"
-                            placeholder="例如：我的 DeepSeek"
-                            maxlength="64"
-                        />
+                <header class="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-5 py-3.5 dark:border-white/[0.07]">
+                    <div class="flex items-center gap-2">
+                        <Cpu :size="15" class="text-primary" aria-hidden="true" />
+                        <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
+                            {{ isEditing ? "编辑模型凭据" : "添加模型凭据" }}
+                        </h2>
                     </div>
-                    <div class="grid gap-1.5">
-                        <Label for="model-provider">厂商</Label>
-                        <select
-                            id="model-provider"
-                            v-model="formProvider"
-                            data-test="model-provider"
-                            :disabled="isEditing"
-                            class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                            <option
-                                v-for="item in providers"
-                                :key="item.provider"
-                                :value="item.provider"
-                            >
-                                {{ item.label }}
-                            </option>
-                        </select>
-                        <p v-if="isEditing" class="text-xs text-muted-foreground">
-                            厂商不可修改；换厂商请新建一把。
-                        </p>
-                    </div>
-                </div>
+                    <button
+                        type="button"
+                        aria-label="关闭弹窗"
+                        class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        @click="closeForm"
+                    >
+                        <X :size="15" aria-hidden="true" />
+                    </button>
+                </header>
 
-                <div class="grid gap-2 sm:grid-cols-2">
-                    <div class="grid gap-1.5 sm:col-span-2">
-                        <Label for="model-key">
+                <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+                    <ErrorBanner
+                        :message="error"
+                        testid="models-error"
+                        @dismiss="error = null"
+                    />
+
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <div class="grid gap-1.5">
+                            <Label for="model-name" class="text-xs">名称（用于辨认）</Label>
+                            <Input
+                                id="model-name"
+                                v-model="formName"
+                                data-test="model-name"
+                                placeholder="例如：我的 DeepSeek"
+                                maxlength="64"
+                                class="h-9 rounded-lg text-sm"
+                            />
+                        </div>
+                        <div class="grid gap-1.5">
+                            <Label for="model-provider" class="text-xs">厂商</Label>
+                            <ProviderSelect
+                                id="model-provider"
+                                v-model="formProvider"
+                                :options="providers"
+                                :disabled="isEditing"
+                            />
+                            <p v-if="isEditing" class="text-[11px] text-muted-foreground">
+                                厂商不可修改；换厂商请新建一把。
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="grid gap-1.5">
+                        <Label for="model-key" class="text-xs">
                             API Key
-                            <span
-                                v-if="isEditing"
-                                class="font-normal text-muted-foreground"
-                                >（留空不更换）</span
-                            >
+                            <span v-if="isEditing" class="font-normal text-muted-foreground">
+                                （留空不更换）
+                            </span>
                         </Label>
-                        <Input
-                            id="model-key"
-                            v-model="formApiKey"
-                            data-test="model-key"
-                            type="password"
-                            autocomplete="off"
-                            :placeholder="
-                                isEditing
-                                    ? '留空则保持原 key'
-                                    : '粘贴厂商控制台的 API Key'
-                            "
-                        />
+                        <div class="relative">
+                            <Input
+                                id="model-key"
+                                v-model="formApiKey"
+                                data-test="model-key"
+                                :type="showApiKey ? 'text' : 'password'"
+                                autocomplete="off"
+                                class="h-9 rounded-lg pr-9 text-sm"
+                                :placeholder="
+                                    isEditing ? '留空则保持原 key' : '粘贴厂商控制台的 API Key'
+                                "
+                            />
+                            <button
+                                type="button"
+                                data-test="model-key-toggle"
+                                :aria-label="showApiKey ? '隐藏 API Key' : '显示 API Key'"
+                                class="absolute top-1/2 right-2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
+                                @click="showApiKey = !showApiKey"
+                            >
+                                <EyeOff v-if="showApiKey" :size="14" aria-hidden="true" />
+                                <Eye v-else :size="14" aria-hidden="true" />
+                            </button>
+                        </div>
                     </div>
 
-                    <div v-if="requiresBaseUrl" class="grid gap-1.5 sm:col-span-2">
-                        <Label for="model-base-url">Base URL（OpenAI 兼容）</Label>
+                    <div v-if="requiresBaseUrl" class="grid gap-1.5">
+                        <Label for="model-base-url" class="text-xs">Base URL（OpenAI 兼容）</Label>
                         <Input
                             id="model-base-url"
                             v-model="formBaseUrl"
                             data-test="model-base-url"
                             placeholder="https://your-relay.example.com/v1"
                             maxlength="512"
+                            class="h-9 rounded-lg text-sm"
                         />
-                        <p class="text-xs text-muted-foreground">
+                        <p class="text-[11px] text-muted-foreground">
                             仅支持 https、443 端口；不能指向内网或本机地址。
                         </p>
                     </div>
 
-                    <div class="grid content-start gap-1.5 sm:col-span-2">
-                        <Label for="model-id">模型名</Label>
-                        <!-- 拉到模型列表后变成真下拉；厂商 /models 列不全时可选「自定义」手填 -->
-                        <select
+                    <div class="grid content-start gap-1.5">
+                        <Label for="model-id" class="text-xs">模型名</Label>
+                        <Select
                             v-if="modelOptions.length > 0 && !customModel"
                             id="model-id"
-                            data-test="model-select"
-                            class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-                            :value="
-                                modelOptions.includes(formModel) ? formModel : ''
-                            "
-                            @change="
-                                selectModel(
-                                    ($event.target as HTMLSelectElement).value,
-                                )
-                            "
-                        >
-                            <option value="" disabled>请选择模型…</option>
-                            <option
-                                v-for="item in modelOptions"
-                                :key="item"
-                                :value="item"
-                            >
-                                {{ item }}
-                            </option>
-                            <option :value="CUSTOM_MODEL">自定义…</option>
-                        </select>
-                        <div
-                            v-if="customModel || modelOptions.length === 0"
-                            class="grid gap-1.5"
-                        >
+                            :model-value="modelOptions.includes(formModel) ? formModel : ''"
+                            :options="probeModelSelectOptions"
+                            placeholder="请选择模型…"
+                            test-id="model-select"
+                            aria-label="选择模型名"
+                            class="w-full"
+                            menu-class="max-h-52"
+                            @change="selectModel"
+                        />
+                        <div v-if="customModel || modelOptions.length === 0" class="grid gap-1.5">
                             <Input
                                 v-if="customModel"
                                 id="model-id"
@@ -983,6 +1836,7 @@ function statusOf(credential: LLMCredentialInfo): {
                                 data-test="model-id"
                                 placeholder="手动输入模型名，例如 glm-4.6"
                                 maxlength="160"
+                                class="h-9 rounded-lg text-sm"
                             />
                             <Input
                                 v-else
@@ -991,6 +1845,7 @@ function statusOf(credential: LLMCredentialInfo): {
                                 data-test="model-id"
                                 :placeholder="modelPlaceholder"
                                 maxlength="160"
+                                class="h-9 rounded-lg text-sm"
                             />
                             <Button
                                 v-if="customModel"
@@ -1004,723 +1859,275 @@ function statusOf(credential: LLMCredentialInfo): {
                                 返回下拉选择
                             </Button>
                         </div>
-                        <p
-                            v-if="modelOptions.length > 0"
-                            class="text-xs text-muted-foreground"
-                        >
-                            已从厂商拉到
-                            {{ modelOptions.length }}
-                            个模型；先「测试连接」可刷新列表。
+                        <p v-if="modelOptions.length > 0" class="text-[11px] text-muted-foreground">
+                            已从厂商拉到 {{ modelOptions.length }} 个模型；先「测试连接」可刷新列表。
                         </p>
                     </div>
-                </div>
 
-                <!-- 渐进式披露：默认折叠低频高级能力声明与回退配置，保留 DOM 挂载 -->
-                <div class="rounded-lg border border-border bg-muted/20">
-                    <button
-                        type="button"
-                        data-test="model-advanced-toggle"
-                        :aria-expanded="advancedModelOpen"
-                        class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        @click="advancedModelOpen = !advancedModelOpen"
-                    >
-                        <span class="font-medium text-foreground">高级能力与容错配置（可选）</span>
-                        <span class="ml-auto flex items-center gap-1.5 text-muted-foreground">
-                            <span data-test="model-advanced-summary" class="tabular-nums">{{ advancedSummary }}</span>
-                            <ChevronDown
-                                :size="14"
-                                aria-hidden="true"
-                                class="transition-transform duration-150 motion-reduce:transition-none"
-                                :class="advancedModelOpen ? 'rotate-180' : ''"
-                            />
-                        </span>
-                    </button>
-                    <AnimatedCollapse :open="advancedModelOpen" keep-mounted>
-                        <div class="grid gap-3 border-t border-border px-3 py-3 sm:grid-cols-2">
-                            <div class="sm:col-span-2">
-                                <!-- 模型预设：上下文 / 最大输出随模型一起保存；留空 = 沿用厂商默认 -->
-                                <div class="flex flex-wrap items-center gap-1.5 text-xs">
-                                    <span class="text-muted-foreground">上下文</span>
-                                    <Input
-                                        id="model-context"
-                                        v-model="formContextWindow"
-                                        data-test="model-context"
-                                        inputmode="numeric"
-                                        placeholder="留空 = 厂商默认"
-                                        class="h-7 w-28 px-2 text-xs"
-                                    />
-                                    <span class="text-muted-foreground">最大输出</span>
-                                    <Input
-                                        id="model-output"
-                                        v-model="formMaxOutput"
-                                        data-test="model-output"
-                                        inputmode="numeric"
-                                        placeholder="留空 = 厂商默认"
-                                        class="h-7 w-28 px-2 text-xs"
-                                    />
-                                    <span class="ml-1 text-muted-foreground">预设：</span>
-                                    <Button
-                                        v-for="(preset, index) in MODEL_PRESETS"
-                                        :key="preset.label"
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        class="h-6 px-1.5 text-xs font-normal text-muted-foreground hover:border-primary hover:text-primary"
-                                        :data-test="`model-preset-${index}`"
-                                        :title="`上下文 ${preset.context} · 输出 ${preset.output}`"
-                                        @click="applyPreset(preset)"
-                                    >
-                                        {{ preset.label }}
-                                    </Button>
-                                </div>
-
-                                <!-- 能力声明（参照 DeepSeek Harness 模型目录）：输入类型 + 推理等级档位 -->
-                                <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                                    <div>
-                                        <span class="text-xs text-muted-foreground">输入类型</span>
-                                        <div class="mt-1 flex items-center gap-3 text-sm">
-                                            <label class="flex items-center gap-1.5">
-                                                <input
-                                                    v-model="formSupportsText"
-                                                    data-test="model-cap-text"
-                                                    type="checkbox"
-                                                    class="size-4 rounded border-input accent-primary"
-                                                />
-                                                <span>文本</span>
-                                            </label>
-                                            <label class="flex items-center gap-1.5">
-                                                <input
-                                                    v-model="formSupportsImage"
-                                                    data-test="model-cap-image"
-                                                    type="checkbox"
-                                                    class="size-4 rounded border-input accent-primary"
-                                                />
-                                                <span>图片</span>
-                                            </label>
-                                        </div>
-                                        <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
-                                            勾了「图片」才允许在会话中传图（需视觉模型）
-                                        </p>
+                    <!-- 渐进式披露：默认折叠低频高级能力声明与回退配置，保留 DOM 挂载 -->
+                    <div class="rounded-xl border border-border/80 bg-muted/20">
+                        <button
+                            type="button"
+                            data-test="model-advanced-toggle"
+                            :aria-expanded="advancedModelOpen"
+                            class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            @click="advancedModelOpen = !advancedModelOpen"
+                        >
+                            <span class="font-medium text-foreground">高级能力与容错配置（可选）</span>
+                            <span class="ml-auto flex items-center gap-1.5 text-muted-foreground">
+                                <span data-test="model-advanced-summary" class="tabular-nums">{{ advancedSummary }}</span>
+                                <ChevronDown
+                                    :size="14"
+                                    aria-hidden="true"
+                                    class="transition-transform duration-150 motion-reduce:transition-none"
+                                    :class="advancedModelOpen ? 'rotate-180' : ''"
+                                />
+                            </span>
+                        </button>
+                        <AnimatedCollapse :open="advancedModelOpen" keep-mounted>
+                            <div class="grid gap-3 border-t border-border/70 px-3 py-3 sm:grid-cols-2">
+                                <div class="sm:col-span-2">
+                                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                        <span class="text-muted-foreground">上下文</span>
+                                        <Input
+                                            id="model-context"
+                                            v-model="formContextWindow"
+                                            data-test="model-context"
+                                            inputmode="numeric"
+                                            placeholder="留空 = 厂商默认"
+                                            class="h-7 w-28 px-2 text-xs"
+                                        />
+                                        <span class="text-muted-foreground">最大输出</span>
+                                        <Input
+                                            id="model-output"
+                                            v-model="formMaxOutput"
+                                            data-test="model-output"
+                                            inputmode="numeric"
+                                            placeholder="留空 = 厂商默认"
+                                            class="h-7 w-28 px-2 text-xs"
+                                        />
+                                        <span class="ml-1 text-muted-foreground">预设：</span>
+                                        <Button
+                                            v-for="(preset, index) in MODEL_PRESETS"
+                                            :key="preset.label"
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            class="h-6 px-1.5 text-xs font-normal text-muted-foreground hover:border-primary hover:text-primary"
+                                            :data-test="`model-preset-${index}`"
+                                            :title="`上下文 ${preset.context} · 输出 ${preset.output}`"
+                                            @click="applyPreset(preset)"
+                                        >
+                                            {{ preset.label }}
+                                        </Button>
                                     </div>
-                                    <div>
-                                        <div class="flex items-center justify-between">
-                                            <span class="text-xs text-muted-foreground">结构化输出（生成探测）</span>
-                                            <span
-                                                class="rounded-full border px-1.5 py-0.5 text-[10px]"
-                                                :class="
-                                                    formJsonMode
-                                                        ? 'border-success/40 bg-success/10 text-success'
-                                                        : 'border-border bg-muted text-muted-foreground'
-                                                "
-                                                data-test="model-json-mode"
+
+                                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <span class="text-xs text-muted-foreground">输入类型</span>
+                                            <div class="mt-1 flex items-center gap-3 text-xs">
+                                                <label class="flex items-center gap-1.5">
+                                                    <input
+                                                        v-model="formSupportsText"
+                                                        data-test="model-cap-text"
+                                                        type="checkbox"
+                                                        class="size-3.5 rounded border-input accent-primary"
+                                                    />
+                                                    <span>文本</span>
+                                                </label>
+                                                <label class="flex items-center gap-1.5">
+                                                    <input
+                                                        v-model="formSupportsImage"
+                                                        data-test="model-cap-image"
+                                                        type="checkbox"
+                                                        class="size-3.5 rounded border-input accent-primary"
+                                                    />
+                                                    <span>图片</span>
+                                                </label>
+                                            </div>
+                                            <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
+                                                勾了「图片」才允许在会话中传图（需视觉模型）
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <div class="flex items-center justify-between">
+                                                <span class="text-xs text-muted-foreground">结构化输出（生成探测）</span>
+                                                <span
+                                                    class="rounded-full border px-1.5 py-0.5 text-[10px]"
+                                                    :class="
+                                                        formJsonMode
+                                                            ? 'border-success/40 bg-success/10 text-success'
+                                                            : 'border-border bg-muted text-muted-foreground'
+                                                    "
+                                                    data-test="model-json-mode"
+                                                >
+                                                    {{ formJsonMode ? "已通过" : "未探测" }}
+                                                </span>
+                                            </div>
+                                            <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
+                                                由「探测 JSON」写入，不能手填；不通过的凭据不能固定为规划（planner）
+                                            </p>
+                                        </div>
+                                        <div class="sm:col-span-2">
+                                            <div class="flex items-center justify-between">
+                                                <span class="text-xs text-muted-foreground">推理等级档位</span>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    data-test="model-tier-add"
+                                                    class="h-6 px-1.5 text-[10px] font-normal text-muted-foreground hover:border-primary hover:text-primary"
+                                                    :disabled="formTiers.length >= 4"
+                                                    @click="addTier"
+                                                >
+                                                    + 添加档位
+                                                </Button>
+                                            </div>
+                                            <div
+                                                v-for="(tier, index) in formTiers"
+                                                :key="index"
+                                                class="mt-1 flex items-center gap-1.5"
                                             >
-                                                {{ formJsonMode ? "已通过" : "未探测" }}
+                                                <Input
+                                                    v-model="tier.label"
+                                                    :data-test="`model-tier-label-${index}`"
+                                                    placeholder="low"
+                                                    class="h-7 w-20 px-2 text-xs"
+                                                    maxlength="24"
+                                                />
+                                                <span class="text-xs text-muted-foreground">→</span>
+                                                <Input
+                                                    v-model="tier.value"
+                                                    :data-test="`model-tier-value-${index}`"
+                                                    placeholder="low"
+                                                    class="h-7 flex-1 px-2 text-xs"
+                                                    maxlength="64"
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon-sm"
+                                                    class="text-muted-foreground hover:text-destructive"
+                                                    :aria-label="`删除档位 ${index + 1}`"
+                                                    @click="formTiers.splice(index, 1)"
+                                                >
+                                                    <X class="size-3.5" aria-hidden="true" />
+                                                </Button>
+                                            </div>
+                                            <p v-if="!formTiers.length" class="mt-1 text-[10px] leading-4 text-muted-foreground">
+                                                留空 = 不支持推理参数（会话中不展示思考档位）
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+                                        <input
+                                            v-model="formAllowFallback"
+                                            data-test="model-allow-fallback"
+                                            type="checkbox"
+                                            class="mt-0.5 size-3.5 rounded border-input accent-primary"
+                                        />
+                                        <span class="text-xs leading-5">
+                                            <span class="font-medium">凭据不可用时回退平台模型</span>
+                                            <span class="block text-[10px] leading-4 text-muted-foreground">
+                                                仅在 key 被拒（401/402/403，欠费或失效）时改走平台模型并<strong>按平台计费</strong>；
+                                                限流（429）与超时不会回退。默认关闭：任务失败并提示原因。
                                             </span>
-                                        </div>
-                                        <p class="mt-1 text-[10px] leading-4 text-muted-foreground">
-                                            由「探测 JSON」写入，不能手填；不通过的凭据不能固定为规划（planner）
-                                        </p>
-                                    </div>
-                                    <div class="sm:col-span-2">
-                                        <div class="flex items-center justify-between">
-                                            <span class="text-xs text-muted-foreground">推理等级档位</span>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                data-test="model-tier-add"
-                                                class="h-6 px-1.5 text-[10px] font-normal text-muted-foreground hover:border-primary hover:text-primary"
-                                                :disabled="formTiers.length >= 4"
-                                                @click="addTier"
-                                            >
-                                                + 添加档位
-                                            </Button>
-                                        </div>
-                                        <div
-                                            v-for="(tier, index) in formTiers"
-                                            :key="index"
-                                            class="mt-1 flex items-center gap-1.5"
-                                        >
-                                            <Input
-                                                v-model="tier.label"
-                                                :data-test="`model-tier-label-${index}`"
-                                                placeholder="low"
-                                                class="h-7 w-20 px-2 text-xs"
-                                                maxlength="24"
-                                            />
-                                            <span class="text-xs text-muted-foreground">→</span>
-                                            <Input
-                                                v-model="tier.value"
-                                                :data-test="`model-tier-value-${index}`"
-                                                placeholder="low"
-                                                class="h-7 flex-1 px-2 text-xs"
-                                                maxlength="64"
-                                            />
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon-sm"
-                                                class="text-muted-foreground hover:text-destructive"
-                                                :aria-label="`删除档位 ${index + 1}`"
-                                                @click="formTiers.splice(index, 1)"
-                                            >
-                                                <X class="size-3.5" aria-hidden="true" />
-                                            </Button>
-                                        </div>
-                                        <p
-                                            v-if="!formTiers.length"
-                                            class="mt-1 text-[10px] leading-4 text-muted-foreground"
-                                        >
-                                            留空 = 不支持推理参数（会话中不展示思考档位）
-                                        </p>
-                                    </div>
+                                        </span>
+                                    </label>
                                 </div>
                             </div>
-                            <div class="sm:col-span-2">
-                                <label class="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
-                                    <input
-                                        v-model="formAllowFallback"
-                                        data-test="model-allow-fallback"
-                                        type="checkbox"
-                                        class="mt-0.5 size-4 rounded border-input accent-primary"
-                                    />
-                                    <span class="text-xs leading-5">
-                                        <span class="font-medium">凭据不可用时回退平台模型</span>
-                                        <span class="block text-[10px] leading-4 text-muted-foreground">
-                                            仅在 key 被拒（401/402/403，欠费或失效）时改走平台模型并<strong>按平台计费</strong>；
-                                            限流（429）与超时不会回退。默认关闭：任务失败并提示原因。
-                                        </span>
-                                    </span>
-                                </label>
-                            </div>
-                        </div>
-                    </AnimatedCollapse>
-                </div>
+                        </AnimatedCollapse>
+                    </div>
 
-                <label v-if="!isEditing" class="flex items-center gap-2 text-sm">
-                    <input
-                        v-model="formDefault"
-                        data-test="model-default"
-                        type="checkbox"
-                        class="size-4 rounded border-input accent-primary"
-                    />
-                    <span>设为默认模型（首个凭据会自动成为默认）</span>
-                </label>
+                    <label v-if="!isEditing" class="flex items-center gap-2 text-xs text-foreground">
+                        <input
+                            v-model="formDefault"
+                            data-test="model-default"
+                            type="checkbox"
+                            class="size-3.5 rounded border-input accent-primary"
+                        />
+                        <span>设为默认模型（首个凭据会自动成为默认）</span>
+                    </label>
 
-                <div
-                    v-if="probeError"
-                    class="rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs text-destructive"
-                    data-test="model-probe-error"
-                >
-                    {{ probeError }}
-                </div>
-                <div
-                    v-else-if="probeResult"
-                    class="rounded-md border border-border bg-muted px-2.5 py-2 text-xs"
-                    :class="probeResult.ok ? 'text-foreground' : 'text-destructive'"
-                    data-test="model-probe-result"
-                >
-                    <template v-if="probeResult.ok">
-                        连接成功（{{ probeResult.latency_ms }}ms），拉到
-                        {{ probeResult.models.length }} 个模型。
-                    </template>
-                    <template v-else
-                        >连接失败：{{ probeResult.error ?? "未知错误" }}</template
+                    <div
+                        v-if="probeError"
+                        class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                        data-test="model-probe-error"
                     >
+                        {{ probeError }}
+                    </div>
+                    <div
+                        v-else-if="probeResult"
+                        class="rounded-lg border border-border bg-muted px-3 py-2 text-xs"
+                        :class="probeResult.ok ? 'text-foreground' : 'text-destructive'"
+                        data-test="model-probe-result"
+                    >
+                        <template v-if="probeResult.ok">
+                            连接成功（{{ probeResult.latency_ms }}ms），拉到 {{ probeResult.models.length }} 个模型。
+                        </template>
+                        <template v-else>
+                            连接失败：{{ probeResult.error ?? "未知错误" }}
+                        </template>
+                    </div>
+
+                    <p
+                        data-test="model-fallback-notice"
+                        class="rounded-lg bg-muted/60 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground"
+                    >
+                        「测试连接」会真实请求厂商的 <code>/models</code>；保存本身<strong>不做</strong>联网校验。
+                        <template v-if="formAllowFallback">
+                            已启用失败回退：仅当 key 鉴权被拒（401/402/403）时改走平台模型并按平台计费；限流（429）与超时仍直接报错。
+                        </template>
+                        <template v-else>
+                            任务调用时若 key 无效，会直接失败并提示厂商错误，不会自动改用平台模型。
+                        </template>
+                    </p>
                 </div>
 
-                <p
-                    data-test="model-fallback-notice"
-                    class="rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground"
-                >
-                    「测试连接」会真实请求厂商的
-                    <code>/models</code>；保存本身<strong>不做</strong>联网校验。
-                    <template v-if="formAllowFallback">
-                        已启用失败回退：仅当 key 鉴权被拒（401/402/403）时改走平台模型并按平台计费；限流（429）与超时仍直接报错。
-                    </template>
-                    <template v-else>
-                        任务调用时若 key 无效，会直接失败并提示厂商错误，不会自动改用平台模型。
-                    </template>
-                </p>
-
-                <div class="flex flex-wrap gap-2">
-                    <Button
-                        type="submit"
-                        size="sm"
-                        :disabled="submitting"
-                        data-test="model-submit"
-                    >
-                        {{
-                            submitting ? "保存中…" : isEditing ? "保存修改" : "保存"
-                        }}
-                    </Button>
+                <footer class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/15 px-5 py-3 dark:border-white/[0.07] dark:bg-[#0E1117]/80">
                     <Button
                         type="button"
-                        variant="secondary"
+                        variant="outline"
                         size="sm"
+                        class="h-8 gap-1.5 rounded-lg px-3 text-xs"
                         :disabled="probeBusy"
                         data-test="model-probe"
                         @click="probeForm"
                     >
-                        <Wifi />
-                        {{ probeBusy ? "测试中…" : "测试连接" }}
+                        <Loader2
+                            v-if="probeBusy"
+                            :size="13"
+                            class="animate-spin motion-reduce:animate-none"
+                            aria-hidden="true"
+                        />
+                        <Zap v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+                        <span>{{ probeBusy ? "测试中…" : "测试连接" }}</span>
                     </Button>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        data-test="model-cancel"
-                        @click="closeForm"
-                    >
-                        取消
-                    </Button>
-                </div>
-            </form>
-        </AnimatedCollapse>
-
-        <div v-if="showSkeleton" class="min-h-[16rem] space-y-3" aria-busy="true" aria-label="加载中">
-            <div class="h-9 w-64 animate-pulse rounded-md bg-muted/60 motion-reduce:animate-none" />
-            <div class="h-20 animate-pulse rounded-lg border border-border bg-muted/40 motion-reduce:animate-none" />
-            <div class="h-20 animate-pulse rounded-lg border border-border bg-muted/40 motion-reduce:animate-none" />
-        </div>
-
-        <EmptyState
-            v-else-if="!loading && !showSkeleton && isEmpty && !error"
-            data-test="models-empty"
-            title="还没有接入自己的模型"
-            description="添加一把 API Key 后，建任务时就能选择它；不添加则一切照旧使用平台默认模型。"
-        />
-
-        <template v-else-if="!loading && !showSkeleton">
-            <div class="mb-3 flex flex-wrap items-center gap-2">
-                <Input
-                    v-model="search"
-                    data-test="model-search"
-                    class="sm:max-w-xs"
-                    placeholder="搜索名称 / 厂商 / 模型（按 / 聚焦）"
-                    aria-label="搜索模型凭据"
-                />
-                <span
-                    class="text-xs text-muted-foreground"
-                    data-test="model-count"
-                >
-                    共 {{ credentials.length }} 把
-                </span>
-            </div>
-
-            <ul
-                v-if="filteredCredentials.length > 0"
-                class="divide-y divide-border rounded-lg border border-border"
-                data-test="models-list"
-            >
-                <li
-                    v-for="credential in filteredCredentials"
-                    :key="credential.credential_id"
-                    :class="[
-                        'flex flex-col gap-2.5 px-3.5 py-3 text-sm transition-colors',
-                        showForm && editingId === credential.credential_id
-                            ? 'bg-primary/5 ring-1 ring-inset ring-primary/35'
-                            : '',
-                    ]"
-                    :data-test="`model-row-${credential.credential_id}`"
-                >
-                    <div class="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-                        <div class="min-w-0 flex-1">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                                <Cpu class="size-3.5 text-muted-foreground" />
-                                <span class="font-medium">{{
-                                    credential.name
-                                }}</span>
-                                <Badge
-                                    v-if="showForm && editingId === credential.credential_id"
-                                    variant="secondary"
-                                    data-test="model-editing-badge"
-                                    >编辑中</Badge
-                                >
-                                <Badge
-                                    v-if="credential.is_default"
-                                    variant="default"
-                                    >默认</Badge
-                                >
-                                <Badge :variant="statusOf(credential).variant">{{
-                                    statusOf(credential).label
-                                }}</Badge>
-                            </div>
-                            <div
-                                class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-                            >
-                                <span class="font-medium text-foreground">{{
-                                    credential.provider_label
-                                }}</span>
-                                <span>{{ credential.model }}</span>
-                                <span
-                                    data-test="model-capabilities-badge"
-                                    class="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                                >
-                                    {{ capabilitiesLabel(credential) }}
-                                </span>
-                                <span
-                                    v-if="credential.context_window || credential.max_output_tokens"
-                                    data-test="model-capacity-badge"
-                                    class="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums"
-                                >
-                                    {{ formatTokens(credential.context_window) }} / {{ formatTokens(credential.max_output_tokens) }}
-                                </span>
-                                <span
-                                    v-if="credential.allow_platform_fallback"
-                                    data-test="model-fallback-badge"
-                                    class="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning"
-                                >
-                                    允许回退平台
-                                </span>
-                                <code class="rounded bg-muted px-1 py-0.5">{{
-                                    credential.masked_key
-                                }}</code>
-                            </div>
-                            <div
-                                v-if="credential.provider === 'custom'"
-                                class="mt-0.5 break-all text-xs text-muted-foreground"
-                                :title="credential.base_url"
-                            >
-                                {{ credential.base_url }}
-                            </div>
-                            <p
-                                v-if="credential.last_error"
-                                class="mt-0.5 text-xs text-warning"
-                            >
-                                {{ credential.last_error }}
-                            </p>
-                        </div>
-
-                        <div class="flex shrink-0 flex-wrap items-center gap-1">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                :disabled="probingGenId === credential.credential_id"
-                                :data-test="`model-probe-gen-${credential.credential_id}`"
-                                :title="'用你的 key 发一次约 100 token 的真实请求，验证能否按指令输出 JSON'"
-                                @click="probeGenerationFor(credential)"
-                            >
-                                <FileJson />
-                                {{
-                                    probingGenId === credential.credential_id
-                                        ? "探测中…"
-                                        : "探测 JSON"
-                                }}
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                :disabled="testingId === credential.credential_id"
-                                :data-test="`model-test-${credential.credential_id}`"
-                                @click="probeSaved(credential)"
-                            >
-                                <Wifi />
-                                {{
-                                    testingId === credential.credential_id
-                                        ? "测试中…"
-                                        : "测试"
-                                }}
-                            </Button>
-                            <Button
-                                v-if="!credential.is_default"
-                                variant="ghost"
-                                size="sm"
-                                :disabled="busyId === credential.credential_id"
-                                :data-test="`model-set-default-${credential.credential_id}`"
-                                @click="setDefault(credential)"
-                            >
-                                <Star />
-                                设为默认
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                :data-test="`model-edit-${credential.credential_id}`"
-                                @click="openEdit(credential)"
-                            >
-                                <Pencil />
-                                编辑
-                            </Button>
-                            <Button
-                                v-if="confirmDeleteId !== credential.credential_id"
-                                variant="ghost"
-                                size="sm"
-                                :disabled="busyId === credential.credential_id"
-                                :data-test="`model-delete-${credential.credential_id}`"
-                                @click="requestRemoveCredential(credential)"
-                            >
-                                <Trash2 />
-                                删除
-                            </Button>
-                        </div>
-                    </div>
-
-                    <p
-                        v-if="rowFeedback[credential.credential_id]"
-                        :data-test="`model-row-feedback-${credential.credential_id}`"
-                        :class="[
-                            'rounded border px-2.5 py-1.5 text-xs',
-                            rowFeedback[credential.credential_id].ok
-                                ? 'border-success/30 bg-success/10 text-success'
-                                : 'border-destructive/30 bg-destructive/10 text-destructive',
-                        ]"
-                    >
-                        {{ rowFeedback[credential.credential_id].message }}
-                    </p>
-
-                    <ConfirmBar
-                        v-if="confirmDeleteId === credential.credential_id"
-                        title="确认删除该模型凭据？"
-                        consequence="删除后无法恢复该密钥，但不影响历史任务中已保存的模型快照。"
-                        confirm-label="确认删除"
-                        cancel-label="取消"
-                        :confirm-testid="`model-confirm-delete-${credential.credential_id}`"
-                        :cancel-testid="`model-cancel-delete-${credential.credential_id}`"
-                        :loading="busyId === credential.credential_id"
-                        @confirm="confirmRemoveCredential(credential)"
-                        @cancel="confirmDeleteId = null"
-                    />
-                </li>
-            </ul>
-
-            <div
-                v-if="filteredCredentials.length === 0"
-                data-test="models-no-match"
-                class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground"
-            >
-                <span>没有匹配「{{ debouncedSearch.trim() }}」的凭据。</span>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-test="models-clear-search"
-                    @click="search = ''"
-                >
-                    清除搜索
-                </Button>
-            </div>
-        </template>
-
-        <p v-if="!isEmpty" class="mt-3 text-xs text-muted-foreground">
-            删除凭据不会影响历史任务：任务里保存了当时使用的模型快照。
-        </p>
-    </section>
-
-    <!-- ===== 节点级模型路由（混合路由用户化，Issue #22 延伸）===== -->
-    <section
-        data-test="node-routing"
-        class="mt-6 rounded-xl border border-border bg-card p-5"
-    >
-        <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-                <h2 class="text-base font-semibold tracking-tight">节点级模型路由</h2>
-                <p class="mt-1 text-xs leading-5 text-muted-foreground">
-                    给不同阶段指定不同的模型（如：证据抽取与校验走本地免费模型，规划与写作走云端强模型）。
-                    不配置的节点继续使用任务勾选的那一个模型。
-                </p>
-            </div>
-            <Button
-                data-test="routing-save"
-                type="button"
-                variant="outline"
-                size="sm"
-                :disabled="routeSaving || !routingLoaded || Boolean(routeLoadError)"
-                @click="saveRouting"
-            >
-                {{ routeSaving ? "保存中…" : "保存路由" }}
-            </Button>
-        </div>
-        <div
-            v-if="!loading && credentials.length === 0"
-            data-test="node-routing-empty"
-            class="mt-3 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-3 text-xs text-muted-foreground"
-        >
-            先添加至少一把自定义模型凭据，再在此按执行阶段分配不同模型。
-        </div>
-        <template v-else>
-            <BeContextMeter
-                class="mt-4"
-                :capacity="ROUTABLE_NODE_TYPES.length"
-                :categories="routingMeterCategories"
-                model="按执行阶段独立指定模型"
-            />
-            <ErrorBanner
-                :message="routeLoadError || routeError"
-                testid="routing-error"
-                class="mt-3 mb-0"
-                :retryable="Boolean(routeLoadError)"
-                :retrying="routeLoading"
-                @dismiss="routeLoadError = null; routeError = null"
-                @retry="loadRouting()"
-            />
-            <p
-                v-if="routeSuccess"
-                data-test="routing-message"
-                class="mt-2 text-xs text-muted-foreground"
-            >
-                {{ routeSuccess }}
-            </p>
-            <div class="mt-4 grid gap-3 md:grid-cols-2">
-                <label
-                    v-for="node in ROUTABLE_NODE_TYPES"
-                    :key="node.value"
-                    class="flex flex-col gap-1"
-                    :data-test="`routing-${node.value}`"
-                >
-                    <span class="text-xs font-medium text-foreground">
-                        {{ node.label }}
-                        <span class="ml-1 font-normal text-muted-foreground">· {{ node.hint }}</span>
-                    </span>
-                    <select
-                        v-model="routeDraft[node.value]"
-                        class="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                        <option value="">跟随任务勾选的模型</option>
-                        <option
-                            v-for="cred in credentials"
-                            :key="cred.credential_id"
-                            :value="cred.credential_id"
-                            :disabled="isRoutingOptionDisabled(cred, node.value)"
+                    <div class="flex items-center gap-2">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="h-8 px-3 text-xs"
+                            data-test="model-cancel"
+                            @click="closeForm"
                         >
-                            {{ routingOptionLabel(cred, node.value) }}
-                        </option>
-                    </select>
-                    <span
-                        v-if="node.value === 'planner'"
-                        data-test="routing-planner-hint"
-                        class="text-[11px] text-muted-foreground"
-                    >
-                        规划节点要求结构化 JSON 输出，未通过「探测 JSON」的凭据将被置灰不可选。
-                    </span>
-                </label>
-            </div>
-        </template>
-    </section>
-
-    <!-- ===== 万方中文文献源（Issue #67 BYOK）===== -->
-    <section
-        id="literature-sources"
-        data-test="wanfang-byok-card"
-        class="mt-6 rounded-xl border border-border bg-card p-5"
-    >
-        <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-                <h2 class="text-base font-semibold tracking-tight">万方中文文献源（BYOK）</h2>
-                <p class="mt-1 text-xs leading-5 text-muted-foreground">
-                    中文综述默认只用免费源（arXiv / OpenAlex）。配置万方 App Key 后，中文主题会自动加入万方期刊、学位论文与会议论文；密钥加密存储，只显示脱敏掩码。
-                </p>
-            </div>
-            <Badge :variant="wanfangCredential?.configured ? 'success' : 'muted'">
-                {{ wanfangCredential?.configured ? "已配置" : "未配置" }}
-            </Badge>
-        </div>
-
-        <ol class="mt-3 list-decimal space-y-1 pl-5 text-xs leading-5 text-muted-foreground">
-            <li>打开万方 AI HUB「我的订阅」页，登录后查看 / 创建 App Key。</li>
-            <li>复制 App Key（形如 <code class="rounded bg-muted px-1">38704_xxxxxxxx</code>）。</li>
-            <li>粘贴到下方并保存；建任务时勾选「万方中文」（不勾选时中文主题也会自动启用万方 + OpenAlex）。</li>
-        </ol>
-        <a
-            href="https://www.wfdata.com/skill-api?tab=mine"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-test="wanfang-get-key-link"
-            class="mt-2 inline-block text-xs text-primary underline underline-offset-2 hover:opacity-85"
-        >
-            前往万方 AI HUB 获取 App Key ↗
-        </a>
-
-        <ErrorBanner
-            :message="wanfangError"
-            testid="wanfang-error"
-            class="mt-3 mb-0"
-            @dismiss="wanfangError = null"
-        />
-        <p
-            v-if="wanfangMessage"
-            data-test="wanfang-message"
-            class="mt-2 text-xs text-muted-foreground"
-        >
-            {{ wanfangMessage }}
-        </p>
-
-        <div v-if="wanfangCredential?.configured" class="mt-3 grid gap-3">
-            <div class="flex flex-wrap items-center gap-3">
-                <p class="text-xs text-muted-foreground">
-                    当前 Key：
-                    <code class="rounded bg-muted px-1">{{ wanfangCredential.key_mask }}</code>
-                    <span v-if="wanfangCredential.updated_at">
-                        （更新于 {{ wanfangCredential.updated_at.slice(0, 10) }}）
-                    </span>
-                </p>
-                <Button
-                    v-if="!confirmRemoveWanfang"
-                    data-test="wanfang-delete"
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    :disabled="wanfangSaving"
-                    @click="confirmRemoveWanfang = true"
-                >
-                    <Trash2 />
-                    删除 Key
-                </Button>
-            </div>
-            <ConfirmBar
-                v-if="confirmRemoveWanfang"
-                data-test="wanfang-confirm-delete"
-                title="确认删除万方 Key？"
-                consequence="删除后任务不再调用万方，中文主题自动回落 arXiv + OpenAlex。"
-                confirm-label="确认删除"
-                :loading="wanfangSaving"
-                confirm-testid="wanfang-confirm-delete-confirm"
-                cancel-testid="wanfang-confirm-delete-cancel"
-                @cancel="confirmRemoveWanfang = false"
-                @confirm="removeWanfangKey"
-            />
-            <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Label for="wanfang-key-replace">更换 Key</Label>
-                <Input
-                    id="wanfang-key-replace"
-                    v-model="wanfangKeyInput"
-                    data-test="wanfang-key"
-                    type="password"
-                    placeholder="粘贴新的万方 App Key"
-                    class="h-8 max-w-xs flex-1"
-                />
-                <Button
-                    data-test="wanfang-save"
-                    type="button"
-                    size="sm"
-                    :disabled="wanfangSaving"
-                    @click="saveWanfangKey"
-                >
-                    {{ wanfangSaving ? "保存中…" : "保存" }}
-                </Button>
-            </div>
-        </div>
-        <div v-else class="mt-3 flex flex-wrap items-center gap-2">
-            <Input
-                v-model="wanfangKeyInput"
-                data-test="wanfang-key"
-                type="password"
-                placeholder="粘贴万方 App Key（如 38704_xxxxxxxx）"
-                class="h-8 max-w-sm flex-1"
-            />
-            <Button
-                data-test="wanfang-save"
-                type="button"
-                size="sm"
-                :disabled="wanfangSaving"
-                @click="saveWanfangKey"
-            >
-                {{ wanfangSaving ? "保存中…" : "保存 Key" }}
-            </Button>
-        </div>
-
-        <p class="mt-3 text-xs text-muted-foreground">
-            计费：基础检索约 ¥0.01/次，单任务最多 5 次（封顶约 ¥0.05）；文献详情与全文向量检索不会自动调用。
-        </p>
+                            取消
+                        </Button>
+                        <Button
+                            type="submit"
+                            size="sm"
+                            class="h-8 rounded-lg px-3.5 text-xs"
+                            :disabled="submitting"
+                            data-test="model-submit"
+                        >
+                            {{ submitting ? "保存中…" : isEditing ? "保存修改" : "保存" }}
+                        </Button>
+                    </div>
+                </footer>
+            </form>
+        </MotionDialog>
     </section>
 </template>

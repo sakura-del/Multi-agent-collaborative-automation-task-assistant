@@ -39,6 +39,7 @@ from app.schemas.admin_console import (
     AdminAuditRow,
     AdminErrorGroupOut,
     AdminErrorsOut,
+    AdminFeedbackAttachmentOut,
     AdminFeedbackPage,
     AdminFeedbackRow,
     AdminFunnelChannelOut,
@@ -477,18 +478,39 @@ async def list_feedback(
             .limit(limit)
         )
     ).all()
-    items = [
-        AdminFeedbackRow(
-            id=fb.id,
-            user_id=fb.user_id,
-            username=username,
-            email=email,
-            category=fb.category,
-            content=fb.content,
-            page_path=fb.page_path,
-            status=fb.status,
-            created_at=fb.created_at,
+    from app.services.feedback_storage import FeedbackAttachmentStorage
+
+    storage = FeedbackAttachmentStorage()
+    items: list[AdminFeedbackRow] = []
+    for fb, username, email in rows:
+        attachments_out: list[AdminFeedbackAttachmentOut] = []
+        for raw_att in fb.attachments or []:
+            key = str(raw_att.get("storage_key") or "")
+            ct = str(raw_att.get("content_type") or "application/octet-stream")
+            fname = str(raw_att.get("filename") or "attachment")
+            kind: Literal["image", "video"] = "video" if raw_att.get("kind") == "video" else "image"
+            attachments_out.append(
+                AdminFeedbackAttachmentOut(
+                    id=str(raw_att.get("id") or ""),
+                    filename=fname,
+                    content_type=ct,
+                    kind=kind,
+                    size=int(raw_att.get("size") or 0),
+                    url=storage.build_signed_url(key, ct, fname),
+                )
+            )
+        items.append(
+            AdminFeedbackRow(
+                id=fb.id,
+                user_id=fb.user_id,
+                username=username,
+                email=email,
+                category=fb.category,
+                content=fb.content,
+                page_path=fb.page_path,
+                attachments=attachments_out,
+                status=fb.status,
+                created_at=fb.created_at,
+            )
         )
-        for fb, username, email in rows
-    ]
     return AdminFeedbackPage(total=total, items=items)

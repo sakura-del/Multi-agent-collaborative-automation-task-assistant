@@ -223,7 +223,8 @@ describe("WorkspaceDetailView", () => {
     const wrapper = mountView();
     await flushPromises();
 
-    await wrapper.get('[data-test="member-role-select-u2"]').setValue("viewer");
+    await wrapper.get('[data-test="member-role-select-u2"]').trigger("click");
+    await wrapper.get('[data-test="member-role-select-u2-option-viewer"]').trigger("click");
     await flushPromises();
 
     expect(changeMemberRole).toHaveBeenCalledWith("w1", "u2", "viewer");
@@ -388,7 +389,8 @@ describe("WorkspaceDetailView：真实缺陷修复（2026-10-26）", () => {
       const row = wrapper.get('[data-test="member-row-u2"]');
       expect(wrapper.get('[data-test="member-role-u2"]').text()).toBe("成员");
 
-      await wrapper.get('[data-test="member-role-select-u2"]').setValue("viewer");
+      await wrapper.get('[data-test="member-role-select-u2"]').trigger("click");
+      await wrapper.get('[data-test="member-role-select-u2-option-viewer"]').trigger("click");
       await flushPromises();
 
       expect(wrapper.get('[data-test="member-role-u2"]').text()).toBe("成员");
@@ -434,8 +436,10 @@ describe("WorkspaceDetailView：真实缺陷修复（2026-10-26）", () => {
     const sel3 = wrapper.get('[data-test="member-role-select-u3"]');
     const rm2 = wrapper.get('[data-test="member-remove-u2"]');
 
-    await sel2.setValue("viewer");
-    await sel3.setValue("admin");
+    await sel2.trigger("click");
+    await wrapper.get('[data-test="member-role-select-u2-option-viewer"]').trigger("click");
+    await sel3.trigger("click");
+    await wrapper.get('[data-test="member-role-select-u3-option-admin"]').trigger("click");
     await wrapper.vm.$nextTick();
 
     // u2 与 u3 均在请求中，各自控件保持 disabled

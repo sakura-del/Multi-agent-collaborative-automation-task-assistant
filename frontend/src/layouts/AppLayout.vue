@@ -268,7 +268,9 @@ watch(
 const GROUP_ICONS: Record<string, typeof ListChecks> = {
   素材: Palette,
   协作: Users,
+  协作与账户: Users,
   设置: Settings2,
+  管理: LayoutDashboard,
 };
 
 const leafItems = computed(() =>
@@ -280,11 +282,13 @@ const leafItems = computed(() =>
   }),
 );
 const sidebarGroups = computed(() =>
-  NAV_GROUPS.filter((group) => group.label).map((group) => ({
-    label: group.label,
-    icon: GROUP_ICONS[group.label] ?? Folder,
-    items: visibleItems(group.items),
-  })),
+  NAV_GROUPS.filter((group) => group.label)
+    .map((group) => ({
+      label: group.label,
+      icon: GROUP_ICONS[group.label] ?? Folder,
+      items: visibleItems(group.items),
+    }))
+    .filter((group) => group.items.length > 0),
 );
 const NAV_PARENT_MAP: Record<string, string> = {
   "task-detail": "tasks",
@@ -388,7 +392,7 @@ type NavItem = {
   adminOnly?: boolean;
 };
 
-/** 导航分组：`label` 为空表示不显示分组标题（第一组省掉，避免视觉噪音）。 */
+/** 导航分组：高频 5 项直达主轨 + 其余按用途收进 X 式「更多」浮层分组。 */
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "",
@@ -396,6 +400,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { name: "tasks", label: "任务", icon: ListChecks },
       { name: "knowledge", label: "知识库", icon: Library },
       { name: "manuscript-review", label: "草稿预审", icon: FileText },
+      { name: "reference-library", label: "引用库", icon: BookMarked },
+      { name: "models", label: "我的模型", icon: Cpu },
     ],
   },
   {
@@ -404,24 +410,22 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { name: "styles", label: "引用样式", icon: Palette },
       { name: "templates", label: "Word 模板", icon: FileText },
       { name: "reference-import", label: "导入文献", icon: FileInput },
-      { name: "reference-library", label: "引用库", icon: BookMarked },
     ],
   },
   {
-    label: "协作",
+    label: "协作与账户",
     items: [
       { name: "workspaces", label: "团队", icon: Users },
       { name: "observability", label: "用量", icon: Activity },
-    ],
-  },
-  {
-    label: "设置",
-    items: [
-      { name: "models", label: "我的模型", icon: Cpu },
       { name: "api-keys", label: "API Key", icon: KeyRound },
       { name: "plan", label: "我的套餐", icon: CreditCard },
       // 账号设置（Issue #170）：账号信息查看 + 自助注销
       { name: "account-settings", label: "账号设置", icon: UserRound },
+    ],
+  },
+  {
+    label: "管理",
+    items: [
       { name: "admin-console", label: "后台管理", icon: LayoutDashboard, adminOnly: true },
       { name: "admin-byok", label: "BYOK 看板", icon: Gauge, adminOnly: true },
     ],

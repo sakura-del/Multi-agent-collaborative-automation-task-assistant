@@ -30,9 +30,10 @@
  */
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
 import { routerKey } from "vue-router";
-import { CircleCheck, FileInput, Pencil, Plus, Search, Trash2, X } from "lucide-vue-next";
+import { CircleCheck, FileInput, Pencil, Plus, Search, X } from "lucide-vue-next";
 
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
+import DeleteIconButton from "@/components/common/DeleteIconButton.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -606,16 +607,14 @@ async function saveEdit(item: LibraryItemOut) {
             >
               <Pencil :size="15" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
+            <DeleteIconButton
+              size="sm"
+              :icon-size="15"
               :data-test="`library-delete-${item.item_id}`"
               :title="`删除 ${item.title || item.ref_id}`"
               :aria-label="`删除 ${item.title || item.ref_id}`"
               @click="removeItemWithUndo(item)"
-            >
-              <Trash2 :size="15" />
-            </Button>
+            />
           </div>
         </div>
 

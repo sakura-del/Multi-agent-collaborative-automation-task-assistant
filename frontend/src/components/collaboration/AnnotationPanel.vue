@@ -485,11 +485,12 @@ function formatTime(value: string): string {
                 v-if="canDelete(annotation)"
                 variant="ghost"
                 size="sm"
+                class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 :disabled="isBusy(annotation.annotation_id)"
                 :data-test="`annotation-delete-${annotation.annotation_id}`"
                 @click="removeWithUndo(annotation)"
               >
-                <Trash2 />
+                <Trash2 :size="14" :stroke-width="1.5" />
                 删除
               </Button>
             </div>

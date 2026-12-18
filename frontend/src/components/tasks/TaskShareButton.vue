@@ -9,6 +9,7 @@ import { Check, Copy, Link2, Loader2, Share2, Trash2 } from "lucide-vue-next";
 import { MotionDialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { createTaskShareLink, getTaskShareMeta, revokeTaskShareLinks } from "@/api/share";
 import type { TaskShareLink, TaskShareMeta } from "@/api/types";
@@ -27,6 +28,12 @@ const copied = ref(false);
 const shareUrl = computed(() =>
   created.value ? `${window.location.origin}${created.value.share_path}` : "",
 );
+
+const EXPIRY_OPTIONS: readonly SelectOption[] = [
+  { value: "7", label: "7 天" },
+  { value: "30", label: "30 天" },
+  { value: "0", label: "长期有效" },
+];
 
 const expiryLabel = computed(() => {
   const days = Number.parseInt(expiresDays.value, 10);
@@ -180,16 +187,17 @@ async function revoke(): Promise<void> {
       <div class="flex flex-wrap items-end gap-2">
         <div class="grid gap-1.5">
           <Label for="share-expiry">有效期</Label>
-          <select
+          <Select
             id="share-expiry"
-            v-model="expiresDays"
-            data-test="share-expiry-select"
-            class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-          >
-            <option value="7">7 天</option>
-            <option value="30">30 天</option>
-            <option value="0">长期有效</option>
-          </select>
+            :model-value="expiresDays"
+            :options="EXPIRY_OPTIONS"
+            test-id="share-expiry-select"
+            aria-label="有效期"
+            size="md"
+            placement="top"
+            class="min-w-[116px]"
+            @update:model-value="expiresDays = $event as '7' | '30' | '0'"
+          />
         </div>
         <Button
           type="button"

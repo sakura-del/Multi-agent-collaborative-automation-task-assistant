@@ -53,6 +53,7 @@ test("工作流预设：5 类预设切换与开题报告创建链路（Issue #79
   await page.locator('[data-test="topic"]').fill("基于 STM32 的低功耗运动手环心率监测系统设计");
   await page.locator('[data-test="keyword-input"]').fill("STM32");
   await page.locator('[data-test="keyword-add-btn"]').click();
+  await page.locator('[data-test="toggle-advanced-options"]').click();
   await expect(page.locator('[data-test="offline"]')).toBeEnabled();
   await page.locator('[data-test="offline"]').check();
 

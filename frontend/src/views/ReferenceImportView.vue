@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { TRANSITION_ENTER, TRANSITION_MICRO } from "@/lib/ease";
 import { toastSuccess } from "@/lib/toast";
 import { importReferences } from "@/api/references";
@@ -298,16 +299,16 @@ function metaText(item: ImportedReferenceItem): string {
       <div class="flex flex-wrap items-end gap-3">
         <div class="grid gap-1.5">
           <Label for="import-format">格式</Label>
-          <select
+          <Select
             id="import-format"
-            v-model="format"
-            data-test="import-format"
-            class="flex h-9 rounded-md border border-input bg-background px-3 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-          >
-            <option v-for="option in FORMAT_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
+            :model-value="format"
+            :options="FORMAT_OPTIONS"
+            test-id="import-format"
+            aria-label="选择导入格式"
+            size="md"
+            class="min-w-[180px]"
+            @update:model-value="format = $event as ReferenceImportFormat"
+          />
         </div>
         <Button data-test="import-submit" type="submit" :disabled="importing">
           <Loader2 v-if="importing" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />

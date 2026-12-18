@@ -13,9 +13,10 @@ import {
   Quote,
   RefreshCw,
   Table2,
-  Trash2,
   X,
 } from "lucide-vue-next";
+
+import DeleteIconButton from "@/components/common/DeleteIconButton.vue";
 
 import {
   addExtractionColumn,
@@ -940,15 +941,14 @@ onBeforeUnmount(() => {
             class="mt-3 flex items-center justify-start gap-3 border-t border-border pt-2.5 sm:justify-between"
           >
             <Button size="sm" variant="outline" @click="openTable(item.id)">打开对比表</Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
+            <DeleteIconButton
+              size="sm"
+              :icon-size="14"
               :data-test="`extraction-delete-${item.id}`"
               aria-label="删除抽取表"
+              title="删除抽取表"
               @click="deleteTableWithUndo(item)"
-            >
-              <Trash2 :size="14" />
-            </Button>
+            />
           </div>
         </li>
       </ul>

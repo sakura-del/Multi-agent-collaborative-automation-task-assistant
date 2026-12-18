@@ -129,7 +129,8 @@ describe("持续更新面板", () => {
     const wrapper = mountPanel();
     await flushPromises();
 
-    await wrapper.get('[data-test="routine-cadence"]').setValue("monthly");
+    await wrapper.get('[data-test="routine-cadence"]').trigger("click");
+    await wrapper.get('[data-test="routine-cadence-option-monthly"]').trigger("click");
     await flushPromises();
 
     expect(mocked.saveRoutine).toHaveBeenCalledWith("t1", {
@@ -198,12 +199,14 @@ describe("持续更新面板", () => {
       true,
     );
 
-    // 切换频率失败：原生 select 也必须回滚为原值 weekly
+    // 切换频率失败：自定义 Select 也必须回滚为原值 weekly
     mocked.saveRoutine.mockRejectedValueOnce(new Error("频率更新失败"));
-    const cadenceEl = wrapper.get('[data-test="routine-cadence"]').element as HTMLSelectElement;
-    await wrapper.get('[data-test="routine-cadence"]').setValue("monthly");
+    const cadenceEl = wrapper.get('[data-test="routine-cadence"]');
+    await cadenceEl.trigger("click");
+    await wrapper.get('[data-test="routine-cadence-option-monthly"]').trigger("click");
     await flushPromises();
-    expect(cadenceEl.value).toBe("weekly");
+    expect(cadenceEl.attributes("data-value")).toBe("weekly");
+    expect(cadenceEl.text()).toContain("每周");
 
     // 切换任务 ID：不串前一个任务的刷新记录
     await wrapper.setProps({ taskId: "t2", status: "completed" });

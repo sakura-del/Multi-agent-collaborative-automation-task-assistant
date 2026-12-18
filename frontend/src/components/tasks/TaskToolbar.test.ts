@@ -105,7 +105,7 @@ describe("TaskToolbar", () => {
 });
 
 describe("TaskLog", () => {
-  it("renders timestamp, type, status and message as text", () => {
+  it("renders timestamp, type, status and message as text", async () => {
     const wrapper = mount(TaskLog, {
       props: { events: [event(1, { payload: { agent_type: "executor", node_id: "n1", message: "<b>hi</b>" } })] },
     });
@@ -116,7 +116,8 @@ describe("TaskLog", () => {
     expect(row.text()).toContain("<b>hi</b>"); // 文本插值，不解析为 HTML
     expect(row.find("b").exists()).toBe(false);
     expect(row.classes()).toContain("[content-visibility:auto]");
-    expect(wrapper.find('[data-test="log-filter-level"]').text()).toContain("信息");
+    await wrapper.find('[data-test="log-filter-level"]').trigger("click");
+    expect(wrapper.find('[data-test="log-filter-level-menu"]').text()).toContain("信息");
   });
 
   it("filters by agent, node and level", async () => {
@@ -126,12 +127,15 @@ describe("TaskLog", () => {
     ];
     const wrapper = mount(TaskLog, { props: { events } });
 
-    await wrapper.find('[data-test="log-filter-agent"]').setValue("validator");
+    await wrapper.find('[data-test="log-filter-agent"]').trigger("click");
+    await wrapper.find('[data-test="log-filter-agent-option-validator"]').trigger("click");
     expect(wrapper.find('[data-test="log-row-1"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="log-row-2"]').exists()).toBe(true);
 
-    await wrapper.find('[data-test="log-filter-agent"]').setValue("");
-    await wrapper.find('[data-test="log-filter-level"]').setValue("error");
+    await wrapper.find('[data-test="log-filter-agent"]').trigger("click");
+    await wrapper.find('[data-test="log-filter-agent-option-__empty__"]').trigger("click");
+    await wrapper.find('[data-test="log-filter-level"]').trigger("click");
+    await wrapper.find('[data-test="log-filter-level-option-error"]').trigger("click");
     expect(wrapper.find('[data-test="log-count"]').text()).toContain("1 条");
   });
 
@@ -149,7 +153,8 @@ describe("TaskLog", () => {
     const events = [event(1, { payload: { agent_type: "executor", node_id: "n1", level: "info" } })];
     const wrapper = mount(TaskLog, { props: { events } });
 
-    await wrapper.find('[data-test="log-filter-level"]').setValue("error");
+    await wrapper.find('[data-test="log-filter-level"]').trigger("click");
+    await wrapper.find('[data-test="log-filter-level-option-error"]').trigger("click");
     expect(wrapper.findAll('[data-test^="log-row-"]')).toHaveLength(0);
     const resetBtn = wrapper.find('[data-test="log-reset-filters"]');
     expect(resetBtn.exists()).toBe(true);

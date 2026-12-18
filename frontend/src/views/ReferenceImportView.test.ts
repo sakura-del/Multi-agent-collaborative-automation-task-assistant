@@ -121,7 +121,8 @@ describe("ReferenceImportView", () => {
 
     const wrapper = await mountView();
     await fillContent(wrapper, "TY  - JOUR\nER  - ");
-    await wrapper.find('[data-test="import-format"]').setValue("ris");
+    await wrapper.find('[data-test="import-format"]').trigger("click");
+    await wrapper.find('[data-test="import-format-option-ris"]').trigger("click");
     await wrapper.find('[data-test="import-submit"]').trigger("submit");
     await flushPromises();
 
@@ -364,7 +365,8 @@ describe("ReferenceImportView · NoteExpress / 本地文件 / 摘要（Issue #67
     const wrapper = mount(ReferenceImportView);
     await flushPromises();
 
-    const options = wrapper.find('[data-test="import-format"]').findAll("option");
+    await wrapper.find('[data-test="import-format"]').trigger("click");
+    const options = wrapper.findAll('[data-test^="import-format-option-"]');
     expect(options.map((option) => option.text())).toContain("NoteExpress");
   });
 

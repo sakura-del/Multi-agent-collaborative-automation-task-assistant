@@ -12,6 +12,7 @@ import type { KnowledgeDocument } from "@/api/types";
 const TYPE_LABELS: Record<string, string> = {
   pdf: "PDF",
   docx: "DOCX",
+  html: "HTML",
   md: "Markdown",
   markdown: "Markdown",
   txt: "TXT",
@@ -66,4 +67,28 @@ export function shouldShowSourceColumn(documents: KnowledgeDocument[]): boolean 
 /** 该文档是否需要用户处理（索引失败 = 要重新上传）。 */
 export function needsAttention(doc: KnowledgeDocument): boolean {
   return doc.index_status === "failed";
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  fulltext_oa: "OA 全文",
+  upload: "本地上传",
+};
+
+/** 映射后端来源枚举为自然中文（保留未知枚举如 arxiv 原样展示）。 */
+export function docSourceLabel(source?: string | null): string {
+  const raw = (source ?? "").trim();
+  if (!raw) return "本地上传";
+  return SOURCE_LABELS[raw.toLowerCase()] ?? raw;
+}
+
+/** 格式化为卡片底栏短日期（本年显示 MM/DD，跨年补全年份）。 */
+export function formatShortDate(iso?: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const nowYear = new Date().getFullYear();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return year === nowYear ? `${month}/${day}` : `${year}/${month}/${day}`;
 }

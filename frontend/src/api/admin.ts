@@ -1,4 +1,5 @@
 import api from "./client";
+import type { FeedbackAttachment } from "./growth";
 import type { ByokOverview } from "./types";
 
 /** 管理员侧 BYOK 渗透率看板（admin only）。 */
@@ -111,6 +112,7 @@ export interface AdminFeedbackRow {
   category: string;
   content: string;
   page_path: string | null;
+  attachments?: FeedbackAttachment[];
   status: string;
   created_at: string | null;
 }

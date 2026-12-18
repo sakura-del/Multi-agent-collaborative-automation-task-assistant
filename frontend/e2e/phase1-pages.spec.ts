@@ -295,7 +295,8 @@ test.describe("Phase 1 页面", () => {
       "ER  - ",
     ].join("\n");
     await page.locator('[data-test="import-content"]').fill(ris);
-    await page.locator('[data-test="import-format"]').selectOption("ris");
+    await page.locator('[data-test="import-format"]').click();
+    await page.locator('[data-test="import-format-option-ris"]').click();
     await page.locator('[data-test="import-submit"]').click();
     await expect(page.locator('[data-test="import-summary"]')).toContainText("RIS", {
       timeout: 30_000,

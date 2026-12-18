@@ -193,7 +193,6 @@ const COMMON_CONTRAST_TARGETS: ContrastTarget[] = [
   { label: "text-success", selector: ".text-success" },
   { label: "text-warning", selector: ".text-warning" },
   { label: "text-destructive", selector: ".text-destructive" },
-  { label: "topbar-kbd", selector: '[data-test="open-command-palette"] kbd' },
   { label: "sidebar-kbd", selector: "aside kbd" },
 ];
 
@@ -395,9 +394,21 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
                 `${vp.name}/${theme} nav-mobile-trigger`,
                 28,
               );
+              await assertElementVisibleAndUnoccluded(
+                page,
+                '[data-test="mobile-topbar-command"]',
+                `${vp.name}/${theme} mobile-topbar-command`,
+                24,
+              );
+              await assertElementVisibleAndUnoccluded(
+                page,
+                '[data-test="mobile-theme-mode-select"]',
+                `${vp.name}/${theme} mobile-theme-mode-select`,
+                24,
+              );
               await page.locator('[data-test="nav-mobile-trigger"]').click();
               await expect(page.locator('[data-test="mobile-open-command"]')).toBeVisible();
-              await expect(page.locator('[role="dialog"] [data-test="global-prompt"]')).toBeVisible();
+              await expect(page.locator('[role="dialog"] [data-test="mobile-nav-tasks"]')).toBeVisible();
               await page.keyboard.press("Escape");
             } else {
               await assertElementVisibleAndUnoccluded(
@@ -408,21 +419,28 @@ test.describe("多视口 × 双主题全站自动化走查 Matrix", () => {
               );
               await assertElementVisibleAndUnoccluded(
                 page,
-                '[data-test="theme-toggle"]',
-                `${vp.name}/${theme} theme-toggle`,
+                '[data-test="sidebar-theme-mode-select"]',
+                `${vp.name}/${theme} sidebar-theme-mode-select`,
                 24,
               );
             }
 
-            // 展开新建任务表单不溢出
+            // 展开新建任务居中弹窗不溢出
             await page.locator('[data-test="new-task"]').click();
             await expect(page.locator('[data-test="topic"]')).toBeVisible();
             await assertNoHorizontalOverflow(page, `${vp.name}/${theme}/tasks-create-form`);
-            await page.locator('[data-test="new-task"]').click();
+            await page.keyboard.press("Escape");
+            await expect(page.locator('[data-test="task-create-dialog"]')).toHaveCount(0);
 
-            // 仅在 1440/393 检查一次 CommandPalette 边界与真实 theme-toggle 切换
+            // 仅在 1440/393 检查一次 CommandPalette 边界
             if (vp.name !== "tablet" && theme === "light") {
-              await page.locator('[data-test="open-command-palette"]').click();
+              await page
+                .locator(
+                  vp.width < 768
+                    ? '[data-test="mobile-topbar-command"]'
+                    : '[data-test="open-command-palette"]',
+                )
+                .click();
               const palette = page.locator('[data-test="command-palette"]');
               await expect(palette).toBeVisible();
               const pBox = await palette.boundingBox();

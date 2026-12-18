@@ -8,8 +8,8 @@ import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toastInfo, toastWarning } from "@/lib/toast";
 import {
@@ -77,7 +77,7 @@ const props = withDefaults(
     },
 );
 
-const emit = defineEmits<{ submit: [payload: TaskCreate]; dismissError: [] }>();
+const emit = defineEmits<{ submit: [payload: TaskCreate]; cancel: []; dismissError: [] }>();
 
 const TOPIC_MIN = 5;
 const TOPIC_MAX = 200;
@@ -188,6 +188,20 @@ const filteredDocuments = computed(() => {
     if (!q) return props.documents;
     return props.documents.filter((doc) => doc.title.toLowerCase().includes(q));
 });
+const sourceMode = computed<"online" | "library" | "manual" | "offline">(() => {
+    if (offlineDataset.value) return "offline";
+    if (manualCollect.value) return "manual";
+    if (useReferenceLibrary.value) return "library";
+    return "online";
+});
+
+function selectSourceMode(mode: "online" | "library" | "manual") {
+    if (mode === "library" && libraryCount.value === 0) return;
+    offlineDataset.value = false;
+    useReferenceLibrary.value = mode === "library";
+    manualCollect.value = mode === "manual";
+}
+
 const sourceModeLabel = computed(() => {
     if (manualCollect.value) return "自主收集上传 PDF（停在导入/传 PDF 步骤，不自动检索）";
     if (useReferenceLibrary.value) return "我的引用库（仅使用已导入题录，不外呼检索）";
@@ -199,6 +213,7 @@ watch(
     (len, prev) => {
         if (len > 0 && prev === 0) {
             documentsExpanded.value = true;
+            advancedOpen.value = true;
         }
     },
     { immediate: true },
@@ -252,6 +267,18 @@ const selectedCredentialInfo = computed(
         usableCredentials.value.find(
             (item) => item.credential_id === selectedCredential.value,
         ) ?? null,
+);
+const usableCredentialOptions = computed<SelectOption[]>(() =>
+    usableCredentials.value.map((item) => ({
+        value: item.credential_id,
+        label: `${item.name}（${item.provider_label} · ${item.model}）`,
+    })),
+);
+const styleSelectOptions = computed<SelectOption[]>(() =>
+    (styleOptions.value ?? []).map((style) => ({
+        value: style.style_id,
+        label: `${style.title}${style.source === "custom" ? "（自定义）" : ""}`,
+    })),
 );
 
 // ===== 草稿保留（2026-11-26 用户反馈：去导入文献再回来，填好的内容全丢了）=====
@@ -1033,8 +1060,18 @@ function clampMaxDocuments() {
     }
 }
 
-/** 高级设置摘要标签：展示当前非显性默认值 */
+/** 更多设置摘要标签：未展开时也能一眼确认核心生效配置 */
 const advancedSummary = computed(() => {
+    if (isVerifyCitations.value) {
+        const modelLabel =
+            modelSource.value === "byok" && selectedCredentialInfo.value
+                ? `自带：${selectedCredentialInfo.value.name}`
+                : "平台模型";
+        const docsLabel = selectedDocuments.value.length
+            ? `知识库 ${selectedDocuments.value.length} 篇`
+            : "不限知识库";
+        return `${modelLabel} · ${docsLabel}`;
+    }
     const langLabel = language.value === "zh" ? "中文" : "英文";
     const styleTitle =
         styleOptions.value?.find((item) => item.style_id === citationStyle.value)
@@ -1042,12 +1079,28 @@ const advancedSummary = computed(() => {
         BUILT_IN_STYLES.find((item) => item.style_id === citationStyle.value)
             ?.title ??
         citationStyle.value;
-    const verifyLabel = verifyReferences.value ? "已开启引用核验" : "未开启引用核验";
-    const dateLabel =
-        dateFrom.value || dateTo.value
-            ? ` · ${dateFrom.value || "不限"} ~ ${dateTo.value || "至今"}`
-            : "";
-    return `${langLabel} · ${styleTitle} · ${verifyLabel}${dateLabel}`;
+    const modelLabel =
+        modelSource.value === "byok" && selectedCredentialInfo.value
+            ? `自带：${selectedCredentialInfo.value.name}`
+            : "平台模型";
+    const parts: string[] = [];
+    if (!fullTextDisabled.value) {
+        parts.push(fullText.value ? "开放全文" : "仅摘要");
+    }
+    parts.push(modelLabel, langLabel, styleTitle);
+    if (selectedDocuments.value.length > 0) {
+        parts.push(`知识库 ${selectedDocuments.value.length} 篇`);
+    }
+    if (verifyReferences.value) {
+        parts.push("引用核验");
+    }
+    if (dateFrom.value || dateTo.value) {
+        parts.push(`${dateFrom.value || "不限"} ~ ${dateTo.value || "至今"}`);
+    }
+    if (offlineDataset.value) {
+        parts.push("离线演示语料");
+    }
+    return parts.join(" · ");
 });
 
 function isEnterKey(event: KeyboardEvent): boolean {
@@ -1332,15 +1385,8 @@ function validate(): { messages: string[]; fields: Set<string>; firstField: stri
     }
     const effectiveKeywords = mergeBatchItems(keywords.value, keywordDraft.value);
     const effectiveSeeds = mergeBatchItems(seedDois.value, seedDraft.value);
-    if (isCitationSnowballing.value) {
-        if (effectiveSeeds.length > SEED_MAX) {
-            mark("seed", `种子论文最多 ${SEED_MAX} 篇`);
-        }
-        if (effectiveKeywords.length < 1 && effectiveSeeds.length < 1) {
-            mark("keyword", "关键词或种子论文至少填写 1 项");
-        }
-    } else if (effectiveKeywords.length < 1 && !sourceTaskId.value) {
-        mark("keyword", "关键词至少 1 个");
+    if (isCitationSnowballing.value && effectiveSeeds.length > SEED_MAX) {
+        mark("seed", `种子论文最多 ${SEED_MAX} 篇`);
     }
     if (effectiveKeywords.length > KEYWORD_MAX) {
         mark("keyword", `关键词最多 ${KEYWORD_MAX} 个`);
@@ -1389,7 +1435,7 @@ async function handleSubmit() {
     validationMessages.value = result.messages;
     validationErrorFields.value = result.fields;
     if (result.messages.length > 0) {
-        if (result.firstField === "dateRange" && !advancedOpen.value) {
+        if ((result.firstField === "dateRange" || result.firstField === "model") && !advancedOpen.value) {
             advancedOpen.value = true;
         }
         await nextTick();
@@ -1428,12 +1474,18 @@ async function handleSubmit() {
 
     const effectiveKeywords = mergeBatchItems(keywords.value, keywordDraft.value);
     const effectiveSeeds = mergeBatchItems(seedDois.value, seedDraft.value).slice(0, SEED_MAX);
+    // 关键词留空时自动用研究课题（或种子/衍生模式空数组）兜底，不拦截创建流程
+    const resolvedKeywords =
+        effectiveKeywords.length > 0
+            ? effectiveKeywords
+            : isCitationSnowballing.value && effectiveSeeds.length > 0
+              ? effectiveSeeds
+              : sourceTaskId.value
+                ? []
+                : [topic.value.trim().slice(0, 60)];
     const payload: TaskCreate = {
         topic: topic.value.trim(),
-        keywords:
-            effectiveKeywords.length > 0
-                ? effectiveKeywords
-                : effectiveSeeds.slice(0, SEED_MAX),
+        keywords: resolvedKeywords,
         workflow_preset: workflowPreset.value,
         // Issue #87 主线 B：三段式综合仅对文献综述任务生效
         ...(workflowPreset.value === "literature_review"
@@ -1483,1001 +1535,1102 @@ async function handleSubmit() {
 </script>
 
 <template>
-    <Card
-        as="form"
-        class="min-w-0 max-w-3xl gap-4 p-4"
+    <form
+        data-test="task-create-form"
+        class="flex max-h-[min(88vh,760px)] min-w-0 flex-col"
         @submit.prevent
         @keydown="onFormKeydown"
         @input.capture="markDraftDirty"
         @change.capture="markDraftDirty"
         @click.capture="markDraftDirty"
     >
-        <!-- Issue #78 #4：校验/提交错误横幅放在表单顶部，避免反馈出现在按钮下方被忽略 -->
-        <div ref="formBannerRef" class="scroll-mt-20">
-            <ErrorBanner
-                v-if="validationMessages.length"
-                :message="validationMessages.join('；')"
-                testid="validation-error"
-                @dismiss="validationMessages = []"
-            />
-            <ErrorBanner
-                :message="props.error"
-                testid="form-error"
-                @dismiss="emit('dismissError')"
-            />
-            <!-- Issue #165：额度耗尽 / 平台模型不可用 → 引导切换 BYOK，而不是只报错 -->
-            <p
-                v-if="props.showByokHint && props.error"
-                data-test="form-error-byok-link"
-                class="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
-            >
-                <span>也可在</span>
-                <a
-                    href="/settings/models"
-                    class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
-                >
-                    我的模型
-                </a>
-                <span>添加自带 API Key（BYOK）后继续。</span>
-            </p>
-        </div>
-        <!-- 跨设备草稿冲突提示条（Issue #68） -->
-        <div
-            v-if="draftConflict"
-            data-test="draft-conflict-banner"
-            role="alert"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
-        >
-            <span>云端存在更新的草稿版本（v{{ draftConflict.revision }}），请选择保留哪一份：</span>
-            <div class="flex items-center gap-2">
-                <button
-                    type="button"
-                    data-test="draft-conflict-use-cloud"
-                    class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
-                    @click="resolveConflictUseCloud"
-                >
-                    载入云端版本
-                </button>
-                <button
-                    type="button"
-                    data-test="draft-conflict-use-local"
-                    class="font-medium text-foreground underline underline-offset-2 hover:opacity-85"
-                    @click="resolveConflictUseLocal"
-                >
-                    用当前覆盖云端
-                </button>
-            </div>
-        </div>
-        <!-- 外部选题/开题意图进入时暂存旧草稿提示（避免参数缝合污染） -->
-        <div
-            v-if="stashedDraft"
-            data-test="draft-stashed-notice"
-            role="status"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
-        >
-            <span>已按新选题预填；你还有一份上次未提交的草稿。</span>
-            <div class="flex items-center gap-3">
-                <button
-                    type="button"
-                    data-test="draft-restore-stashed"
-                    class="text-primary underline underline-offset-2 hover:opacity-85"
-                    @click="restoreStashedDraft"
-                >
-                    恢复旧草稿
-                </button>
-                <button
-                    type="button"
-                    data-test="draft-dismiss-stashed"
-                    class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                    @click="stashedDraft = null"
-                >
-                    忽略
-                </button>
-            </div>
-        </div>
-        <!-- 草稿恢复提示：从导入文献页回来 / 刷新页面 / 跨设备云端恢复后自动回填 -->
-        <div
-            v-if="restoredFromDraft"
-            data-test="draft-restored"
-            role="status"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
-        >
-            <span>
-                {{
-                    restoredSource === "cloud"
-                        ? "已恢复云端草稿（跨设备同步，随时可修改或清除）"
-                        : "已恢复上次未提交的草稿（离开本页或收起表单都不会丢失）"
-                }}
-            </span>
+        <!-- Sticky 顶栏 -->
+        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-5 py-3.5 dark:border-white/[0.07]">
+            <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
+                新建研究任务
+            </h2>
             <button
                 type="button"
-                data-test="draft-discard"
-                class="text-primary underline underline-offset-2 hover:opacity-85"
-                @click="discardDraft"
+                data-test="task-create-close"
+                aria-label="关闭新建任务弹窗"
+                class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @click="emit('cancel')"
             >
-                清除草稿
+                <X :size="15" aria-hidden="true" />
             </button>
-        </div>
-        <!-- 开题报告衍生提示（Phase 2）：从已完成综述跳转而来时继承研究空白与基线 -->
-        <div
-            v-if="sourceTaskId"
-            data-test="proposal-inherit-hint"
-            role="status"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
-        >
-            <span>已关联前置文献综述，将继承其研究空白与参考文献基线。</span>
-            <button
-                type="button"
-                data-test="proposal-detach"
-                class="text-primary underline underline-offset-2 hover:opacity-85"
-                @click="sourceTaskId = null"
-            >
-                取消继承
-            </button>
-        </div>
-        <div class="grid gap-1.5">
-            <span class="text-sm font-medium leading-none">工作流预设</span>
+        </header>
+
+        <!-- 可滚动表单主体 -->
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <!-- 校验/提交错误横幅 -->
+            <div ref="formBannerRef" class="scroll-mt-4">
+                <ErrorBanner
+                    v-if="validationMessages.length"
+                    :message="validationMessages.join('；')"
+                    testid="validation-error"
+                    @dismiss="validationMessages = []"
+                />
+                <ErrorBanner
+                    :message="props.error"
+                    testid="form-error"
+                    @dismiss="emit('dismissError')"
+                />
+                <p
+                    v-if="props.showByokHint && props.error"
+                    data-test="form-error-byok-link"
+                    class="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
+                >
+                    <span>也可在</span>
+                    <a
+                        href="/settings/models"
+                        class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
+                    >
+                        我的模型
+                    </a>
+                    <span>添加自带 API Key（BYOK）后继续。</span>
+                </p>
+            </div>
+
+            <!-- 跨设备草稿冲突提示条（Issue #68） -->
             <div
-                role="radiogroup"
-                aria-label="工作流预设"
-                class="grid gap-2 sm:grid-cols-2"
+                v-if="draftConflict"
+                data-test="draft-conflict-banner"
+                role="alert"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
             >
+                <span>云端存在更新的草稿版本（v{{ draftConflict.revision }}），请选择保留哪一份：</span>
+                <div class="flex items-center gap-2">
+                    <button
+                        type="button"
+                        data-test="draft-conflict-use-cloud"
+                        class="font-medium text-primary underline underline-offset-2 hover:opacity-85"
+                        @click="resolveConflictUseCloud"
+                    >
+                        载入云端版本
+                    </button>
+                    <button
+                        type="button"
+                        data-test="draft-conflict-use-local"
+                        class="font-medium text-foreground underline underline-offset-2 hover:opacity-85"
+                        @click="resolveConflictUseLocal"
+                    >
+                        用当前覆盖云端
+                    </button>
+                </div>
+            </div>
+
+            <!-- 外部选题/开题意图进入时暂存旧草稿提示 -->
+            <div
+                v-if="stashedDraft"
+                data-test="draft-stashed-notice"
+                role="status"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+            >
+                <span>已按新选题预填；你还有一份上次未提交的草稿。</span>
+                <div class="flex items-center gap-3">
+                    <button
+                        type="button"
+                        data-test="draft-restore-stashed"
+                        class="text-primary underline underline-offset-2 hover:opacity-85"
+                        @click="restoreStashedDraft"
+                    >
+                        恢复旧草稿
+                    </button>
+                    <button
+                        type="button"
+                        data-test="draft-dismiss-stashed"
+                        class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                        @click="stashedDraft = null"
+                    >
+                        忽略
+                    </button>
+                </div>
+            </div>
+
+            <!-- 草稿恢复提示 -->
+            <div
+                v-if="restoredFromDraft"
+                data-test="draft-restored"
+                role="status"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+            >
+                <span>
+                    {{
+                        restoredSource === "cloud"
+                            ? "已恢复云端草稿（跨设备同步，随时可修改或清除）"
+                            : "已恢复上次未提交的草稿（离开本页或关闭弹窗都不会丢失）"
+                    }}
+                </span>
                 <button
-                    v-for="(preset, index) in WORKFLOW_PRESETS"
-                    :key="preset.id"
                     type="button"
-                    role="radio"
-                    :data-test="`preset-${preset.id}`"
-                    :aria-checked="workflowPreset === preset.id"
-                    :tabindex="workflowPreset === preset.id ? 0 : -1"
-                    :class="[
-                        'flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors',
-                        workflowPreset === preset.id
-                            ? 'border-primary bg-primary/5 text-foreground shadow-xs'
-                            : 'border-border bg-background text-muted-foreground hover:border-border-strong hover:text-foreground',
-                    ]"
-                    @click="selectPreset(preset.id)"
-                    @keydown="onPresetKeydown($event, index)"
+                    data-test="draft-discard"
+                    class="text-primary underline underline-offset-2 hover:opacity-85"
+                    @click="discardDraft"
                 >
-                    <span class="text-sm font-medium text-foreground">
-                        {{ preset.label }}
-                    </span>
-                    <span class="text-xs leading-relaxed text-muted-foreground">
-                        {{ preset.description }}
-                    </span>
+                    清除草稿
                 </button>
             </div>
-        </div>
 
-        <div class="grid gap-1.5">
-            <Label for="task-topic">{{
-                isVerifyCitations ? "任务标题（可选）" : "主题"
-            }}</Label>
-            <Input
-                id="task-topic"
-                v-model="topic"
-                data-test="topic"
-                type="text"
-                :minlength="TOPIC_MIN"
-                :maxlength="TOPIC_MAX"
-                :placeholder="activePreset.topicPlaceholder"
-                :class="validationErrorFields.has('topic') ? ERROR_RING_CLASS : ''"
-            />
-            <p
-                v-if="ideaSummary"
-                class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground"
-                data-test="idea-summary-hint"
+            <!-- 开题报告衍生提示（Phase 2） -->
+            <div
+                v-if="sourceTaskId"
+                data-test="proposal-inherit-hint"
+                role="status"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
             >
-                <span class="font-medium text-foreground">已带入选题构思：</span>
-                <span class="line-clamp-3">{{ ideaSummary }}</span>
-            </p>
-        </div>
-
-        <div v-if="isVerifyCitations" class="grid gap-1.5">
-            <Label for="task-draft-text">
-                待核验草稿（含 [E#] 或 [1] 引用与文末参考文献列表）
-            </Label>
-            <textarea
-                id="task-draft-text"
-                v-model="draftText"
-                data-test="draft-text"
-                rows="8"
-                maxlength="30000"
-                placeholder="粘贴待核验段落及文末 ## 参考文献 列表，系统将直接核验每条引用的真实性、撤稿状态与论断支撑度…"
-                :class="[
-                    'flex min-h-[11rem] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
-                    validationErrorFields.has('draft') ? ERROR_RING_CLASS : '',
-                ]"
-            />
-            <p class="text-xs text-muted-foreground">
-                若同时勾选下方知识库文档，系统将基于原文分块做全文级论断核验；未勾选时按题录/摘要级核验。
-            </p>
-        </div>
-
-        <template v-if="!isVerifyCitations">
-        <div
-            v-if="isCitationSnowballing"
-            class="grid gap-3 rounded-lg border border-border bg-muted/20 p-3"
-        >
-            <div class="grid gap-1.5" @keydown.capture="onSeedDoiKeydown">
-                <Label for="task-seed-doi">
-                    种子论文 DOI / 标题（选填，支持逗号或分号批量拆分，最多 {{ SEED_MAX }} 篇）
-                </Label>
-                <div class="flex items-center gap-2">
-                    <Input
-                        id="task-seed-doi"
-                        v-model="seedDraft"
-                        data-test="seed-doi-input"
-                        type="text"
-                        placeholder="例如：10.1145/3442381.3450000（支持逗号批量粘贴）"
-                        :class="['flex-1', validationErrorFields.has('seed') ? ERROR_RING_CLASS : '']"
-                        @blur="addSeedDoi"
-                    />
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-test="seed-doi-add-btn"
-                        class="shrink-0"
-                        @click="addSeedDoi"
-                    >
-                        <Plus :size="14" aria-hidden="true" />
-                        <span>添加</span>
-                    </Button>
-                </div>
-                <ul v-if="seedDois.length" class="flex flex-wrap gap-1.5 pt-1">
-                    <li
-                        v-for="seed in seedDois"
-                        :key="seed"
-                        class="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
-                    >
-                        <span>{{ seed }}</span>
-                        <button
-                            type="button"
-                            class="rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                            :aria-label="`移除种子 ${seed}`"
-                            @click="removeSeedDoi(seed)"
-                        >
-                            <X :size="12" aria-hidden="true" />
-                        </button>
-                    </li>
-                </ul>
+                <span>已关联前置文献综述，将继承其研究空白与参考文献基线。</span>
+                <button
+                    type="button"
+                    data-test="proposal-detach"
+                    class="text-primary underline underline-offset-2 hover:opacity-85"
+                    @click="sourceTaskId = null"
+                >
+                    取消继承
+                </button>
             </div>
 
-            <div class="grid gap-1.5">
-                <span class="text-sm font-medium leading-none">扩展方向</span>
+            <!-- ① 工作流模式（1 行分段 Tab + 单行说明） -->
+            <div class="space-y-1.5">
                 <div
-                    class="inline-flex w-fit flex-wrap gap-1 rounded-lg bg-muted p-1"
-                    role="group"
-                    aria-label="引文滚雪球扩展方向"
+                    role="radiogroup"
+                    aria-label="工作流预设"
+                    class="grid grid-cols-2 gap-1 rounded-xl border border-border/80 bg-muted/45 p-1 sm:grid-cols-5 dark:border-white/[0.07] dark:bg-white/[0.03]"
                 >
                     <button
-                        v-for="option in [
-                            { value: 'both', label: '双向扩展' },
-                            { value: 'backward', label: '查参考文献（向后）' },
-                            { value: 'forward', label: '查施引文献（向前）' },
-                        ] as const"
-                        :key="option.value"
+                        v-for="(preset, index) in WORKFLOW_PRESETS"
+                        :key="preset.id"
                         type="button"
-                        :data-test="`snowball-dir-${option.value}`"
-                        :aria-pressed="snowballDirection === option.value"
+                        role="radio"
+                        :data-test="`preset-${preset.id}`"
+                        :aria-checked="workflowPreset === preset.id"
+                        :tabindex="workflowPreset === preset.id ? 0 : -1"
                         :class="[
-                            'rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                            snowballDirection === option.value
-                                ? 'bg-background text-foreground shadow-xs'
+                            'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            workflowPreset === preset.id
+                                ? 'bg-background text-foreground shadow-xs ring-1 ring-primary/35 dark:bg-[#1C2230] dark:ring-[#4F7DF3]/45'
                                 : 'text-muted-foreground hover:text-foreground',
                         ]"
-                        @click="snowballDirection = option.value"
+                        @click="selectPreset(preset.id)"
+                        @keydown="onPresetKeydown($event, index)"
                     >
-                        {{ option.label }}
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <div class="grid gap-1.5">
-            <div class="flex items-center justify-between gap-2">
-                <Label for="task-keyword">关键词（回车或点击添加，支持逗号/分号批量拆分，1–10 个）</Label>
-                <button
-                    type="button"
-                    data-test="suggest-keywords-btn"
-                    :disabled="!canSuggestKeywords"
-                    class="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
-                    @click="handleSuggestKeywords(false)"
-                >
-                    <Loader2
-                        v-if="suggestingKeywords"
-                        class="size-3.5 animate-spin motion-reduce:animate-none"
-                        aria-hidden="true"
-                    />
-                    <Sparkles v-else class="size-3.5" aria-hidden="true" />
-                    <span>{{ suggestingKeywords ? "拆分中…" : "AI 拆分关键词" }}</span>
-                </button>
-            </div>
-            <div class="flex items-center gap-2" @keydown.capture="onKeywordKeydown">
-                <Input
-                    id="task-keyword"
-                    v-model="keywordDraft"
-                    data-test="keyword-input"
-                    type="text"
-                    placeholder="输入关键词后按回车或点添加"
-                    :class="['flex-1', validationErrorFields.has('keyword') ? ERROR_RING_CLASS : '']"
-                    @blur="addKeyword"
-                />
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-test="keyword-add-btn"
-                    class="shrink-0"
-                    @click="addKeyword"
-                >
-                    <Plus :size="14" aria-hidden="true" />
-                    <span>添加</span>
-                </Button>
-            </div>
-            <ul v-if="keywords.length" class="flex flex-wrap gap-1.5 pt-1">
-                <li
-                    v-for="keyword in keywords"
-                    :key="keyword"
-                    class="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
-                >
-                    <span>{{ keyword }}</span>
-                    <button
-                        type="button"
-                        class="rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                        :aria-label="`移除 ${keyword}`"
-                        @click="removeKeyword(keyword)"
-                    >
-                        <X :size="12" aria-hidden="true" />
-                    </button>
-                </li>
-            </ul>
-            <!-- AI 候选关键词芯片区（点击一键选中/取消，Issue #70） -->
-            <div
-                v-if="suggestedKeywords.length"
-                data-test="suggested-keywords-panel"
-                class="rounded-lg border border-border/70 bg-muted/30 p-2.5"
-            >
-                <div class="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                    <span>点击候选词直接填入（含中英检索词，提升跨库召回）</span>
-                    <div class="flex items-center gap-2">
-                        <button
-                            type="button"
-                            data-test="apply-all-suggestions"
-                            class="font-medium text-primary hover:underline"
-                            @click="applyAllSuggestions"
-                        >
-                            全部填入
-                        </button>
-                        <button
-                            type="button"
-                            data-test="refresh-suggestions"
-                            class="hover:text-foreground disabled:opacity-50"
-                            :disabled="suggestingKeywords"
-                            @click="handleSuggestKeywords(true)"
-                        >
-                            换一批
-                        </button>
-                    </div>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                    <button
-                        v-for="item in suggestedKeywords"
-                        :key="item.term"
-                        type="button"
-                        data-test="suggested-keyword-chip"
-                        :aria-pressed="isKeywordSelected(item.term)"
-                        class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors"
-                        :class="
-                            isKeywordSelected(item.term)
-                                ? 'border-primary bg-primary/10 font-medium text-primary'
-                                : 'border-border bg-background text-foreground hover:bg-muted'
-                        "
-                        @click="toggleSuggestedKeyword(item.term)"
-                    >
-                        <Check v-if="isKeywordSelected(item.term)" class="size-3" aria-hidden="true" />
-                        <span>{{ item.term }}</span>
-                        <span class="text-[10px] opacity-60">{{ item.lang === "en" ? "EN" : "中" }}</span>
-                    </button>
-                </div>
-                <p
-                    v-if="suggestedSearchQueries.length"
-                    data-test="suggested-search-queries"
-                    class="mt-2 text-[11px] text-muted-foreground"
-                >
-                    AI 已生成 {{ suggestedSearchQueries.length }} 条分面检索式（创建后自动用于多轮扩检与知网多档检索）
-                </p>
-            </div>
-            <p v-if="suggestError" data-test="suggest-error" class="text-xs text-destructive">
-                {{ suggestError }}
-            </p>
-        </div>
-
-        <!-- 一级可见区：文献数量 + 来源 -->
-        <div class="grid gap-3 rounded-lg border border-border/70 bg-muted/15 p-3">
-            <div class="flex flex-wrap items-end gap-3">
-                <div class="grid gap-1.5">
-                    <Label for="task-documents">文献数（1–{{ effectiveDocMax }}）</Label>
-                    <Input
-                        id="task-documents"
-                        v-model="maxDocuments"
-                        data-test="max-documents"
-                        type="number"
-                        min="1"
-                        :max="effectiveDocMax"
-                        :class="['w-28', validationErrorFields.has('maxDocuments') ? ERROR_RING_CLASS : '']"
-                        @blur="clampMaxDocuments"
-                    />
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="常用文献数量预设">
-                    <Button
-                        v-for="presetCount in maxDocPresets"
-                        :key="presetCount"
-                        type="button"
-                        size="sm"
-                        :variant="Number(maxDocuments) === presetCount ? 'secondary' : 'outline'"
-                        :data-test="`max-docs-chip-${presetCount}`"
-                        @click="maxDocuments = presetCount"
-                    >
-                        {{ presetCount }} 篇
-                    </Button>
-                </div>
-            </div>
-            <p
-                v-if="effectiveDocMax < DOC_MAX"
-                data-test="platform-doc-limit-hint"
-                class="text-xs text-muted-foreground"
-            >
-                当前套餐使用平台模型单次最多支持 {{ effectiveDocMax }} 篇文献；切换「自带模型」或升级套餐可设至 {{ DOC_MAX }} 篇。
-            </p>
-
-            <div class="grid gap-2">
-                <div
-                    data-test="source-mode-summary"
-                    class="rounded-md border border-border/80 bg-muted/35 px-3 py-2 text-xs text-muted-foreground"
-                >
-                    <span class="font-medium text-foreground">当前文献来源（四选一互斥）：</span>
-                    <span>{{ sourceModeLabel }}</span>
-                </div>
-                <label
-                    class="flex items-start gap-2 text-sm"
-                    data-test="reference-library-label"
-                >
-                    <input
-                        v-model="useReferenceLibrary"
-                        data-test="reference-library"
-                        type="checkbox"
-                        :disabled="libraryCount === 0 || manualCollect"
-                        class="mt-0.5 size-4 rounded border-input accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-                    />
-                    <span>
-                        使用我的引用库（{{
-                            libraryCount === null
-                                ? "加载中…"
-                                : `${libraryCount} 篇`
-                        }}，不访问外部检索源）
                         <span
-                            v-if="libraryCount === 0"
-                            class="text-muted-foreground"
-                        >
-                            —— 引用库为空，
-                            <a
-                                href="/references/import"
-                                class="text-primary underline underline-offset-2 hover:opacity-85"
-                                @click.prevent="goToImport()"
-                            >
-                                前往导入文献 →
-                            </a>
-                            <span data-test="import-draft-hint" class="text-muted-foreground">
-                                （导入后返回本页，草稿会自动恢复）
-                            </span>
-                        </span>
-                    </span>
-                </label>
-
-                <label class="flex items-center gap-2 text-sm">
-                    <input
-                        v-model="offlineDataset"
-                        data-test="offline"
-                        type="checkbox"
-                        :disabled="useReferenceLibrary || manualCollect"
-                        class="size-4 rounded border-input accent-primary"
-                    />
-                    <span>使用离线演示语料（冻结 10 篇，不访问 arXiv）</span>
-                </label>
-
-                <!-- 自主收集文献（2026-11-30 语料锁定计划 §3.1）：勾选后创建即进入语料上传步骤 -->
-                <div class="border-t border-border/70 pt-3">
-                    <label class="flex items-start gap-2 text-sm" data-test="manual-collect-label">
-                        <input
-                            v-model="manualCollect"
-                            data-test="manual-collect"
-                            type="checkbox"
-                            class="mt-0.5 size-4 rounded border-input accent-primary"
+                            v-if="workflowPreset === preset.id"
+                            class="size-1.5 shrink-0 rounded-full bg-primary"
+                            aria-hidden="true"
                         />
-                        <span class="grid gap-1">
-                            <span class="font-medium leading-none">
-                                自主收集文献（先从知网/维普挑选文献并回传 PDF，不自动外呼检索）
-                            </span>
-                            <span class="text-xs leading-relaxed text-muted-foreground">
-                                创建后任务停在上传语料步骤：把检索词复制到知网/维普挑选文献、回传
-                                PDF，确认文献齐全后才开始规划。全文来自你回传的 PDF。
-                            </span>
-                        </span>
-                    </label>
-                    <p
-                        v-if="manualCollect"
-                        data-test="manual-collect-exclusive-hint"
-                        class="mt-1.5 pl-6 text-xs leading-relaxed text-muted-foreground"
-                    >
-                        自主收集模式下「使用我的引用库」与「离线演示语料」不可用（文献来源三选一）。
-                    </p>
-                </div>
-
-                <!-- 自动获取全文（全文获取 Phase B）：默认开；离线/引用库模式下禁用并说明原因 -->
-                <div class="flex items-start gap-2.5 border-t border-border/70 pt-3">
-                    <Switch
-                        id="task-full-text"
-                        v-model="fullText"
-                        data-test="full-text-toggle"
-                        :disabled="fullTextDisabled"
-                        aria-describedby="task-full-text-hint"
-                        class="mt-0.5"
-                    />
-                    <div class="grid gap-1">
-                        <label for="task-full-text" class="text-sm font-medium leading-none">
-                            自动获取全文（开放获取）
-                        </label>
-                        <p
-                            id="task-full-text-hint"
-                            class="text-xs leading-relaxed text-muted-foreground"
-                        >
-                            从开放获取源自动抓取 PDF / HTML 全文，提升证据强度；关闭后只用题录与摘要。
-                        </p>
-                        <p
-                            v-if="fullTextDisabled"
-                            data-test="full-text-disabled-reason"
-                            class="text-xs leading-relaxed text-muted-foreground"
-                        >
-                            {{
-                                manualCollect
-                                    ? "自主收集模式下全文来自你回传的 PDF，不发起外部全文抓取"
-                                    : "离线/引用库任务不发起外部全文抓取"
-                            }}
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 检索文献源（Issue #67）：万方中文源走用户自带 Key（BYOK） -->
-            <div
-                v-if="!useReferenceLibrary && !offlineDataset && !manualCollect"
-                class="grid gap-1.5 border-t border-border/70 pt-3"
-            >
-                <span class="text-sm font-medium leading-none">检索文献源（选填）</span>
-                <div class="flex flex-wrap gap-1.5" role="group" aria-label="检索文献源">
-                    <button
-                        v-for="option in SOURCE_OPTIONS"
-                        :key="option.value"
-                        type="button"
-                        :data-test="`source-option-${option.value}`"
-                        :disabled="Boolean(option.requiresWanfangKey) && !hasWanfangKey"
-                        :aria-pressed="selectedSources.includes(option.value)"
-                        :title="option.hint"
-                        :class="[
-                            'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                            selectedSources.includes(option.value)
-                                ? 'border-primary bg-primary/10 text-foreground'
-                                : 'border-border bg-background text-muted-foreground hover:text-foreground',
-                            Boolean(option.requiresWanfangKey) && !hasWanfangKey
-                                ? 'cursor-not-allowed opacity-50'
-                                : '',
-                        ]"
-                        @click="toggleSource(option.value)"
-                    >
-                        {{ option.label }}
+                        <span>{{ preset.label === "研究空白分析" ? "研究空白" : preset.label }}</span>
                     </button>
                 </div>
+                <p class="px-0.5 text-xs leading-relaxed text-muted-foreground">
+                    {{ activePreset.description }}
+                </p>
+            </div>
+
+            <!-- ② 研究课题 -->
+            <div class="grid gap-1.5">
+                <Label for="task-topic" class="text-xs font-medium text-foreground">
+                    {{ isVerifyCitations ? "任务标题（可选）" : "研究课题" }}
+                </Label>
+                <Input
+                    id="task-topic"
+                    v-model="topic"
+                    data-test="topic"
+                    type="text"
+                    :minlength="TOPIC_MIN"
+                    :maxlength="TOPIC_MAX"
+                    :placeholder="activePreset.topicPlaceholder"
+                    :class="[
+                        'h-10 rounded-lg text-sm dark:bg-[#0B0D12]',
+                        validationErrorFields.has('topic') ? ERROR_RING_CLASS : '',
+                    ]"
+                />
                 <p
-                    v-if="hasWanfangKey"
-                    data-test="wanfang-key-hint"
-                    class="text-xs text-muted-foreground"
+                    v-if="ideaSummary"
+                    class="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground"
+                    data-test="idea-summary-hint"
                 >
-                    已检测到你的万方 Key，中文综述将自动启用万方 + OpenAlex。
+                    <span class="font-medium text-foreground">已带入选题构思：</span>
+                    <span class="line-clamp-3">{{ ideaSummary }}</span>
                 </p>
-                <p
-                    v-else
-                    data-test="wanfang-key-missing"
-                    class="text-xs leading-relaxed text-muted-foreground"
-                >
-                    万方中文源需要自带 App Key：
-                    <a
-                        href="/settings/models#literature-sources"
-                        class="text-primary underline underline-offset-2 hover:opacity-85"
-                        @click.prevent="goTo('/settings/models#literature-sources')"
-                    >
-                        去设置填写 Key
-                    </a>
-                    <span class="mx-1">·</span>
-                    <a
-                        href="https://www.wfdata.com/skill-api?tab=mine"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-test="wanfang-get-key-link"
-                        class="text-primary underline underline-offset-2 hover:opacity-85"
-                    >
-                        获取万方 Key ↗
-                    </a>
-                </p>
+            </div>
+
+            <!-- 验证引用专属：待核验草稿 -->
+            <div v-if="isVerifyCitations" class="grid gap-1.5">
+                <Label for="task-draft-text" class="text-xs font-medium text-foreground">
+                    待核验草稿（含 [E#] 或 [1] 引用与文末参考文献列表）
+                </Label>
+                <textarea
+                    id="task-draft-text"
+                    v-model="draftText"
+                    data-test="draft-text"
+                    rows="7"
+                    maxlength="30000"
+                    placeholder="粘贴待核验段落及文末 ## 参考文献 列表，系统将直接核验每条引用的真实性、撤稿状态与论断支撑度…"
+                    :class="[
+                        'flex min-h-[10rem] w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-[#0B0D12]',
+                        validationErrorFields.has('draft') ? ERROR_RING_CLASS : '',
+                    ]"
+                />
                 <p class="text-xs text-muted-foreground">
-                    不选 = 自动：中文主题且已配置万方 Key 时用万方 + OpenAlex，否则 arXiv + OpenAlex。
+                    可在下方「更多设置」勾选知识库文档作全文级论断核验；未勾选时按题录/摘要级核验。
                 </p>
             </div>
-        </div>
-        </template>
 
-        <div class="grid gap-1.5">
-            <span class="text-sm font-medium leading-none">使用的模型</span>
-            <!-- 显式二选一：平台模型 / 自带模型。没有可用自带模型时锁死在平台。 -->
-            <div
-                class="inline-flex w-fit gap-1 rounded-lg bg-muted p-1"
-                role="group"
-            >
-                <button
-                    type="button"
-                    data-test="model-source-platform"
-                    :aria-pressed="modelSource === 'platform'"
-                    :class="[
-                        'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                        modelSource === 'platform'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
-                    ]"
-                    @click="modelSource = 'platform'"
+            <template v-if="!isVerifyCitations">
+                <!-- 引文滚雪球专属：种子论文与扩展方向 -->
+                <div
+                    v-if="isCitationSnowballing"
+                    class="grid gap-2.5 rounded-xl border border-border/80 bg-muted/20 p-3 dark:bg-[#0D1016]"
                 >
-                    平台模型
-                </button>
-                <button
-                    type="button"
-                    data-test="model-source-byok"
-                    :aria-pressed="modelSource === 'byok'"
-                    :disabled="usableCredentials.length === 0"
-                    :title="
-                        usableCredentials.length === 0
-                            ? '先到「我的模型」添加一把 API Key'
-                            : undefined
-                    "
-                    :class="[
-                        'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                        modelSource === 'byok'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
-                        usableCredentials.length === 0
-                            ? 'cursor-not-allowed opacity-50 hover:text-muted-foreground'
-                            : '',
-                    ]"
-                    @click="
-                        usableCredentials.length > 0 && (modelSource = 'byok')
-                    "
-                >
-                    自带模型
-                </button>
-            </div>
-
-            <div v-if="modelSource === 'byok'" class="grid gap-1.5">
-                <select
-                    id="task-model"
-                    v-model="selectedCredential"
-                    data-test="model-select"
-                    :class="[
-                        'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
-                        validationErrorFields.has('model') ? ERROR_RING_CLASS : '',
-                    ]"
-                >
-                    <option value="" disabled>请选择一把自带模型…</option>
-                    <option
-                        v-for="item in usableCredentials"
-                        :key="item.credential_id"
-                        :value="item.credential_id"
-                    >
-                        {{ item.name }}（{{ item.provider_label }} ·
-                        {{ item.model }}）
-                    </option>
-                </select>
-                <p class="text-xs text-muted-foreground">
-                    规划与写作都会走这把凭据；key
-                    失效会直接失败并说明原因，不会自动改用平台模型。
-                </p>
-            </div>
-            <p v-else class="text-xs text-muted-foreground">
-                任务将使用平台配置的模型。要用自己的 API Key，请先
-                <a
-                    v-if="usableCredentials.length === 0"
-                    href="/settings/models"
-                    class="text-primary underline underline-offset-2 hover:opacity-85"
-                    @click.prevent="goTo('/settings/models')"
-                >
-                    前往我的模型添加 →
-                </a>
-                <span v-else>切到「自带模型」。</span>
-            </p>
-        </div>
-
-        <fieldset
-            v-if="props.documents.length"
-            data-test="task-documents-fieldset"
-            class="grid min-w-0 rounded-lg border border-border bg-card/50 p-0"
-        >
-            <button
-                type="button"
-                data-test="toggle-documents-picker"
-                :aria-expanded="documentsExpanded"
-                class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                @click="documentsExpanded = !documentsExpanded"
-            >
-                <span class="font-medium text-foreground">
-                    指定知识库文档（可选）
-                    <span class="ml-1 text-xs font-normal text-muted-foreground tabular-nums">
-                        已选 {{ selectedDocuments.length }} / 共 {{ props.documents.length }} 篇
-                    </span>
-                </span>
-                <span class="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span>可与上方来源叠加作全文优先池</span>
-                    <ChevronDown
-                        :size="14"
-                        aria-hidden="true"
-                        class="transition-transform duration-150 motion-reduce:transition-none"
-                        :class="documentsExpanded ? 'rotate-180' : ''"
-                    />
-                </span>
-            </button>
-            <AnimatedCollapse :open="documentsExpanded" keep-mounted>
-                <div class="grid gap-2 border-t border-border p-3">
-                    <p class="text-xs text-muted-foreground">
-                        额外把已上传的本地 PDF 全文作为优先证据池（区别于仅含题录的「我的引用库」）。
-                    </p>
-                    <Input
-                        v-model="documentSearch"
-                        data-test="task-documents-search"
-                        placeholder="按文档标题筛选…"
-                        class="h-8 text-xs"
-                    />
-                    <div class="grid max-h-48 gap-1.5 overflow-y-auto pr-1">
-                        <label
-                            v-for="document in filteredDocuments"
-                            :key="document.id"
-                            class="flex min-w-0 items-start gap-2 rounded px-1 py-0.5 text-sm hover:bg-muted/40"
-                        >
-                            <input
-                                type="checkbox"
-                                :checked="selectedDocuments.includes(document.id)"
-                                :data-test="`doc-${document.id}`"
-                                class="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
-                                @change="
-                                    toggleDocument(
-                                        document.id,
-                                        ($event.target as HTMLInputElement).checked,
-                                    )
-                                "
-                            />
-                            <span class="min-w-0 flex-1 break-all leading-snug">{{ document.title }}</span>
-                        </label>
-                        <p
-                            v-if="filteredDocuments.length === 0"
-                            data-test="task-documents-no-match"
-                            class="py-2 text-xs text-muted-foreground"
-                        >
-                            没有匹配「{{ documentSearch.trim() }}」的文档
-                        </p>
-                    </div>
-                </div>
-            </AnimatedCollapse>
-        </fieldset>
-
-        <!-- 二级折叠区：默认收起但 keep-mounted 常驻 DOM，保证单测与无障碍查询不丢失 -->
-        <div
-            v-if="!isVerifyCitations"
-            class="rounded-lg border border-border bg-card/60"
-        >
-            <button
-                type="button"
-                data-test="toggle-advanced-options"
-                :aria-expanded="advancedOpen"
-                class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/40"
-                @click="advancedOpen = !advancedOpen"
-            >
-                <span class="font-medium text-foreground">
-                    高级设置：日期、语言、格式与核验（可选）
-                </span>
-                <span class="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-                    <span
-                        :class="
-                            verifyReferences || dateFrom || dateTo
-                                ? 'font-medium text-primary'
-                                : ''
-                        "
-                    >
-                        {{ advancedSummary }}
-                    </span>
-                    <ChevronDown
-                        class="size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none"
-                        :class="advancedOpen ? 'rotate-180' : 'rotate-0'"
-                        aria-hidden="true"
-                    />
-                </span>
-            </button>
-
-            <AnimatedCollapse :open="advancedOpen" keep-mounted>
-                <div class="grid gap-3 border-t border-border px-3 py-3">
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div class="grid gap-1.5">
-                            <Label for="task-date-from">起始日期</Label>
+                    <div class="grid gap-1.5" @keydown.capture="onSeedDoiKeydown">
+                        <Label for="task-seed-doi" class="text-xs font-medium text-foreground">
+                            种子论文 DOI / 标题（选填，逗号批量拆分，最多 {{ SEED_MAX }} 篇）
+                        </Label>
+                        <div class="flex items-center gap-2">
                             <Input
-                                id="task-date-from"
-                                v-model="dateFrom"
-                                data-test="date-from"
-                                type="date"
+                                id="task-seed-doi"
+                                v-model="seedDraft"
+                                data-test="seed-doi-input"
+                                type="text"
+                                placeholder="例如：10.1145/3442381.3450000"
+                                :class="['h-9 flex-1 rounded-lg text-sm dark:bg-[#0B0D12]', validationErrorFields.has('seed') ? ERROR_RING_CLASS : '']"
+                                @blur="addSeedDoi"
                             />
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                data-test="seed-doi-add-btn"
+                                class="h-9 shrink-0 rounded-lg"
+                                @click="addSeedDoi"
+                            >
+                                <Plus :size="14" aria-hidden="true" />
+                                <span>添加</span>
+                            </Button>
                         </div>
-                        <div class="grid gap-1.5">
-                            <Label for="task-date-to">结束日期</Label>
-                            <Input
-                                id="task-date-to"
-                                v-model="dateTo"
-                                data-test="date-to"
-                                type="date"
-                                :class="validationErrorFields.has('dateRange') ? ERROR_RING_CLASS : ''"
-                            />
-                        </div>
+                        <ul v-if="seedDois.length" class="flex flex-wrap gap-1.5 pt-0.5">
+                            <li
+                                v-for="seed in seedDois"
+                                :key="seed"
+                                class="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
+                            >
+                                <span>{{ seed }}</span>
+                                <button
+                                    type="button"
+                                    class="rounded-sm text-muted-foreground transition-colors hover:text-foreground"
+                                    :aria-label="`移除种子 ${seed}`"
+                                    @click="removeSeedDoi(seed)"
+                                >
+                                    <X :size="12" aria-hidden="true" />
+                                </button>
+                            </li>
+                        </ul>
                     </div>
 
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div class="grid gap-1.5">
-                            <span class="text-sm font-medium leading-none">输出语言</span>
-                            <div
-                                class="inline-flex w-fit gap-1 rounded-lg bg-muted p-1"
-                                role="group"
-                            >
-                                <button
-                                    v-for="option in [
-                                        { value: 'zh', label: '中文' },
-                                        { value: 'en', label: '英文' },
-                                    ] as const"
-                                    :key="option.value"
-                                    type="button"
-                                    :data-test="`lang-${option.value}`"
-                                    :aria-pressed="language === option.value"
-                                    :class="[
-                                        'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                                        language === option.value
-                                            ? 'bg-background text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
-                                    ]"
-                                    @click="language = option.value"
-                                >
-                                    {{ option.label }}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="grid gap-1.5">
-                            <Label v-if="styleOptions" for="task-citation-style"
-                                >引用格式</Label
-                            >
-                            <span v-else class="text-sm font-medium leading-none"
-                                >引用格式</span
-                            >
-                            <!-- 列表可用：动态下拉（预置 + 自定义）；不可用：内置两项降级 -->
-                            <select
-                                v-if="styleOptions"
-                                id="task-citation-style"
-                                v-model="citationStyle"
-                                data-test="style-select"
-                                class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-                            >
-                                <option
-                                    v-for="style in styleOptions"
-                                    :key="style.style_id"
-                                    :value="style.style_id"
-                                >
-                                    {{ style.title
-                                    }}{{ style.source === "custom" ? "（自定义）" : "" }}
-                                </option>
-                            </select>
-                            <div
-                                v-else
-                                class="inline-flex w-fit gap-1 rounded-lg bg-muted p-1"
-                                role="group"
-                            >
-                                <button
-                                    v-for="style in BUILT_IN_STYLES"
-                                    :key="style.style_id"
-                                    type="button"
-                                    :data-test="`style-${style.style_id}`"
-                                    :aria-pressed="citationStyle === style.style_id"
-                                    :class="[
-                                        'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                                        citationStyle === style.style_id
-                                            ? 'bg-background text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
-                                    ]"
-                                    @click="citationStyle = style.style_id"
-                                >
-                                    {{ style.title }}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div
-                        v-if="workflowPreset === 'literature_review'"
-                        class="grid gap-1.5"
-                    >
-                        <span class="text-sm font-medium leading-none">综合组织模式</span>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-medium text-foreground">扩展方向</span>
                         <div
-                            class="inline-flex w-fit gap-1 rounded-lg bg-muted p-1"
+                            class="inline-flex flex-wrap gap-1 rounded-lg border border-border/70 bg-muted/45 p-0.5"
                             role="group"
-                            data-test="task-synthesis-style"
+                            aria-label="引文滚雪球扩展方向"
                         >
                             <button
                                 v-for="option in [
-                                    { value: 'thematic', label: '标准主题式' },
-                                    { value: 'consensus_debate', label: '共识—分歧—开放问题' },
+                                    { value: 'both', label: '双向扩展' },
+                                    { value: 'backward', label: '查参考文献' },
+                                    { value: 'forward', label: '查施引文献' },
                                 ] as const"
                                 :key="option.value"
                                 type="button"
-                                :data-test="`task-synthesis-style-${option.value}`"
-                                :aria-pressed="synthesisStyle === option.value"
+                                :data-test="`snowball-dir-${option.value}`"
+                                :aria-pressed="snowballDirection === option.value"
                                 :class="[
-                                    'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                                    synthesisStyle === option.value
+                                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                    snowballDirection === option.value
                                         ? 'bg-background text-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground',
                                 ]"
-                                @click="synthesisStyle = option.value"
+                                @click="snowballDirection = option.value"
                             >
                                 {{ option.label }}
                             </button>
                         </div>
-                        <p class="text-xs text-muted-foreground">
-                            三段式会按「领域共识 → 核心分歧（正反方与实证对照）→ 开放问题与失效边界」组织每个主题小节。
+                    </div>
+                </div>
+
+                <!-- ③ 关键词一体化标签输入盒（选填，留空按课题自动检索） -->
+                <div class="grid gap-1.5">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <Label for="task-keyword" class="text-xs font-medium text-foreground">
+                            关键词
+                            <span class="ml-1 font-normal text-muted-foreground">
+                                · 选填，留空按课题自动检索（最多 {{ KEYWORD_MAX }} 个）
+                            </span>
+                        </Label>
+                    </div>
+                    <div
+                        :class="[
+                            'flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 shadow-2xs transition-[border-color,box-shadow] focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15 dark:bg-[#0B0D12]',
+                            validationErrorFields.has('keyword') ? ERROR_RING_CLASS : '',
+                        ]"
+                        @keydown.capture="onKeywordKeydown"
+                    >
+                        <span
+                            v-for="keyword in keywords"
+                            :key="keyword"
+                            class="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/65 px-2 py-0.5 text-xs text-foreground dark:bg-white/[0.07]"
+                        >
+                            <span>{{ keyword }}</span>
+                            <button
+                                type="button"
+                                class="rounded-sm text-muted-foreground transition-colors hover:text-foreground"
+                                :aria-label="`移除 ${keyword}`"
+                                @click="removeKeyword(keyword)"
+                            >
+                                <X :size="11" aria-hidden="true" />
+                            </button>
+                        </span>
+                        <input
+                            id="task-keyword"
+                            v-model="keywordDraft"
+                            data-test="keyword-input"
+                            type="text"
+                            :placeholder="keywords.length ? '继续输入…' : '输入关键词回车添加，或点右侧 AI 拆分'"
+                        :class="[
+                            'min-w-[140px] flex-1 border-0 bg-transparent py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/70',
+                            validationErrorFields.has('keyword') ? ERROR_RING_CLASS : '',
+                        ]"
+                            @blur="addKeyword"
+                        />
+                        <div class="ml-auto flex shrink-0 items-center gap-1.5">
+                            <button
+                                v-if="keywordDraft.trim()"
+                                type="button"
+                                data-test="keyword-add-btn"
+                                title="添加关键词"
+                                aria-label="添加关键词"
+                                class="inline-flex h-6 items-center gap-0.5 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                @click="addKeyword"
+                            >
+                                <Plus :size="12" aria-hidden="true" />
+                                <span>添加</span>
+                            </button>
+                            <button
+                                v-else
+                                type="button"
+                                data-test="keyword-add-btn"
+                                aria-label="添加关键词"
+                                title="添加关键词"
+                                class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
+                                @click="addKeyword"
+                            >
+                                <Plus :size="13" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                data-test="suggest-keywords-btn"
+                                :disabled="!canSuggestKeywords"
+                                class="inline-flex h-6 items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-45"
+                                @click="handleSuggestKeywords(false)"
+                            >
+                                <Loader2
+                                    v-if="suggestingKeywords"
+                                    class="size-3 animate-spin motion-reduce:animate-none"
+                                    aria-hidden="true"
+                                />
+                                <Sparkles v-else class="size-3" aria-hidden="true" />
+                                <span>{{ suggestingKeywords ? "拆分中…" : "AI 拆分" }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- AI 候选关键词芯片区（Issue #70） -->
+                    <div
+                        v-if="suggestedKeywords.length"
+                        data-test="suggested-keywords-panel"
+                        class="rounded-lg border border-border/70 bg-muted/30 p-2.5 dark:bg-[#0D1016]"
+                    >
+                        <div class="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                            <span>点击候选词填入（含中英检索词）</span>
+                            <div class="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    data-test="apply-all-suggestions"
+                                    class="font-medium text-primary hover:underline"
+                                    @click="applyAllSuggestions"
+                                >
+                                    全部填入
+                                </button>
+                                <button
+                                    type="button"
+                                    data-test="refresh-suggestions"
+                                    class="hover:text-foreground disabled:opacity-50"
+                                    :disabled="suggestingKeywords"
+                                    @click="handleSuggestKeywords(true)"
+                                >
+                                    换一批
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                v-for="item in suggestedKeywords"
+                                :key="item.term"
+                                type="button"
+                                data-test="suggested-keyword-chip"
+                                :aria-pressed="isKeywordSelected(item.term)"
+                                class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors"
+                                :class="
+                                    isKeywordSelected(item.term)
+                                        ? 'border-primary bg-primary/10 font-medium text-primary'
+                                        : 'border-border bg-background text-foreground hover:bg-muted'
+                                "
+                                @click="toggleSuggestedKeyword(item.term)"
+                            >
+                                <Check v-if="isKeywordSelected(item.term)" class="size-3" aria-hidden="true" />
+                                <span>{{ item.term }}</span>
+                                <span class="text-[10px] opacity-60">{{ item.lang === "en" ? "EN" : "中" }}</span>
+                            </button>
+                        </div>
+                        <p
+                            v-if="suggestedSearchQueries.length"
+                            data-test="suggested-search-queries"
+                            class="mt-2 text-[11px] text-muted-foreground"
+                        >
+                            AI 已生成 {{ suggestedSearchQueries.length }} 条分面检索式（创建后自动用于多轮扩检）
+                        </p>
+                    </div>
+                    <p v-if="suggestError" data-test="suggest-error" class="text-xs text-destructive">
+                        {{ suggestError }}
+                    </p>
+                </div>
+
+                <!-- ④ 左右并排「文献来源（3 选 1）」与「文献数（5 / 10 / 20 篇 + 自定义数值）」 -->
+                <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
+                    <div class="grid min-w-0 gap-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-medium text-foreground">文献来源</span>
+                            <span
+                                v-if="offlineDataset"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] text-warning"
+                            >
+                                <span>离线演示语料</span>
+                                <button
+                                    type="button"
+                                    class="font-medium underline underline-offset-2 hover:opacity-80"
+                                    @click="selectSourceMode('online')"
+                                >
+                                    切回在线
+                                </button>
+                            </span>
+                        </div>
+                        <div
+                            role="radiogroup"
+                            aria-label="文献来源"
+                            class="grid h-9 grid-cols-3 gap-1 rounded-lg border border-border/80 bg-muted/40 p-1 dark:border-white/[0.07] dark:bg-[#0B0D12]"
+                        >
+                            <button
+                                type="button"
+                                role="radio"
+                                data-test="source-mode-online"
+                                :aria-checked="sourceMode === 'online'"
+                                :class="[
+                                    'flex items-center justify-center rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                                    sourceMode === 'online'
+                                        ? 'bg-background text-primary shadow-2xs ring-1 ring-primary/35 dark:bg-[#1B2231] dark:text-foreground dark:ring-[#4F7DF3]/55'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                ]"
+                                @click="selectSourceMode('online')"
+                            >
+                                在线自动检索
+                            </button>
+                            <button
+                                type="button"
+                                role="radio"
+                                data-test="source-mode-library"
+                                :disabled="libraryCount === 0"
+                                :aria-checked="sourceMode === 'library'"
+                                :title="libraryCount === 0 ? '引用库为空，请先导入文献' : '仅使用已导入题录，不访问外部检索源'"
+                                :class="[
+                                    'flex items-center justify-center gap-1 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+                                    sourceMode === 'library'
+                                        ? 'bg-background text-primary shadow-2xs ring-1 ring-primary/35 dark:bg-[#1B2231] dark:text-foreground dark:ring-[#4F7DF3]/55'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                ]"
+                                @click="selectSourceMode('library')"
+                            >
+                                <span>我的引用库</span>
+                                <span
+                                    v-if="libraryCount !== null && libraryCount > 0"
+                                    class="text-[10px] opacity-70 tabular-nums"
+                                >
+                                    {{ libraryCount }}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                role="radio"
+                                data-test="source-mode-manual"
+                                :aria-checked="sourceMode === 'manual'"
+                                :class="[
+                                    'flex items-center justify-center rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                                    sourceMode === 'manual'
+                                        ? 'bg-background text-primary shadow-2xs ring-1 ring-primary/35 dark:bg-[#1B2231] dark:text-foreground dark:ring-[#4F7DF3]/55'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                ]"
+                                @click="selectSourceMode('manual')"
+                            >
+                                自主传 PDF
+                            </button>
+                        </div>
+
+                        <!-- 按所选来源展示极简状态或引导提示（保留既有契约 hook） -->
+                        <p
+                            v-if="sourceMode === 'library' || libraryCount === 0"
+                            data-test="reference-library-label"
+                            class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                            <template v-if="libraryCount === 0">
+                                引用库暂无文献（不访问外部检索源），
+                                <a
+                                    href="/references/import"
+                                    class="text-primary underline underline-offset-2 hover:opacity-85"
+                                    @click.prevent="goToImport()"
+                                >
+                                    前往导入文献 →
+                                </a>
+                                <span data-test="import-draft-hint">（返回后草稿自动恢复）</span>
+                            </template>
+                            <template v-else>
+                                仅从「我的引用库」（{{
+                                    libraryCount === null ? "加载中…" : `${libraryCount} 篇`
+                                }}）检索匹配，不访问外部检索源。
+                            </template>
+                        </p>
+                        <p
+                            v-else-if="sourceMode === 'manual'"
+                            data-test="manual-collect-exclusive-hint"
+                            class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                            创建后任务停在上传语料步骤，可从知网/维普挑选文献并回传 PDF（不自动外呼检索）。
+                        </p>
+                        <p
+                            data-test="source-mode-summary"
+                            class="sr-only"
+                        >
+                            {{ sourceModeLabel }}
                         </p>
                     </div>
 
-                    <label
-                        class="flex items-start gap-2 text-sm"
-                        data-test="verify-references-label"
-                    >
-                        <input
-                            v-model="verifyReferences"
-                            data-test="verify-references"
-                            type="checkbox"
-                            class="mt-0.5 size-4 rounded border-input accent-primary"
-                        />
-                        <span
-                            >引用核验：与 CrossRef/OpenAlex
-                            比对文献元数据，可能增加任务耗时</span
+                    <div class="grid gap-1.5">
+                        <div class="flex items-baseline justify-between gap-2">
+                            <Label for="task-documents" class="text-xs font-medium text-foreground">
+                                文献数
+                            </Label>
+                            <span
+                                v-if="effectiveDocMax < DOC_MAX"
+                                data-test="platform-doc-limit-hint"
+                                class="text-[11px] text-muted-foreground tabular-nums"
+                            >
+                                上限 {{ effectiveDocMax }} 篇
+                            </span>
+                        </div>
+                        <div
+                            class="inline-flex h-9 items-center gap-1 rounded-lg border border-border/80 bg-muted/40 p-1 dark:border-white/[0.07] dark:bg-[#0B0D12]"
+                            role="group"
+                            aria-label="常用文献数量预设"
                         >
-                    </label>
+                            <button
+                                v-for="presetCount in maxDocPresets"
+                                :key="presetCount"
+                                type="button"
+                                :data-test="`max-docs-chip-${presetCount}`"
+                                :aria-pressed="Number(maxDocuments) === presetCount"
+                                :class="[
+                                    'h-7 rounded-md px-2.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors',
+                                    Number(maxDocuments) === presetCount
+                                        ? 'bg-background text-primary shadow-2xs ring-1 ring-primary/35 dark:bg-[#1B2231] dark:text-foreground dark:ring-[#4F7DF3]/55'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                ]"
+                                @click="maxDocuments = presetCount"
+                            >
+                                {{ presetCount }} 篇
+                            </button>
+                            <span class="mx-0.5 h-4 w-px bg-border/80" aria-hidden="true" />
+                            <input
+                                id="task-documents"
+                                v-model="maxDocuments"
+                                data-test="max-documents"
+                                type="number"
+                                min="1"
+                                :max="effectiveDocMax"
+                                aria-label="自定义文献数量"
+                                :class="[
+                                    'h-7 w-12 rounded-md border border-transparent bg-transparent px-1 text-center text-xs font-medium text-foreground tabular-nums outline-none transition-colors hover:bg-muted/60 focus:border-input focus:bg-background',
+                                    validationErrorFields.has('maxDocuments') ? ERROR_RING_CLASS : '',
+                                ]"
+                                @blur="clampMaxDocuments"
+                            />
+                        </div>
+                    </div>
                 </div>
-            </AnimatedCollapse>
+            </template>
+
+            <!-- ⑤ 底部单行折叠「更多设置」（keep-mounted 常驻 DOM 保证草稿与无障碍兼容） -->
+            <div class="rounded-xl border border-border/80 bg-muted/20 dark:border-white/[0.08] dark:bg-[#0F1218]">
+                <button
+                    type="button"
+                    data-test="toggle-advanced-options"
+                    :aria-expanded="advancedOpen"
+                    class="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    @click="advancedOpen = !advancedOpen"
+                >
+                    <span class="shrink-0 font-medium text-foreground">
+                        {{ isVerifyCitations ? "模型与知识库设置" : "更多设置" }}
+                    </span>
+                    <span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+                        <span
+                            :class="[
+                                'truncate',
+                                verifyReferences || dateFrom || dateTo || offlineDataset
+                                    ? 'font-medium text-primary'
+                                    : '',
+                            ]"
+                        >
+                            {{ advancedSummary }}
+                        </span>
+                        <ChevronDown
+                            :size="14"
+                            class="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
+                            :class="advancedOpen ? 'rotate-180' : 'rotate-0'"
+                            aria-hidden="true"
+                        />
+                    </span>
+                </button>
+
+                <AnimatedCollapse :open="advancedOpen" keep-mounted>
+                    <div class="space-y-4 border-t border-border/70 px-3.5 py-3.5 dark:border-white/[0.07]">
+                        <!-- 分组 1：检索源与全文（仅非验证引用模式） -->
+                        <div v-if="!isVerifyCitations" class="space-y-3">
+                            <div
+                                v-if="!useReferenceLibrary && !offlineDataset && !manualCollect"
+                                class="grid gap-1.5"
+                            >
+                                <span class="text-xs font-medium text-foreground">检索文献源（选填，不选则自动路由）</span>
+                                <div class="flex flex-wrap gap-1.5" role="group" aria-label="检索文献源">
+                                    <button
+                                        v-for="option in SOURCE_OPTIONS"
+                                        :key="option.value"
+                                        type="button"
+                                        :data-test="`source-option-${option.value}`"
+                                        :disabled="Boolean(option.requiresWanfangKey) && !hasWanfangKey"
+                                        :aria-pressed="selectedSources.includes(option.value)"
+                                        :title="option.hint"
+                                        :class="[
+                                            'rounded-md border px-2.5 py-1 text-xs transition-colors',
+                                            selectedSources.includes(option.value)
+                                                ? 'border-primary bg-primary/10 text-foreground'
+                                                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                                            Boolean(option.requiresWanfangKey) && !hasWanfangKey
+                                                ? 'cursor-not-allowed opacity-50'
+                                                : '',
+                                        ]"
+                                        @click="toggleSource(option.value)"
+                                    >
+                                        {{ option.label }}
+                                    </button>
+                                </div>
+                                <p
+                                    v-if="hasWanfangKey"
+                                    data-test="wanfang-key-hint"
+                                    class="text-[11px] text-muted-foreground"
+                                >
+                                    已配置万方 Key，中文综述默认启用万方 + OpenAlex。
+                                </p>
+                                <p
+                                    v-else
+                                    data-test="wanfang-key-missing"
+                                    class="text-[11px] text-muted-foreground"
+                                >
+                                    万方中文源需自带 App Key：
+                                    <a
+                                        href="/settings/models#literature-sources"
+                                        class="text-primary underline underline-offset-2 hover:opacity-85"
+                                        @click.prevent="goTo('/settings/models#literature-sources')"
+                                    >
+                                        去设置填写 Key
+                                    </a>
+                                    <span class="mx-1">·</span>
+                                    <a
+                                        href="https://www.wfdata.com/skill-api?tab=mine"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        data-test="wanfang-get-key-link"
+                                        class="text-primary underline underline-offset-2 hover:opacity-85"
+                                    >
+                                        获取万方 Key ↗
+                                    </a>
+                                </p>
+                            </div>
+
+                            <div class="flex items-start gap-2.5">
+                                <Switch
+                                    id="task-full-text"
+                                    v-model="fullText"
+                                    data-test="full-text-toggle"
+                                    :disabled="fullTextDisabled"
+                                    aria-describedby="task-full-text-hint"
+                                    class="mt-0.5"
+                                />
+                                <div class="grid gap-0.5">
+                                    <label for="task-full-text" class="text-xs font-medium text-foreground">
+                                        自动获取全文（开放获取）
+                                    </label>
+                                    <p
+                                        id="task-full-text-hint"
+                                        class="text-[11px] leading-relaxed text-muted-foreground"
+                                    >
+                                        自动抓取 OA 源 PDF / HTML 全文以提升证据强度；关闭后仅使用题录与摘要。
+                                    </p>
+                                    <p
+                                        v-if="fullTextDisabled"
+                                        data-test="full-text-disabled-reason"
+                                        class="text-[11px] text-muted-foreground"
+                                    >
+                                        {{
+                                            manualCollect
+                                                ? "自主收集模式下全文来自你回传的 PDF，不发起外部全文抓取"
+                                                : "离线/引用库任务不发起外部全文抓取"
+                                        }}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 分组 2：推理模型 -->
+                        <div class="grid gap-2 border-t border-border/60 pt-3 first:border-t-0 first:pt-0 dark:border-white/[0.06]">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-xs font-medium text-foreground">使用的模型</span>
+                                <div class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5" role="group">
+                                    <button
+                                        type="button"
+                                        data-test="model-source-platform"
+                                        :aria-pressed="modelSource === 'platform'"
+                                        :class="[
+                                            'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            modelSource === 'platform'
+                                                ? 'bg-background text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                        ]"
+                                        @click="modelSource = 'platform'"
+                                    >
+                                        平台模型
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-test="model-source-byok"
+                                        :aria-pressed="modelSource === 'byok'"
+                                        :disabled="usableCredentials.length === 0"
+                                        :title="
+                                            usableCredentials.length === 0
+                                                ? '先到「我的模型」添加一把 API Key'
+                                                : undefined
+                                        "
+                                        :class="[
+                                            'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            modelSource === 'byok'
+                                                ? 'bg-background text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                            usableCredentials.length === 0
+                                                ? 'cursor-not-allowed opacity-50 hover:text-muted-foreground'
+                                                : '',
+                                        ]"
+                                        @click="usableCredentials.length > 0 && (modelSource = 'byok')"
+                                    >
+                                        自带模型
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-if="modelSource === 'byok'" class="grid gap-1">
+                                <Select
+                                    id="task-model"
+                                    v-model="selectedCredential"
+                                    :options="usableCredentialOptions"
+                                    placeholder="请选择一把自带模型…"
+                                    test-id="model-select"
+                                    aria-label="选择自带模型"
+                                    size="md"
+                                    class="w-full"
+                                    :trigger-class="
+                                        validationErrorFields.has('model')
+                                            ? ['text-xs', ERROR_RING_CLASS]
+                                            : 'text-xs'
+                                    "
+                                />
+                                <p class="text-[11px] text-muted-foreground">
+                                    规划与写作均使用所选凭据，Key 失效不会静默回退平台模型。
+                                </p>
+                            </div>
+                            <p v-else class="text-[11px] text-muted-foreground">
+                                当前使用平台模型。
+                                <a
+                                    v-if="usableCredentials.length === 0"
+                                    href="/settings/models"
+                                    class="text-primary underline underline-offset-2 hover:opacity-85"
+                                    @click.prevent="goTo('/settings/models')"
+                                >
+                                    前往我的模型添加自带 Key →
+                                </a>
+                                <span v-else>可切换至「自带模型」使用自己的 API Key。</span>
+                            </p>
+                        </div>
+
+                        <!-- 分组 3：指定知识库文档（仅库内有文档时显示） -->
+                        <fieldset
+                            v-if="props.documents.length"
+                            data-test="task-documents-fieldset"
+                            class="grid min-w-0 rounded-lg border border-border/80 bg-background/60 p-0 dark:bg-[#0B0D12]/80"
+                        >
+                            <button
+                                type="button"
+                                data-test="toggle-documents-picker"
+                                :aria-expanded="documentsExpanded"
+                                class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40"
+                                @click="documentsExpanded = !documentsExpanded"
+                            >
+                                <span class="font-medium text-foreground">
+                                    指定知识库文档（可选）
+                                    <span class="ml-1 font-normal text-muted-foreground tabular-nums">
+                                        已选 {{ selectedDocuments.length }} / 共 {{ props.documents.length }} 篇
+                                    </span>
+                                </span>
+                                <span class="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <span>作全文优先证据池</span>
+                                    <ChevronDown
+                                        :size="13"
+                                        aria-hidden="true"
+                                        class="transition-transform duration-150 motion-reduce:transition-none"
+                                        :class="documentsExpanded ? 'rotate-180' : ''"
+                                    />
+                                </span>
+                            </button>
+                            <AnimatedCollapse :open="documentsExpanded" keep-mounted>
+                                <div class="grid gap-2 border-t border-border/70 p-2.5">
+                                    <Input
+                                        v-model="documentSearch"
+                                        data-test="task-documents-search"
+                                        placeholder="按文档标题筛选…"
+                                        class="h-8 text-xs"
+                                    />
+                                    <div class="grid max-h-40 gap-1 overflow-y-auto pr-1">
+                                        <label
+                                            v-for="document in filteredDocuments"
+                                            :key="document.id"
+                                            class="flex min-w-0 items-start gap-2 rounded px-1 py-0.5 text-xs hover:bg-muted/40"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                :checked="selectedDocuments.includes(document.id)"
+                                                :data-test="`doc-${document.id}`"
+                                                class="mt-0.5 size-3.5 shrink-0 rounded border-input accent-primary"
+                                                @change="
+                                                    toggleDocument(
+                                                        document.id,
+                                                        ($event.target as HTMLInputElement).checked,
+                                                    )
+                                                "
+                                            />
+                                            <span class="min-w-0 flex-1 break-all leading-snug">{{ document.title }}</span>
+                                        </label>
+                                        <p
+                                            v-if="filteredDocuments.length === 0"
+                                            data-test="task-documents-no-match"
+                                            class="py-1.5 text-xs text-muted-foreground"
+                                        >
+                                            没有匹配「{{ documentSearch.trim() }}」的文档
+                                        </p>
+                                    </div>
+                                </div>
+                            </AnimatedCollapse>
+                        </fieldset>
+
+                        <!-- 分组 4：日期、语言、引用格式、组织模式与核验 -->
+                        <div v-if="!isVerifyCitations" class="grid gap-3 border-t border-border/60 pt-3 dark:border-white/[0.06]">
+                            <div class="grid gap-2.5 sm:grid-cols-2">
+                                <div class="grid gap-1">
+                                    <Label for="task-date-from" class="text-xs text-muted-foreground">起始日期</Label>
+                                    <Input
+                                        id="task-date-from"
+                                        v-model="dateFrom"
+                                        data-test="date-from"
+                                        type="date"
+                                        class="h-8 text-xs"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <Label for="task-date-to" class="text-xs text-muted-foreground">结束日期</Label>
+                                    <Input
+                                        id="task-date-to"
+                                        v-model="dateTo"
+                                        data-test="date-to"
+                                        type="date"
+                                        :class="['h-8 text-xs', validationErrorFields.has('dateRange') ? ERROR_RING_CLASS : '']"
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="grid gap-2.5 sm:grid-cols-2">
+                                <div class="grid gap-1">
+                                    <span class="text-xs text-muted-foreground">输出语言</span>
+                                    <div class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5" role="group">
+                                        <button
+                                            v-for="option in [
+                                                { value: 'zh', label: '中文' },
+                                                { value: 'en', label: '英文' },
+                                            ] as const"
+                                            :key="option.value"
+                                            type="button"
+                                            :data-test="`lang-${option.value}`"
+                                            :aria-pressed="language === option.value"
+                                            :class="[
+                                                'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                                language === option.value
+                                                    ? 'bg-background text-foreground shadow-xs'
+                                                    : 'text-muted-foreground hover:text-foreground',
+                                            ]"
+                                            @click="language = option.value"
+                                        >
+                                            {{ option.label }}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="grid gap-1">
+                                    <Label v-if="styleOptions" for="task-citation-style" class="text-xs text-muted-foreground">
+                                        引用格式
+                                    </Label>
+                                    <span v-else class="text-xs text-muted-foreground">引用格式</span>
+                                    <Select
+                                        v-if="styleOptions"
+                                        id="task-citation-style"
+                                        v-model="citationStyle"
+                                        :options="styleSelectOptions"
+                                        test-id="style-select"
+                                        aria-label="引用格式"
+                                        size="sm"
+                                        class="w-full"
+                                    />
+                                    <div v-else class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5" role="group">
+                                        <button
+                                            v-for="style in BUILT_IN_STYLES"
+                                            :key="style.style_id"
+                                            type="button"
+                                            :data-test="`style-${style.style_id}`"
+                                            :aria-pressed="citationStyle === style.style_id"
+                                            :class="[
+                                                'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                                citationStyle === style.style_id
+                                                    ? 'bg-background text-foreground shadow-xs'
+                                                    : 'text-muted-foreground hover:text-foreground',
+                                            ]"
+                                            @click="citationStyle = style.style_id"
+                                        >
+                                            {{ style.title }}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div v-if="workflowPreset === 'literature_review'" class="grid gap-1">
+                                <span class="text-xs text-muted-foreground">综合组织模式</span>
+                                <div
+                                    class="inline-flex w-fit gap-1 rounded-lg bg-muted p-0.5"
+                                    role="group"
+                                    data-test="task-synthesis-style"
+                                >
+                                    <button
+                                        v-for="option in [
+                                            { value: 'thematic', label: '标准主题式' },
+                                            { value: 'consensus_debate', label: '共识—分歧—开放问题' },
+                                        ] as const"
+                                        :key="option.value"
+                                        type="button"
+                                        :data-test="`task-synthesis-style-${option.value}`"
+                                        :aria-pressed="synthesisStyle === option.value"
+                                        :class="[
+                                            'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            synthesisStyle === option.value
+                                                ? 'bg-background text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                        ]"
+                                        @click="synthesisStyle = option.value"
+                                    >
+                                        {{ option.label }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <label class="flex items-start gap-2 text-xs text-foreground" data-test="verify-references-label">
+                                <input
+                                    v-model="verifyReferences"
+                                    data-test="verify-references"
+                                    type="checkbox"
+                                    class="mt-0.5 size-3.5 rounded border-input accent-primary"
+                                />
+                                <span>开启引用核验：与 CrossRef / OpenAlex 比对元数据（可能增加耗时）</span>
+                            </label>
+                        </div>
+
+                        <!-- 分组 5：演示与测试选项（已从主界面移出） -->
+                        <div v-if="!isVerifyCitations" class="border-t border-border/60 pt-3 dark:border-white/[0.06]">
+                            <label class="flex items-center gap-2 text-xs text-muted-foreground">
+                                <input
+                                    v-model="offlineDataset"
+                                    data-test="offline"
+                                    type="checkbox"
+                                    class="size-3.5 rounded border-input accent-primary"
+                                />
+                                <span>使用离线演示语料（冻结 10 篇演示数据，不访问外部检索源）</span>
+                            </label>
+                        </div>
+                    </div>
+                </AnimatedCollapse>
+            </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-            <!-- 使用 type="button" + @click 显式提交，彻底禁用多字段表单的浏览器原生回车隐式提交（Issue #58） -->
-            <Button
-                data-test="submit"
-                type="button"
-                title="创建任务（Ctrl/Cmd + Enter）"
-                :disabled="!canSubmit"
-                @click="handleSubmit"
-            >
-                <span>{{ props.pending ? "创建中…" : "创建任务" }}</span>
-                <kbd class="ml-1 hidden rounded bg-primary-foreground/15 px-1 py-0.5 font-mono text-[10px] sm:inline">
-                    ⌘/Ctrl + ↵
-                </kbd>
-            </Button>
-        </div>
-    </Card>
+        <!-- Sticky 吸底栏 -->
+        <footer class="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-muted/15 px-5 py-3 dark:border-white/[0.07] dark:bg-[#0E1117]/80">
+            <span class="text-xs text-muted-foreground">
+                {{ draftDirty ? "草稿已自动保存" : "自动保存草稿" }}
+            </span>
+            <div class="flex items-center gap-2">
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-test="task-create-cancel"
+                    class="h-8 px-3 text-xs"
+                    @click="emit('cancel')"
+                >
+                    取消
+                </Button>
+                <!-- 使用 type="button" + @click 显式提交，禁用原生回车隐式提交（Issue #58） -->
+                <Button
+                    data-test="submit"
+                    type="button"
+                    size="sm"
+                    title="创建任务（Ctrl/Cmd + Enter）"
+                    class="h-8 px-3.5 text-xs"
+                    :disabled="!canSubmit"
+                    @click="handleSubmit"
+                >
+                    <span>{{ props.pending ? "创建中…" : "创建任务" }}</span>
+                    <kbd class="ml-1 hidden rounded bg-primary-foreground/15 px-1 py-0.5 font-mono text-[10px] sm:inline">
+                        ⌘↵
+                    </kbd>
+                </Button>
+            </div>
+        </footer>
+    </form>
 </template>

@@ -17,6 +17,9 @@ const commitSha = (
 ).slice(0, 7) || "dev";
 
 // Vite 配置：开发服务器 + 后端 API 代理 + 单元测试
+// 支持通过 VITE_PROXY_TARGET 切换本地代理目标（默认本地 8000，联调时可设为 https://<api-host>）
+const apiProxyTarget = process.env.VITE_PROXY_TARGET?.trim() || "http://localhost:8000";
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
@@ -50,10 +53,12 @@ export default defineConfig({
     port: 5173,
     host: true,
     proxy: {
-      // 所有 /api/v1 请求转发到 FastAPI 后端
+      // 所有 /api/v1 请求（含 SSE 流式与 WebSocket）转发到后端
       "/api": {
-        target: "http://localhost:8000",
+        target: apiProxyTarget,
         changeOrigin: true,
+        ws: true,
+        secure: true,
       },
     },
   },

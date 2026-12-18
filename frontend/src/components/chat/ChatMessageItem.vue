@@ -20,6 +20,7 @@ import {
   Pencil,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Wrench,
 } from "lucide-vue-next";
 
@@ -292,27 +293,35 @@ function navigateAction(to: string) {
     :class="isUser ? 'items-end' : 'items-start'"
   >
     <!-- 元信息行 -->
-    <div class="flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
-      <span class="font-medium">{{ isUser ? "我" : (message.model ?? "助手") }}</span>
+    <div class="flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
+      <span
+        v-if="!isUser"
+        class="inline-flex size-4 items-center justify-center rounded-md bg-primary/12 text-primary"
+        aria-hidden="true"
+      >
+        <Sparkles class="size-2.5" />
+      </span>
+      <span class="font-medium" :class="!isUser ? 'text-foreground/85' : ''">
+        {{ isUser ? "我" : (message.model ?? "VeriPaper 助手") }}
+      </span>
       <span
         v-if="message.status === 'interrupted'"
-        class="rounded bg-warning/10 px-1 text-warning"
+        class="rounded bg-warning/10 px-1 text-[10px] text-warning"
         >已中断</span
       >
       <span
         v-else-if="message.status === 'failed'"
-        class="rounded bg-destructive/10 px-1 text-destructive"
+        class="rounded bg-destructive/10 px-1 text-[10px] text-destructive"
         >失败</span
       >
     </div>
 
-    <!-- 气泡 -->
+    <!-- 消息主体：用户用克制圆角轻气泡，助手采用大厂级去框化全文排版流 -->
     <div
-      class="max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-6"
       :class="
         isUser
-          ? 'bg-primary text-primary-foreground'
-          : 'border border-border bg-background text-foreground'
+          ? 'max-w-[86%] rounded-2xl rounded-br-md bg-secondary px-3.5 py-2.5 text-sm leading-6 text-secondary-foreground dark:bg-muted dark:text-foreground'
+          : 'w-full max-w-full px-1 py-0.5 text-sm leading-[1.68] text-foreground'
       "
     >
       <!-- 编辑态（user 消息） -->
@@ -350,10 +359,10 @@ function navigateAction(to: string) {
         <details
           v-if="toolRecords.length"
           data-test="chat-tool-timeline"
-          class="mb-1.5 rounded-lg border border-border/70 bg-muted/30 px-2 py-1.5"
+          class="mb-2.5 rounded-xl border border-border/80 bg-muted/35 px-3 py-2"
           :open="Boolean(message.pending_tool)"
         >
-          <summary class="cursor-pointer select-none text-[11px] text-muted-foreground">
+          <summary class="cursor-pointer select-none text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground">
             执行过程（{{ toolRecords.length }} 步）
           </summary>
           <ul class="mt-1 space-y-1">
@@ -456,11 +465,10 @@ function navigateAction(to: string) {
             v-for="attachment in message.attachments"
             :key="attachment.document_id"
             data-test="chat-attachment"
-            class="inline-flex max-w-full items-center gap-1 rounded-md bg-background/20 px-1.5 py-0.5 text-[10px]"
-            :class="isUser ? 'text-primary-foreground' : 'bg-muted text-muted-foreground'"
+            class="inline-flex max-w-full items-center gap-1 rounded-md bg-background/60 px-2 py-0.5 text-[11px] text-foreground/85 ring-1 ring-border/60"
             :title="attachment.title"
           >
-            <FileText class="size-3 shrink-0" />
+            <FileText class="size-3 shrink-0 text-muted-foreground" />
             <span class="truncate">{{ attachment.title }}</span>
           </span>
         </div>
@@ -474,7 +482,7 @@ function navigateAction(to: string) {
         <span
           v-if="isStreaming"
           data-test="chat-streaming-cursor"
-          class="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-primary align-middle motion-reduce:animate-none"
+          class="ml-1 inline-block h-4 w-0.5 animate-pulse rounded-full bg-primary align-middle motion-reduce:animate-none"
         />
         <p
           v-else-if="!displayContent && !isUser && message.status === 'pending'"

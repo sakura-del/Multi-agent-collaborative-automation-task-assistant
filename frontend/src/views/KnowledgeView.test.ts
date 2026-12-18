@@ -228,9 +228,10 @@ describe("标题与列的信息密度", () => {
     expect(table.find('[data-test="doc-col-source"]').exists()).toBe(false);
   });
 
-  it("来源不同时保留来源列", async () => {
+  it("列表模式下存在跨库来源差异时保留来源列", async () => {
     const table = mount(DocumentTable, {
       props: {
+        viewMode: "list",
         documents: [
           doc({ id: "x", source: "upload" }),
           doc({ id: "y", source: "arxiv" }),
@@ -242,13 +243,29 @@ describe("标题与列的信息密度", () => {
   });
 });
 
-describe("既有契约必须保留", () => {
-  it("保留 document-table / document-row-<id> / document-delete-<id>", async () => {
+describe("既有契约与方案 C 双视图保留", () => {
+  it("保留 document-table / document-row-<id>，并通过 ⋯ 菜单收纳移出动作", async () => {
     const wrapper = await mountWith([doc({ id: "keep" })]);
 
     expect(wrapper.find('[data-test="document-table"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="document-row-keep"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="document-delete-keep"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="document-actions-keep"]').trigger("click");
     expect(wrapper.find('[data-test="document-delete-keep"]').exists()).toBe(true);
+  });
+
+  it("支持 Bento 卡片网格 ↔ 列表双视图切换与记忆", async () => {
+    localStorage.removeItem("vp:kb:view");
+    const wrapper = await mountWith([doc({ id: "v1" })]);
+
+    expect(wrapper.get('[data-test="document-table"]').element.tagName).toBe("DIV");
+    await wrapper.get('[data-test="kb-view-list"]').trigger("click");
+    expect(wrapper.get('[data-test="document-table"]').element.tagName).toBe("TABLE");
+    expect(localStorage.getItem("vp:kb:view")).toBe("list");
+
+    await wrapper.get('[data-test="kb-view-grid"]').trigger("click");
+    expect(wrapper.get('[data-test="document-table"]').element.tagName).toBe("DIV");
   });
 
   it("保留空态 knowledge-empty", async () => {
@@ -394,6 +411,7 @@ describe("Issue #71：全页拖拽文件与文件夹导入", () => {
       () => new Promise<void>((resolve) => { resolveRemove = resolve; }),
     );
 
+    await wrapper.get('[data-test="document-actions-doc-del"]').trigger("click");
     await wrapper.get('[data-test="document-delete-doc-del"]').trigger("click");
     await wrapper.get('[data-test="document-delete-confirm-doc-del"]').trigger("click");
     await wrapper.vm.$nextTick();
@@ -402,8 +420,8 @@ describe("Issue #71：全页拖拽文件与文件夹导入", () => {
     expect(row.attributes("data-deleting")).toBe("true");
     expect(row.attributes("aria-busy")).toBe("true");
     expect(row.classes()).toContain("opacity-50");
-    expect(wrapper.get('[data-test="document-delete-doc-del"]').attributes("disabled")).toBeDefined();
-    expect(wrapper.find('[data-test="document-delete-doc-del"] svg.animate-spin').exists()).toBe(true);
+    expect(wrapper.get('[data-test="document-actions-doc-del"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="document-actions-doc-del"] svg.animate-spin').exists()).toBe(true);
 
     resolveRemove();
     await Promise.resolve();

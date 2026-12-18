@@ -6,6 +6,7 @@ import { taskApi } from "@/api/tasks";
 import type { TaskRefreshRun, TaskRoutine } from "@/api/types";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Button } from "@/components/ui/button";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { toastError, toastInfo, toastSuccess } from "@/lib/toast";
 import { formatDateTime } from "@/utils/task-status";
 import { renderMarkdown } from "@/utils/markdown";
@@ -38,7 +39,6 @@ const pollTimedOut = ref(false);
 const showAllRuns = ref(false);
 const expandedRunId = ref<string | null>(null);
 const enabledInputRef = ref<HTMLInputElement | null>(null);
-const cadenceSelectRef = ref<HTMLSelectElement | null>(null);
 const notifyInputRef = ref<HTMLInputElement | null>(null);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let polls = 0;
@@ -175,9 +175,6 @@ async function saveRoutine(patch: Partial<Pick<TaskRoutine, "enabled" | "cadence
     if (enabledInputRef.value) {
       enabledInputRef.value.checked = current?.enabled ?? false;
     }
-    if (cadenceSelectRef.value) {
-      cadenceSelectRef.value.value = current?.cadence ?? "weekly";
-    }
     if (notifyInputRef.value) {
       notifyInputRef.value.checked = current?.notify === "email";
     }
@@ -193,9 +190,8 @@ function toggleEnabled(event: Event) {
   void saveRoutine({ enabled: checked });
 }
 
-function changeCadence(event: Event) {
-  const value = (event.target as HTMLSelectElement).value as TaskRoutine["cadence"];
-  void saveRoutine({ cadence: value });
+function changeCadence(value: string) {
+  void saveRoutine({ cadence: value as TaskRoutine["cadence"] });
 }
 
 function toggleNotify(event: Event) {
@@ -215,6 +211,9 @@ function toggleRun(run: TaskRefreshRun) {
 }
 
 const CADENCE_LABEL: Record<string, string> = { weekly: "每周", monthly: "每月" };
+const CADENCE_OPTIONS: readonly SelectOption[] = Object.entries(CADENCE_LABEL).map(
+  ([value, label]) => ({ value, label }),
+);
 
 /** 一行状态文案：新增几篇 / 无新增 / 失败 / 进行中。 */
 function runSummary(run: TaskRefreshRun): string {
@@ -339,21 +338,21 @@ onBeforeUnmount(stopPolling);
         <span>定时重跑</span>
       </label>
 
-      <label class="inline-flex items-center gap-2 text-xs text-muted-foreground">
-        频率
-        <select
-          ref="cadenceSelectRef"
-          data-test="routine-cadence"
-          class="h-7 rounded-md border border-border bg-card px-1.5 text-xs"
-          :value="routine?.cadence ?? 'weekly'"
+      <div class="inline-flex items-center gap-2 text-xs text-muted-foreground">
+        <label for="routine-cadence">频率</label>
+        <Select
+          id="routine-cadence"
+          :model-value="routine?.cadence ?? 'weekly'"
+          :options="CADENCE_OPTIONS"
+          test-id="routine-cadence"
+          aria-label="定时重跑频率"
+          size="sm"
+          trigger-class="h-7 px-2"
+          class="min-w-[84px]"
           :disabled="savingRoutine || !routine?.enabled"
           @change="changeCadence"
-        >
-          <option v-for="(label, value) in CADENCE_LABEL" :key="value" :value="value">
-            {{ label }}
-          </option>
-        </select>
-      </label>
+        />
+      </div>
 
       <label class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
         <input

@@ -158,7 +158,10 @@ async function mountWith(
   const wrapper = mount(TaskListView, {
     global: {
       plugins: [router],
-      stubs: options?.realForm ? {} : { TaskCreateForm: true },
+      stubs: {
+        Teleport: true,
+        ...(options?.realForm ? {} : { TaskCreateForm: true }),
+      },
     },
   });
   // 等首轮加载的 loaded 标记落地，否则「空态」用例会看到骨架（issue #77）
@@ -385,7 +388,7 @@ describe("既有测试契约必须保留", () => {
     store.loadCounts = async () => {};
 
     const wrapper = mount(TaskListView, {
-      global: { plugins: [router], stubs: { TaskCreateForm: true } },
+      global: { plugins: [router], stubs: { Teleport: true, TaskCreateForm: true } },
     });
 
     // 首帧：空态被 loaded 守卫拦住；骨架按既有 180ms 延迟展示（不闪烁但有占位）
@@ -631,7 +634,7 @@ describe("M3 任务列表 UX 与动效收口", () => {
     store.loadCounts = async () => {};
 
     const wrapper = mount(TaskListView, {
-      global: { plugins: [router], stubs: { TaskCreateForm: true } },
+      global: { plugins: [router], stubs: { Teleport: true, TaskCreateForm: true } },
     });
 
     // 0ms 时：不显示空态也不闪烁骨架屏
@@ -803,8 +806,8 @@ describe("任务创建草稿保留", () => {
     expect(wrapper.find('[data-test="topic"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="draft-restored"]').exists()).toBe(false);
     expect(
-      (wrapper.get('[data-test="reference-library"]').element as HTMLInputElement).checked,
-    ).toBe(true);
+      wrapper.get('[data-test="source-mode-library"]').attributes("aria-checked"),
+    ).toBe("true");
     expect((wrapper.get('[data-test="doc-doc-a"]').element as HTMLInputElement).checked).toBe(
       true,
     );
@@ -828,7 +831,7 @@ describe("任务创建草稿保留", () => {
     store.loadCounts = loadCountsSpy;
 
     const wrapper = mount(TaskListView, {
-      global: { plugins: [router], stubs: { TaskCreateForm: true } },
+      global: { plugins: [router], stubs: { Teleport: true, TaskCreateForm: true } },
     });
     await flushPromises();
 

@@ -82,6 +82,8 @@ _ROUTE_RULES: tuple[tuple[str, str, str], ...] = (
     ("verify", "POST", "/api/v1/llm-credentials"),
     # ===== 推广漏斗埋点与站内反馈（Issue #61 P2）=====
     ("analytics", "POST", "/api/v1/analytics/events"),
+    # 反馈附件上传走宽松 upload 桶（前缀需排在 /api/v1/feedback 之前）
+    ("upload", "POST", "/api/v1/feedback/attachments"),
     ("feedback", "POST", "/api/v1/feedback"),
     # ===== 兑换码核销（Issue #167）：登录后写端点，防单账号枚举卡密 =====
     ("billing_redeem", "POST", "/api/v1/billing/redeem"),

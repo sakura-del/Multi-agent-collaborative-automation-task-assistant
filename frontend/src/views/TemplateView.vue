@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref } from "vue";
 import { routerKey } from "vue-router";
-import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, Copy, Download, FileText, Loader2, Trash2, Upload } from "lucide-vue-next";
+import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, Copy, Download, FileText, Loader2, Upload } from "lucide-vue-next";
 
 import AnimatedCollapse from "@/components/common/AnimatedCollapse.vue";
 import ConfirmBar from "@/components/common/ConfirmBar.vue";
+import DeleteIconButton from "@/components/common/DeleteIconButton.vue";
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import FilePicker from "@/components/common/FilePicker.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -474,18 +475,16 @@ function placeholderLabel(item: TemplateOut["placeholders"][number]): string {
                 <Download v-else :size="15" aria-hidden="true" />
                 <span>{{ renderingId === template.template_id ? "校验中…" : "校验模板" }}</span>
               </Button>
-              <Button
+              <DeleteIconButton
                 v-if="template.source !== 'builtin'"
-                variant="ghost"
-                size="icon-sm"
+                size="sm"
+                :icon-size="15"
                 :data-test="`template-delete-${template.template_id}`"
                 :disabled="deletingId === template.template_id"
                 :title="`删除 ${template.name}`"
                 :aria-label="`删除 ${template.name}`"
                 @click="requestDelete(template)"
-              >
-                <Trash2 :size="15" />
-              </Button>
+              />
             </div>
           </div>
 

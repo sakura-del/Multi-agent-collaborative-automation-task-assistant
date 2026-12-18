@@ -10,6 +10,7 @@ import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useAuthStore } from "@/stores/auth";
@@ -106,6 +107,17 @@ const ROLE_LABELS: Record<WorkspaceRole, string> = {
   member: "成员",
   viewer: "只读",
 };
+
+const INVITE_ROLE_OPTIONS: readonly SelectOption[] = [
+  { value: "member", label: "成员（可创建任务）" },
+  { value: "viewer", label: "只读（可批注）" },
+];
+
+const MEMBER_ROLE_OPTIONS: readonly SelectOption[] = [
+  { value: "admin", label: "管理员" },
+  { value: "member", label: "成员" },
+  { value: "viewer", label: "只读" },
+];
 
 const ROLE_TONE: Record<WorkspaceRole, NonNullable<BadgeVariants["variant"]>> = {
   owner: "default",
@@ -463,14 +475,16 @@ function formatDate(value: string): string {
       <div class="flex flex-wrap items-end gap-1.5">
         <div>
           <label class="block text-xs text-muted-foreground" for="invite-role">受邀者角色</label>
-          <select
+          <Select
             id="invite-role"
-            v-model="inviteRole"
-            class="mt-1 h-8 min-w-[11rem] whitespace-nowrap rounded-md border border-input bg-background py-1 pl-2.5 pr-8 text-sm leading-tight"
-          >
-            <option value="member">成员（可创建任务）</option>
-            <option value="viewer">只读（可批注）</option>
-          </select>
+            :model-value="inviteRole"
+            :options="INVITE_ROLE_OPTIONS"
+            test-id="invite-role-select"
+            aria-label="受邀者角色"
+            size="sm"
+            class="mt-1 min-w-[11rem]"
+            @update:model-value="inviteRole = $event as 'member' | 'viewer'"
+          />
         </div>
         <Button
           variant="secondary"
@@ -569,24 +583,18 @@ function formatDate(value: string): string {
             </div>
           </div>
           <div class="flex items-center gap-1.5">
-            <select
+            <Select
               v-if="canEditRole(member)"
-              :value="member.role"
+              :model-value="member.role"
+              :options="MEMBER_ROLE_OPTIONS"
               :aria-label="`修改 ${member.username} 的角色`"
-              class="rounded-md border border-input bg-background px-2 py-1 text-xs"
               :disabled="isUserBusy(member.user_id)"
-              :data-test="`member-role-select-${member.user_id}`"
-              @change="
-                handleRoleChange(
-                  member,
-                  ($event.target as HTMLSelectElement).value
-                )
-              "
-            >
-              <option value="admin">管理员</option>
-              <option value="member">成员</option>
-              <option value="viewer">只读</option>
-            </select>
+              :test-id="`member-role-select-${member.user_id}`"
+              size="sm"
+              align="right"
+              class="min-w-[92px]"
+              @change="handleRoleChange(member, $event)"
+            />
             <Button
               v-if="canRemove(member)"
               variant="ghost"

@@ -204,7 +204,8 @@ describe("AdminConsoleView", () => {
     await flushPromises();
     vi.mocked(listAdminTasks).mockClear();
 
-    await wrapper.get('[data-test="admin-task-status"]').setValue("failed");
+    await wrapper.get('[data-test="admin-task-status"]').trigger("click");
+    await wrapper.get('[data-test="admin-task-status-option-failed"]').trigger("click");
     await flushPromises();
 
     expect(listAdminTasks).toHaveBeenCalledWith(
@@ -241,9 +242,10 @@ describe("AdminConsoleView", () => {
     expect(wrapper.get('[data-test="admin-total"]').text()).toContain("加载中");
     expect(wrapper.get('[data-test="admin-total"]').text()).not.toContain("共 0 条");
 
+    await wrapper.get('[data-test="admin-task-status"]').trigger("click");
     const options = wrapper
-      .findAll('[data-test="admin-task-status"] option')
-      .map((opt) => ({ value: opt.attributes("value"), label: opt.text() }));
+      .findAll('[data-test^="admin-task-status-option-"]')
+      .map((opt) => ({ value: opt.attributes("data-value"), label: opt.text() }));
     expect(options).toContainEqual({ value: "paused", label: "已暂停" });
 
     resolveTasks(taskPage);

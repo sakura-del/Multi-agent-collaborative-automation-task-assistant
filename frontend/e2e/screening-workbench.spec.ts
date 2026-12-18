@@ -149,7 +149,8 @@ test("PRISMA 筛选工作台：造数据 → 纳入/排除 → 计数变化与 P
   expect(diagramText).toContain("纳入");
 
   // 阶段过滤：只剩「全文」阶段那一条（纳入的那条），且不再有标题/摘要的行
-  await page.locator('[data-test="screening-stage-filter"]').selectOption("fulltext");
+  await page.locator('[data-test="screening-stage-filter"]').click();
+  await page.locator('[data-test="screening-stage-filter-option-fulltext"]').click();
   await expect(rows).toHaveCount(1, { timeout: 20_000 });
   await expect(rows.first()).toContainText("全文");
   await expect(page.locator(`[data-test="screening-row-${thirdId}"]`)).toHaveCount(0);

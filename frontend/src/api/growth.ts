@@ -1,4 +1,5 @@
 import api from "./client";
+import { API_PREFIX, resolveApiBase } from "@/config/endpoint";
 
 export type FunnelEventName =
   | "landing_view"
@@ -11,10 +12,21 @@ export type FunnelEventName =
 
 export type FeedbackCategory = "bug" | "suggestion" | "question" | "other";
 
+export interface FeedbackAttachment {
+  id: string;
+  filename: string;
+  content_type: string;
+  kind: "image" | "video";
+  size: number;
+  storage_key: string;
+  url: string;
+}
+
 export interface FeedbackSubmitInput {
   category: FeedbackCategory;
   content: string;
   page_path?: string;
+  attachments?: FeedbackAttachment[];
 }
 
 export interface FeedbackOut {
@@ -22,6 +34,7 @@ export interface FeedbackOut {
   category: string;
   content: string;
   page_path: string | null;
+  attachments?: FeedbackAttachment[];
   status: string;
   created_at: string | null;
 }
@@ -196,6 +209,37 @@ export function trackEvent(
   } catch {
     /* 测试环境 mock 不完整时静默跳过 */
   }
+}
+
+/**
+ * 将相对 `/api/v1/...` 附件签名路径适配为跨域名 API 绝对地址（如 Cloudflare Pages 部署）。
+ */
+export function resolveFeedbackAttachmentUrl(rawUrl: string): string {
+  if (!rawUrl || !rawUrl.startsWith("/")) return rawUrl;
+  const base = resolveApiBase();
+  if (!/^https?:\/\//i.test(base)) return rawUrl;
+  const origin = base.endsWith(API_PREFIX) ? base.slice(0, base.length - API_PREFIX.length) : base;
+  return `${origin.replace(/\/+$/, "")}${rawUrl}`;
+}
+
+/**
+ * 上传单张反馈截图或 MP4/WebM 视频附件。
+ */
+export async function uploadFeedbackAttachment(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<FeedbackAttachment> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await api.post<FeedbackAttachment>("/feedback/attachments", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 120_000,
+    onUploadProgress: (evt) => {
+      if (!onProgress || !evt.total) return;
+      onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+    },
+  });
+  return response.data;
 }
 
 /**

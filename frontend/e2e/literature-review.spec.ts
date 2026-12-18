@@ -79,6 +79,7 @@ async function createOfflineTask(page: Page, topic: string) {
   const keyword = page.locator('[data-test="keyword-input"]');
   await keyword.fill("retrieval augmented generation");
   await keyword.press("Enter");
+  await page.locator('[data-test="toggle-advanced-options"]').click();
   await page.locator('[data-test="offline"]').check();
   await page.locator('[data-test="submit"]').click();
   await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}/, { timeout: 30_000 });

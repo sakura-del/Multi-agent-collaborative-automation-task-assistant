@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { routerKey } from "vue-router";
-import { AlertTriangle, CheckCircle2, FileText, Layers, Plus, Search, Table2, UploadCloud } from "lucide-vue-next";
+import { AlertTriangle, Layers, LayoutGrid, List, Plus, Search, Table2, UploadCloud } from "lucide-vue-next";
 
 import ErrorBanner from "@/components/common/ErrorBanner.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
-import PageHeader from "@/components/common/PageHeader.vue";
 import CreateExtractionDialog, {
   type ExtractionCandidateSource,
 } from "@/components/extractions/CreateExtractionDialog.vue";
@@ -47,7 +46,32 @@ const onlyFailed = ref(false);
 /** 勾选用于新建论文抽取表的已就绪文档 ID 列表。 */
 const selectedDocIds = ref<string[]>([]);
 const extractionDialogOpen = ref(false);
-const uploadRef = ref<{ enqueueFiles: (files: File[]) => void } | null>(null);
+const uploadRef = ref<{ enqueueFiles: (files: File[]) => void; openFilePicker?: () => void } | null>(null);
+const VIEW_MODE_KEY = "vp:kb:view";
+const storedView = typeof localStorage !== "undefined" ? localStorage.getItem(VIEW_MODE_KEY) : null;
+const viewMode = ref<"grid" | "list">(storedView === "list" ? "list" : "grid");
+
+function setViewMode(next: "grid" | "list") {
+  viewMode.value = next;
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(VIEW_MODE_KEY, next);
+  }
+}
+
+function startTaskForDoc(docId: string) {
+  if (!router) return;
+  void router.push({
+    name: "tasks",
+    query: { action: "create", docIds: docId },
+  });
+}
+
+function startExtractionForDoc(docId: string) {
+  if (!selectedDocIds.value.includes(docId)) {
+    selectedDocIds.value = [...selectedDocIds.value, docId];
+  }
+  extractionDialogOpen.value = true;
+}
 const isDraggingOver = ref(false);
 let dragDepth = 0;
 
@@ -297,22 +321,76 @@ useSearchShortcut('[data-test="kb-search"]');
         </p>
       </div>
     </div>
-    <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-      <PageHeader
-        class="mb-0"
-        eyebrow="文献知识库"
-        title="知识库"
-        description="文献综述的证据来源。支持 pdf / docx / md / txt，单文件 ≤ 30 MB（知网 CAJ 请先转为 PDF）。"
-      />
-      <Button
-        variant="outline"
-        size="sm"
-        data-test="kb-view-extractions"
-        @click="router?.push({ name: 'extractions' })"
-      >
-        <Table2 :size="14" aria-hidden="true" />
-        论文抽取表
-      </Button>
+    <!-- 方案 C 页头：精炼标题 + 内联计数 + 视图切换 + 导入主按钮 -->
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight text-foreground">知识库</h1>
+        <p data-test="kb-stat-docs" class="mt-1 text-xs text-muted-foreground tabular-nums">
+          {{ totalDocs }} 篇文献 · {{ totalChunks.toLocaleString() }} 证据分块<span v-if="indexingCount > 0">
+            · 另有 {{ indexingCount }} 篇索引中</span
+          >
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          data-test="kb-view-extractions"
+          @click="router?.push({ name: 'extractions' })"
+        >
+          <Table2 :size="14" aria-hidden="true" />
+          论文抽取表
+        </Button>
+
+        <div
+          data-test="kb-view-switcher"
+          role="group"
+          aria-label="切换文献视图"
+          class="inline-flex h-8 items-center rounded-lg border border-border bg-muted/40 p-0.5"
+        >
+          <button
+            type="button"
+            data-test="kb-view-grid"
+            :aria-pressed="viewMode === 'grid'"
+            class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors"
+            :class="
+              viewMode === 'grid'
+                ? 'bg-background text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="setViewMode('grid')"
+          >
+            <LayoutGrid :size="13" aria-hidden="true" />
+            <span class="hidden sm:inline">卡片</span>
+          </button>
+          <button
+            type="button"
+            data-test="kb-view-list"
+            :aria-pressed="viewMode === 'list'"
+            class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors"
+            :class="
+              viewMode === 'list'
+                ? 'bg-background text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="setViewMode('list')"
+          >
+            <List :size="13" aria-hidden="true" />
+            <span class="hidden sm:inline">列表</span>
+          </button>
+        </div>
+
+        <Button
+          size="sm"
+          data-test="kb-import-btn"
+          :disabled="store.uploading"
+          @click="uploadRef?.openFilePicker?.()"
+        >
+          <Plus :size="14" aria-hidden="true" />
+          导入文献
+        </Button>
+      </div>
     </div>
 
     <ErrorBanner
@@ -323,97 +401,15 @@ useSearchShortcut('[data-test="kb-search"]');
       @retry="refresh()"
     />
 
-    <!-- 汇总：三张卡。第二张「需要处理」只在 >0 时用警示色 —— 它是唯一
-         需要用户动手的信息（索引失败要重新上传）。 -->
-    <div class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-      <div
-        data-test="kb-stat-docs"
-        class="rounded-lg border border-border bg-card p-3"
-      >
-        <p class="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          <FileText :size="12" aria-hidden="true" /> 文档 / 分块
-        </p>
-        <p class="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-          {{ totalDocs }}
-          <span class="text-sm font-normal text-muted-foreground">
-            / {{ totalChunks.toLocaleString() }}
-          </span>
-        </p>
-      </div>
-
-      <div
-        data-test="kb-stat-failed"
-        :role="failedCount > 0 || onlyFailed ? 'button' : undefined"
-        :tabindex="failedCount > 0 || onlyFailed ? 0 : undefined"
-        :aria-pressed="failedCount > 0 || onlyFailed ? onlyFailed : undefined"
-        :class="[
-          'rounded-lg border p-3 transition-colors',
-          failedCount > 0
-            ? 'cursor-pointer border-warning/30 bg-warning/8 hover:bg-warning/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-            : 'border-border bg-card',
-          onlyFailed ? 'ring-2 ring-warning' : '',
-        ]"
-        @click="toggleFailedFilter"
-        @keydown.enter.prevent="toggleFailedFilter"
-        @keydown.space.prevent="toggleFailedFilter"
-      >
-        <p class="flex items-center justify-between gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          <span class="flex items-center gap-1.5">
-            <AlertTriangle :size="12" aria-hidden="true" /> 需要处理
-          </span>
-          <span v-if="onlyFailed" class="text-[10px] font-medium text-warning">已筛选失败 · 点击还原</span>
-          <span v-else-if="failedCount > 0" class="text-[10px] font-normal text-warning/85">点击筛选</span>
-        </p>
-        <p
-          :class="[
-            'mt-1 text-2xl font-semibold tabular-nums',
-            failedCount > 0 ? 'text-warning' : 'text-muted-foreground',
-          ]"
-        >
-          {{ failedCount }}
-        </p>
-        <p v-if="indexingCount > 0" class="mt-0.5 text-[11px] text-muted-foreground">
-          另有 {{ indexingCount }} 篇索引中
-        </p>
-      </div>
-
-      <!-- **真实性关键**：显示的是后端实算的 vector_index_ready，不是硬编码 -->
-      <div data-test="kb-index-status" class="rounded-lg border border-border bg-card p-3">
-        <p class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          向量索引
-        </p>
-        <p
-          :class="[
-            'mt-1 flex items-center gap-1.5 text-sm font-medium',
-            indexReady ? 'text-success' : isEmptyKnowledgeBase ? 'text-muted-foreground' : 'text-warning',
-          ]"
-        >
-          <CheckCircle2 v-if="indexReady" :size="15" aria-hidden="true" />
-          <AlertTriangle v-else :size="15" aria-hidden="true" />
-          <span>
-            {{
-              indexReady
-                ? "就绪"
-                : isEmptyKnowledgeBase
-                  ? "未就绪（暂无文档）"
-                  : "未就绪（向量与分块不一致）"
-            }}
-          </span>
-        </p>
-        <p v-if="!indexReady" class="mt-1 text-[11px] text-muted-foreground">
-          {{ isEmptyKnowledgeBase ? "上传文档后自动建立向量索引" : "语义检索可能失效，请联系管理员重建索引" }}
-        </p>
-      </div>
-    </div>
-
     <DocumentUpload ref="uploadRef" @uploaded="refresh" @drag-settled="resetPageDrag" />
 
-    <!-- 搜索 + 类型筛选 -->
-    <div v-if="documents.length" class="mb-3 flex flex-wrap items-center gap-2">
-      <div class="flex flex-wrap gap-1" role="group" aria-label="按类型筛选">
+    <!-- 筛选 + 内联真实索引状态 + 批处理 + 搜索 -->
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+      <div v-if="documents.length" class="flex flex-wrap items-center gap-1" role="group" aria-label="按类型筛选">
         <Button
           type="button"
           size="sm"
+          class="h-7 rounded-full px-3 text-xs"
           :variant="typeFilter === 'all' ? 'default' : 'secondary'"
           data-test="kb-filter-all"
           :aria-pressed="typeFilter === 'all'"
@@ -427,6 +423,7 @@ useSearchShortcut('[data-test="kb-search"]');
           :key="option.type"
           type="button"
           size="sm"
+          class="h-7 rounded-full px-3 text-xs"
           :variant="typeFilter === option.type ? 'default' : 'secondary'"
           :data-test="`kb-filter-${option.type}`"
           :aria-pressed="typeFilter === option.type"
@@ -437,7 +434,59 @@ useSearchShortcut('[data-test="kb-search"]');
         </Button>
       </div>
 
-      <div class="relative ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+      <!-- 内联真实向量索引状态微徽标 -->
+      <span
+        data-test="kb-index-status"
+        :title="
+          indexReady
+            ? '向量与分块一致，语义检索可用'
+            : isEmptyKnowledgeBase
+              ? '上传文档后自动建立向量索引'
+              : '向量与分块不一致，语义检索可能受影响'
+        "
+        :class="[
+          'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium',
+          indexReady
+            ? 'bg-success/10 text-success'
+            : isEmptyKnowledgeBase
+              ? 'bg-muted text-muted-foreground'
+              : 'bg-warning/10 text-warning',
+        ]"
+      >
+        <span
+          class="size-1.5 rounded-full"
+          :class="indexReady ? 'bg-success' : isEmptyKnowledgeBase ? 'bg-muted-foreground/60' : 'bg-warning'"
+          aria-hidden="true"
+        />
+        <span>
+          {{
+            indexReady
+              ? "向量索引就绪"
+              : isEmptyKnowledgeBase
+                ? "未就绪（暂无文档）"
+                : "未就绪（向量与分块不一致）"
+          }}
+        </span>
+      </span>
+
+      <!-- 仅存在失败文档时显示警示过滤胶囊 -->
+      <button
+        v-if="failedCount > 0 || onlyFailed"
+        type="button"
+        role="button"
+        data-test="kb-stat-failed"
+        :aria-pressed="onlyFailed"
+        :class="[
+          'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-warning/35 bg-warning/10 px-2.5 text-[11.5px] font-medium text-warning transition-colors hover:bg-warning/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          onlyFailed ? 'ring-2 ring-warning' : '',
+        ]"
+        @click="toggleFailedFilter"
+      >
+        <AlertTriangle :size="12" aria-hidden="true" />
+        <span>需要处理 {{ failedCount }}</span>
+      </button>
+
+      <div v-if="documents.length" class="relative ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
         <Button
           v-if="selectedExtractionSources.length > 0"
           type="button"
@@ -546,12 +595,15 @@ useSearchShortcut('[data-test="kb-search"]');
     <DocumentTable
       v-else-if="visibleDocuments.length"
       :documents="visibleDocuments"
+      :view-mode="viewMode"
       :selectable="true"
       :selected-ids="selectedDocIds"
       :deleting-ids="deletingIds"
       @remove="handleRemove"
       @toggle-select="toggleSelectDoc"
       @toggle-select-all="toggleSelectAllVisible"
+      @start-task="startTaskForDoc"
+      @start-extraction="startExtractionForDoc"
     />
 
     <p

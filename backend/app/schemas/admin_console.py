@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -191,6 +191,19 @@ class AdminErrorsOut(BaseModel):
     groups: list[AdminErrorGroupOut] = Field(default_factory=list)
 
 
+class AdminFeedbackAttachmentOut(BaseModel):
+    """后台可见的反馈附件签名视图。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    filename: str
+    content_type: str
+    kind: Literal["image", "video"]
+    size: int
+    url: str
+
+
 class AdminFeedbackRow(BaseModel):
     """用户站内反馈列表行（Issue #61 P2-11）。"""
 
@@ -203,6 +216,7 @@ class AdminFeedbackRow(BaseModel):
     category: str
     content: str
     page_path: str | None = None
+    attachments: list[AdminFeedbackAttachmentOut] = Field(default_factory=list)
     status: str
     created_at: datetime | None = None
 

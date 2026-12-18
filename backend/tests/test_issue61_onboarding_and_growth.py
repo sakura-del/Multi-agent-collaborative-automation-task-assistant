@@ -42,10 +42,13 @@ BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
 MIGRATION_PATH = (
     BACKEND_DIR / "alembic" / "versions" / "4f8a2d1c9e7b_onboarding_free_tier_analytics_feedback.py"
 )
+ATTACHMENTS_MIGRATION_PATH = (
+    BACKEND_DIR / "alembic" / "versions" / "a4d8f1c2e6b3_add_feedback_attachments.py"
+)
 
 
-def _load_migration() -> Any:
-    spec = importlib.util.spec_from_file_location("m_issue61", MIGRATION_PATH)
+def _load_migration(path: pathlib.Path = MIGRATION_PATH, name: str = "m_issue61") -> Any:
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -76,8 +79,11 @@ class TestIssue61Migration:
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
                 mod = _load_migration()
+                att_mod = _load_migration(ATTACHMENTS_MIGRATION_PATH, "m_feedback_att")
                 mod.upgrade()
                 mod.upgrade()  # 幂等
+                att_mod.upgrade()
+                att_mod.upgrade()  # 幂等
 
             row = conn.exec_driver_sql(
                 "SELECT monthly_reviews, description FROM plan WHERE id = 'free'"
@@ -92,6 +98,11 @@ class TestIssue61Migration:
                 assert migrated == expected
 
             with Operations.context(ctx):
+                att_mod.downgrade()
+                att_mod.downgrade()
+                assert "attachments" not in {
+                    c["name"] for c in inspect(conn).get_columns("user_feedback")
+                }
                 mod.downgrade()
             tables = set(inspect(conn).get_table_names())
             assert "analytics_event" not in tables
@@ -359,5 +370,136 @@ class TestGrowthFunnelAndFeedback:
             assert fb_list.json()["total"] == 1
             assert fb_list.json()["items"][0]["username"] == "stu"
             assert "知网" in fb_list.json()["items"][0]["content"]
+            assert fb_list.json()["items"][0]["attachments"] == []
 
         asyncio.run(engine.dispose())
+
+    def test_feedback_attachments_upload_sign_and_ownership(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setenv("APP__UPLOAD_ROOT", str(tmp_path / "uploads"))
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+        try:
+            engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+
+            async def _init() -> tuple[Any, User, User, User]:
+                async with engine.begin() as conn:
+                    await conn.run_sync(Base.metadata.create_all)
+                f = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+                async with f() as s:
+                    admin = User(
+                        username="adm_att", email="adm_att@uni.edu", role="admin", is_active=True
+                    )
+                    user_a = User(
+                        username="stu_a", email="stua@uni.edu", role="user", is_active=True
+                    )
+                    user_b = User(
+                        username="stu_b", email="stub@uni.edu", role="user", is_active=True
+                    )
+                    s.add_all([admin, user_a, user_b])
+                    await s.commit()
+                    await s.refresh(admin)
+                    await s.refresh(user_a)
+                    await s.refresh(user_b)
+                    return f, admin, user_a, user_b
+
+            factory, admin, user_a, user_b = asyncio.run(_init())
+
+            async def _get_db():
+                async with factory() as s:
+                    yield s
+
+            app = FastAPI()
+            app.include_router(growth.router, prefix="/api/v1")
+            app.include_router(admin_console.router, prefix="/api/v1")
+            app.dependency_overrides[get_db] = _get_db
+
+            @app.exception_handler(AppException)
+            async def _handle(_: Any, exc: AppException) -> JSONResponse:
+                return JSONResponse(
+                    status_code=exc.status_code,
+                    content={"error_code": exc.error_code, "message": exc.message},
+                )
+
+            headers_a = {"Authorization": f"Bearer {create_access_token(user_a.id, role='user')}"}
+            headers_b = {"Authorization": f"Bearer {create_access_token(user_b.id, role='user')}"}
+            headers_admin = {
+                "Authorization": f"Bearer {create_access_token(admin.id, role='admin')}"
+            }
+
+            png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+            mp4_bytes = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 24
+
+            with TestClient(app) as client:
+                # 1. PNG 与 MP4 上传成功并签发访问 URL
+                up_png = client.post(
+                    "/api/v1/feedback/attachments",
+                    headers=headers_a,
+                    files={"file": ("shot.png", png_bytes, "image/png")},
+                )
+                assert up_png.status_code == 201, up_png.text
+                att_png = up_png.json()
+                assert att_png["kind"] == "image"
+
+                up_mp4 = client.post(
+                    "/api/v1/feedback/attachments",
+                    headers=headers_a,
+                    files={"file": ("rec.mp4", mp4_bytes, "video/mp4")},
+                )
+                assert up_mp4.status_code == 201, up_mp4.text
+                att_mp4 = up_mp4.json()
+                assert att_mp4["kind"] == "video"
+
+                # 2. 伪造魔数拒绝（ValidationException -> 422）
+                bad = client.post(
+                    "/api/v1/feedback/attachments",
+                    headers=headers_a,
+                    files={"file": ("fake.png", b"not-a-png", "image/png")},
+                )
+                assert bad.status_code == 422
+
+                # 3. 越权引用他人附件拒绝（403）
+                forged = client.post(
+                    "/api/v1/feedback",
+                    headers=headers_b,
+                    json={
+                        "category": "bug",
+                        "content": "尝试绑定别人附件",
+                        "attachments": [att_png],
+                    },
+                )
+                assert forged.status_code == 403
+
+                # 4. 本人提交带双附件的反馈并验证签名链接可读取、篡改 sig 拒绝
+                ok_fb = client.post(
+                    "/api/v1/feedback",
+                    headers=headers_a,
+                    json={
+                        "category": "bug",
+                        "content": "附上截图与录屏",
+                        "page_path": "/tasks",
+                        "attachments": [att_png, att_mp4],
+                    },
+                )
+                assert ok_fb.status_code == 201, ok_fb.text
+                assert len(ok_fb.json()["attachments"]) == 2
+
+                file_resp = client.get(att_png["url"])
+                assert file_resp.status_code == 200
+                assert file_resp.content == png_bytes
+
+                tampered_url = att_png["url"].replace("sig=", "sig=0000")
+                assert client.get(tampered_url).status_code == 403
+
+                # 5. 管理台返回签名后的附件 URL
+                admin_rows = client.get("/api/v1/admin/console/feedback", headers=headers_admin)
+                assert admin_rows.status_code == 200
+                atts = admin_rows.json()["items"][0]["attachments"]
+                assert len(atts) == 2
+                assert atts[0]["kind"] == "image"
+                assert atts[1]["kind"] == "video"
+                assert client.get(atts[1]["url"]).content == mp4_bytes
+
+            asyncio.run(engine.dispose())
+        finally:
+            get_settings.cache_clear()

@@ -19,6 +19,7 @@ import { Badge, type BadgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useDelayedLoading } from "@/composables/useDelayedLoading";
 import { useTheme } from "@/composables/useTheme";
 import { TRANSITION_MICRO } from "@/lib/ease";
@@ -83,6 +84,12 @@ const excludeReasonErrorId = ref<string | null>(null);
 const rollbackFlashId = ref<string | null>(null);
 const priorityStale = ref(false);
 const stageFilter = ref("");
+const STAGE_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "全部阶段" },
+  { value: "title_abstract", label: "标题/摘要" },
+  { value: "fulltext", label: "全文" },
+  { value: "included", label: "已纳入" },
+];
 const expandedAbstractIds = ref<Set<string>>(new Set());
 
 function isAbstractExpanded(recordId: string): boolean {
@@ -860,18 +867,16 @@ async function handleUndo() {
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
       <div class="flex flex-wrap items-center gap-2">
         <Label class="sr-only" for="screening-stage-filter">按阶段过滤</Label>
-        <select
+        <Select
           id="screening-stage-filter"
           v-model="stageFilter"
-          data-test="screening-stage-filter"
-          class="flex h-8 rounded-md border border-input bg-background px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          :options="STAGE_FILTER_OPTIONS"
+          test-id="screening-stage-filter"
+          aria-label="按阶段过滤"
+          size="sm"
+          class="min-w-[118px]"
           @change="handleStageChange()"
-        >
-          <option value="">全部阶段</option>
-          <option value="title_abstract">标题/摘要</option>
-          <option value="fulltext">全文</option>
-          <option value="included">已纳入</option>
-        </select>
+        />
 
         <Button
           variant="outline"

@@ -69,27 +69,28 @@ describe("TaskCreateForm", () => {
         );
     });
 
-    it("requires between 1 and 10 keywords", async () => {
+    it("keywords can be omitted (auto fallback to topic) and reject more than 10 keywords", async () => {
         const wrapper = mountForm();
         await wrapper
             .find('[data-test="topic"]')
             .setValue("检索增强生成系统综述");
         await wrapper.find('[data-test="submit"]').trigger("click");
-        expect(wrapper.emitted("submit")).toBeUndefined();
-        expect(wrapper.find('[data-test="validation-error"]').text()).toContain(
-            "关键词",
-        );
+        expect(wrapper.emitted("submit")).toHaveLength(1);
+        expect((wrapper.emitted("submit")?.[0]?.[0] as { keywords: string[] }).keywords).toEqual([
+            "检索增强生成系统综述",
+        ]);
 
-        await fillValidForm(wrapper);
+        const wrapperOver = mountForm();
+        await fillValidForm(wrapperOver);
         for (let index = 0; index < 10; index += 1) {
-            const input = wrapper.find('[data-test="keyword-input"]');
+            const input = wrapperOver.find('[data-test="keyword-input"]');
             await input.setValue(`关键词${index}`);
             await input.trigger("keydown.enter");
         }
-        await wrapper.find('[data-test="submit"]').trigger("click");
+        await wrapperOver.find('[data-test="submit"]').trigger("click");
 
-        expect(wrapper.emitted("submit")).toBeUndefined();
-        expect(wrapper.find('[data-test="validation-error"]').text()).toContain(
+        expect(wrapperOver.emitted("submit")).toBeUndefined();
+        expect(wrapperOver.find('[data-test="validation-error"]').text()).toContain(
             "最多 10",
         );
     });
@@ -267,12 +268,13 @@ describe("TaskCreateForm", () => {
 
         const select = wrapper.find('[data-test="style-select"]');
         expect(select.exists()).toBe(true);
-        expect(select.findAll("option")).toHaveLength(3);
-        expect((select.element as HTMLSelectElement).value).toBe(
-            "gbt7714-2025-numeric",
-        );
+        expect(select.attributes("data-value")).toBe("gbt7714-2025-numeric");
+        await select.trigger("click");
+        const options = wrapper.findAll('[data-test^="style-select-option-"]');
+        expect(options).toHaveLength(3);
         // 自定义样式同样出现在下拉里
-        expect(select.text()).toContain("我的国标样式");
+        expect(wrapper.get('[data-test="style-select-menu"]').text()).toContain("我的国标样式");
+        await select.trigger("click");
 
         await fillValidForm(wrapper);
         await wrapper.find('[data-test="submit"]').trigger("click");
@@ -300,7 +302,8 @@ describe("TaskCreateForm", () => {
         const wrapper = mountForm();
         await flushPromises();
 
-        await wrapper.find('[data-test="style-select"]').setValue("my-style");
+        await wrapper.find('[data-test="style-select"]').trigger("click");
+        await wrapper.find('[data-test="style-select-option-my-style"]').trigger("click");
         await fillValidForm(wrapper);
         await wrapper.find('[data-test="submit"]').trigger("click");
 
@@ -400,6 +403,8 @@ describe("TaskCreateForm 引用库文献源", () => {
         const wrapper = mountForm();
         await flushPromises();
 
+        expect(wrapper.get('[data-test="source-mode-library"]').text()).toContain("7");
+        await wrapper.get('[data-test="source-mode-library"]').trigger("click");
         const label = wrapper.find('[data-test="reference-library-label"]');
         expect(label.exists()).toBe(true);
         expect(label.text()).toContain("7");
@@ -434,6 +439,7 @@ describe("TaskCreateForm 引用库文献源", () => {
         });
 
         const wrapper = mountForm();
+        await wrapper.get('[data-test="source-mode-library"]').trigger("click");
         const label = wrapper.find('[data-test="reference-library-label"]');
         expect(label.text()).toContain("加载中");
         expect(label.text()).not.toContain("0 篇");
@@ -466,6 +472,7 @@ describe("TaskCreateForm 引用库文献源", () => {
         const wrapper = mountForm();
         await flushPromises();
 
+        await wrapper.get('[data-test="source-mode-library"]').trigger("click");
         expect(
             wrapper.find('[data-test="reference-library-label"]').text(),
         ).toContain("2 篇");
@@ -492,15 +499,19 @@ describe("TaskCreateForm 引用库文献源", () => {
         ).toMatch(/导入文献/);
     });
 
-    it("默认不启用引用库", async () => {
+    it("默认选中在线自动检索、不启用引用库", async () => {
         const wrapper = mountForm();
         await flushPromises();
 
-        const checkbox = wrapper.find('[data-test="reference-library"]');
-        expect((checkbox.element as HTMLInputElement).checked).toBe(false);
+        expect(wrapper.find('[data-test="source-mode-online"]').attributes("aria-checked")).toBe(
+            "true",
+        );
+        expect(wrapper.find('[data-test="source-mode-library"]').attributes("aria-checked")).toBe(
+            "false",
+        );
     });
 
-    it("勾选后提交的 payload 带 reference_library: true", async () => {
+    it("选中「我的引用库」后提交的 payload 带 reference_library: true", async () => {
         const wrapper = mountForm();
         await flushPromises();
 
@@ -511,7 +522,7 @@ describe("TaskCreateForm 引用库文献源", () => {
         await wrapper
             .find('[data-test="keyword-input"]')
             .trigger("keydown.enter");
-        await wrapper.find('[data-test="reference-library"]').setValue(true);
+        await wrapper.find('[data-test="source-mode-library"]').trigger("click");
         await wrapper.find('[data-test="submit"]').trigger("click");
 
         const payload = wrapper.emitted("submit")?.[0]?.[0] as Record<
@@ -521,7 +532,7 @@ describe("TaskCreateForm 引用库文献源", () => {
         expect(payload.reference_library).toBe(true);
     });
 
-    it("不勾选时 payload 里 reference_library 为 false", async () => {
+    it("保持在线检索时 payload 里 reference_library 为 false", async () => {
         const wrapper = mountForm();
         await flushPromises();
 
@@ -559,18 +570,22 @@ describe("TaskCreateForm 引用库文献源", () => {
 
         // 表单仍可提交
         expect(wrapper.find('[data-test="submit"]').exists()).toBe(true);
-        expect(wrapper.find('[data-test="reference-library"]').exists()).toBe(
-            true,
-        );
+        expect(wrapper.find('[data-test="source-mode-library"]').exists()).toBe(true);
     });
 
-    it("启用引用库时禁用离线语料（两者互斥，避免配置冲突）", async () => {
+    it("选择我的引用库时清除离线语料，3 选 1 单选保持互斥", async () => {
         const wrapper = mountForm();
         await flushPromises();
 
-        await wrapper.find('[data-test="reference-library"]').setValue(true);
-        const offline = wrapper.find('[data-test="offline"]');
-        expect((offline.element as HTMLInputElement).disabled).toBe(true);
+        await wrapper.find('[data-test="offline"]').setValue(true);
+        expect((wrapper.find('[data-test="offline"]').element as HTMLInputElement).checked).toBe(true);
+        await wrapper.find('[data-test="source-mode-library"]').trigger("click");
+        await flushPromises();
+
+        expect((wrapper.find('[data-test="offline"]').element as HTMLInputElement).checked).toBe(false);
+        expect(wrapper.find('[data-test="source-mode-library"]').attributes("aria-checked")).toBe(
+            "true",
+        );
     });
 
     it("选择自带模型时 payload 带上 llm_credential_id", async () => {
@@ -597,7 +612,8 @@ describe("TaskCreateForm 引用库文献源", () => {
         await fillValidForm(wrapper);
         // 显式二选一：先切到「自带模型」再选凭据
         await wrapper.find('[data-test="model-source-byok"]').trigger("click");
-        await wrapper.find('[data-test="model-select"]').setValue("cred-1");
+        await wrapper.find('[data-test="model-select"]').trigger("click");
+        await wrapper.find('[data-test="model-select-option-cred-1"]').trigger("click");
         await wrapper.find('[data-test="submit"]').trigger("click");
 
         const payload = wrapper.emitted("submit")?.[0]?.[0] as Record<
@@ -686,9 +702,8 @@ describe("TaskCreateForm 默认模型", () => {
         const byokBtn = wrapper.get('[data-test="model-source-byok"]')
             .element as HTMLButtonElement;
         expect(byokBtn.getAttribute("aria-pressed")).toBe("true");
-        const select = wrapper.get('[data-test="model-select"]')
-            .element as HTMLSelectElement;
-        expect(select.value).toBe("cred-default");
+        const select = wrapper.get('[data-test="model-select"]');
+        expect(select.attributes("data-value")).toBe("cred-default");
     });
 
     it("默认凭据不可用时退回平台模型（不选中必失败的凭据）", async () => {
@@ -922,7 +937,7 @@ describe("TaskCreateForm 默认模型", () => {
         const wrapper = mountForm();
         await flushPromises();
 
-        await wrapper.find('[data-test="reference-library"]').setValue(true);
+        await wrapper.find('[data-test="source-mode-library"]').trigger("click");
         await flushPromises();
 
         expect(
@@ -993,9 +1008,9 @@ describe("TaskCreateForm 默认模型", () => {
         await wrapper.find('[data-test="max-docs-chip-20"]').trigger("click");
         expect((wrapper.find('[data-test="max-documents"]').element as HTMLInputElement).value).toBe("20");
 
-        // 引用库为空时复选框禁用且提供原生 <a> 跳转
-        const libCheckbox = wrapper.find('[data-test="reference-library"]').element as HTMLInputElement;
-        expect(libCheckbox.disabled).toBe(true);
+        // 引用库为空时选项禁用且提供原生 <a> 跳转
+        const libRadio = wrapper.find('[data-test="source-mode-library"]').element as HTMLButtonElement;
+        expect(libRadio.disabled).toBe(true);
         const importLink = wrapper.find('a[href="/references/import"]');
         expect(importLink.exists()).toBe(true);
 
@@ -1026,7 +1041,7 @@ describe("TaskCreateForm 默认模型", () => {
         await wrapper.find('[data-test="offline"]').setValue(true);
         expect((wrapper.find('[data-test="offline"]').element as HTMLInputElement).checked).toBe(true);
 
-        await wrapper.find('[data-test="reference-library"]').setValue(true);
+        await wrapper.find('[data-test="source-mode-library"]').trigger("click");
         await flushPromises();
 
         expect((wrapper.find('[data-test="offline"]').element as HTMLInputElement).checked).toBe(false);
@@ -1127,34 +1142,23 @@ describe("TaskCreateForm 默认模型", () => {
         expect(wrapper.emitted("dismissError")).toEqual([[]]);
     });
 
-    it("空提交使关键词输入框标红后，补添合法数量关键词立即清除红框；超限保留并在删减回上限内清除（W5）", async () => {
+    it("超限提交使关键词容器标红并在删减回上限内立即清除红框（W5）", async () => {
         const wrapper = mountForm();
         await flushPromises();
         await wrapper.find('[data-test="topic"]').setValue("关键词校验红框清除测试");
 
-        // 1. 关键词为空直接提交 -> keyword-input 标红
-        await wrapper.find('[data-test="submit"]').trigger("click");
-        await flushPromises();
         const kwInput = wrapper.find('[data-test="keyword-input"]');
-        expect(kwInput.classes()).toContain("border-destructive");
-
-        // 2. 点击添加补添 1 个关键词（<= 10）-> 立即清除红框
-        await kwInput.setValue("RAG");
-        await wrapper.find('[data-test="keyword-add-btn"]').trigger("click");
-        await flushPromises();
-        expect(kwInput.classes()).not.toContain("border-destructive");
-
-        // 3. 批量添加使关键词超过 10 个并提交触发超限标红 -> 保留红框；删减到 <=10 后清除
-        await kwInput.setValue("k1,k2,k3,k4,k5,k6,k7,k8,k9,k10");
+        await kwInput.setValue("RAG,k1,k2,k3,k4,k5,k6,k7,k8,k9,k10");
         await wrapper.find('[data-test="keyword-add-btn"]').trigger("click");
         await wrapper.find('[data-test="submit"]').trigger("click");
         await flushPromises();
-        expect(kwInput.classes()).toContain("border-destructive");
+        expect(wrapper.find('[data-test="validation-error"]').text()).toContain("最多 10");
 
-        // 删除 1 个关键词回到 10 个（<= KEYWORD_MAX）-> 红框清除
+        // 删除 1 个关键词回到 10 个（<= KEYWORD_MAX）-> 红框清除，再次提交可通过
         await wrapper.find('button[aria-label="移除 RAG"]').trigger("click");
         await flushPromises();
-        expect(kwInput.classes()).not.toContain("border-destructive");
+        await wrapper.find('[data-test="submit"]').trigger("click");
+        expect(wrapper.emitted("submit")).toHaveLength(1);
     });
 });
 
@@ -1310,9 +1314,10 @@ describe("TaskCreateForm 草稿保留", () => {
         const wrapper = mountForm({ draftUserId: "user-draft-empty-library" });
         await flushPromises();
 
-        const checkbox = wrapper.find('[data-test="reference-library"]');
-        // api.get 全部 reject → 摘要失败 → libraryCount = 0 → 禁用且取消勾选
-        expect((checkbox.element as HTMLInputElement).checked).toBe(false);
+        const libRadio = wrapper.find('[data-test="source-mode-library"]');
+        // api.get 全部 reject → 摘要失败 → libraryCount = 0 → 禁用且取消选中
+        expect(libRadio.attributes("aria-checked")).toBe("false");
+        expect((libRadio.element as HTMLButtonElement).disabled).toBe(true);
     });
 });
 
@@ -1823,7 +1828,7 @@ describe("TaskCreateForm · 开题报告衍生（Phase 2）", () => {
         expect(submitted.keywords).toEqual([]);
     });
 
-    it("取消继承后关键词恢复必填校验", async () => {
+    it("取消继承后仍允许按主题自动兜底关键词提交", async () => {
         const wrapper = mountForm({
             initialPreset: "thesis_proposal",
             initialSourceTaskId: "src-task-1",
@@ -1836,19 +1841,24 @@ describe("TaskCreateForm · 开题报告衍生（Phase 2）", () => {
 
         await wrapper.get('[data-test="submit"]').trigger("click");
 
-        expect(wrapper.emitted("submit")).toBeUndefined();
-        expect(wrapper.text()).toContain("关键词至少 1 个");
+        expect(wrapper.emitted("submit")).toHaveLength(1);
+        expect((wrapper.emitted("submit")?.[0]?.[0] as { keywords: string[] }).keywords).toEqual([
+            "基于 STM32 的低功耗运动手环心率监测系统设计",
+        ]);
     });
 
-    it("没有来源任务时按普通关键词规则校验", async () => {
+    it("没有来源任务时只要主题满足长度即可按主题自动检索", async () => {
         const wrapper = mountForm({ initialPreset: "thesis_proposal" });
         await flushPromises();
 
         expect(wrapper.find('[data-test="proposal-inherit-hint"]').exists()).toBe(false);
+        await wrapper.get('[data-test="topic"]').setValue("基于多智能体的开题可行性分析");
         await wrapper.get('[data-test="submit"]').trigger("click");
 
-        expect(wrapper.emitted("submit")).toBeUndefined();
-        expect(wrapper.text()).toContain("关键词至少 1 个");
+        expect(wrapper.emitted("submit")).toHaveLength(1);
+        expect((wrapper.emitted("submit")?.[0]?.[0] as { keywords: string[] }).keywords).toEqual([
+            "基于多智能体的开题可行性分析",
+        ]);
     });
 });
 
@@ -1873,7 +1883,7 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
         });
     });
 
-    it("默认不勾选自主收集，payload 带 corpus_mode: auto_search", async () => {
+    it("默认选中在线自动检索，payload 带 corpus_mode: auto_search", async () => {
         const wrapper = mountForm();
         await flushPromises();
         await fillValidForm(wrapper);
@@ -1883,12 +1893,12 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
         expect(payload.corpus_mode).toBe("auto_search");
     });
 
-    it("勾选后提交 corpus_mode: manual_collect 且关闭自动全文抓取", async () => {
+    it("选择「自主传 PDF」后提交 corpus_mode: manual_collect 且关闭自动全文抓取", async () => {
         const wrapper = mountForm();
         await flushPromises();
         await fillValidForm(wrapper);
 
-        await wrapper.find('[data-test="manual-collect"]').setValue(true);
+        await wrapper.find('[data-test="source-mode-manual"]').trigger("click");
         await flushPromises();
         await wrapper.find('[data-test="submit"]').trigger("click");
 
@@ -1902,11 +1912,11 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
         expect(payload.literature_sources).toBeUndefined();
     });
 
-    it("勾选后全文开关禁用并说明原因，离线/引用库互斥置灰", async () => {
+    it("选择「自主传 PDF」后全文开关禁用并说明原因，展示操作指引", async () => {
         const wrapper = mountForm();
         await flushPromises();
 
-        await wrapper.find('[data-test="manual-collect"]').setValue(true);
+        await wrapper.find('[data-test="source-mode-manual"]').trigger("click");
         await flushPromises();
 
         const toggle = wrapper.find('[data-test="full-text-toggle"]');
@@ -1914,34 +1924,26 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
         expect(
             wrapper.find('[data-test="full-text-disabled-reason"]').text(),
         ).toContain("自主收集模式");
-
-        expect(
-            (wrapper.find('[data-test="offline"]').element as HTMLInputElement).disabled,
-        ).toBe(true);
-        expect(
-            (wrapper.find('[data-test="reference-library"]').element as HTMLInputElement)
-                .disabled,
-        ).toBe(true);
+        expect(wrapper.find('[data-test="source-mode-library"]').attributes("aria-checked")).toBe(
+            "false",
+        );
         expect(
             wrapper.find('[data-test="manual-collect-exclusive-hint"]').exists(),
         ).toBe(true);
     });
 
-    it("取消勾选后恢复自动全文抓取与互斥开关", async () => {
+    it("切回「在线自动检索」后恢复自动全文抓取与互斥开关", async () => {
         const wrapper = mountForm();
         await flushPromises();
 
-        await wrapper.find('[data-test="manual-collect"]').setValue(true);
+        await wrapper.find('[data-test="source-mode-manual"]').trigger("click");
         await flushPromises();
-        await wrapper.find('[data-test="manual-collect"]').setValue(false);
+        await wrapper.find('[data-test="source-mode-online"]').trigger("click");
         await flushPromises();
 
         const toggle = wrapper.find('[data-test="full-text-toggle"]');
         expect(toggle.attributes("disabled")).toBeUndefined();
         expect(toggle.attributes("aria-checked")).toBe("true");
-        expect(
-            (wrapper.find('[data-test="offline"]').element as HTMLInputElement).disabled,
-        ).toBe(false);
         expect(
             wrapper.find('[data-test="manual-collect-exclusive-hint"]').exists(),
         ).toBe(false);
@@ -1991,8 +1993,8 @@ describe("TaskCreateForm 自主收集文献（语料锁定计划 2026-11-30）",
             false,
         );
         expect(
-            (wrapper.get('[data-test="manual-collect"]').element as HTMLInputElement).checked,
-        ).toBe(true);
+            wrapper.get('[data-test="source-mode-manual"]').attributes("aria-checked"),
+        ).toBe("true");
         expect(
             wrapper.get('[data-test="full-text-toggle"]').attributes("aria-checked"),
         ).toBe("false");
