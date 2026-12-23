@@ -6,7 +6,7 @@
   "description": "多智能体协作自动化任务助手 - 前端应用",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build",
+    "build": "vue-tsc -b && vite build && node scripts/check-csp-bundle.mjs",
     "preview": "vite preview",
     "type-check": "vue-tsc -b",
     "typecheck": "vue-tsc -b",
@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "lint": "eslint src",
     "i18n:check": "node scripts/check-i18n.mjs",
+    "csp:check": "node scripts/check-csp-bundle.mjs",
     "deadcode": "knip --include files",
     "deadcode:report": "knip --no-exit-code"
   },
