@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -133,5 +135,29 @@ describe("i18n core & parity", () => {
     const mismatches: string[] = [];
     collectParityMismatches(zhMessages, enMessages, "root", mismatches);
     expect(mismatches).toEqual([]);
+  });
+
+  it("enables vue-i18n CSP-safe JIT compilation in vite.config.ts without relaxing _headers CSP", () => {
+    const frontendRoot = path.resolve(__dirname, "../..");
+    const viteConfigSource = fs.readFileSync(path.join(frontendRoot, "vite.config.ts"), "utf8");
+    const headersSource = fs.readFileSync(path.join(frontendRoot, "public", "_headers"), "utf8");
+
+    expect(viteConfigSource).toMatch(/__INTLIFY_JIT_COMPILATION__\s*:\s*true/);
+    expect(viteConfigSource).toMatch(/__INTLIFY_DROP_MESSAGE_COMPILER__\s*:\s*false/);
+
+    const cspMatch = headersSource.match(/^\s*Content-Security-Policy:\s*(.+)$/m);
+    expect(cspMatch).not.toBeNull();
+    expect(cspMatch?.[1]).not.toContain("'unsafe-eval'");
+  });
+
+  it("formats escaped literals and placeholders in both locales without runtime Function evaluation", () => {
+    setLocale("zh-CN", { persist: false });
+    expect(t("public.auth.emailPlaceholder")).toBe("name@university.edu");
+    expect(t("public.seo.landingTitle")).toContain("VeriPaper");
+
+    setLocale("en", { persist: false });
+    expect(t("public.auth.emailPlaceholder")).toBe("name@university.edu");
+    expect(t("public.seo.landingTitle")).toContain("VeriPaper");
+    expect(t("tasks.detail.failedNodePrefix", { title: "Search" })).toBe("Failed node: Search");
   });
 });

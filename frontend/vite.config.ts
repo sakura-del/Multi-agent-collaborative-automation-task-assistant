@@ -24,6 +24,10 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT_SHA__: JSON.stringify(commitSha),
+    // 启用 vue-i18n JIT AST 解释器，禁止运行时通过 new Function() 动态编译文案，
+    // 确保在 Cloudflare Pages 严格 CSP（public/_headers 不含 'unsafe-eval'）下不触发 EvalError 白屏（Issue #228）。
+    __INTLIFY_JIT_COMPILATION__: true,
+    __INTLIFY_DROP_MESSAGE_COMPILER__: false,
   },
   // Tailwind v4 用 Vite 插件（不再需要 postcss.config / tailwind.config）
   // ALTCHA 是原生自定义元素（web component），不声明的话 Vue 每个环境都会报
