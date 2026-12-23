@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.9.0...v0.9.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* 全站白屏：公开页与 /login 均只剩标题、正文不渲染（真实用户是否受影响未核实） ([#229](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/229)) ([b67948c](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/commit/b67948c8ddda89757c09036f5a9995b5861bb6a7)), closes [#228](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/issues/228)
+
 ## [0.9.0](https://github.com/sakura-del/Multi-agent-collaborative-automation-task-assistant/compare/v0.8.0...v0.9.0) (2026-12-18)
 
 
